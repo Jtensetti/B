@@ -48,7 +48,7 @@ def _go() -> str:
 
 def _env() -> dict:
     env = dict(os.environ)
-    env.update(GOPROXY="off", GOFLAGS="-mod=mod", GOTOOLCHAIN="local", CGO_ENABLED="0")
+    env.update(GOPROXY="off", GOFLAGS="-mod=mod -buildvcs=false", GOTOOLCHAIN="local", CGO_ENABLED="0")
     return env
 
 

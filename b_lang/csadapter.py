@@ -19,9 +19,10 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from .host_sources import host_directory
 from .types import BError, Signature, parse_descriptor
 
-_HOST_PROJECT = Path(__file__).resolve().parents[1] / "dotnet" / "B.CsHost" / "B.CsHost.csproj"
+_HOST_PROJECT = host_directory("cs") / "B.CsHost.csproj"
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "cs"
 
 

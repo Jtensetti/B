@@ -1,10 +1,32 @@
 # B
 
-**B is an experimental programming language in which the source is the owner's decisions.** Examples, rule extensions and protections are declarations. The compiler derives code from them, checks that every recorded decision still holds after a change, and asks for the one concrete input a set of decisions leaves open. B also has ordinary typed functions, contracts and adapters for Python, .NET and Node.js libraries. [The long-term goal and its milestones](docs/vision.md).
+**B is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 
-**Version 0.28 (research prototype).** Writing B for the first time? Start with [B for models](docs/for-models.md), one page with a complete program. The preferred source suffix is `.bee`. B also accepts `.b4`, `.bsrc` and `.b`. The historical Bell Labs B is a separate language.
+**Version 0.33.0.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
 
-> **Safety and maturity:** B is not a sandbox, a general-purpose native compiler, a proof assistant or a complete Python/.NET type checker. `b check --strict` only accepts programs without *known static warnings in the supported subset*. Import signatures are assumptions, not proofs. Executing B can run arbitrary installed Python code.
+## Execution and libraries
+
+`b check --strict` rejects known static warnings. `b run` uses the Python-hosted BIR backend. `b build --target js` generates standalone Node.js for a subset of B and compatible `js:` imports. Unsupported operations produce a backend diagnostic. Foreign code and native builds run with the caller's permissions. Checking a local project can invoke its toolchain.
+
+| Ecosystem | Import and coverage |
+| --- | --- |
+| Python | `py:` reads supported signatures. `adopt py:` translates a subset of pure source functions to BIR. |
+| Node/npm | `js:` calls supported synchronous exports using catalog or declared signatures. |
+| Go | `go:strings` uses catalog metadata. `go:"./geo"` or `go:"strings"` reads supported Go functions through the toolchain. |
+| Rust | `rs:std.f64` uses the supported standard-library catalog. `rust:"./pricing"` reads supported public functions of a local crate. |
+| .NET | `net:System.Math` uses a host catalog. `cs:"./pricing"` reads supported public static methods from a local C# project. |
+
+Unit annotations check the values a program passes across a boundary. A library's declared behavior can be exercised with `b check --library-examples`. `b lock` and `b check --lock` compare recorded signatures and supported behavioral probes. These checks cover the declared interface and the inputs exercised.
+
+## What the measurements show
+
+| Experiment | Result on its own protocol |
+| --- | --- |
+| Saved program changes across three tasks, B 0.20.1 | B used 11,402 added-source tokens. TypeScript came second at 13,095. All six languages had zero remaining errors in 540 hidden checks each. [Study and replay](experiments/sibling-study/README.md) |
+| Model output across registered delivery and payroll tasks | B delivered zero wrong outputs in both. It used the most output tokens on delivery and the fewest on payroll. The registered third task does not yet have a complete comparable collection. [A/B totals](experiments/sibling/task-b/PREREGISTRATION.md) · [Third-task collection](experiments/sibling/task-c/COLLECTION.md) |
+| Seeded boundary faults | With locks and probes B detected 25/25 planted faults and accepted all five clean controls. In a separate test of upstream changes on submitted programs, B 0.32's standard check detected 6/24. [Lock study](experiments/false-friends/README.md) · [Upstream change results](experiments/sibling/border/RESULTS.md) |
+
+These experiments cover particular tasks, libraries, compiler versions and comparison languages. Overall model cost, execution speed, fault detection and library coverage remain open research goals.
 
 ## Write decisions; B writes the rule and asks what is missing
 
@@ -49,10 +71,12 @@ example pris(true, "lördag") == 0
 ```bee
 fn speed(distance: Length, time: Duration) -> Speed pure = distance / time
 
-print speed(1 mil, 45 min) as km per h      # 13.333333333333332
-print (20 degC + 5 dK) as degF              # 77.0
-print 10 USD * (10.5 SEK per USD) as kr     # 105.0
+print speed(1 mil, 45 min) as km per h
+print (20 degC + 5 dK) as degF
+print 10 USD * (10.5 SEK per USD) as kr
 ```
+
+Output in order: `13.333333333333332`, `77.0`, `105.0`.
 
 Units also cross language borders. `foreign aviation.takeoff_distance(Speed[knot], Mass[lb]) -> Length[ft]` lets a Python library keep working in knots, pounds and feet, while B converts at every call and rejects a mass passed as a speed. Units B lacks are borrowed from pint when it is installed. B knows about 130 units and their exact relations, including mil, hg and dl. `5 km + 2 kg`, `100 SEK + 5 USD` and `20 degC + 20 degC` are compile errors. Every currency is its own dimension, so money only changes currency through a rate the program states. `1 month` is refused because a month has no fixed length. The units are erased after checking, and values known at compile time are computed exactly. [Units and their limits](docs/units.md) · `know calendar`, `know physics` and `know currencies` add leap years, month lengths, exact SI constants and currency names, all written in B and checked by their own examples.
 
@@ -246,23 +270,7 @@ print successor(41)
 
 ## BIR pipeline
 
-A real, **typed backend-neutral intermediate representation (BIR)** sits between B source and the executable backend:
-
-```text
-  .bee source
-      |
-  B parser + B checker + type/provenance catalog
-      |
-  BIR v2: types, contracts, effect classifications, source provenance
-      |
-  conservative pure-operation optimization
-      |
-  Python AST backend --> CPython / real Python packages
-                        --> explicit typed .NET bridge
-                        --> Node worker for synchronous JavaScript exports
-```
-
-The Python backend **consumes BIR**, not the source language's syntax tree. BIR is JSON-inspectable; it can preserve a referenced Python, .NET or JavaScript function's assumed signature, backend and provenance. This makes another backend possible in principle, but **only the Python lowering backend is implemented**.
+The B parser and checker produce BIR v2, which records operations, contracts, effects and the assumed signatures of foreign calls. Both executable backends consume this representation. `b ir FILE` prints it as JSON. The Python backend handles all supported library adapters. The JavaScript backend handles its supported operations and direct npm imports.
 
 BIR optimization folds supported pure literals without evaluating foreign functions or removing runtime type guards.
 
@@ -322,16 +330,16 @@ This limitation matters more than adding new punctuation or another file extensi
 
 | Layer | Working today | Not yet provided |
 | --- | --- | --- |
-| B language | Own grammar, immutable names, typed functions, conditions, ordered decision tables, named list reductions, ordered counts, optional dictionary lookups, `??`, `pure`, `requires`, `ensures`, `permit`, `adopt` | General loops, records, pattern matching, user generics |
-| BIR v2 | Typed semantic nodes, function contracts, effect inventory, foreign catalog, JSON view, pure constant optimization | Independently verified IR loading, source maps, multi-target lowering |
-| Python libraries | Actual import/call, limited annotation discovery, overloads, dynamic fallback and narrow source adoption | Full typeshed, re-export tracking, package-version locking |
-| Node.js libraries | Typed POSIX path and semver functions, plus explicit declarations for synchronous named npm exports | Automatic TypeScript signature discovery, promises, callbacks and object handles |
-| .NET libraries | Restricted `System.Math` and `Regex` host, metadata verified in CI | Arbitrary assemblies, object models, reflection-based adapters |
-| Correctness | Static types/errors, integer bounds, conditional guarantees, affine equalities, revision comparison, runtime contracts and conservative effect classification | General proof system, fine-grained external effects, sandboxing |
-| AI advantage | Explicit machine-readable IR and diagnostics | Any measured improvement in AI's correctness or tokens |
+| B language | Own grammar, immutable names, typed functions (with optional return inference), nominal & structural records (`record { ... }`, `with`), dimensioned `unit`/`currency` types (`as`, `to`, `scalar`), conditions, ordered decision tables, heterogeneous `summarize` with `.field` access, ordered counts, list comprehensions, `|>`, `??`, `pure`, `requires`, `ensures`, `permit`, `adopt`, `probe`, `expect` | General loops, sum types/pattern matching, user generics |
+| BIR v2 | Typed semantic nodes, units/currencies/records, function contracts, effect inventory, foreign catalog with semantic facets, JSON view, pure constant optimization, **two independent lowering backends** (Python & Node.js JS) | Independently verified IR loading, source maps, native AOT backend |
+| Sibling interop | Direct live bridges for **Python (`py:`)**, **.NET (`net:`)**, **Node/npm (`js:`)**, **Go (`go:`)**, and **Rust (`rs:`, `rust:`)**, and local C# projects (`cs:`). Behavioral dependency lockfiles (`b lock` / `b check --lock`) | Full typeshed / unrestricted external package discovery, async/promises, general object handles |
+| Correctness | Static types/units/currencies/false-friend checks, integer bounds, conditional guarantees, affine equalities, revision comparison, runtime contracts, behavioral drift locking, and conservative effect classification | General proof system, fine-grained external effects, sandboxing |
+| Measured studies | Preregistered [Study A (false friends)](experiments/false-friends/README.md) (`25/25 = 100%` vs max sibling `5/25`) and [Study B (54-run 6-language lifecycle)](experiments/sibling-study/README.md) (`0/540` errors; lowest `o200k_base` tokens on every lifecycle metric under `1,494`-token guide cap) | Human developer studies, cross-model ensembles, multi-file systems codebases |
 
 ## Project references
 
+- [Study B: 6-language multi-ecosystem lifecycle study (0.20)](experiments/sibling-study/README.md)
+- [Study A: False friends stopped before execution (0.19–0.20)](experiments/false-friends/README.md)
 - [Contract questions about proposed edits (0.11)](docs/contract-questions.md)
 - [Discovering and checking contracts (0.10)](docs/contract-discovery.md)
 - [Contract analysis and revision comparison (0.8)](docs/composition.md)
@@ -346,6 +354,6 @@ This limitation matters more than adding new punctuation or another file extensi
 - [Research directions beyond interoperability](docs/research-directions.md)
 - [Roadmap](docs/roadmap.md)
 
-**Status:** the code is a research prototype, with tests on the implemented subset. An independent AI building and modifying a substantial B application has **not** yet been evaluated.
+**Status:** research prototype with 681 passing tests, live 5-ecosystem adapters (`py`, `net`, `js`, `go`, `rs`), two BIR lowering backends, and preregistered reproducible empirical evaluations ([Study A](experiments/false-friends/README.md) & [Study B](experiments/sibling-study/README.md)).
 
 MIT licensed.

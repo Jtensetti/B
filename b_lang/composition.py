@@ -104,7 +104,7 @@ def _nonzero_tests(test: ExprIR, when: bool):
     if left.op == "literal" and right.op != "literal":
         left, right = right, left
         op = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}[op]
-    if right.op != "literal" or type(right.data) not in (int, float) or left.op not in ("name", "field"):
+    if right.op != "literal" or type(right.data) not in (int, float) or left.op not in ("name", "field", "record_field"):
         return
     if "<" in _render(left):  # a placeholder rendering is not specific enough to stand for one expression
         return
@@ -151,7 +151,7 @@ def _render(node: ExprIR) -> str:
         return f"{prefix}{_render(args[0])}"
     if op == "guard":
         return _render(args[0])
-    if op == "field":
+    if op in ("field", "record_field"):
         return f"{_render(args[0])}.{node.data}"
     if op == "call":
         return f"{_render(args[0])}({', '.join(_render(a) for a in args[1:])})"

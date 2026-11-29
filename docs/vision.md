@@ -2,7 +2,9 @@
 
 ## Long-term goal
 
-**B is a sibling of Python, C#, JavaScript, Go and Rust, not their child.** It speaks its own grammar and borrows its vocabulary from the libraries its relatives already have. B runs no relative's grammar. It reads each relative's metadata, calls its libraries across a typed border, and checks before anything runs that the owner's decisions still hold, including at every border between the languages.
+B defines its own grammar, rules, type inference, intermediate representation and execution semantics. The aim is to let programs reuse libraries across ecosystems while catching mistakes in dimensions, contracts, decisions and boundary behavior as early as possible. Explicit annotations remain available where an interface needs them. The implementation currently supports subsets of five ecosystems.
+
+The broader ambition includes lower model output, efficient execution and reliable access to arbitrary libraries. Runtime throughput, memory, compilation time and adapter overhead require separate measurements. The trials below compare a defined set of tasks and five peer languages.
 
 The goal is reached when all four conditions are met in pre-registered trials:
 
@@ -30,10 +32,12 @@ A feature that fits none of these kinds is not built. Vocabulary that B has alre
 Python and C# each check their own code. Neither can see that a Python function measuring in feet receives meters from C#. Neither can treat a library's behavior as a checked fact at upgrade time. B sees every side of the border:
 
 - **Dimensions at the border.** A foreign function is declared once with its units, `foreign aviation.takeoff(Speed[knot]) -> Length[ft]`. B converts at every call and rejects a wrong dimension before the program runs.
-- **Decisions about libraries.** An `example` on an imported function becomes a fact checked on every build, so a library upgrade that changes behavior fails visibly.
+- **Decisions about libraries.** The compiler checks the units and types of an imported example. Its behavior is exercised when execution reaches the example or when `b check --library-examples` runs.
 - **Questions instead of guesses.** When a request leaves a case open, B finds the concrete input and asks, whatever language the implementation lives in.
 
 ## Measured so far
+
+Two independent experiment series use different measures of work. [The B 0.20.1 lifecycle study](../experiments/sibling-study/README.md) counts tokens in saved code changes and reports the lowest aggregate for B. The [registered sibling trial](../experiments/sibling/DESIGN.md) counts tokens from entire solver sessions. After tasks A and B, B has 476,511 output tokens and zero wrong outputs. Four other languages have lower token totals. The [in-session task C](../experiments/sibling/task-c/in-session/README.md) departed from the registered collection and is reported separately. In the [upstream mutation test](../experiments/sibling/border/RESULTS.md) B 0.32 detected 6/24 faults. The distinct [lock-and-probe benchmark](../experiments/false-friends/README.md) recorded 25/25. These are historical results for the specified versions and commands.
 
 Eight trials ([journey](../experiments/journey/README.md), [shipping](../experiments/shipping/README.md), [releases and changes](../experiments/releases/README.md), [ambiguity](../experiments/ambiguity/PREREGISTRATION.md), [upgrade](../experiments/upgrade/PREREGISTRATION.md), [cross-cutting changes](../experiments/crosscut/PREREGISTRATION.md), [long run](../experiments/longrun/PREREGISTRATION.md)), with 34 solver runs, produced no substantive wrong output in either language. B's total output tokens ranged from 0.55 times Python's, when it borrowed an npm library that Python had to reimplement, to 3.6 times, when it had nothing to borrow and the model first had to learn B. In the three latest trials, after the guide for models, the ratio was 1.37, 0.89 and 1.03. The goal is not met.
 
@@ -62,7 +66,7 @@ So that the work can continue without check-ins:
 ## What exists
 
 - **Grammar:** executable changes (`also`, `keeping`, `like`), [precedent questions](precedent-questions.md), [functions from examples](examples.md) with questions, `was`, `domain`, `group`, [dimension checking](units.md), membership tests.
-- **Vocabulary through adapters:** typed Python, .NET and npm signatures ([interop](interop.md)), Python source adoption, unit-annotated foreign signatures, units borrowed from pint ([units](units.md#across-language-borders)), and examples of imported functions checked after upgrades ([decisions about libraries](library-examples.md)).
+- **Vocabulary through adapters:** supported Python, npm, .NET, Go and Rust interfaces ([interop](interop.md)), Python source adoption, unit-annotated foreign signatures, units borrowed from pint ([units](units.md#across-language-borders)), and examples of imported functions checked after upgrades ([decisions about libraries](library-examples.md)).
 - **Core words, plus copied vocabulary to shrink:** [`know calendar`, `know kalender`, `know physics`, `know currencies`](knowledge.md), and a 127-unit table.
 
 The most relevant measured results are the [hidden-policy experiment](../experiments/decisions/README.md), which compares B's questions with random examples, and the [knowledge comparison](knowledge.md). All experiments are listed in [experiments](experiments.md).

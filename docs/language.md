@@ -4,6 +4,16 @@ This document specifies **the implemented subset**, not the eventual B 1.0 ambit
 
 For source adoption and contract analysis across functions, see [source adoption](source-adoption.md), [contract analysis](composition.md) and [conditional guarantees](conditional-guarantees.md).
 
+## Source forms carried forward from v0.19–0.20
+
+- **Five sibling ecosystems:** `use py:`, `use net:`, `use js:`, `use go:`, and `use rs:` with verified host manifests (`b inspect ... --verify`).
+- **Units & currencies:** `unit m`, `unit km = 1000 m`, `currency EUR, SEK`, `expr as u`, `expr to v`, `scalar(expr)` with static `E_UNIT` / `E_CURRENCY` enforcement (also supported inside `also ... keeping`).
+- **Nominal & structural records:** `record Name { field: Type }`, positional or named/shorthand construction `Name(field: val, field2)`, structural record literals `record { field: val, field2 }`, immutable updates `rec with { ... }`, `from_json`, and `json_encode`.
+- **Heterogeneous typed `summarize`:** mix `Int`, `Float`, and `Float[dim]` reductions in one pass, optional `where` filters on `min`/`max`, and direct statically typed `.field` access (`s.total`, `s.total_km`) alongside legacy `s["key"]` lookups.
+- **Ergonomics:** local `let x = e1 in e2`, pipelines `|>`, list comprehensions `[e for x in xs where cond]`, optional inferred return types on non-recursive `fn`, and implicit multiline continuation inside `(...)` and `[...]`.
+- **False-friend protection & behavioral locking:** `expect alias.member facet = val` (`E_FALSE_FRIEND`), static JS 53-bit safe integer checks, `probe expr`, `b lock FILE`, and `b check FILE --strict --lock FILE.lock.json` (`E_LOCK_SIGNATURE`, `E_BEHAVIOR_DRIFT`).
+- **Second BIR backend:** `b build FILE --target js` and `b run FILE --backend js`.
+
 ## Executable rule extensions
 
 `also free_entry(true, "sun") keeping seats, recipient` adds a ground input tuple to a pure native Boolean predicate. The optional `keeping` clause protects named functions against a transitive dependency on that predicate. Source order does not change the meaning of a fact. See the [grammar, examples and revision checker](executable-changes.md).
@@ -13,6 +23,8 @@ For source adoption and contract analysis across functions, see [source adoption
 `fn price(child: Bool, day: Text) -> Int pure by examples` declares a pure function without a body. The compiler derives an ordered rule list from the `example price(true, "sat") == 0` statements for that name. `example` statements also check ordinary functions. A changed result must be written `... == 120 was 100`. `domain day: "mon", ..., "sun"` lists the values of any parameter named `day`. See [decisions as source](examples.md).
 
 `know kalender` includes domains and groups that ship with B. `group helg of dag: "lördag", "söndag"` names a subset, and `dag in helg` tests membership. Names may contain any letters in normalized Unicode form. See [what B knows](knowledge.md).
+
+A declared tag (`unit tick`, `currency EUR`) uses `n as tick` to label a scalar, `to` to convert a compatible tagged value and `scalar` to extract its number. Tags bind before arithmetic. Physical quantity expressions carry dimensions through multiplication and division. Use parentheses when extracting the magnitude of a compound expression, for example `(distance / elapsed) as km per h`. Scales between recognized physical units must agree with their fixed relation.
 
 A quantity literal is a number and a unit (`5 km`, `90 km per h`, `19.5 kr`). `x as km` converts to a plain number. Types such as `Length`, `Money[SEK]` and `Rate[SEK, USD]` declare dimensions. The checker rejects mixed dimensions and currencies, then erases units to Float SI values. See [units](units.md).
 
@@ -93,7 +105,7 @@ fn describe(prices: Dict[Text, Int], item: Text) -> Text =
     if price != none then label + " costs " + text(price) else label + " is unknown"
 ```
 
-Each binding is evaluated once. A binding may not hide a function.
+Each binding is evaluated once. A binding may not hide a function. Parenthesize a membership test on the right of a local binding, for example `let weekend = (day in days)`, so `in` is distinct from the delimiter in `let x = value in body`.
 
 After a test `x != none`, `x` has its inner type wherever the test is known to hold. That includes the `then` branch, the `else` branch of `x == none`, both sides of `and`, under `not`, and the item expression of `[... for ... where x != none]`. Only plain names narrow.
 

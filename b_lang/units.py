@@ -16,6 +16,7 @@ added. Their difference is a temperature difference (`dK`, `dC`, `dF`).
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from fractions import Fraction as F
 from math import pi
 
@@ -292,6 +293,8 @@ def describe(dimension: Dim) -> str:
 
 def type_dimension(syntax) -> Dim | None:
     """The dimension a declared type stands for, or None for an ordinary type."""
+    if syntax is None:
+        return None
     name, args = syntax
     if name in DIMENSION_TYPES and not args:
         return DIMENSION_TYPES[name]
@@ -363,15 +366,25 @@ class _Checker:
                "summarize", "history_count", "attr", "record", "named_record"}
 
     def __init__(self, signatures: dict[str, tuple[list[Dim | None], Dim | None]], foreign=None,
-                 fields=None, aliases=frozenset()):
+                 fields=None, aliases=frozenset(), records=None):
         self.signatures = signatures
         self.fields = fields or {}  # quantity field name -> its dimension, the same in every record
+        self.records = records or {}
         self.aliases = aliases  # imported module aliases, whose attributes are never record fields
         self.foreign = foreign or {}  # "alias.member" -> ([unit or None per parameter], unit or None)
         # id of a rewritten literal -> (that literal, its exact value). The node is kept so its
         # id cannot be reused by another object; identity is checked on every lookup.
         self.exact: dict[int, tuple[Expr, F]] = {}
         self.bound: dict[str, F] = {}  # top-level bindings with an exact value
+
+    @contextmanager
+    def local_constants(self, hidden=()):
+        outer = self.bound
+        self.bound = {name: value for name, value in outer.items() if name not in hidden}
+        try:
+            yield
+        finally:
+            self.bound = outer
 
     def known(self, node, original=None) -> F | None:
         entry = self.exact.get(id(node))
@@ -468,6 +481,17 @@ class _Checker:
             value, spec = parts[0].parts
             factor, dimension, offset = unit_of(spec)
             return self.literal(-F(str(value)) * factor + offset), dimension
+        if kind == "let_expr":
+            name, annotation, value, body = parts
+            locals_node = Expr("locals", (((name, annotation, value),), body))
+            rewritten, dimension = self.expr(locals_node, env)
+            (binding,), result = rewritten.parts
+            return Expr(kind, (*binding, result)), dimension
+        if kind == "unit_tag":
+            value, dimension = self.expr(parts[0], env)
+            if dimension:
+                return self.expr(Expr("convert", (parts[0], (parts[1], None))), env)
+            return Expr(kind, (value, parts[1])), ()
         if kind == "convert":
             inner, dimension = self.expr(parts[0], env)
             factor, wanted, offset = unit_of(parts[1])
@@ -540,6 +564,21 @@ class _Checker:
             return Expr(kind, (parts[0], (each,))), dimension
         if kind == "invoke":
             target, arguments = parts
+            if target.kind == "name" and target.parts[0] in self.records:
+                fields = self.records[target.parts[0]]
+                named = any(isinstance(arg, tuple) for arg in arguments)
+                rewritten = []
+                for i, arg in enumerate(arguments):
+                    if isinstance(arg, tuple):
+                        _, field, raw = arg
+                    else:
+                        raw = arg
+                        field = (raw.parts[0] if named and raw.kind == "name" else
+                                 fields[i] if i < len(fields) else "")
+                    value, _ = self.expr(Expr("record_lit", ((field, raw),)), env)
+                    checked = value.parts[0][1]
+                    rewritten.append(("named", field, checked) if isinstance(arg, tuple) else checked)
+                return Expr(kind, (target, tuple(rewritten))), ()
             if isinstance(target, Expr) and target.kind == "name" and target.parts[0] in self.signatures:
                 name = target.parts[0]
                 expected, result = self.signatures[name]
@@ -568,7 +607,12 @@ class _Checker:
         if kind == "named_record":
             inner, _ = self.expr(parts[1], env)
             return Expr(kind, (parts[0], inner)), ()
-        if kind == "record":
+        if kind == "record_with":
+            original, changes = parts
+            base = self.plain(original, env, "A record")
+            updates, _ = self.expr(Expr("record_lit", changes), env)
+            return Expr(kind, (base, updates.parts)), ()
+        if kind in ("record", "record_lit"):
             entries = []
             for field, raw in parts:
                 value, dimension = self.expr(raw, env)
@@ -581,15 +625,20 @@ class _Checker:
             bindings, result = parts
             scope = dict(env)
             rewritten = []
-            for name, annotation, raw in bindings:
-                value, dimension = self.expr(raw, scope)
-                declared = type_dimension(annotation) if annotation is not None else None
-                if annotation is not None and dimension != (declared or ()):
-                    raise BError("E_UNIT", f"let {name} is declared {describe(declared or ())}, "
-                                 f"but its value is {describe(dimension)}")
-                scope[name] = dimension
-                rewritten.append((name, FLOAT_SYNTAX if declared is not None else annotation, value))
-            body, dimension = self.expr(result, scope)
+            with self.local_constants():
+                for name, annotation, raw in bindings:
+                    value, dimension = self.expr(raw, scope)
+                    declared = type_dimension(annotation) if annotation is not None else None
+                    if annotation is not None and dimension != (declared or ()):
+                        raise BError("E_UNIT", f"let {name} is declared {describe(declared or ())}, "
+                                     f"but its value is {describe(dimension)}")
+                    exact = self.known(value, raw)
+                    self.bound.pop(name, None)
+                    if exact is not None:
+                        self.bound[name] = exact
+                    scope[name] = dimension
+                    rewritten.append((name, FLOAT_SYNTAX if declared is not None else annotation, value))
+                body, dimension = self.expr(result, scope)
             return Expr(kind, (tuple(rewritten), body)), dimension
         if kind == "each":
             shape, key, value, binders, source, condition = parts
@@ -598,7 +647,10 @@ class _Checker:
             return Expr(kind, (shape, plain(key, "A key"), plain(value, "An item of a new collection"), binders,
                                plain(source, "A collection"), plain(condition, "where"))), ()
         if kind in ("summarize", "history_count"):
-            return node, ()  # binders range over plain list elements; quantities cannot enter lists
+            names = parts[:1] if kind == "summarize" else parts[1:3]
+            with self.local_constants(names):
+                inner = {n: d for n, d in env.items() if n not in names}
+                return self._generic(node, inner, kind), ()
         return self._generic(node, env, f"A value inside {kind}"), ()
 
     def _generic(self, node, env, context):
@@ -663,7 +715,7 @@ def check(statements: list[Stmt]) -> list[Stmt]:
     foreign = {}
     for statement in statements:
         if statement.kind == "foreign":
-            path, params, result = statement.parts
+            path, params, result, facets = statement.parts
             specs = []
             for t in (*params, result):
                 if type_dimension(t) is not None and boundary_unit(t) is None:
@@ -691,7 +743,8 @@ def check(statements: list[Stmt]) -> list[Stmt]:
             raise BError("E_UNIT", f"Field {field} is a quantity in one record and a plain value in "
                          f"{plain_fields[field]}; give the quantity field a name of its own")
     aliases = {s.parts[2] for s in statements if s.kind == "use" and len(s.parts) > 2}
-    checker = _Checker(signatures, foreign, fields, aliases)
+    records = {s.parts[0]: [name for name, _ in s.parts[1]] for s in statements if s.kind == "record"}
+    checker = _Checker(signatures, foreign, fields, aliases, records)
     env: dict[str, Dim] = {}
     rewritten = []
     for statement in statements:
@@ -705,14 +758,18 @@ def check(statements: list[Stmt]) -> list[Stmt]:
                     local[n] = d
                 else:
                     local.pop(n, None)
-            new_body, dimension = checker.expr(body, local)
-            if dimension != (result_dim or ()) and not (_is_zero(body) and result_dim):
-                raise BError("E_UNIT", f"{name} returns {describe(dimension)}, "
-                             f"but its declared result is {describe(result_dim or ())}")
-            new_requires = checker.plain(requires, local, f"requires of {name}") if requires else None
-            new_ensures = None
-            if ensures is not None:
-                new_ensures = checker.plain(ensures, {**local, "result": result_dim or ()}, f"ensures of {name}")
+            with checker.local_constants([*(n for n, _ in params), "result"]):
+                new_body, dimension = checker.expr(body, local)
+                if result is None:
+                    result_dim = dimension or None
+                    signatures[name] = (expected, result_dim)
+                if dimension != (result_dim or ()) and not (_is_zero(body) and result_dim):
+                    raise BError("E_UNIT", f"{name} returns {describe(dimension)}, "
+                                 f"but its declared result is {describe(result_dim or ())}")
+                new_requires = checker.plain(requires, local, f"requires of {name}") if requires else None
+                new_ensures = None
+                if ensures is not None:
+                    new_ensures = checker.plain(ensures, {**local, "result": result_dim or ()}, f"ensures of {name}")
             new_params = [(n, FLOAT_SYNTAX if d is not None else t) for (n, t), d in zip(params, expected)]
             new_result = FLOAT_SYNTAX if result_dim is not None else result
             rewritten.append(Stmt(kind, (name, new_params, new_result, new_body, pure, new_requires, new_ensures)))
@@ -732,10 +789,10 @@ def check(statements: list[Stmt]) -> list[Stmt]:
                 new_annotation = None
             rewritten.append(Stmt(kind, (name, new_annotation, new_value)))
         elif kind == "foreign" and parts[0] in foreign:
-            path, params, result = parts
+            path, params, result, facets = parts
             plain = [FLOAT_SYNTAX if type_dimension(t) is not None else t for t in params]
             new_result = FLOAT_SYNTAX if type_dimension(result) is not None else result
-            rewritten.append(Stmt("foreign_units", (path, plain, new_result)))
+            rewritten.append(Stmt("foreign_units", (path, plain, new_result, facets)))
         elif kind == "library_example":
             call, expected, tolerance, text = parts
             actual, dimension = checker.expr(call, env)
@@ -754,8 +811,8 @@ def check(statements: list[Stmt]) -> list[Stmt]:
             record, entries = parts
             rewritten.append(Stmt(kind, (record, tuple((f, FLOAT_SYNTAX if type_dimension(t) is not None else t)
                                                        for f, t in entries))))
-        elif kind in ("print", "assert"):
-            label = "print" if kind == "print" else "assert"
+        elif kind in ("print", "assert", "probe"):
+            label = kind
             rewritten.append(Stmt(kind, (checker.plain(parts[0], env, f"{label}"),)))
         else:
             rewritten.append(statement)

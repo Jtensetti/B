@@ -6,11 +6,13 @@ A kilometer is always 1000 meters, an inch always 25.4 mm, an hour always 3600 s
 fn speed(distance: Length, time: Duration) -> Speed pure = distance / time
 
 let trip = 5 km + 300 m
-print trip as m                               # 5300.0
-print speed(1 mil, 45 min) as km per h        # 13.333333333333332
-print (20 degC + 5 dK) as degF                # 77.0
-print 10 USD * (10.5 SEK per USD) as kr       # 105.0
+print trip as m
+print speed(1 mil, 45 min) as km per h
+print (20 degC + 5 dK) as degF
+print 10 USD * (10.5 SEK per USD) as kr
 ```
+
+Output in order: `5300.0`, `13.333333333333332`, `77.0`, `105.0`.
 
 And these are compile errors:
 
@@ -31,9 +33,11 @@ use py:b_examples.aviation as aviation
 foreign aviation.takeoff_distance(Speed[knot], Mass[lb]) -> Length[ft]
 foreign aviation.fuel_burn(Duration[h]) -> Volume[gal]
 
-print aviation.takeoff_distance(222.24 km per h, 2400 lb) as m     # 11.70432...
-print aviation.fuel_burn(90 min) as l                                # 53.942117922
+print aviation.takeoff_distance(222.24 km per h, 2400 lb) as m
+print aviation.fuel_burn(90 min) as l
 ```
+
+Output in order: `11.70432...`, `53.942117922`.
 
 The Python library ([`b_examples/aviation.py`](../b_examples/aviation.py)) takes knots and pounds and returns feet. B passes `120.0` and `2400.0`, and turns the 38.4 it gets back into 11.70432 m. Passing a mass where a speed belongs is a compile error. So is passing a plain number where the library expects a duration.
 
@@ -48,6 +52,8 @@ B's own table always wins. A unit name it does not know is looked up in [pint](h
 *Not verified here:* pint could not be installed in the environment where this was written. The adapter is tested with a stand-in registry that follows pint's interface (`Quantity(1, name).to_base_units()`, `.magnitude`, `.dimensionality`). Run the tests with pint installed before relying on it.
 
 ## Syntax
+
+For source that declares named scalar tags with `unit` or `currency`, `n as tag` attaches that tag to a scalar. Use `to` for a scale conversion between tagged values and `scalar` to read the resulting number. A physical quantity such as `5 km` already carries a dimension. The `as` operation on that quantity returns its magnitude in the specified unit.
 
 - **A quantity literal** is a number followed by a unit: `5 km`, `19.5 kr`, `-5 degC`. A compound unit uses `per`: `90 km per h`, `10.5 SEK per USD`. Other products come from arithmetic: `3 kW * 2 h` is energy.
 - **`x as unit`** gives a plain number in that unit. A quantity has no number until you say which unit, so `print` and foreign calls require `as`.

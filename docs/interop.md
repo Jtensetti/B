@@ -116,7 +116,7 @@ The discovery reader now supports a **small explicit subset** of `@overload` set
 
 ## BIR and library coverage in v0.5
 
-`b_lang.interop.ForeignCatalog` uses a common `ForeignSymbol` representation for discovered Python functions and .NET host metadata. A typed call retains its adapter (`py` / `net`), full foreign name, assumed signature and provenance; `behavior_proven` remains false. `b ir` displays only the typed external functions actually called. The Python backend then lowers those references to the existing CPython importer or allowlisted .NET host.
+`b_lang.interop.ForeignCatalog` records the backend, full symbol name, assumed signature and provenance for supported calls across the five ecosystems. `b ir` exposes the referenced bindings. The Python backend dispatches them to the corresponding runtime adapter. See the [supported import forms](../README.md#execution-and-libraries).
 
 `b audit py:MODULE` reports a narrowly defined *direct public function declaration* coverage metric, **not** a package-level completeness claim. The 2026-11-21 observation found almost no support for large scientific libraries' complex public annotations. See [the full audit](library-audit.md). The compiler still allows dynamic Python calls in non-strict mode, but that is not equivalent to statically checked compatibility.
 
@@ -127,4 +127,3 @@ Separate from `use`, the `adopt py:MODULE.function as local` operation may stati
 ## Objects from another language
 
 `foreign type Date = dt.date` names a Python class as an opaque B type. `foreign Date.isocalendar() -> List[Int]` declares a method. B type checks every call to a declared method and guards its result at runtime. It never reads the object's attributes directly. Each method appears in the compiler's assumptions, because its signature is declared, not read. A Python tuple returned at the border becomes a `List`.
-

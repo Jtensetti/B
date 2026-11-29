@@ -1,9 +1,10 @@
 """Small independent B syntax tree. No Python source is evaluated as B source."""
 from __future__ import annotations
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
-from lark import Lark, Transformer
+from lark import Lark, Token, Transformer
 from lark.exceptions import LarkError, UnexpectedCharacters, UnexpectedToken, VisitError
 from importlib import resources
 import re
@@ -29,15 +30,32 @@ class ToModel(Transformer):
     def start(self, values): return list(values)
     def names(self, xs): return [str(x) for x in xs]
     def permit_stmt(self, xs): return Stmt("permit", (tuple(xs[0]) if xs and xs[0] is not None else (),))
+    def unit_base_stmt(self, xs): return Stmt("unit_base", (tuple(xs[0]),))
+    def unit_scale_stmt(self, xs):
+        name, factor_expr, base = xs
+        return Stmt("unit_scale", (str(name), float(factor_expr.parts[0]), str(base)))
+    def currency_stmt(self, xs): return Stmt("currency", (tuple(xs[0]),))
+    def record_field(self, xs): return (str(xs[0]), xs[1])
+    def record_stmt(self, xs): return Stmt("record", (str(xs[0]), tuple(xs[1:])))
+    def record_entry_kv(self, xs): return (str(xs[0]), xs[1])
+    def record_entry_shorthand(self, xs): return (str(xs[0]), Expr("name", (str(xs[0]),)))
+    def record_lit(self, xs): return Expr("record_lit", tuple(xs))
+    def record_with(self, xs): return ("record_with", tuple(xs))
+    def probe_stmt(self, xs): return Stmt("probe", (xs[0],))
+    def expect_stmt(self, xs): return Stmt("expect", (xs[0], str(xs[1]), str(xs[2])))
+    def facet(self, xs): return (str(xs[0]), str(xs[1]))
+    def facet_list(self, xs): return tuple(xs)
     def fn_pure(self, xs): return ("pure", True)
     def fn_requires(self, xs): return ("requires", xs[0])
     def fn_ensures(self, xs): return ("ensures", xs[0])
     def path(self, xs): return ".".join(map(str, xs))
     def type_expr(self, xs): return (str(xs[0]), tuple(x for x in xs[1:] if x is not None))
-    def params(self, xs): return list(xs)
+    def params(self, xs): return [x for x in xs if x is not None]
     def type_list(self, xs): return list(xs)
     def param(self, xs): return (str(xs[0]), xs[1])
-    def args(self, xs): return list(xs)
+    def call_args(self, xs): return [x for x in xs if x is not None]
+    def named_arg(self, xs): return ("named", str(xs[0]), xs[1])
+    def pos_arg(self, xs): return xs[0]
     def number(self, xs):
         token = xs[0]
         try:
@@ -57,9 +75,11 @@ class ToModel(Transformer):
     def none(self, _): return Expr("literal", (None,))
     def identifier(self, xs): return Expr("name", (str(xs[0]),))
     def grouped(self, xs): return xs[0]
-    def record_field(self, xs): return (str(xs[0]), xs[1])
-    def record_entry(self, xs): return (str(xs[0]), xs[1])
-    def record_stmt(self, xs): return Stmt("record", (str(xs[0]), tuple(xs[1:])))
+    def list_items(self, xs): return Expr("list", tuple(x for x in xs if x is not None))
+    def list_bracket(self, xs):
+        if not xs or xs[0] is None:
+            return Expr("list", ())
+        return xs[0]
     def record_literal(self, xs): return Expr("record", tuple(xs))
     def named_record_literal(self, xs): return Expr("named_record", (str(xs[0]), Expr("record", tuple(xs[1:]))))
     def binders(self, xs): return tuple(str(x) for x in xs if x is not None)
@@ -69,9 +89,8 @@ class ToModel(Transformer):
     def dict_each(self, xs):
         key, value, binders, source, condition = xs
         return Expr("each", ("dict", key, value, binders, source, condition))
-    def list_literal(self, xs): return Expr("list", tuple(xs[0]) if xs and xs[0] is not None else ())
     def pair(self, xs): return (xs[0], xs[1])
-    def pairs(self, xs): return list(xs)
+    def pairs(self, xs): return [x for x in xs if x is not None]
     def dict_literal(self, xs): return Expr("dict", tuple(xs[0]) if xs and xs[0] is not None else ())
     def attribute(self, xs): return ("attr", str(xs[0]))
     def invoke(self, xs): return ("invoke", tuple(xs[0]) if xs and xs[0] is not None else ())
@@ -81,14 +100,21 @@ class ToModel(Transformer):
         for kind, val in xs[1:]: base = Expr(kind, (base, val))
         return base
     def conditional(self, xs): return Expr("conditional", tuple(xs))
+    def let_expr(self, xs): return Expr("let_expr", (str(xs[0]), xs[1], xs[2], xs[3]))
+    def pipe(self, xs):
+        left, right = xs
+        if right.kind == "invoke":
+            target, args = right.parts
+            return Expr("invoke", (target, (left, *args)))
+        return Expr("invoke", (right, (left,)))
+    def unit_tag(self, xs): return Expr("unit_tag", (xs[0], str(xs[1])))
+    def unit_convert(self, xs): return Expr("unit_convert", (xs[0], str(xs[1])))
     def case_row(self, xs):
         operator, threshold, value = xs
         return str(operator), threshold, value
 
     def case_table(self, xs):
         _, name, *rows, fallback = xs
-        # These spellings start a literal, operator or conditional where the
-        # equivalent ordinary comparison must read a variable.
         if name in {"true", "false", "none", "if", "not"}:
             raise LarkError(f"Decision table pivot '{name}' must be usable as an ordinary variable "
                             f"at line {name.line}, column {name.column}")
@@ -106,17 +132,18 @@ class ToModel(Transformer):
         return "sum", value, guard, None
 
     def summary_extremum(self, xs):
-        reducer, value, default = xs
-        return str(reducer), value, None, default
+        reducer, value, guard, default = xs
+        return str(reducer), value, guard, default
 
-    def default_int(self, xs):
+    def default_num(self, xs):
+        raw = str(xs[0])
         try:
-            return int(xs[0])
+            return float(raw) if "." in raw else int(raw)
         except ValueError as exc:
-            raise LarkError("summarize default exceeds the supported integer literal size") from exc
+            raise LarkError("summarize default exceeds the supported numeric literal size") from exc
 
-    def default_negative_int(self, xs):
-        return -self.default_int(xs)
+    def default_negative_num(self, xs):
+        return -self.default_num(xs)
 
     def summary_field(self, xs):
         label, reduction = xs
@@ -141,14 +168,17 @@ class ToModel(Transformer):
     def and_op(self, xs): return Expr("and", tuple(xs))
     def or_op(self, xs): return Expr("or", tuple(xs))
     def comparison(self, xs): return Expr("cmp", (xs[0], str(xs[1]), xs[2]))
+    def foreign_stmt(self, xs):
+        facets = xs[3] if len(xs) > 3 and xs[3] is not None else ()
+        return Stmt("foreign", (xs[0], xs[1] or [], xs[2], facets))
     def foreign_type_stmt(self, xs): return Stmt("foreign_type", (str(xs[0]), xs[1]))
-    def foreign_stmt(self, xs): return Stmt("foreign", (xs[0], xs[1] or [], xs[2]))
     def foreign_on_stmt(self, xs): return Stmt("foreign_on", (xs[0], xs[1] or [], xs[2], tuple(str(x) for x in xs[3:])))
     def use_stmt(self, xs): return Stmt("use", (str(xs[0]), xs[1], str(xs[2])))
     def js_use(self, xs): return Stmt("use", ("js", xs[0], str(xs[1])))
     def js_string_use(self, xs):
         import json
         return Stmt("use", ("js", json.loads(str(xs[0])), str(xs[1])))
+    def go_std_use(self, xs): return Stmt("use", ("go_catalog", xs[0], str(xs[1])))
     def go_use(self, xs):
         import json
         return Stmt("use", ("go", json.loads(str(xs[0])), str(xs[1])))
@@ -215,18 +245,45 @@ class ToModel(Transformer):
 _GRAMMAR = resources.files("b_lang").joinpath("syntax.lark").read_text()
 
 
+# `as` tags a scalar with a declared unit; physical quantities use `as` to
+# extract a measurement. The tag binds tightly (e.g. `x + 2 as ticks`).
+_TAG_POSITIONS = ContextVar("b_unit_tag_positions", default=frozenset())
+_UNIT_DECL = re.compile(r"^[ \t]*(?:unit|currency)[ \t]+([^=\r\n]+)", re.M)
+_AS_TARGET = re.compile(r'"(?:\\.|[^"\\])*"|\bas[ \t]+([^\W\d]\w*)')
+
+
+class _SourceParser(Lark):
+    def parse(self, text, *args, **kwargs):
+        declared = {name.strip() for names in _UNIT_DECL.findall(text) for name in names.split(",")}
+        from .types import BUILTIN_SEMANTIC_UNITS
+        declared.update(BUILTIN_SEMANTIC_UNITS)
+        tags = set()
+        for match in _AS_TARGET.finditer(text):
+            if match[1] in declared:
+                line = text[text.rfind("\n", 0, match.start()) + 1:match.start()].lstrip()
+                if not re.match(r"(?:use|adopt)\s", line) and not re.match(r"[ \t]+per\b", text[match.end():]):
+                    tags.add(match.start())
+        token = _TAG_POSITIONS.set(tags)
+        try:
+            return super().parse(text, *args, **kwargs)
+        finally:
+            _TAG_POSITIONS.reset(token)
+
+
 class _JoinLines:
     """Python's implicit line joining: a newline inside () or [] continues the line.
 
     Braces keep their newlines, because records, decision tables and summaries
     use a newline as a separator between their entries.
     """
-    always_accept = ("_NL",)
+    always_accept = ("_NL", "AS")
 
     def process(self, stream):
         stack = []
         for token in stream:
             kind = token.type
+            if kind == "AS" and token.start_pos in _TAG_POSITIONS.get():
+                token = Token.new_borrow_pos("_TAG_AS", token.value, token)
             if kind in ("LPAR", "LSQB", "LBRACE"):
                 stack.append(kind)
             elif kind in ("RPAR", "RSQB", "RBRACE") and stack:
@@ -234,13 +291,13 @@ class _JoinLines:
             elif kind == "_NL" and stack and stack[-1] in ("LPAR", "LSQB"):
                 continue
             yield token
-_PARSER = Lark(_GRAMMAR, parser="lalr", maybe_placeholders=True, postlex=_JoinLines())
+_PARSER = _SourceParser(_GRAMMAR, parser="lalr", maybe_placeholders=True, postlex=_JoinLines())
 
 
 @cache
 def positioned_parser():
     """Only source-rewriting callers need token offsets."""
-    return Lark(_GRAMMAR, parser="lalr", maybe_placeholders=True, propagate_positions=True,
+    return _SourceParser(_GRAMMAR, parser="lalr", maybe_placeholders=True, propagate_positions=True,
                 postlex=_JoinLines())
 
 
@@ -266,8 +323,6 @@ def parse(source: str) -> list[Stmt]:
                             f"column {error.column}). Run 'b migrate-comments FILE' to print migrated source.") from error
         raise
     except UnexpectedToken as error:
-        # At the end of a comparison row the grammar expects a separator.
-        # After the separator it expects the next comparison or the fallback.
         if error.token.type == "RBRACE" and (
             "_ROW_SEMI" in error.accepts or {"COMP", "ELSE"} <= error.accepts
         ):
