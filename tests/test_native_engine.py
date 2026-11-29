@@ -1,0 +1,100 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+from b_lang import editions, native
+
+FIX = Path(__file__).parent / 'native_fixtures'
+CLI = [sys.executable, '-m', 'b_lang.cli']
+
+
+def invoke(args, **kwargs):
+    return subprocess.run(list(map(str, args)), text=True, encoding='utf-8', capture_output=True, **kwargs)
+
+
+def success(result):
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+@pytest.fixture(scope='module')
+def vm():
+    if os.environ.get('BVM') or shutil.which('bvm') or shutil.which('go'):
+        return native.engine()
+    pytest.skip('standalone engine or Go toolchain required')
+
+
+@pytest.mark.parametrize('edition', editions.catalog())
+def test_unchanged_source_from_every_edition(vm, edition):
+    run = invoke([*CLI, 'run', FIX / 'early.b', '--edition', edition, '--backend', 'native'], env={**os.environ, 'BVM': vm})
+    assert success(run) == '42\n'
+
+
+@pytest.mark.parametrize(('file', 'expected'), [('v1.bir', '42\n'), ('v2.bir', '2.0\n')])
+def test_original_wire_formats_with_no_edition_marker(vm, file, expected):
+    assert success(invoke([vm, FIX / file])) == expected
+
+
+def test_manifest_preserves_the_original_unit_semantics(vm, tmp_path):
+    (tmp_path / 'b.toml').write_text('[language]\nedition = "0.20.1"\n')
+    project = tmp_path / 'nested'; project.mkdir()
+    source = project / 'scale.bee'; shutil.copyfile(FIX / 'scale.bee', source)
+    common = {**os.environ, 'BVM': vm}
+    built = invoke([*CLI, 'build', source, '--target', 'bir'], env=common)
+    assert json.loads(success(built))['language_edition'] == '0.20.1'
+    assert success(invoke([*CLI, 'run', source, '--backend', 'native'], env=common)) == '2.0\n'
+    assert 'E_UNIT' in invoke([*CLI, 'check', source, '--edition', '0.33']).stderr
+    assert source.read_bytes() == (FIX / 'scale.bee').read_bytes()
+
+
+def test_oldest_float_guard_reproduces_historical_behavior(vm, tmp_path):
+    source = tmp_path / 'value.b'; source.write_text('let x: Float = 1\nprint x\n')
+    for edition, expected in [('0.1', '1\n'), ('0.2', '1.0\n')]:
+        base = [*CLI, 'run', source, '--edition', edition]
+        assert success(invoke(base)) == expected
+        assert success(invoke([*base, '--backend', 'native'], env={**os.environ, 'BVM': vm})) == expected
+
+
+def test_standalone_distribution(vm, tmp_path):
+    source = tmp_path / 'program.bee'; shutil.copyfile(FIX / 'program.bee', source)
+    binary = tmp_path / ('invoice.exe' if os.name == 'nt' else 'invoice')
+    sample = '[{"label":"a","n":4,"note":"yes"},{"label":"b","n":2}]'
+    expected = '[6,4,1]\n[8]\nSTRASSE\nος\n'
+    assert success(invoke([*CLI, 'run', source], input=sample)) == expected
+    success(invoke([*CLI, 'build', source, '--strict', '--target', 'native', '-o', binary], env={**os.environ, 'BVM': vm}))
+    source.unlink()
+    env = {**os.environ, 'PATH': str(tmp_path / 'no-hosts'), 'BVM': 'missing', 'PYTHONPATH': 'missing'}
+    assert success(invoke([binary], input=sample, env=env, cwd=tmp_path)) == expected
+    data = bytearray(binary.read_bytes()); data[-49] ^= 1; binary.write_bytes(data)
+    # Signed macOS executables may be stopped by the OS before our integrity check.
+    assert invoke([binary], env=env).returncode != 0
+
+
+def test_wire_features_and_errors(vm, tmp_path):
+    original = json.loads((FIX / 'v1.bir').read_text()); path = tmp_path / 'future.bir'
+    original.update(language_edition='future-source-with-old-instructions', execution_rules=1)
+    path.write_text(json.dumps(original)); assert success(invoke([vm, path])) == '42\n'
+    original['statements'].append({'op': 'print', 'expression': {'op': 'future-operation'}})
+    path.write_text(json.dumps(original)); result = invoke([vm, path]); assert result.returncode and not result.stdout
+    assert 'unknown expression' in result.stderr
+    original['statements'].pop(); original['execution_rules'] = 900
+    path.write_text(json.dumps(original)); assert 'unsupported execution rules' in invoke([vm, path]).stderr
+
+
+def test_native_rejection_preserves_existing_output(vm, tmp_path):
+    source = tmp_path / 'foreign.bee'; source.write_text('use js:semver as versions\nprint versions.valid("1.0.0")\n')
+    output = tmp_path / 'old-app'; output.write_bytes(b'old executable')
+    res = invoke([*CLI, 'build', source, '--target', 'native', '-o', output], env={**os.environ, 'BVM': vm})
+    assert res.returncode and 'E_FOREIGN' in res.stderr and output.read_bytes() == b'old executable'
+
+
+def test_contracts_are_enforced_by_the_engine(vm, tmp_path):
+    source = tmp_path / 'contract.bee'
+    source.write_text('fn positive(x: Int) -> Int pure requires x > 0 = x\nlet n: Int = from_json(stdin_text())\nprint positive(n)\n')
+    output = invoke([*CLI, 'run', source, '--backend', 'native'], input='-2', env={**os.environ, 'BVM': vm})
+    assert output.returncode and 'Precondition' in output.stderr and output.stdout == ''

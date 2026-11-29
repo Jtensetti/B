@@ -163,7 +163,7 @@ print entries
 
 ## 4. Evaluating B code
 
-`let` binds immutable names once. `fn` declares an expression-bodied typed function with positional parameters and checked return type. Top-level statements are evaluated in order. Calls, arithmetic, boolean operators, and floating-point behavior are currently lowered to Python AST and inherit its execution model. Short-circuiting applies to `and`, `or` and conditionals. This is not a native B binary compiler.
+`let` binds immutable names once. `fn` declares an expression-bodied typed function with positional parameters and checked return type. Top-level statements are evaluated in order. Calls, arithmetic, boolean operators, and floating-point behavior are currently lowered to Python AST and inherit its execution model. Short-circuiting applies to `and`, `or` and conditionals. The standalone B engine also executes the checked BIR directly. A pure B program can be packaged with this engine in a native executable. [Execution targets and editions](compatibility.md)
 
 Known constant division by zero causes `E_DIV_ZERO`. A statically false assertion causes `E_ASSERT`; an unproven assertion gets `W_RUNTIME_ASSERT` and is rejected in strict mode. The runtime assertion is emitted as an exception-raising check, not a Python `assert` removed by optimization. Arbitrary nontermination, resource exhaustion, unexpected foreign exceptions and incorrect results with otherwise correct types are not proved away.
 

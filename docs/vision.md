@@ -15,6 +15,10 @@ The current pre-registered study tests a narrower milestone against five peer la
 
 Each condition is measured, not claimed. A trial that fails a condition is reported as a failure. Condition 4 exists because eight trials showed that models make almost no errors on tasks of this size in any language. Whether a language stops a fault before it runs can still be measured, by injecting the faults, without waiting for a model to make them.
 
+## Permanent compatibility
+
+A published B program should keep working without source changes when its owner updates the tools. Source editions retain their historical rules. Distributable pure B executables carry their engine and program together. The compatibility tests exercise frozen sources, previously emitted BIR files and a packaged application. [Compatibility contract](compatibility.md)
+
 ## The sibling principle
 
 Every proposed feature is sorted into one of three kinds before anything is built.

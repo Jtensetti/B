@@ -1,0 +1,9 @@
+record Item { label: Text, n: Int, note: Option[Text] }
+let rows: List[Item] = from_json(stdin_text())
+let counts = [row.n for row in rows]
+fn double(n: Int) -> Int pure = n * 2
+let summary = summarize n in counts { total: sum n; biggest: max n default 0 }
+print json_encode([summary.total, summary.biggest, count earlier past, now in counts where past > now])
+print json_encode([double(row.n) for row in rows where row.note != none])
+print upper("Straße")
+print lower("ΟΣ")

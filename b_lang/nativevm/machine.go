@@ -1,0 +1,398 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/big"
+	"strings"
+)
+
+type scope struct {
+	parent *scope
+	values map[string]any
+}
+
+func (s *scope) child() *scope { return &scope{s, map[string]any{}} }
+func (s *scope) get(name string) any {
+	for ; s != nil; s = s.parent {
+		if v, ok := s.values[name]; ok {
+			return v
+		}
+	}
+	fail("E_NAME: undefined %s", name)
+	return nil
+}
+
+type machine struct {
+	global          *scope
+	records         map[string][]field
+	in              *bufio.Reader
+	out             io.Writer
+	rules           int
+	guardParameters bool
+}
+
+func execute(p *program, input io.Reader, output io.Writer) {
+	m := machine{(&scope{}).child(), map[string][]field{}, bufio.NewReader(input), output, p.Rules, p.Version >= 2}
+	for _, r := range p.Records {
+		m.records[r.Name] = r.Fields
+	}
+	for i := range p.Statements {
+		s := &p.Statements[i]
+		switch s.Op {
+		case "fn":
+			m.global.values[s.Name] = s
+		case "let":
+			m.global.values[s.Name] = m.eval(s.Expression, m.global)
+		case "print":
+			if _, err := fmt.Fprintln(output, render(m.eval(s.Expression, m.global), "print")); err != nil {
+				fail("E_IO: %v", err)
+			}
+		case "assert":
+			if !m.eval(s.Expression, m.global).(bool) {
+				fail("E_ASSERT: B assertion failed")
+			}
+		case "example_check":
+			if !m.eval(s.Expression, m.global).(bool) {
+				fail("E_EXAMPLE: %s", s.Target)
+			}
+		}
+	}
+}
+func (m *machine) call(f *stmt, args []any) any {
+	require(len(args) == len(f.Parameters), "wrong function arity")
+	local := m.global.child()
+	for i, p := range f.Parameters {
+		local.values[p.Name] = args[i]
+		if m.guardParameters {
+			local.values[p.Name] = m.guard(args[i], p.Type)
+		}
+	}
+	if f.Requires != nil && !m.eval(f.Requires, local).(bool) {
+		fail("E_CONTRACT: Precondition of %s failed", f.Name)
+	}
+	v := m.eval(f.Expression, local)
+	if f.Ensures != nil {
+		local.values["result"] = v
+		if !m.eval(f.Ensures, local).(bool) {
+			fail("E_CONTRACT: Postcondition of %s failed", f.Name)
+		}
+	}
+	return v
+}
+func (m *machine) eval(e *expr, s *scope) any {
+	a := e.Operands
+	arg := func(i int) any { return m.eval(a[i], s) }
+	args := func(start int) []any {
+		r := make([]any, len(a)-start)
+		for i := range r {
+			r[i] = arg(i + start)
+		}
+		return r
+	}
+	name, _ := e.Value.(string)
+	switch e.Op {
+	case "literal":
+		if n, ok := e.Value.(json.Number); ok {
+			return number(n)
+		}
+		return e.Value
+	case "name":
+		return s.get(name)
+	case "guard":
+		return m.guard(arg(0), e.Type)
+	case "builtin_from_json":
+		return m.guard(parseJSON(arg(0).(string)), name)
+	case "bind", "let_expr":
+		local := s.child()
+		local.values[name] = arg(0)
+		return m.eval(a[1], local)
+	case "conditional":
+		if arg(0).(bool) {
+			return arg(1)
+		}
+		return arg(2)
+	case "and":
+		return arg(0).(bool) && arg(1).(bool)
+	case "or":
+		return arg(0).(bool) || arg(1).(bool)
+	case "not":
+		return !arg(0).(bool)
+	case "coalesce":
+		v := arg(0)
+		if v == nil {
+			return arg(1)
+		}
+		return v
+	case "neg":
+		v := arg(0)
+		if i, ok := v.(*big.Int); ok {
+			return new(big.Int).Neg(i)
+		}
+		return -num(v)
+	case "cmp":
+		return compare(name, arg(0), arg(1))
+	case "add", "sub", "mul", "div", "mod":
+		return arithmetic(e.Op, arg(0), arg(1))
+	case "call":
+		f := arg(0).(*stmt)
+		return m.call(f, args(1))
+	case "list":
+		return args(0)
+	case "dict":
+		o := newObject()
+		for i := 0; i < len(a); i += 2 {
+			k := arg(i).(string)
+			o.set(k, arg(i+1))
+		}
+		return o
+	case "lookup", "field", "record_field":
+		o := arg(0).(*object)
+		if e.Op == "lookup" {
+			name = arg(1).(string)
+		}
+		v, found := o.data[name]
+		if !found && e.Op != "lookup" && !strings.HasPrefix(e.Type, "Option[") {
+			fail("E_VALUE: missing field %q", name)
+		}
+		return v
+	case "record", "record_make", "record_with":
+		o := newObject()
+		keys := e.Value
+		start := 0
+		if e.Op == "record_make" {
+			keys = e.Value.(map[string]any)["fields"]
+		}
+		if e.Op == "record_with" {
+			o = arg(0).(*object).copy()
+			start = 1
+		}
+		names := keys.([]any)
+		require(len(names)+start == len(a), "record field count")
+		for i, k := range names {
+			o.set(k.(string), arg(start+i))
+		}
+		return o
+	case "index":
+		xs := arg(0).([]any)
+		n := arg(1).(*big.Int)
+		if !n.IsInt64() {
+			return nil
+		}
+		i := n.Int64()
+		if i < 0 {
+			i += int64(len(xs))
+		}
+		if i < 0 || i >= int64(len(xs)) {
+			return nil
+		}
+		return xs[i]
+	case "contains":
+		needle, hay := arg(0), arg(1)
+		switch v := hay.(type) {
+		case string:
+			return strings.Contains(v, needle.(string))
+		case []any:
+			for _, x := range v {
+				if equal(needle, x) {
+					return true
+				}
+			}
+			return false
+		case *object:
+			_, ok := v.data[needle.(string)]
+			return ok
+		}
+	case "core", "builtin":
+		return m.word(name, args(0))
+	case "each", "list_comp":
+		return m.each(e, s)
+	case "history_count":
+		return m.history(e, s)
+	case "summarize":
+		return m.summarize(e, s)
+	case "example":
+		x, y := arg(0), arg(1)
+		if len(a) == 2 {
+			return equal(x, y)
+		}
+		d := arithmetic("sub", x, y)
+		return compare("<=", m.word("abs", []any{d}), arg(2))
+	}
+	fail("E_BIR: cannot execute %s", e.Op)
+	return nil
+}
+func (m *machine) each(e *expr, s *scope) any {
+	source := m.eval(e.Operands[0], s)
+	rest := e.Operands[1:]
+	names := []any{e.Value}
+	shape := "list"
+	if e.Op == "each" {
+		d := e.Value.(map[string]any)
+		names = d["binders"].([]any)
+		shape = d["shape"].(string)
+	}
+	var key, value, condition *expr
+	if shape == "dict" {
+		key, rest = rest[0], rest[1:]
+	}
+	value, rest = rest[0], rest[1:]
+	if len(rest) > 0 {
+		condition = rest[0]
+	}
+	o := newObject()
+	xs := []any{}
+	local := s.child()
+	visit := func(k, v any) {
+		local.values[names[0].(string)] = k
+		if len(names) == 2 {
+			local.values[names[1].(string)] = v
+		}
+		if condition != nil && !m.eval(condition, local).(bool) {
+			return
+		}
+		if key != nil {
+			k := m.eval(key, local).(string)
+			o.set(k, m.eval(value, local))
+		} else {
+			xs = append(xs, m.eval(value, local))
+		}
+	}
+	switch v := source.(type) {
+	case []any:
+		for _, x := range v {
+			visit(x, nil)
+		}
+	case *object:
+		for _, k := range v.keys {
+			visit(k, v.data[k])
+		}
+	default:
+		fail("E_TYPE: expected collection")
+	}
+	if key != nil {
+		return o
+	}
+	return xs
+}
+func (m *machine) history(e *expr, s *scope) any {
+	xs := m.eval(e.Operands[0], s).([]any)
+	d := e.Value.(map[string]any)
+	past, now := d["past"].(string), d["current"].(string)
+	local := s.child()
+	n := 0
+	// The checker emits these linear-time plans for an existential comparison
+	// against an earlier item. Preserve its time bound on long histories.
+	plan := d["plan"]
+	if plan == "prefix-min" || plan == "prefix-max" {
+		predicate := e.Operands[1]
+		if predicate.Op == "not" {
+			predicate = predicate.Operands[0]
+		}
+		side := numericIndex(d["past_side"])
+		var best any
+		for _, x := range xs {
+			local.values[past], local.values[now] = x, x
+			if best != nil && compare(d["comparison"].(string), best, m.eval(predicate.Operands[1-side], local)) {
+				n++
+			}
+			candidate := m.eval(predicate.Operands[side], local)
+			if best == nil || (plan == "prefix-min" && order(candidate, best) < 0) || (plan == "prefix-max" && order(candidate, best) > 0) {
+				best = candidate
+			}
+		}
+		return integer(n)
+	}
+	for i, x := range xs {
+		local.values[now] = x
+		start := 0
+		if d["mode"] == "adjacent" && i > 0 {
+			start = i - 1
+		}
+		for _, y := range xs[start:i] {
+			local.values[past] = y
+			if m.eval(e.Operands[1], local).(bool) {
+				n++
+				break
+			}
+		}
+	}
+	return integer(n)
+}
+func numericIndex(x any) int {
+	n, err := x.(json.Number).Int64()
+	if err != nil {
+		fail("E_BIR: invalid operand index")
+	}
+	return int(n)
+}
+func (m *machine) summarize(e *expr, s *scope) any {
+	xs := m.eval(e.Operands[0], s).([]any)
+	d := e.Value.(map[string]any)
+	binder := d["binder"].(string)
+	fields := d["fields"].([]any)
+	out := newObject()
+	local := s.child()
+	type reduction struct {
+		key, op      string
+		value, guard int
+		empty        any
+	}
+	rows := make([]reduction, len(fields))
+	for i, field := range fields {
+		f := field.([]any)
+		r := reduction{f[0].(string), f[1].(string), -1, -1, f[4]}
+		if n, ok := r.empty.(json.Number); ok {
+			r.empty = number(n)
+		}
+		if f[2] != nil {
+			r.value = numericIndex(f[2])
+		}
+		if f[3] != nil {
+			r.guard = numericIndex(f[3])
+		}
+		var initial any
+		if r.op == "sum" || r.op == "count" {
+			initial = integer(0)
+			if r.op == "sum" && strings.HasPrefix(e.Operands[r.value].Type, "Float") {
+				initial = 0.0
+			}
+		}
+		out.set(r.key, initial)
+		rows[i] = r
+	}
+	for _, x := range xs {
+		local.values[binder] = x
+		for _, r := range rows {
+			if r.guard >= 0 && !m.eval(e.Operands[r.guard], local).(bool) {
+				continue
+			}
+			old := out.data[r.key]
+			if r.op == "count" {
+				out.set(r.key, arithmetic("add", old, integer(1)))
+				continue
+			}
+			v := m.eval(e.Operands[r.value], local)
+			switch r.op {
+			case "sum":
+				out.set(r.key, arithmetic("add", old, v))
+			case "min", "max":
+				if old == nil {
+					out.set(r.key, v)
+				} else {
+					out.set(r.key, minmax(r.op, []any{old, v}))
+				}
+			default:
+				fail("E_BIR: unknown reducer %q", r.op)
+			}
+		}
+	}
+	for _, r := range rows {
+		if out.data[r.key] == nil {
+			out.set(r.key, r.empty)
+		}
+	}
+	return out
+}

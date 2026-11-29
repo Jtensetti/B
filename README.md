@@ -2,9 +2,11 @@
 
 **B is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 
-**Version 0.33.0.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
+**Tools 0.34.0, default source edition 0.33.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
 
 ## Execution and libraries
+
+`b build app.bee --target native -o app` creates a standalone executable with its own BIR engine. A pure B executable runs without Python, Node, Go or an installed B. `b build app.bee --target bir -o app.bir` produces a portable program for `bvm app.bir`. Historical source editions can be selected once in `b.toml`. [Build, distribute and preserve a B program](docs/compatibility.md).
 
 `b check --strict` rejects known static warnings. `b run` uses the Python-hosted BIR backend. `b build --target js` generates standalone Node.js for a subset of B and compatible `js:` imports. Unsupported operations produce a backend diagnostic. Foreign code and native builds run with the caller's permissions. Checking a local project can invoke its toolchain.
 

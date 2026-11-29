@@ -30,7 +30,7 @@ packages = ["b_lang", "b_examples", "b_lang.host_cs", "b_lang.host_net", "b_lang
 "b_lang.host_rs" = "rust/b-rust-host"
 
 [tool.setuptools.package-data]
-b_lang = ["*.lark", "*.json", "*.cjs", "truths/*.bee", "gohost/describe.go", "rusthost/describe.rs"]
+b_lang = ["*.lark", "*.json", "*.cjs", "nativevm/*.go", "nativevm/go.mod", "nativevm/unicode.json", "editions/*.xz", "editions/catalog.json", "truths/*.bee", "gohost/describe.go", "rusthost/describe.rs"]
 b_examples = ["*.pyi"]
 "b_lang.host_cs" = ["*.cs", "*.csproj"]
 "b_lang.host_net" = ["*.cs", "*.csproj"]
