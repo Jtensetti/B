@@ -13,19 +13,27 @@ func numeric(v any) bool {
 	}
 	return false
 }
-func order(a, b any) int {
-	if s, ok := a.(string); ok {
-		return strings.Compare(s, b.(string))
+
+// B's dynamic Any boundary can contain Booleans in a numeric comparison.
+func comparableScalar(v any) any {
+	if x, ok := v.(bool); ok {
+		if x {
+			return integer(1)
+		}
+		return integer(0)
 	}
-	if p, ok := a.(bool); ok {
-		q := b.(bool)
-		if p == q {
-			return 0
+	return v
+}
+func order(a, b any) int {
+	if x, ok := a.(string); ok {
+		if y, ok := b.(string); ok {
+			return strings.Compare(x, y)
 		}
-		if !p {
-			return -1
-		}
-		return 1
+		fail("E_TYPE: Text and a non-Text value cannot be ordered")
+	}
+	a, b = comparableScalar(a), comparableScalar(b)
+	if !numeric(a) || !numeric(b) {
+		fail("E_TYPE: values cannot be ordered")
 	}
 	if i, ok := a.(*big.Int); ok {
 		if j, ok := b.(*big.Int); ok {
@@ -56,6 +64,7 @@ func equal(a, b any) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
+	a, b = comparableScalar(a), comparableScalar(b)
 	if numeric(a) && numeric(b) {
 		if f, ok := a.(float64); ok && math.IsNaN(f) {
 			return false
@@ -68,9 +77,6 @@ func equal(a, b any) bool {
 	switch x := a.(type) {
 	case string:
 		y, ok := b.(string)
-		return ok && x == y
-	case bool:
-		y, ok := b.(bool)
 		return ok && x == y
 	case []any:
 		y, ok := b.([]any)
@@ -104,6 +110,18 @@ func compare(op string, a, b any) bool {
 		return equal(a, b)
 	case "!=":
 		return !equal(a, b)
+	}
+	if xs, ok := a.([]any); ok {
+		ys, ok := b.([]any)
+		if !ok {
+			fail("E_TYPE: a list can only be ordered against another list")
+		}
+		for i := 0; i < len(xs) && i < len(ys); i++ {
+			if !equal(xs[i], ys[i]) {
+				return compare(op, xs[i], ys[i])
+			}
+		}
+		return compare(op, integer(len(xs)), integer(len(ys)))
 	}
 	if f, ok := a.(float64); ok && math.IsNaN(f) {
 		return false

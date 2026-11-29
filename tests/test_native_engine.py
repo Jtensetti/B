@@ -115,3 +115,13 @@ def test_builder_recovers_from_an_outdated_system_engine(tmp_path, monkeypatch):
     binary = tmp_path / ('answer.exe' if os.name == 'nt' else 'answer')
     success(invoke([*CLI, 'build', FIX / 'early.b', '--target', 'native', '-o', binary]))
     assert success(invoke([binary], env={**os.environ, 'PATH': str(tmp_path)})) == '42\n'
+
+
+def test_nested_list_order_matches_the_reference_host(vm, tmp_path):
+    source = tmp_path / 'lists.bee'
+    source.write_text('print [["a"]] < [["b"]]\n'
+                      'let xs = [[2], [1, 3], [1], [1, 2]]\n'
+                      'print sorted(xs)\nprint min(xs) ?? [0]\nprint max(xs) ?? [0]\n')
+    expected = 'True\n[[1], [1, 2], [1, 3], [2]]\n[1]\n[2]\n'
+    assert success(invoke([*CLI, 'run', source])) == expected
+    assert success(invoke([*CLI, 'run', source, '--backend', 'native'], env={**os.environ, 'BVM': vm})) == expected
