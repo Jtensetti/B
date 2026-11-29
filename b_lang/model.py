@@ -1,17 +1,25 @@
 """Small independent B syntax tree. No Python source is evaluated as B source."""
 from __future__ import annotations
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from typing import Any
-from lark import Lark, Transformer
+from lark import Lark, Token, Transformer
 from lark.exceptions import LarkError, UnexpectedCharacters, UnexpectedToken, VisitError
 from importlib import resources
 import re
+import unicodedata
 
 @dataclass(frozen=True)
 class Expr:
     kind: str
     parts: tuple[Any, ...]
+
+@dataclass(frozen=True)
+class Quantity:
+    """A literal with a unit in an example, such as 9.5 gal."""
+    value: int | float
+    unit: tuple
 
 @dataclass(frozen=True)
 class Stmt:
@@ -68,13 +76,19 @@ class ToModel(Transformer):
     def identifier(self, xs): return Expr("name", (str(xs[0]),))
     def grouped(self, xs): return xs[0]
     def list_items(self, xs): return Expr("list", tuple(x for x in xs if x is not None))
-    def list_comp(self, xs):
-        body, binder, source, guard = xs
-        return Expr("list_comp", (body, str(binder), source, guard))
     def list_bracket(self, xs):
         if not xs or xs[0] is None:
             return Expr("list", ())
         return xs[0]
+    def record_literal(self, xs): return Expr("record", tuple(xs))
+    def named_record_literal(self, xs): return Expr("named_record", (str(xs[0]), Expr("record", tuple(xs[1:]))))
+    def binders(self, xs): return tuple(str(x) for x in xs if x is not None)
+    def list_each(self, xs):
+        value, binders, source, condition = xs
+        return Expr("each", ("list", None, value, binders, source, condition))
+    def dict_each(self, xs):
+        key, value, binders, source, condition = xs
+        return Expr("each", ("dict", key, value, binders, source, condition))
     def pair(self, xs): return (xs[0], xs[1])
     def pairs(self, xs): return [x for x in xs if x is not None]
     def dict_literal(self, xs): return Expr("dict", tuple(xs[0]) if xs and xs[0] is not None else ())
@@ -157,17 +171,33 @@ class ToModel(Transformer):
     def foreign_stmt(self, xs):
         facets = xs[3] if len(xs) > 3 and xs[3] is not None else ()
         return Stmt("foreign", (xs[0], xs[1] or [], xs[2], facets))
+    def foreign_type_stmt(self, xs): return Stmt("foreign_type", (str(xs[0]), xs[1]))
+    def foreign_on_stmt(self, xs): return Stmt("foreign_on", (xs[0], xs[1] or [], xs[2], tuple(str(x) for x in xs[3:])))
     def use_stmt(self, xs): return Stmt("use", (str(xs[0]), xs[1], str(xs[2])))
     def js_use(self, xs): return Stmt("use", ("js", xs[0], str(xs[1])))
     def js_string_use(self, xs):
         import json
         return Stmt("use", ("js", json.loads(str(xs[0])), str(xs[1])))
+    def go_std_use(self, xs): return Stmt("use", ("go_catalog", xs[0], str(xs[1])))
+    def go_use(self, xs):
+        import json
+        return Stmt("use", ("go", json.loads(str(xs[0])), str(xs[1])))
+    def rust_use(self, xs):
+        import json
+        return Stmt("use", ("rust", json.loads(str(xs[0])), str(xs[1])))
+    def cs_use(self, xs):
+        import json
+        return Stmt("use", ("cs", json.loads(str(xs[0])), str(xs[1])))
     def adopt_stmt(self, xs): return Stmt("adopt", (str(xs[0]), str(xs[1])))
     def let_stmt(self, xs): return Stmt("let", (str(xs[0]), xs[1], xs[2]))
     def fn_stmt(self, xs):
         flags = {key: value for item in xs[3:-1] if item is not None for key, value in (item,)}
         return Stmt("fn", (str(xs[0]), xs[1] or [], xs[2], xs[-1],
                             bool(flags.get("pure", False)), flags.get("requires"), flags.get("ensures")))
+    def local(self, xs): return (str(xs[0]), xs[1], xs[2])
+    def fn_body(self, xs):
+        *bindings, result = xs
+        return Expr("locals", (tuple(bindings), result)) if bindings else result
     def next_stmt(self, xs): return Stmt("next", (str(xs[0]), xs[1], xs[2]))
     def also_args(self, xs):
         values = []
@@ -178,61 +208,109 @@ class ToModel(Transformer):
             else:
                 values.append(literal.parts[0])
         return tuple(values)
-    def also_stmt(self, xs): return Stmt("also", (str(xs[0]), xs[1] or (), tuple(xs[2] or ())))
+    def also_like(self, xs): return ("like", xs[0] or ())
+    def also_stmt(self, xs):
+        like = xs[2][1] if xs[2] is not None else None
+        return Stmt("also", (str(xs[0]), xs[1] or (), tuple(xs[3] or ()), like))
+    def domain_stmt(self, xs): return Stmt("domain", (str(xs[0]), xs[1]))
+    def group_stmt(self, xs): return Stmt("group", (str(xs[0]), str(xs[1]), xs[2]))
+    def know_stmt(self, xs): return Stmt("know", (str(xs[0]),))
+    def unit(self, xs): return (str(xs[0]), None if xs[1] is None else str(xs[1]))
+    def quantity(self, xs): return Expr("quantity", (xs[0].parts[0], xs[1]))
+    def convert(self, xs): return Expr("convert", (xs[0], xs[1]))
+    def membership(self, xs):
+        container = xs[1]
+        if isinstance(container, Expr) and container.kind == "name":
+            return Expr("member", (xs[0], container.parts[0]))  # a group, or a collection by name
+        return Expr("contains", (xs[0], container))
+    def learned_stmt(self, xs):
+        return Stmt("learn", (str(xs[0]), xs[1] or [], xs[2], xs[3] is not None))
+    def quantity_value(self, xs): return ("quantity", xs[0].parts[0], xs[1])
+    def example_args(self, xs): return tuple(self._example_value(x) for x in xs)
+    def _example_value(self, node):
+        if isinstance(node, tuple) and node and node[0] == "quantity":
+            return Quantity(node[1], node[2])
+        return self.also_args([node])[0]
+    def example_stmt(self, xs):
+        name, arguments, operator, value, tolerance, previous = xs
+        if str(operator) != "==":
+            raise LarkError(f"An example states one result with ==, found {operator} "
+                            f"at line {operator.line}, column {operator.column}")
+        optional = lambda node: None if node is None else self._example_value(node)
+        return Stmt("example", (str(name), arguments or (), self._example_value(value), optional(previous),
+                                previous is not None, optional(tolerance)))
     def print_stmt(self, xs): return Stmt("print", (xs[0],))
     def assert_stmt(self, xs): return Stmt("assert", (xs[0],))
 
 _GRAMMAR = resources.files("b_lang").joinpath("syntax.lark").read_text()
-_PARSER = Lark(_GRAMMAR, parser="lalr", maybe_placeholders=True)
+
+
+# `as` tags a scalar with a declared unit; physical quantities use `as` to
+# extract a measurement. The tag binds tightly (e.g. `x + 2 as ticks`).
+_TAG_POSITIONS = ContextVar("b_unit_tag_positions", default=frozenset())
+_UNIT_DECL = re.compile(r"^[ \t]*(?:unit|currency)[ \t]+([^=\r\n]+)", re.M)
+_AS_TARGET = re.compile(r'"(?:\\.|[^"\\])*"|\bas[ \t]+([^\W\d]\w*)')
+
+
+class _SourceParser(Lark):
+    def parse(self, text, *args, **kwargs):
+        declared = {name.strip() for names in _UNIT_DECL.findall(text) for name in names.split(",")}
+        from .types import BUILTIN_SEMANTIC_UNITS
+        declared.update(BUILTIN_SEMANTIC_UNITS)
+        tags = set()
+        for match in _AS_TARGET.finditer(text):
+            if match[1] in declared:
+                line = text[text.rfind("\n", 0, match.start()) + 1:match.start()].lstrip()
+                if not re.match(r"(?:use|adopt)\s", line) and not re.match(r"[ \t]+per\b", text[match.end():]):
+                    tags.add(match.start())
+        token = _TAG_POSITIONS.set(tags)
+        try:
+            return super().parse(text, *args, **kwargs)
+        finally:
+            _TAG_POSITIONS.reset(token)
+
+
+class _JoinLines:
+    """Python's implicit line joining: a newline inside () or [] continues the line.
+
+    Braces keep their newlines, because records, decision tables and summaries
+    use a newline as a separator between their entries.
+    """
+    always_accept = ("_NL", "AS")
+
+    def process(self, stream):
+        stack = []
+        for token in stream:
+            kind = token.type
+            if kind == "AS" and token.start_pos in _TAG_POSITIONS.get():
+                token = Token.new_borrow_pos("_TAG_AS", token.value, token)
+            if kind in ("LPAR", "LSQB", "LBRACE"):
+                stack.append(kind)
+            elif kind in ("RPAR", "RSQB", "RBRACE") and stack:
+                stack.pop()
+            elif kind == "_NL" and stack and stack[-1] in ("LPAR", "LSQB"):
+                continue
+            yield token
+_PARSER = _SourceParser(_GRAMMAR, parser="lalr", maybe_placeholders=True, postlex=_JoinLines())
 
 
 @cache
 def positioned_parser():
     """Only source-rewriting callers need token offsets."""
-    return Lark(_GRAMMAR, parser="lalr", maybe_placeholders=True, propagate_positions=True)
+    return _SourceParser(_GRAMMAR, parser="lalr", maybe_placeholders=True, propagate_positions=True,
+                postlex=_JoinLines())
 
 
-def _strip_enclosed_newlines(source: str) -> str:
-    """Replace newlines inside (...) and [...] (when innermost delimiter is not {) with spaces,
-    preserving exact 1-to-1 character offsets for source rewriters."""
-    if "\n" not in source:
-        return source
-    out: list[str] = []
-    stack: list[str] = []
-    in_str = False
-    esc = False
-    for ch in source:
-        if in_str:
-            out.append(ch)
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-            out.append(ch)
-        elif ch in "([{":
-            stack.append(ch)
-            out.append(ch)
-        elif ch in ")]}":
-            if stack:
-                stack.pop()
-            out.append(ch)
-        elif ch == "\n" and stack and stack[-1] in ("(", "["):
-            out.append(" ")
-        else:
-            out.append(ch)
-    return "".join(out)
+_CONTINUED = re.compile(r"\r?\n[ \t]*(?=then\b|else\b(?![ \t]*=>))")
 
 
 def parser_input(source: str) -> str:
     # Preserve character offsets for source rewriters, including CRLF pairs.
     if "\r" in source:
         source = re.sub(r"\r(?!\n)", "\n", source)
-    source = _strip_enclosed_newlines(source)
+    # A line starting with `then` or `else` continues the if above it. Spaces of the
+    # same length keep every offset; strings cannot contain a raw newline.
+    source = _CONTINUED.sub(lambda m: " " * len(m.group(0)), source)
     return source + ("\n" if source and not source.endswith("\n") else "")
 
 
@@ -251,6 +329,10 @@ def parse(source: str) -> list[Stmt]:
             raise LarkError(f"Expected a final 'else => result' row before '}}' "
                             f"at line {error.line}, column {error.column}") from error
         raise
+    for token in tree.scan_values(lambda t: getattr(t, "type", None) == "NAME"):
+        if not token.isidentifier() or unicodedata.normalize("NFKC", token) != token:
+            raise LarkError(f"Name {str(token)!r} at line {token.line} is not in normalized form; "
+                            "write it with ordinary letters")
     try:
         return ToModel().transform(tree)
     except VisitError as error:

@@ -5,28 +5,43 @@ _NL: NEWLINE
      | _UNIT_START NAME "=" number_literal NAME          -> unit_scale_stmt
      | _UNIT_START names                                 -> unit_base_stmt
      | _CURRENCY_START names                             -> currency_stmt
-     | _RECORD_START NAME "{" _NL* record_field (_row_sep record_field)* _row_sep? "}" -> record_stmt
+     | _RECORD_START NAME "{" _NL* record_field (_row_sep_comma record_field)* _row_sep_comma? "}" -> record_stmt
      | _PROBE_START expr                                 -> probe_stmt
      | _EXPECT_START path NAME "=" NAME                  -> expect_stmt
      | "use" "js" ":" ESCAPED_STRING "as" NAME            -> js_string_use
+     | "use" "go" ":" path "as" NAME                      -> go_std_use
+     | "use" "go" ":" ESCAPED_STRING "as" NAME            -> go_use
+     | "use" "rust" ":" ESCAPED_STRING "as" NAME          -> rust_use
+     | "use" "cs" ":" ESCAPED_STRING "as" NAME            -> cs_use
      | "use" "js" ":" path "as" NAME                     -> js_use
      | "use" BACKEND ":" path "as" NAME                   -> use_stmt
      | "adopt" "py" ":" path "as" NAME                    -> adopt_stmt
      | "let" NAME [":" type_expr] "=" _NL* expr          -> let_stmt
-     | "fn" NAME "(" _NL* [params] ")" ["->" type_expr] fn_pure? fn_requires? fn_ensures? "=" _NL* expr -> fn_stmt
-     | "also" NAME "(" [also_args] ")" ["keeping" names]   -> also_stmt
+     | "fn" NAME "(" _NL* [params] ")" ["->" type_expr] fn_pure? fn_requires? fn_ensures? "=" _NL* fn_body -> fn_stmt
+     | "fn" NAME "(" [params] ")" "->" type_expr fn_pure? "by" "examples" -> learned_stmt
+     | "domain" NAME ":" also_args                         -> domain_stmt
+     | "group" NAME "of" NAME ":" also_args                -> group_stmt
+     | "know" NAME                                         -> know_stmt
+     | "example" path "(" [example_args] ")" COMP example_value ["within" example_value] ["was" case_literal] -> example_stmt
+     | "also" NAME "(" [also_args] ")" [also_like] ["keeping" names] -> also_stmt
      | "next" NAME "when" expr "=>" expr                   -> next_stmt
      | "print" expr                                       -> print_stmt
      | "assert" expr                                      -> assert_stmt
      | "foreign" path "(" [type_list] ")" "->" type_expr ["with" facet_list] -> foreign_stmt
+     | "foreign" path "(" [type_list] ")" "->" type_expr "on" NAME ("," NAME)* -> foreign_on_stmt
+     | "foreign" "type" NAME "=" path                   -> foreign_type_stmt
+
 
 facet_list: facet ("," facet)*
 facet: NAME "=" NAME
+equals_entry: NAME "=" expr -> record_entry_kv
 record_field: NAME ":" type_expr
 record_entry: NAME ":" _NL* expr                         -> record_entry_kv
             | NAME                                       -> record_entry_shorthand
 record_lit: _RECORD_LIT_START "{" _NL* record_entry (_row_sep_comma record_entry)* _row_sep_comma? "}"
 
+?fn_body: local* expr
+local: "let" NAME [":" type_expr] "=" _NL* binding_value _NL+
 fn_pure: "pure"
 fn_requires: "requires" expr
 fn_ensures: "ensures" expr
@@ -39,9 +54,23 @@ param: NAME ":" type_expr
 type_expr: NAME ["[" type_expr ("," type_expr)* "]"]
 
 ?expr: "if" _NL* expr _NL* "then" _NL* expr _NL* "else" _NL* expr -> conditional
-     | "let" NAME [":" type_expr] "=" _NL* expr _NL* "in" _NL* expr -> let_expr
+     | "let" NAME [":" type_expr] "=" _NL* binding_value _NL* "in" _NL* expr -> let_expr
      | history_count
      | pipe_expr
+// The unparenthesized `in` after a let value opens its body. A membership
+// expression in this position can be enclosed in parentheses.
+?binding_value: "if" _NL* expr _NL* "then" _NL* expr _NL* "else" _NL* binding_value -> conditional
+              | binding_pipe
+?binding_pipe: binding_pipe "|>" _NL* binding_coalesce -> pipe
+             | binding_coalesce
+?binding_coalesce: binding_or "??" binding_coalesce -> coalesce
+                 | binding_or
+?binding_or: binding_or "or" binding_and -> or_op
+           | binding_and
+?binding_and: binding_and "and" binding_cmp -> and_op
+            | binding_cmp
+?binding_cmp: binding_cmp COMP cast_expr -> comparison
+            | cast_expr
 ?pipe_expr: pipe_expr "|>" _NL* coalesce_expr -> pipe
           | coalesce_expr
 history_count: _HISTORY_START HISTORY_MODE NAME "," _NL* NAME "in" _NL* expr _NL* "where" _NL* expr
@@ -51,8 +80,11 @@ history_count: _HISTORY_START HISTORY_MODE NAME "," _NL* NAME "in" _NL* expr _NL
         | and_expr
 ?and_expr: and_expr "and" cmp_expr -> and_op
          | cmp_expr
-?cmp_expr: cmp_expr COMP sum_expr  -> comparison
-         | sum_expr
+?cmp_expr: cmp_expr COMP cast_expr -> comparison
+         | cmp_expr "in" cast_expr -> membership
+         | cast_expr
+?cast_expr: cast_expr "as" unit -> convert
+          | sum_expr
 ?sum_expr: sum_expr "+" mul_expr  -> add
          | sum_expr "-" mul_expr   -> subtract
          | mul_expr
@@ -60,7 +92,7 @@ history_count: _HISTORY_START HISTORY_MODE NAME "," _NL* NAME "in" _NL* expr _NL
          | mul_expr "/" unit_expr -> divide
          | mul_expr "%" unit_expr -> modulo
          | unit_expr
-?unit_expr: unary_expr "as" NAME  -> unit_tag
+?unit_expr: unary_expr _TAG_AS NAME -> unit_tag
           | unary_expr "to" NAME  -> unit_convert
           | unary_expr
 ?unary_expr: "not" unary_expr     -> not_op
@@ -76,6 +108,7 @@ call_arg: NAME ":" _NL* expr        -> named_arg
         | expr                      -> pos_arg
 pairs: pair ("," _NL* pair)* [","] _NL*
 pair: expr ":" _NL* expr
+binders: NAME ["," NAME]
 ?scalar: number_literal
        | ESCAPED_STRING              -> string
        | "true"                      -> true
@@ -85,6 +118,10 @@ number_literal: NUMBER               -> number
 ?case_literal: scalar
              | "-" number_literal    -> neg
 also_args: case_literal ("," case_literal)*
+also_like: "like" "(" [also_args] ")"
+example_args: example_value ("," example_value)*
+?example_value: case_literal
+              | number_literal unit   -> quantity_value
 case_row: COMP case_literal "=>" _NL* expr
 _ROW_SEMI: ";"
 _row_sep: _ROW_SEMI _NL* | _NL+
@@ -100,10 +137,13 @@ summary_field: NAME ":" summary_reduction
                 | "+" NUMBER      -> default_num
                 | "-" NUMBER      -> default_negative_num
 
-list_body: expr "for" NAME "in" expr ["where" _NL* expr] _NL* -> list_comp
+list_body: expr "for" binders "in" expr ["where" _NL* expr] _NL* -> list_each
          | expr ("," _NL* expr)* [","] _NL*                   -> list_items
 
+unit: NAME ["per" NAME]
+
 ?atom: case_table
+     | number_literal unit           -> quantity
      | CASES                         -> identifier
      | EXTREMUM                      -> identifier
      | summary
@@ -113,6 +153,9 @@ list_body: expr "for" NAME "in" expr ["where" _NL* expr] _NL* -> list_comp
      | "[" _NL* [list_body] "]"      -> list_bracket
      | "{" _NL* [pairs] "}"          -> dict_literal
      | "(" _NL* expr _NL* ")"        -> grouped
+     | "{" _NL* equals_entry ("," _NL* equals_entry)* ","? _NL* "}" -> record_literal
+     | RECORD_NAME "{" _NL* equals_entry ("," _NL* equals_entry)* ","? _NL* "}" -> named_record_literal
+     | "{" _NL* expr ":" expr _NL* "for" binders "in" expr _NL* ["where" expr _NL*] "}" -> dict_each
 
 // Contextual keywords preserve backward compatibility when used as variable names.
 CASES: "cases"
@@ -126,9 +169,12 @@ _PROBE_START.2: /probe(?=[ \t]+)/
 _EXPECT_START.2: /expect(?=[ \t]+[A-Za-z_])/
 HISTORY_MODE: "adjacent" | "earlier"
 EXTREMUM: "min" | "max"
-BACKEND: "py" | "net" | "go" | "rs"
+BACKEND: "py" | "net" | "rs"
+// A record name directly followed by a brace starts a named record literal: Quote { price = 1.0 }.
+RECORD_NAME.2: /[A-Z][A-Za-z0-9_]*(?=[ \t]*\{)/
+%declare _TAG_AS
 COMP: "==" | "!=" | "<=" | ">=" | "<" | ">"
-NAME: /[A-Za-z_][A-Za-z0-9_]*/
+NAME: /(?!\d)\w+/
 NUMBER: /(?:0|[1-9][0-9]*)(?:\.[0-9]+)?/
 %import common.ESCAPED_STRING
 %import common.NEWLINE

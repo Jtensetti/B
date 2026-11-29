@@ -97,7 +97,8 @@ def boundaries(cwd, fixture):
         "lying_result_type": ("run", "declared Text", SEMVER + '\nforeign versions.rcompare(Text, Text) -> Text\nprint versions.rcompare("1.0.0", "2.0.0")'),
         "missing_export": ("run", "Missing named export", SEMVER + '\nforeign versions.absentReleaseMethod(Text) -> Text\nprint versions.absentReleaseMethod("1.0.0")'),
         "exception_inside_npm": ("run", "Invalid Version", SEMVER + '\nprint versions.compare("banana", "1.0.0")'),
-        "unsafe_int": ("run", "safe integer range", SEMVER + '\nforeign versions.cmp(Int, Text, Int) -> Bool\nprint versions.cmp(9007199254740992, "===", 9007199254740993)'),
+        "unsafe_int_literal": ("check", "E_FALSE_FRIEND", SEMVER + '\nforeign versions.cmp(Int, Text, Int) -> Bool\nprint versions.cmp(9007199254740992, "===", 9007199254740993)'),
+        "unsafe_int": ("run", "safe integer range", SEMVER + '\nforeign versions.cmp(Int, Text, Int) -> Bool\nfn same(a: Int, b: Int) -> Bool = versions.cmp(a, "===", b)\nprint same(9007199254740992, 9007199254740993)'),
     }
     rejected = {}
     for key, (stage, diagnostic, source) in bad.items():
@@ -127,7 +128,7 @@ def measure():
         if checked_output(cli("run", ROOT / "explicit.bee", "--strict", cwd=empty)).strip() != "-1":
             raise AssertionError("Wrong descending release order")
         if checked_output(cli("run", ROOT / "spelling.bee", "--strict", cwd=empty)).splitlines() != ["Trelleborg", "1"]:
-            raise AssertionError("Wrong correction from the package with no built-in B signatures")
+            raise AssertionError("Wrong spelling correction or distance from fastest-levenshtein")
         data.update(spelling_output=["Trelleborg", 1], release_output="dist/0.2.10", explicit_output=-1,
                     rejections=boundaries(empty, fixture))
         return data

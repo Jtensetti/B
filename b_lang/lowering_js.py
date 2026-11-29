@@ -11,7 +11,7 @@ import json
 import keyword
 from .history import order_comparison
 from .ir import ExprIR, ProgramIR, StmtIR
-from .types import BError, FLOAT, INT, is_dim_float
+from .types import BError, FLOAT, INT, Type, is_dim_float
 
 
 _JS_RESERVED = frozenset({
@@ -121,9 +121,38 @@ function _b_print(x) {
   else console.log(JSON.stringify(x));
 }
 function _b_assert(cond, msg) { if (!cond) throw new Error(msg); }
-function _b_guard(val, _t) { return val; }
+function _b_guard(value, type) {
+  const [name, ...args] = type;
+  if (name === 'Any') return value;
+  if (name === 'Option') return value === null ? null : _b_guard(value, args[0]);
+  if ((name === 'Int' && Number.isSafeInteger(value)) ||
+      (name === 'Float' && Number.isFinite(value)) ||
+      (name === 'Bool' && typeof value === 'boolean') ||
+      (name === 'Text' && typeof value === 'string') ||
+      (name === 'None' && value === null)) return value;
+  if (name === 'List' && Array.isArray(value)) return Array.from(value, v => _b_guard(v, args[0]));
+  if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
+      [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    if (name === 'Dict') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, _b_guard(v, args[1])]));
+    const fields = name === 'Record' ? args : _b_records.get(name);
+    if (fields) return Object.fromEntries(fields.map(([key, fieldType]) => {
+      if (Object.hasOwn(value, key)) return [key, _b_guard(value[key], fieldType)];
+      if (fieldType[0] === 'Option') return [key, null];
+      throw new TypeError(`Missing field ${key} for record ${name}`);
+    }));
+  }
+  throw new TypeError(`Expected ${name} at B boundary`);
+}
 function _b_record_with(rec, updates) { return Object.assign({}, rec, updates); }
 """
+
+
+def _descriptor(typ: Type) -> list:
+    return [typ.name, *(_descriptor(arg) for arg in typ.args)]
+
+
+def _js_guard(expression: str, typ: Type) -> str:
+    return f"_b_guard({expression}, {json.dumps(_descriptor(typ))})"
 
 
 def _js_name(name: str) -> str:
@@ -143,6 +172,8 @@ class JavaScriptLowerer:
     def expr(self, e: ExprIR) -> str:
         op, ch, data = e.op, e.operands, e.data
         if op == "literal":
+            if type(data) is int and abs(data) > 2**53 - 1:
+                raise BError("E_BACKEND", "Integer literal exceeds the JavaScript backend's exact range")
             return json.dumps(data)
         if op == "name":
             return _js_name(data)
@@ -167,8 +198,11 @@ class JavaScriptLowerer:
         if op == "builtin":
             args = ", ".join(self.expr(c) for c in ch)
             return f"_b_b_{data}({args})"
+        if op == "core" and (data in ("len", "abs") or data in ("min", "max") and len(ch) == 2):
+            args = ", ".join(self.expr(c) for c in ch)
+            return f"_b_b_{data}({args})"
         if op == "builtin_from_json":
-            return f"_b_b_from_json({self.expr(ch[0])})"
+            return _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)
         if op == "list":
             return "[" + ", ".join(self.expr(c) for c in ch) + "]"
         if op == "dict":
@@ -185,7 +219,7 @@ class JavaScriptLowerer:
             args = ", ".join(self.expr(c) for c in ch[1:])
             return f"({fn})({args})"
         if op == "guard":
-            return f"_b_guard({self.expr(ch[0])}, {json.dumps(str(e.typ))})"
+            return _js_guard(self.expr(ch[0]), e.typ)
         if op == "conditional":
             return f"(({self.expr(ch[0])}) ? ({self.expr(ch[1])}) : ({self.expr(ch[2])}))"
         if op == "coalesce":
@@ -276,7 +310,8 @@ class JavaScriptLowerer:
         )
 
     def lower(self, program: ProgramIR) -> str:
-        lines = [_JS_RUNTIME]
+        records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
+        lines = [_JS_RUNTIME, f"const _b_records = new Map({json.dumps(records)});"]
         for s in program.statements:
             if s.op in ("permit", "foreign", "unit", "currency", "record", "probe", "expect"):
                 continue
@@ -289,12 +324,17 @@ class JavaScriptLowerer:
             elif s.op == "fn":
                 params = ", ".join(_js_name(n) for n, _ in s.params)
                 fn_lines = [f"function {_js_name(s.name)}({params}) {{"]
+                for name, typ in s.params:
+                    param = _js_name(name)
+                    fn_lines.append(f"  {param} = {_js_guard(param, typ)};")
                 if s.requires is not None:
                     fn_lines.append(f"  _b_assert({self.expr(s.requires)}, {json.dumps(f'Precondition of {s.name} failed')});")
-                fn_lines.append(f"  const result = {self.expr(s.expr)};")
+                fn_lines.append(f"  const _b_result = {_js_guard(self.expr(s.expr), s.typ)};")
                 if s.ensures is not None:
+                    fn_lines.append("  { const result = _b_result;")
                     fn_lines.append(f"  _b_assert({self.expr(s.ensures)}, {json.dumps(f'Postcondition of {s.name} failed')});")
-                fn_lines.append("  return result;")
+                    fn_lines.append("  }")
+                fn_lines.append("  return _b_result;")
                 fn_lines.append("}")
                 lines.append("\n".join(fn_lines))
             elif s.op == "print":

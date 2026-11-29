@@ -8,6 +8,7 @@ from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 
+from .host_sources import host_directory
 from .types import BError, Signature, parse_descriptor
 
 
@@ -38,7 +39,7 @@ def rs_semantics() -> dict[str, dict[str, str]]:
 
 
 def ensure_binary() -> Path:
-    host_dir = Path(__file__).resolve().parents[1] / "rust" / "b-rust-host"
+    host_dir = host_directory("rs")
     binary = host_dir / "target" / "release" / "b-rust-host"
     source = host_dir / "src" / "main.rs"
     if not source.is_file():

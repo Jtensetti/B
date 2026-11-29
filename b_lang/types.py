@@ -90,15 +90,36 @@ def struct_fields(typ: Type) -> tuple[tuple[str, Type], ...]:
     return tuple((f.name, f.args[0]) for f in typ.args)
 
 
-def from_syntax(node, *, units: Collection[str] = (), records: Collection[str] = ()) -> Type:
+def record_type(fields) -> Type:
+    fields = list(fields)
+    names = [n for n, _ in fields]
+    if len(set(names)) != len(names):
+        raise BError("E_TYPE", "A record names each field once")
+    return Type("Record", tuple(Type(n, (t,)) for n, t in sorted(fields, key=lambda f: f[0])))
+
+
+def record_fields(typ: Type) -> dict[str, Type]:
+    return {field.name: field.args[0] for field in typ.args}
+
+
+def from_syntax(node, *, units: Collection[str] = (), records: Collection[str] = (), opaque: Collection[str] = ()) -> Type:
     name, raw_args = node
+    if name == "Record":
+        if not raw_args or any(len(inner) != 1 for _, inner in raw_args):
+            raise BError("E_TYPE", "Record requires named fields with one type each")
+        return record_type([(field, from_syntax(inner[0], units=units, records=records, opaque=opaque))
+                            for field, inner in raw_args])
+    if name in opaque and not raw_args:
+        return Type("Opaque", (Type(name),))
+    if name == "Opaque" and len(raw_args) == 1 and not raw_args[0][1]:
+        return Type("Opaque", (Type(raw_args[0][0]),))
     if name in ("Int", "Float") and len(raw_args) == 1:
         dim_name, dim_args = raw_args[0]
         if not dim_args and (dim_name in units or dim_name in BUILTIN_SEMANTIC_UNITS):
             return Type(name, (Type(dim_name),))
         if not dim_args and units:
             raise BError("E_UNIT", f"Unknown unit or currency {dim_name}")
-    args = tuple(from_syntax(n, units=units, records=records) for n in raw_args)
+    args = tuple(from_syntax(n, units=units, records=records, opaque=opaque) for n in raw_args)
     if name in KNOWN:
         if args:
             raise BError("E_TYPE", f"Type {name} has no type arguments")
@@ -123,6 +144,11 @@ def assignable(actual: Type, expected: Type) -> bool:
         return True
     if actual == expected:
         return True
+    if actual.name == expected.name == "Record":
+        have, want = record_fields(actual), record_fields(expected)
+        # A missing optional field reads as none, so a record may leave it out.
+        return set(have) <= set(want) and all(
+            assignable(have[n], t) if n in have else t.name == "Option" for n, t in want.items())
     if actual == INT and expected == FLOAT:
         return True
     if is_dim_int(actual) and is_dim_float(expected) and actual.args == expected.args:
@@ -138,10 +164,6 @@ def assignable(actual: Type, expected: Type) -> bool:
     if actual.name == expected.name == "Dict":
         return (actual.args[0] == expected.args[0]
                 and assignable(actual.args[1], expected.args[1]))
-    if is_struct_record(actual) and is_struct_record(expected):
-        af = dict(struct_fields(actual))
-        ef = dict(struct_fields(expected))
-        return set(af) == set(ef) and all(assignable(af[k], ef[k]) for k in ef)
     if is_struct_record(actual) and expected.name == "Dict" and expected.args[0] == TEXT:
         return all(assignable(ft, expected.args[1]) for _, ft in struct_fields(actual))
     return False
@@ -270,7 +292,7 @@ def supports_ordering(typ: Type) -> bool:
 def parse_descriptor(text: str, *, allow_custom: bool = False) -> Type:
     """Parse trusted compiler-generated type descriptors without eval()."""
     import re
-    parts = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\[|\]|,", text)
+    parts = re.findall(r"[^\W\d]\w*|\[|\]|,", text)
     if "".join(parts) != text.replace(" ", ""):
         raise BError("E_TYPE", "Invalid type descriptor")
     pos = 0
@@ -301,6 +323,8 @@ def parse_descriptor(text: str, *, allow_custom: bool = False) -> Type:
             name, raw_args = node
             if name in ("Int", "Float") and len(raw_args) == 1 and not raw_args[0][1]:
                 return Type(name, (Type(raw_args[0][0]),))
+            if name == "Opaque" and len(raw_args) == 1 and not raw_args[0][1]:
+                return Type("Opaque", (Type(raw_args[0][0]),))
             if name == "Record" and raw_args:
                 fields = []
                 for fname, fargs in raw_args:

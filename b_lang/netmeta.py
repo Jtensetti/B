@@ -12,6 +12,7 @@ from functools import lru_cache
 from importlib import resources
 from pathlib import Path
 
+from .host_sources import host_directory
 from .types import BError, KNOWN, Signature, Type
 
 
@@ -35,7 +36,7 @@ def net_bindings() -> dict[str, Signature]:
 def describe_live() -> dict:
     if shutil.which('dotnet') is None:
         raise BError('E_METADATA', 'dotnet is required to inspect live .NET metadata')
-    project = Path(__file__).resolve().parents[1] / 'dotnet' / 'B.NetHost' / 'B.NetHost.csproj'
+    project = host_directory("net") / 'B.NetHost.csproj'
     if not project.is_file():
         raise BError('E_METADATA', f'.NET project was not found: {project}')
     build = subprocess.run(['dotnet', 'build', str(project), '-c', 'Release', '--nologo', '-v', 'quiet'],

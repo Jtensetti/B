@@ -67,6 +67,10 @@ class _GoPackage:
         if method.startswith("_"):
             raise AttributeError(method)
 
+        if not any(row["name"] == method for row in manifest()["packages"][self.package]):
+            from .goadapter import go_module as load
+            return getattr(load(self.package), method)
+
         def invoke(*args):
             global _client
             if _client is None or _client.proc.poll() is not None:

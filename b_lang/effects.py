@@ -12,9 +12,8 @@ ALLOWED = frozenset({"console", "foreign"})
 
 def expression_effects(node: ExprIR, symbols: dict) -> frozenset[str]:
     effects: set[str] = set()
-    if node.op == "builtin":
-        if node.data == "stdin_text":
-            effects.add("console")
+    if (node.op, node.data) in (("builtin", "stdin_text"), ("core", "read_line")):
+        effects.add("console")
     elif node.op == "call":
         if node.foreign_path:
             effects.add("foreign")

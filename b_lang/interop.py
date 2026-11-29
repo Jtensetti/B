@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from .ir import ForeignSymbol
 from .types import BINDINGS, Binding, BError
 
-BACKENDS = ("py", "net", "js", "go", "rs")
+BACKENDS = ("py", "net", "js", "go", "rs", "rust", "cs")
 
 # Known cross-ecosystem semantic facets for curated / stdlib symbols.
 DEFAULT_SEMANTICS: dict[str, dict[str, str]] = {

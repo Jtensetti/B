@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 from functools import lru_cache
+from .host_sources import host_directory
 from .types import (
     Type, INT, FLOAT, BOOL, TEXT, NONE, ANY,
     is_dim_int, is_dim_float, parse_descriptor,
@@ -24,6 +25,74 @@ _EXACT_BY_DESCRIPTOR = {typ.name: native for typ, native in _EXACT_SCALARS.items
 
 class BAssertionError(AssertionError):
     pass
+
+class BExampleError(AssertionError):
+    """A stated example of an imported function no longer holds."""
+    pass
+
+def to_json(value) -> str:
+    """One line of JSON, as json.dumps writes it."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def coalesce(value, fallback):
+    """B's `value ?? fallback`: the fallback is evaluated only when the value is none."""
+    return fallback() if value is None else value
+
+
+def cs_module(path: str):
+    from .csadapter import cs_module as load
+    return load(path)
+
+
+def rust_module(path: str):
+    from .rustadapter import rust_module as load
+    return load(path)
+
+
+def catch(call, names):
+    """A foreign call declared `on E`: none when it raises an exception named in names.
+
+    Exceptions are matched by class name along their hierarchy, so a library's own
+    exception classes need no import. Any other exception propagates unchanged."""
+    try:
+        return call()
+    except Exception as exc:
+        if any(cls.__name__ in names for cls in type(exc).__mro__):
+            return None
+        if "error" in names and isinstance(exc, ForeignError):
+            return None
+        raise
+
+
+def read_line() -> str:
+    """One line of standard input without its line break; an empty text at the end of input."""
+    import sys
+    return sys.stdin.readline().rstrip("\r\n")
+
+
+def min_of(items):
+    return min(items) if items else None
+
+
+def max_of(items):
+    return max(items) if items else None
+
+
+def index(sequence, position):
+    """B's xs[i]: an Option. Negative positions count from the end, as in Python and JavaScript's at()."""
+    if -len(sequence) <= position < len(sequence):
+        return sequence[position]
+    return None
+
+
+def text(value) -> str:
+    """B's spelling of a scalar: true/false in lower case, as B source writes them."""
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    return str(value)
 
 
 class BContractError(AssertionError):
@@ -67,7 +136,11 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
         return value
     if typ.name == "Option":
         return None if value is None else _guard_type(value, typ.args[0], records)
+    if typ.name == "Opaque":
+        return value  # another language's object, used only through declared methods
     if typ.name == "List":
+        if isinstance(value, tuple):
+            value = list(value)  # a Python tuple crosses the border as a list
         if type(value) is not list:
             raise _type_mismatch(value, typ)
         if not value:
@@ -109,7 +182,7 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
                 if field_desc.name == "Option":
                     out[field_name] = None
                     continue
-                raise BBoundaryError(f"Missing required field {field_name!r} for record {typ.name}")
+                raise BBoundaryError(f"Missing field {field_name} for record {typ.name}")
             out[field_name] = _guard_type(value[field_name], _descriptor(field_type), records)
         return out
     expected = _EXACT_SCALARS.get(typ)
@@ -244,6 +317,10 @@ def b_str_replace(s: str, old: str, new: str) -> str: return s.replace(old, new)
 
 # --- Foreign runtime adapters ---
 
+class ForeignError(BBoundaryError):
+    """An error value returned by a Go or Rust function. `foreign ... on error` turns it into none."""
+
+
 def py_module(path: str):
     return importlib.import_module(path)
 
@@ -252,7 +329,7 @@ class _DotNetClient:
     def __init__(self):
         if not shutil.which("dotnet"):
             raise BBoundaryError(".NET 10 SDK is required for net: imports (dotnet not found)")
-        project = Path(__file__).resolve().parents[1] / "dotnet" / "B.NetHost" / "B.NetHost.csproj"
+        project = host_directory("net") / "B.NetHost.csproj"
         if not project.is_file():
             raise BBoundaryError(f".NET adapter project was not found: {project}")
         dll = project.parent / "bin" / "Release" / "net10.0" / "B.NetHost.dll"
@@ -310,8 +387,12 @@ def net_module(fullname: str):
 
 
 def go_module(package: str):
-    from .goruntime import go_module as _go_module
-    return _go_module(package)
+    from .gometa import manifest
+    if package in manifest()["packages"]:
+        from .goruntime import go_module as load
+    else:
+        from .goadapter import go_module as load
+    return load(package)
 
 
 def rs_module(module: str):
