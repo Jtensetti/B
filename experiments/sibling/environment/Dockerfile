@@ -11,7 +11,12 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 ENV RUSTUP_HOME=/usr/local/rustup DOTNET_NOLOGO=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
 ENV PATH=/opt/venv/bin:/opt/deps/node_modules/.bin:/usr/local/go/bin:/usr/local/cargo/bin:${PATH}
-RUN apt-get update && apt-get install -y --no-install-recommends python3-venv build-essential ripgrep git ca-certificates && rm -rf /var/lib/apt/lists/* && ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
+RUN find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) \
+      -exec sed -i -E 's#https?://(archive|security)\.ubuntu\.com/ubuntu#https://azure.archive.ubuntu.com/ubuntu#g' {} + \
+    && apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update \
+    && apt-get -o Acquire::Retries=3 install -y --no-install-recommends python3-venv build-essential ripgrep git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 COPY code /opt/b
 RUN python3 -m venv /opt/venv && pip install -e /opt/b lark==1.3.1 mypy==2.4.1 && dotnet build /opt/b/dotnet/B.CsHost/B.CsHost.csproj -c Release && dotnet build /opt/b/dotnet/B.NetHost/B.NetHost.csproj -c Release
 RUN B_CACHE_DIR=/opt/seed-cache python -c "from b_lang.csadapter import _host; _host()"
