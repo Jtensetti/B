@@ -254,3 +254,35 @@ func roundPlaces(v any, places *big.Int) any {
 	}
 	return f
 }
+
+// Keep integer totals exact. The Float path retains small terms across
+// cancellation, following the compensated summation of the reference host.
+func total(values []any) any {
+	n := new(big.Int)
+	var hi, lo float64
+	floats := false
+	for _, value := range values {
+		if !floats {
+			if i, ok := value.(*big.Int); ok {
+				n.Add(n, i)
+				continue
+			}
+			floats, hi = true, num(n)
+		}
+		x := num(value)
+		next := hi + x
+		if math.Abs(hi) >= math.Abs(x) {
+			lo += (hi - next) + x
+		} else {
+			lo += (x - next) + hi
+		}
+		hi = next
+	}
+	if !floats {
+		return n
+	}
+	if lo != 0 && !math.IsInf(lo, 0) && !math.IsNaN(lo) {
+		return hi + lo
+	}
+	return hi
+}

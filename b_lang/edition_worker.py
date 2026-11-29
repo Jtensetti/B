@@ -85,6 +85,7 @@ def main():
         if action == 'cli':
             from b_lang.cli import main as previous_cli
             return previous_cli(flags)
+        sys.stdout.reconfigure(encoding='utf-8', newline='\n')
         source = path.read_text(encoding='utf-8')
         if '--with' in flags:
             from b_lang.revisions import attach_delta

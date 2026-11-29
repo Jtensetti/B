@@ -13,7 +13,7 @@ from . import editions
 from .types import BError
 
 
-def engine():
+def engine(program=None):
     configured = os.environ.get('BVM')
     if configured:
         binary = shutil.which(configured)
@@ -22,7 +22,8 @@ def engine():
         return binary
     binary = shutil.which('bvm')
     if binary:
-        return binary
+        if program is None or subprocess.run([binary, 'check', str(program)], capture_output=True).returncode == 0:
+            return binary
     go = shutil.which('go')
     if not go:
         raise BError('E_BACKEND', 'Install bvm on PATH or set BVM to the standalone engine executable.')
@@ -41,7 +42,7 @@ def engine():
             env = {**os.environ, 'CGO_ENABLED': '0', 'GOFLAGS': '', 'GOWORK': 'off', 'GOTOOLCHAIN': 'local'}
             for key in ('GOOS', 'GOARCH'):
                 env.pop(key, None)
-            built = subprocess.run([go, 'build', '-trimpath', '-o', str(output), '.'], cwd=src, env=env,
+            built = subprocess.run([go, 'build', '-buildvcs=false', '-trimpath', '-o', str(output), '.'], cwd=src, env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if built.returncode:
                 raise BError('E_BACKEND', 'Install bvm or build it with Go 1.22+. ' + built.stdout.strip())
@@ -87,10 +88,10 @@ def deliver(args, artifact):
     if not is_native:
         publish(raw, output)
         return 0
-    binary = engine()
     with tempfile.TemporaryDirectory(prefix='b-native-') as tmp:
         bir = Path(tmp) / 'program.bir'
         bir.write_bytes(raw)
+        binary = engine(bir)
         if args.command == 'run':
             return subprocess.run([binary, 'run', str(bir)]).returncode
         dest = output or args.file.with_suffix('.exe' if os.name == 'nt' else '')
@@ -98,7 +99,7 @@ def deliver(args, artifact):
         return subprocess.run([binary, 'pack', str(bir), str(dest)]).returncode
 
 
-def historical(args, edition, argv):
+def historical(args, file, edition, argv):
     if args.command == 'ir' or (args.command == 'build' and args.target in ('bir', 'native')) or (
             args.command == 'run' and args.backend == 'native'):
         flags = ['--strict'] if args.strict else []
@@ -110,23 +111,25 @@ def historical(args, edition, argv):
         return built.returncode or deliver(args, json.loads(built.stdout))
     # The historical CLI owns its diagnostics and command options. Strip only
     # the modern dispatcher options before handing it the original arguments.
-    flags = []; skip = False
+    flags = []
+    skip = False
     for token in argv:
         if skip:
             skip = False
-        elif token in ('--edition', '--output', '-o'):
+        elif token == '--edition' or (args.command == 'build' and token in ('--output', '-o')):
             skip = True
-        elif not token.startswith(('--edition=', '--output=')):
+        elif not token.startswith('--edition=') and not (args.command == 'build' and token.startswith('--output=')):
             flags.append(token)
     if getattr(args, 'backend', None) == 'py' or getattr(args, 'target', None) == 'py':
         for opt in ('--backend', '--target'):
             if opt in flags:
-                i = flags.index(opt); del flags[i:i+2]
+                i = flags.index(opt)
+                del flags[i:i + 2]
             if opt + '=py' in flags:
                 flags.remove(opt + '=py')
-    output = getattr(args, 'output', None)
-    output_ok(args.file, output)
-    result = editions.invoke(args.file, edition, 'cli', flags, capture=output is not None)
+    output = getattr(args, 'output', None) if args.command == 'build' else None
+    output_ok(file, output)
+    result = editions.invoke(file, edition, 'cli', flags, capture=output is not None)
     if not result.returncode and output is not None:
         publish(result.stdout, output)
     return result.returncode

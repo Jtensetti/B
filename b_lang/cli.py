@@ -88,7 +88,6 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("editions", help="List the bundled source rule editions")
     for cmd in ("check", "run", "build"):
         p = sub.add_parser(cmd)
-        p.add_argument("--edition", help="Source rule edition (also configurable in b.toml)")
         p.add_argument("file", type=Path, help="B source file (.bee preferred; .b4, .bsrc and .b supported)")
         p.add_argument("--strict", action="store_true", help="Reject unresolved static checks")
         p.add_argument("--with", dest="delta", type=Path, metavar="DELTA.bee",
@@ -119,7 +118,6 @@ def main(argv: list[str] | None = None) -> int:
     lock_cmd.add_argument("--strict", action="store_true", help="Reject unresolved static warnings")
     lock_cmd.add_argument("--json", action="store_true", help="Machine-readable report")
     ir_command = sub.add_parser("ir", help="Emit the checked, backend-neutral BIR as JSON")
-    ir_command.add_argument("--edition")
     ir_command.add_argument("file", type=Path)
     ir_command.add_argument("--strict", action="store_true")
     ir_command.add_argument("--optimized", action="store_true", help="Show BIR after the safe optimization pass")
@@ -160,15 +158,23 @@ def main(argv: list[str] | None = None) -> int:
     ask_command.add_argument("--answer", metavar="VALUE", help="Answer the open question with one of the offered values")
     ask_command.add_argument("--apply", action="store_true", help="Write the answered revision back to the files")
     ask_command.add_argument("--json", action="store_true")
+    source_commands = ("check", "run", "build", "ir", "lock", "ask", "next", "view", "discover",
+                       "revision", "impact", "clarify", "migrate-comments")
+    for command in source_commands:
+        sub.choices[command].add_argument("--edition", help="Source rule edition (also configurable in b.toml)")
     args = parser.parse_args(argv)
     if args.command == "editions":
         print("\n".join(editions.catalog()))
         return 0
-    if args.command in ("run", "build", "check", "ir"):
+    if args.command in source_commands:
         try:
-            edition = editions.select(args.file, args.edition)
-            if edition != editions.LIVE_EDITION:
-                return native.historical(args, edition, sys.argv[1:] if argv is None else argv)
+            source_file = getattr(args, "file", None) or getattr(args, "before", None)
+            # Some edit operations can print their input guide without a source file.
+            edition = editions.select(source_file, args.edition) if source_file is not None else editions.LIVE_EDITION
+            frozen_build = ((args.command == "build" and args.target in ("bir", "native")) or
+                            (args.command == "run" and args.backend == "native"))
+            if edition != editions.LIVE_EDITION or frozen_build:
+                return native.historical(args, source_file, edition, sys.argv[1:] if argv is None else argv)
         except (BError, OSError, ValueError) as exc:
             print(f"B {args.command}: {exc}", file=sys.stderr)
             return 1
@@ -420,8 +426,6 @@ def main(argv: list[str] | None = None) -> int:
                 for hint in hints:
                     print(f"{hint['caller']} [{hint['site']}] {hint['detail']} {hint['suggestion']}", file=sys.stderr)
             raise rejection
-        if (args.command == "build" and args.target in ("bir", "native")) or (args.command == "run" and args.backend == "native"):
-            return native.deliver(args, result.ir.to_dict())
         if args.command == "ir":
             print(json.dumps((result.optimized_ir if args.optimized else result.ir).to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
         elif args.command == "build":

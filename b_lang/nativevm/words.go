@@ -193,11 +193,7 @@ func (m *machine) word(name string, args []any) any {
 		}
 		return out
 	case "sum":
-		var sum any = integer(0)
-		for _, x := range v.([]any) {
-			sum = arithmetic("add", sum, x)
-		}
-		return sum
+		return total(v.([]any))
 	case "range":
 		n := v.(*big.Int)
 		out := []any{}

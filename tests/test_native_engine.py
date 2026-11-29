@@ -49,6 +49,9 @@ def test_manifest_preserves_the_original_unit_semantics(vm, tmp_path):
     assert json.loads(success(built))['language_edition'] == '0.20.1'
     assert success(invoke([*CLI, 'run', source, '--backend', 'native'], env=common)) == '2.0\n'
     assert 'E_UNIT' in invoke([*CLI, 'check', source, '--edition', '0.33']).stderr
+    lock = tmp_path / 'edition.lock.json'
+    success(invoke([*CLI, 'lock', source, '--out', lock]))
+    success(invoke([*CLI, 'check', source, '--strict', '--lock', lock]))
     assert source.read_bytes() == (FIX / 'scale.bee').read_bytes()
 
 
@@ -98,3 +101,17 @@ def test_contracts_are_enforced_by_the_engine(vm, tmp_path):
     source.write_text('fn positive(x: Int) -> Int pure requires x > 0 = x\nlet n: Int = from_json(stdin_text())\nprint positive(n)\n')
     output = invoke([*CLI, 'run', source, '--backend', 'native'], input='-2', env={**os.environ, 'BVM': vm})
     assert output.returncode and 'Precondition' in output.stderr and output.stdout == ''
+
+
+def test_builder_recovers_from_an_outdated_system_engine(tmp_path, monkeypatch):
+    if not shutil.which('go'):
+        pytest.skip('Go is needed to build the matching engine')
+    fake = tmp_path / ('bvm.cmd' if os.name == 'nt' else 'bvm')
+    fake.write_text('@exit /b 1' if os.name == 'nt' else '#!/bin/sh\nexit 1\n')
+    fake.chmod(0o755)
+    monkeypatch.delenv('BVM', raising=False)
+    monkeypatch.setenv('PATH', str(tmp_path) + os.pathsep + os.environ['PATH'])
+    monkeypatch.setenv('B_CACHE_DIR', str(tmp_path / 'cache'))
+    binary = tmp_path / ('answer.exe' if os.name == 'nt' else 'answer')
+    success(invoke([*CLI, 'build', FIX / 'early.b', '--target', 'native', '-o', binary]))
+    assert success(invoke([binary], env={**os.environ, 'PATH': str(tmp_path)})) == '42\n'
