@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .editions import LIVE_EDITION
 from .types import Binding, Overloads, Signature, Type
 
 
@@ -140,6 +141,7 @@ class ProgramIR:
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "schema": "bir", "version": self.version,
+            "language_edition": LIVE_EDITION, "execution_rules": 1,
             "statements": [s.to_dict() for s in self.statements],
             "foreign_symbols": [s.to_dict() for s in self.foreign_symbols],
             "assumed_foreign_contracts": list(self.assumptions),

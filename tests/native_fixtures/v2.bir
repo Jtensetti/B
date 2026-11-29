@@ -1,0 +1,79 @@
+{
+  "schema": "bir",
+  "version": 2,
+  "statements": [
+    {
+      "op": "unit",
+      "name": "m"
+    },
+    {
+      "op": "unit",
+      "name": "km"
+    },
+    {
+      "op": "let",
+      "name": "distance",
+      "type": "Int[km]",
+      "expression": {
+        "op": "literal",
+        "type": "Int[km]",
+        "value": 1
+      }
+    },
+    {
+      "op": "let",
+      "name": "metres",
+      "type": "Float[m]",
+      "expression": {
+        "op": "mul",
+        "type": "Float[m]",
+        "operands": [
+          {
+            "op": "name",
+            "type": "Int[km]",
+            "value": "distance"
+          },
+          {
+            "op": "literal",
+            "type": "Float",
+            "value": 2.0
+          }
+        ]
+      }
+    },
+    {
+      "op": "print",
+      "expression": {
+        "op": "builtin",
+        "type": "Float",
+        "operands": [
+          {
+            "op": "name",
+            "type": "Float[m]",
+            "value": "metres"
+          }
+        ],
+        "value": "scalar"
+      }
+    }
+  ],
+  "foreign_symbols": [],
+  "assumed_foreign_contracts": [],
+  "behavior_proven": false,
+  "permitted_effects": null,
+  "detected_effects": [
+    "console"
+  ],
+  "units": [
+    {
+      "name": "km",
+      "base": "m",
+      "scale": 2.0
+    },
+    {
+      "name": "m",
+      "base": "m",
+      "scale": 1.0
+    }
+  ]
+}

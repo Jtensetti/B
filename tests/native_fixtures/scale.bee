@@ -1,0 +1,5 @@
+unit m
+unit km = 2 m
+let distance = 1 as km
+let metres = distance to m
+print scalar(metres)

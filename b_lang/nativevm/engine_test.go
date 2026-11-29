@@ -1,0 +1,40 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"math"
+	"strings"
+	"testing"
+)
+
+func TestCoreValues(t *testing.T) {
+	huge := number(json.Number("9007199254740993"))
+	cases := []struct{ name, got, want string }{
+		{"integer precision", render(arithmetic("add", huge, integer(1)), "print"), "9007199254740994"},
+		{"negative modulus", render(arithmetic("mod", integer(-5), integer(3)), "print"), "1"},
+		{"negative zero", floatText(math.Copysign(0, -1)), "-0.0"},
+		{"decimal rounding", floatText(roundPlaces(2.675, integer(2)).(float64)), "2.67"},
+		{"cancellation", floatText(total([]any{1e16, 1.0, -1e16}).(float64)), "1.0"},
+		{"case expansion", bCase("Straße", true), "STRASSE"},
+		{"contextual sigma", bCase("ΟΣ ΟΣΑ", false), "ος οσα"},
+		{"json insertion order", render(parseJSON(`{"q":1,"a":2,"q":3}`), "compact"), `{"q":3,"a":2}`},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, c.got, c.want)
+		}
+	}
+	if equal(huge, 9007199254740992.0) {
+		t.Fatal("rounded Float unexpectedly equal to distinct Int")
+	}
+}
+func TestLazyEvaluation(t *testing.T) {
+	// The unused branch contains a dynamic division by zero.
+	raw := []byte(`{"schema":"bir","version":2,"statements":[{"op":"print","expression":{"op":"coalesce","operands":[{"op":"literal","value":42},{"op":"div","operands":[{"op":"literal","value":1},{"op":"literal","value":0}]}]}}]}`)
+	var out bytes.Buffer
+	execute(loadProgram(raw), strings.NewReader(""), &out)
+	if out.String() != "42\n" {
+		t.Fatal(out.String())
+	}
+}

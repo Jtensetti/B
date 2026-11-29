@@ -1,0 +1,177 @@
+{
+  "0.1": {
+    "commit": "59491fd2082f81475ac86ea4e96762b073950ecd",
+    "parent": null,
+    "sha256": "b8d42237f5001205858f85a6bb3ce44fd3a902b6fcf6a2ac970c03018e214f86"
+  },
+  "0.2": {
+    "commit": "9ede9fba88c778b46ce31eb1ec9322a9124ff88d",
+    "parent": "0.1",
+    "sha256": "7f24f0202f72b2333dfe63699f92e5b1e01b4326510e4eb2dda8936f9028edfd"
+  },
+  "0.3": {
+    "commit": "ab742370e52bb7411f80573dfc0b25c06f5ac018",
+    "parent": "0.2",
+    "sha256": "54529c8a6f8b9ecd0806da8062cd8644ec1557d39a096f1c692be8c45ef651bb"
+  },
+  "0.4": {
+    "commit": "ab6ba8a025d78779d01f5c29827af9a5a90ec210",
+    "parent": "0.3",
+    "sha256": "99b1c504fef190fb770e4d004f711753b35d8e4616252740fd1d6a4d5a42f25d"
+  },
+  "0.5": {
+    "commit": "8d3b5ec94a1ca5ef0398e1279e61fbd0661e89b0",
+    "parent": "0.4",
+    "sha256": "87baf4990b649fec7e1f8afee8cbf8e8db82ebfba59fc1637182fec167623829"
+  },
+  "0.6": {
+    "commit": "99c9ab838176fb5a85fe73d9f9a012165f245349",
+    "parent": "0.5",
+    "sha256": "e69f98d5b8341acacca33e617b1f24809d006b9e0158b4d846c1d4b905a44a58"
+  },
+  "0.7": {
+    "commit": "6b4b9a0069e824574f86d8bd51080a85cf58451e",
+    "parent": "0.6",
+    "sha256": "784b2081801a40614f8e63ea49cca111a5f78e166948808ccd8d878544b01c67"
+  },
+  "0.8": {
+    "commit": "6a10c61df623f79f2f0ead10731c962926c4d399",
+    "parent": "0.7",
+    "sha256": "ebe70a8c5f88495bb79232b9baf6463a457445044a0d41190f07aaeb9b5baa64"
+  },
+  "0.9": {
+    "commit": "25c87459595bc2f7edc07246f50492eca2647401",
+    "parent": "0.8",
+    "sha256": "3ef4560922c82ce55b2bbfd8d660e7580cd43c1abacb5111f2fde1b0cc4cf9b5"
+  },
+  "0.10": {
+    "commit": "162d9950ce2a22a87fc15bc66d86e5ef22e0d0f9",
+    "parent": "0.9",
+    "sha256": "b5ec0a6912bb49134c1d8152146190b3699d209cf062408e6295efa4777bd51b"
+  },
+  "0.11": {
+    "commit": "e44b1aee18b1458d290489daaafc9b5952cb4d50",
+    "parent": "0.10",
+    "sha256": "55f727a5ae157df205beec184231f0c3d2cc5b6eb95ae0989f2c4250373cc578"
+  },
+  "0.12": {
+    "commit": "5082a9fd47abc9340dde0979ea712ff3ddb3401b",
+    "parent": "0.11",
+    "sha256": "e3d5da6d337643819c573a643a65ab86afa729dfe4dbe1f1842d04cbeee5f714"
+  },
+  "0.13": {
+    "commit": "b25af0a9bdfa91ca6e8f7d2dae53dbd12ab86758",
+    "parent": "0.12",
+    "sha256": "8e6a15f622e924e9f84123dc2b89de0f4ff7321cbf68ca69a98fcaa6180f33d3"
+  },
+  "0.14": {
+    "commit": "7af39b07b555c02b9267755c94dad545d0bd510e",
+    "parent": "0.13",
+    "sha256": "f215af9f208cb9a2fcca1aac086853839b02da53c462d5aeecf815a9d017fc4a"
+  },
+  "0.15": {
+    "commit": "ab17aa807b135638caff451a336432a93c8f8dfd",
+    "parent": "0.14",
+    "sha256": "16b978f577b536ab45c6fd75df5a6e118f21e8f0e03a38e7744b4dda124ba632"
+  },
+  "0.16": {
+    "commit": "716702ca0900919a614cd3877c434a5fb7f063d3",
+    "parent": "0.15",
+    "sha256": "940dde2d44a25d88bd9c1b219a01f77c44512c835aa6b781f33c4007b6cf8043"
+  },
+  "0.17": {
+    "commit": "e1d0abc964f3d5ca498e87356e4e34d9edcee887",
+    "parent": "0.16",
+    "sha256": "d1b1bff75a6e51d4a0bcc9dd436f0d03775a3adee781d4f48b08f66d400d3b5f"
+  },
+  "0.18": {
+    "commit": "7ab4c6b77294a3ac1045ea7b2f2ab272f6945403",
+    "parent": "0.17",
+    "sha256": "ab1fd4905ae56115ed95acd9dd3f65e1b124910779c65aa0f7e7aed58149485c"
+  },
+  "0.19": {
+    "commit": "6a42f499c5a94ec667747c10a02fa078a2663c4b",
+    "parent": "0.18",
+    "sha256": "2f8ae2f579666c4506bd3638e3852f929ad1e832bfe5be2ef3420062b813f122"
+  },
+  "0.20": {
+    "commit": "3e36676e82104905c32a5502af4250515cafc278",
+    "parent": "0.19",
+    "sha256": "f3fd4256899f6e22c7ade5d0be0ed95f16cf8d066db505961fe188f0623410ce"
+  },
+  "0.21": {
+    "commit": "478f403bf83d62ed33f9f74dd3b286666a5cd22e",
+    "parent": "0.20",
+    "sha256": "f37e8c559746f7a9ce12ec2819ba53c38832b598ea8562d7189c829cdc0c07f9"
+  },
+  "0.22": {
+    "commit": "6cac12d81e7c5f5d40ed9d1a2f1011ebcf4105bd",
+    "parent": "0.21",
+    "sha256": "f57c94b51efa41086fc425ef63598899233b15113abfb9aec4d910f89ff88b18"
+  },
+  "0.23": {
+    "commit": "e0fceed98667b607672d5480467954bcfecdaa3a",
+    "parent": "0.22",
+    "sha256": "255b96cbdff06322fd893ca847267eda50077f93cff5c37e0810ca6413242acb"
+  },
+  "0.24": {
+    "commit": "11e19b5f8e01454eaac618e65ace78f95c6a3489",
+    "parent": "0.23",
+    "sha256": "8216a50c6b66e5df0109408460df66debf055fef8415c762fcbf528464098ade"
+  },
+  "0.25": {
+    "commit": "9f41246409237144a2633de56e8c5461e5b31f6e",
+    "parent": "0.24",
+    "sha256": "14afc2d4e5fe6f8ddddd7de0e1db9976c575ee9a6f2c2340bf6706b20cf97388"
+  },
+  "0.26": {
+    "commit": "b2ebdedc85907df9896878cb96e319f46c84ab2b",
+    "parent": "0.25",
+    "sha256": "97052073cdc3b75a684d1f1a0911420c83ba1f27c89f43c02af23ef71d9131e3"
+  },
+  "0.27": {
+    "commit": "c92e72950d87fce75b6811e45c51ebe32a6c10cc",
+    "parent": "0.26",
+    "sha256": "635b8711d0445a515fc74207918f5bbc7d071c1bf227b71104704ee8364e47ce"
+  },
+  "0.28": {
+    "commit": "3051c6d8313c214894ff4130a5530327f1f1329c",
+    "parent": "0.27",
+    "sha256": "1707fe58bbb987aa087d1f8ff4947a87b60c68832cf6d4fd6cef09402c8aa90a"
+  },
+  "0.29": {
+    "commit": "2fe9a5c21772fb437883012f5f60469b8c0ae0dc",
+    "parent": "0.28",
+    "sha256": "cdaa210fb6e4b64652e3b9f1de5df75b1e8c99a9b433ddb46c999263edfe587c"
+  },
+  "0.30": {
+    "commit": "32fed72edea1d16d1e3f3e87f74a0caae17f8716",
+    "parent": "0.29",
+    "sha256": "8a483ac1068815db5e7a78b8f22307be8dca07a83fffe2640ea385ad2c3d9515"
+  },
+  "0.31": {
+    "commit": "9e9f1c72d29d146804bf30585a993bfafe55c8fe",
+    "parent": "0.30",
+    "sha256": "d084ca330c646822acd638efda8e3ce5318f58f6e04ad8d35b9ef22433c1f500"
+  },
+  "0.32": {
+    "commit": "bc34569c1534aa31ab5efe2c616da219a9b1bf17",
+    "parent": "0.31",
+    "sha256": "004316c7cc894596da67a9bc346f93a225a331dec0451d38e5c8b1940a185694"
+  },
+  "0.33-claude": {
+    "commit": "872ccc448b405c44f24ffe94c9bca85a11b5fa0b",
+    "parent": "0.32",
+    "sha256": "90128cfcbdd3593cce796cb12263e9a6b0838310192d806e48f338209d7eacc1"
+  },
+  "0.20.1": {
+    "commit": "8a7740e1a806a2e3247830a26b4c68afc8265410",
+    "parent": "0.18",
+    "sha256": "2c225057e472368c8d2a8c2ab38258a055c42ecec7511d6fadadd9b094ce7b91"
+  },
+  "0.33": {
+    "commit": "ec87a76090b9e010025112095519f406f236c2af",
+    "parent": "0.33-claude",
+    "sha256": "62eb6a2839ee483f164c12f2718297075c31006132da67c8cef88454af4fcac2"
+  }
+}

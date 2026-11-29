@@ -1,0 +1,108 @@
+"""Private build-time worker. Imports the selected frozen reader in a fresh interpreter."""
+import ast
+import json
+from pathlib import Path
+import sys
+
+
+OPS = {ast.Add: 'add', ast.Sub: 'sub', ast.Mult: 'mul', ast.Div: 'div', ast.Mod: 'mod',
+       ast.Lt: '<', ast.Gt: '>', ast.LtE: '<=', ast.GtE: '>=', ast.Eq: '==', ast.NotEq: '!='}
+
+
+def node(op, *operands, **attributes):
+    return {'op': op, **({'operands': operands} if operands else {}), **attributes}
+
+
+def expression(n):
+    if isinstance(n, ast.Constant):
+        return node('literal', value=n.value)
+    if isinstance(n, ast.Name):
+        return node('name', value=n.id)
+    if isinstance(n, ast.UnaryOp):
+        return node('not' if isinstance(n.op, ast.Not) else 'neg', expression(n.operand))
+    if isinstance(n, ast.BinOp):
+        return node(OPS[type(n.op)], expression(n.left), expression(n.right))
+    if isinstance(n, ast.BoolOp):
+        op = 'and' if isinstance(n.op, ast.And) else 'or'
+        result = expression(n.values[0])
+        for right in n.values[1:]:
+            result = node(op, result, expression(right))
+        return result
+    if isinstance(n, ast.Compare):
+        return node('cmp', expression(n.left), expression(n.comparators[0]), value=OPS[type(n.ops[0])])
+    if isinstance(n, ast.IfExp):
+        # The original compiler implements ?? with a single temporary and an is-not-None test.
+        if isinstance(n.test, ast.Compare) and isinstance(n.test.left, ast.NamedExpr):
+            return node('coalesce', expression(n.test.left.value), expression(n.orelse))
+        return node('conditional', expression(n.test), expression(n.body), expression(n.orelse))
+    if isinstance(n, ast.List):
+        return node('list', *map(expression, n.elts))
+    if isinstance(n, ast.Dict):
+        return node('dict', *(expression(x) for items in zip(n.keys, n.values) for x in items))
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+        if n.func.id == '_b_guard':
+            return node('guard', expression(n.args[0]), type=n.args[1].value)
+        if n.func.id.startswith('_b_'):
+            raise ValueError('E_FOREIGN: this program uses a foreign host')
+        return node('call', expression(n.func), *map(expression, n.args))
+    raise ValueError(f'E_BIR: unsupported early B expression {type(n).__name__}')
+
+
+def early_ir(compiled):
+    # B 0.1–0.4 predate BIR. Translate ONLY the closed set of AST shapes emitted
+    # by those checked compilers. Python source supplied by a caller is never interpreted.
+    statements = []
+    for s in ast.parse(compiled.source).body:
+        if isinstance(s, ast.ImportFrom) and s.module == 'b_lang.runtime':
+            continue
+        if isinstance(s, ast.Assign):
+            item = {'op': 'let', 'name': s.targets[0].id, 'expression': expression(s.value)}
+        elif isinstance(s, ast.FunctionDef):
+            if len(s.body) != 1 or not isinstance(s.body[0], ast.Return):
+                raise ValueError('E_BIR: unexpected early B function body')
+            item = {'op': 'fn', 'name': s.name, 'parameters': [{'name': a.arg, 'type': 'Any'} for a in s.args.args],
+                    'expression': expression(s.body[0].value)}
+        elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and isinstance(s.value.func, ast.Name) and s.value.func.id == 'print':
+            item = {'op': 'print', 'expression': expression(s.value.args[0])}
+        elif isinstance(s, ast.If) and isinstance(s.test, ast.UnaryOp) and isinstance(s.test.op, ast.Not):
+            item = {'op': 'assert', 'expression': expression(s.test.operand)}
+        elif isinstance(s, ast.Pass):
+            continue
+        else:
+            raise ValueError(f'E_BIR: unsupported early B statement {type(s).__name__}')
+        statements.append(item)
+    return {'schema': 'bir', 'version': 1, 'statements': statements, 'foreign_symbols': []}
+
+
+def main():
+    package_root, source_path, edition, action, *flags = sys.argv[1:]
+    path = Path(source_path)
+    sys.path.insert(0, package_root)
+    sys.path.append(str(path.parent))
+    from b_lang.compiler import compile_b
+    from b_lang.types import BError
+    try:
+        if action == 'cli':
+            from b_lang.cli import main as previous_cli
+            return previous_cli(flags)
+        sys.stdout.reconfigure(encoding='utf-8', newline='\n')
+        source = path.read_text(encoding='utf-8')
+        if '--with' in flags:
+            from b_lang.revisions import attach_delta
+            source = attach_delta(source, Path(flags[flags.index('--with') + 1]).read_text(encoding='utf-8'))
+        result = compile_b(source, strict='--strict' in flags)
+        if hasattr(result, 'ir'):
+            ir = getattr(result, 'optimized_ir', result.ir) if '--optimized' in flags else result.ir
+            artifact = ir.to_dict()
+        else:
+            artifact = early_ir(result)
+        artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
+        json.dump(artifact, sys.stdout, ensure_ascii=False, allow_nan=False)
+    except (BError, ValueError, OSError, ImportError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

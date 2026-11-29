@@ -1,0 +1,61 @@
+{
+  "schema": "bir",
+  "version": 1,
+  "statements": [
+    {
+      "op": "fn",
+      "name": "twice",
+      "type": "Int",
+      "expression": {
+        "op": "guard",
+        "type": "Int",
+        "operands": [
+          {
+            "op": "mul",
+            "type": "Int",
+            "operands": [
+              {
+                "op": "name",
+                "type": "Int",
+                "value": "n"
+              },
+              {
+                "op": "literal",
+                "type": "Int",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "parameters": [
+        {
+          "name": "n",
+          "type": "Int"
+        }
+      ]
+    },
+    {
+      "op": "print",
+      "expression": {
+        "op": "call",
+        "type": "Int",
+        "operands": [
+          {
+            "op": "name",
+            "type": "Function",
+            "value": "twice"
+          },
+          {
+            "op": "literal",
+            "type": "Int",
+            "value": 21
+          }
+        ]
+      }
+    }
+  ],
+  "foreign_symbols": [],
+  "assumed_foreign_contracts": [],
+  "behavior_proven": false
+}

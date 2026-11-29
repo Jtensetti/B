@@ -1,0 +1,114 @@
+// B's standalone interpreter reads the published JSON BIR wire format.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+)
+
+type expr struct {
+	Op       string
+	Type     string
+	Value    any
+	Operands []*expr
+	Foreign  string
+}
+type field struct{ Name, Type string }
+type stmt struct {
+	Op, Name, Type, Target        string
+	Parameters                    []field
+	Expression, Requires, Ensures *expr
+}
+type record struct {
+	Name   string
+	Fields []field
+}
+type program struct {
+	Schema     string
+	Version    int
+	Rules      int    `json:"execution_rules"`
+	Edition    string `json:"language_edition"`
+	Statements []stmt
+	Records    []record
+	Foreign    []json.RawMessage `json:"foreign_symbols"`
+}
+type fault struct{ msg string }
+
+func fail(format string, values ...any) { panic(fault{fmt.Sprintf(format, values...)}) }
+func require(ok bool, msg string) {
+	if !ok {
+		fail("E_BIR: %s", msg)
+	}
+}
+
+func loadProgram(raw []byte) *program {
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var p program
+	if err := d.Decode(&p); err != nil {
+		fail("E_BIR: %v", err)
+	}
+	if d.Decode(new(any)) != io.EOF {
+		fail("E_BIR: unexpected data after program")
+	}
+	require(p.Schema == "bir" && (p.Version == 1 || p.Version == 2), "unsupported BIR format")
+	// 0 is the historical wire default; 1 freezes the modern value rules;
+	// 2 preserves the original validating-only Float guard of B 0.1.
+	require(p.Rules >= 0 && p.Rules <= 2, "unsupported execution rules")
+	require(p.Statements != nil, "missing statements")
+	require(len(p.Foreign) == 0, "standalone programs cannot require a foreign host")
+	for i := range p.Statements {
+		s := &p.Statements[i]
+		switch s.Op {
+		case "unit", "currency", "record", "permit", "probe":
+		case "let", "print", "assert", "fn", "example_check":
+			require(s.Expression != nil, "missing statement expression")
+		case "import", "foreign", "expect":
+			fail("E_FOREIGN: %s requires a library host", s.Op)
+		default:
+			fail("E_BIR: unknown statement %q", s.Op)
+		}
+		for _, e := range []*expr{s.Expression, s.Requires, s.Ensures} {
+			if e != nil {
+				validate(e)
+			}
+		}
+	}
+	return &p
+}
+
+func validate(e *expr) {
+	require(e != nil, "missing operand")
+	require(e.Foreign == "", "unexpected foreign operation")
+	n := len(e.Operands)
+	switch e.Op {
+	case "literal", "name":
+		require(n == 0, "unexpected operands")
+	case "guard", "neg", "not", "record_field", "field", "builtin_from_json":
+		require(n == 1, "expected one operand")
+	case "add", "sub", "mul", "div", "mod", "cmp", "and", "or", "coalesce", "bind", "let_expr", "lookup", "index", "contains", "history_count":
+		require(n == 2, "expected two operands")
+	case "conditional":
+		require(n == 3, "expected three operands")
+	case "list_comp", "example":
+		require(n == 2 || n == 3, "expected two or three operands")
+	case "dict":
+		require(n%2 == 0, "dictionary needs key/value pairs")
+	case "core", "builtin":
+		name, ok := e.Value.(string)
+		arity, known := wordArity[name]
+		require(ok && known && n >= arity.min && n <= arity.max, "unknown core operation or invalid arity")
+	case "list", "record", "record_make":
+	case "each", "summarize", "record_with", "call":
+		require(n > 0, "missing source or target")
+	case "attr", "catch":
+		fail("E_FOREIGN: this operation needs a library host")
+	default:
+		fail("E_BIR: unknown expression %q", e.Op)
+	}
+	for _, child := range e.Operands {
+		validate(child)
+	}
+}

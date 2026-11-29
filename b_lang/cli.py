@@ -7,13 +7,13 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, clarify_cli, comment_migration, handoff_cli, register_view
+from . import __version__, editions, native, clarify_cli, comment_migration, handoff_cli, register_view
 from .compiler import compile_b
 from .impact import compare
 from .types import BError
 
 
-SPEC_VERSION = __version__.rsplit(".", 1)[0]
+SPEC_VERSION = editions.DEFAULT_EDITION
 
 
 def read_source(path: Path, *, newline: str | None = None) -> str:
@@ -83,7 +83,9 @@ def show_impact(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="b", description=f"B programming language v{SPEC_VERSION}")
+    parser.add_argument("--version", action="version", version=f"B tools {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("editions", help="List the bundled source rule editions")
     for cmd in ("check", "run", "build"):
         p = sub.add_parser(cmd)
         p.add_argument("file", type=Path, help="B source file (.bee preferred; .b4, .bsrc and .b supported)")
@@ -104,11 +106,11 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--library-examples", action="store_true",
                            help="Run each example of an imported function on its own and report it")
         elif cmd == "build":
-            p.add_argument("--target", choices=("py", "js"), default="py",
-                           help="Target lowering backend (py or js)")
+            p.add_argument("--target", choices=("py", "js", "bir", "native"), default="py",
+                           help="Build Python, JavaScript, portable BIR, or a standalone executable")
+            p.add_argument("-o", "--output", type=Path, help="Output file")
         elif cmd == "run":
-            p.add_argument("--backend", choices=("py", "js"), default="py",
-                           help="Execution backend (py or js)")
+            p.add_argument("--backend", choices=("py", "js", "native"), default="py", help="Execution backend")
     lock_cmd = sub.add_parser("lock", help="Create or verify a behavioral dependency lockfile")
     lock_cmd.add_argument("file", type=Path, help="B source file")
     lock_cmd.add_argument("--out", type=Path, metavar="LOCK.json", help="Lockfile path (default: FILE.lock.json)")
@@ -156,7 +158,26 @@ def main(argv: list[str] | None = None) -> int:
     ask_command.add_argument("--answer", metavar="VALUE", help="Answer the open question with one of the offered values")
     ask_command.add_argument("--apply", action="store_true", help="Write the answered revision back to the files")
     ask_command.add_argument("--json", action="store_true")
+    source_commands = ("check", "run", "build", "ir", "lock", "ask", "next", "view", "discover",
+                       "revision", "impact", "clarify", "migrate-comments")
+    for command in source_commands:
+        sub.choices[command].add_argument("--edition", help="Source rule edition (also configurable in b.toml)")
     args = parser.parse_args(argv)
+    if args.command == "editions":
+        print("\n".join(editions.catalog()))
+        return 0
+    if args.command in source_commands:
+        try:
+            source_file = getattr(args, "file", None) or getattr(args, "before", None)
+            # Some edit operations can print their input guide without a source file.
+            edition = editions.select(source_file, args.edition) if source_file is not None else editions.LIVE_EDITION
+            frozen_build = ((args.command == "build" and args.target in ("bir", "native")) or
+                            (args.command == "run" and args.backend == "native"))
+            if edition != editions.LIVE_EDITION or frozen_build:
+                return native.historical(args, source_file, edition, sys.argv[1:] if argv is None else argv)
+        except (BError, OSError, ValueError) as exc:
+            print(f"B {args.command}: {exc}", file=sys.stderr)
+            return 1
     program = getattr(args, "file", None)
     if isinstance(program, Path):
         # As Python does for a script: modules next to the program can be imported.
@@ -410,9 +431,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "build":
             if args.target == "js":
                 from .lowering_js import JavaScriptLowerer
-                print(JavaScriptLowerer().lower(result.optimized_ir), end="")
+                code = JavaScriptLowerer().lower(result.optimized_ir)
             else:
-                print(result.source, end="")
+                code = result.source
+            if args.output is None:
+                print(code, end="")
+            else:
+                native.output_ok(args.file, args.output)
+                native.publish(code.encode(), args.output)
         elif args.command == "check" and args.library_examples and not rejection:
             from .library_examples import run_each
             results = run_each(result.ir)
