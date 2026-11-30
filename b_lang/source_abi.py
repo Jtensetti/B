@@ -1,30 +1,39 @@
-"""Recover public quantity annotations before historical readers erase them to numbers."""
+"""Retain the public source types when a historical reader erases their representation."""
 import json
 from pathlib import Path
 
 
 def attach(artifact, source):
-    try:
-        from b_lang.model import parse
-    except ImportError:
-        return
-    definitions = json.loads((Path(__file__).parent / "nativevm/source-units.json").read_text(encoding="utf-8"))["types"]
+    from b_lang.model import parse
+    data = json.loads((Path(__file__).parent / "nativevm/source-units.json").read_text(encoding="utf-8"))
+
+    def dimension(units):
+        return "Float[" + "*".join(f"{key}^{power}" for key, power in sorted(units.items())) + "]"
+
     def name(t):
         base, args = t
-        if not args and base in definitions:
-            pieces = [f"{k}^{v}" for k, v in sorted(definitions[base].items())]
-            return "Float[" + "*".join(pieces) + "]"
+        if not args and base in data["types"]:
+            return dimension(data["types"][base])
+        if base in ("Money", "Pengar") and len(args) == 1:
+            currency, inner = args[0]
+            if not inner and currency in data["units"]:
+                return dimension(data["units"][currency][1])
         return base + ("[" + ", ".join(name(a) for a in args) + "]" if args else "")
-    functions = {s.get("name"): s for s in artifact["statements"] if s["op"] == "fn"}
+
+    functions = {s["name"]: s for s in artifact["statements"] if s["op"] == "fn"}
     records = {r["name"]: r for r in artifact.get("records", [])}
-    # Early editions used a different model. Its BIR can still run; an
-    # unannotated quantity ABI cannot authorize a later library replacement.
-    for st in parse(source):
-        kind = getattr(st, "kind", None)
-        if kind in ("fn", "learn") and len(st.parts)>=3:
-            key, params, result = st.parts[:3]
-            if key not in functions or not result or not isinstance(result, tuple):
+    for statement in parse(source):
+        if statement.kind in ("fn", "learn"):
+            key, params, result = statement.parts[:3]
+            f = functions.get(key)
+            if f is None:
                 continue
-            functions[key]["api_types"] = [name(result), *(name(t) for _,t in params)]
-        if kind == "record" and st.parts[0] in records:
-            records[st.parts[0]]["api_fields"] = [{"name":n,"type":name(t)} for n,t in st.parts[1]]
+            return_type = name(result) if result else f.get("type")
+            if return_type:
+                f["api_types"] = [return_type, *(name(t) for _, t in params)]
+                if artifact["version"] == 1:
+                    # Early artifacts had only the guards emitted in the function body.
+                    f["type"] = return_type
+        if statement.kind == "record" and statement.parts[0] in records:
+            key, fields = statement.parts
+            records[key]["api_fields"] = [{"name": n, "type": name(t)} for n, t in fields]

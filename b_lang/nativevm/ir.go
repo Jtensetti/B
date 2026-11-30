@@ -31,20 +31,23 @@ type stmt struct {
 	Ensures    *expr    `json:"ensures,omitempty"`
 }
 type record struct {
-	API    []field `json:"api_fields,omitempty"`
-	Name   string  `json:"name"`
-	Fields []field `json:"fields"`
+	APIName string  `json:"api_name,omitempty"`
+	API     []field `json:"api_fields,omitempty"`
+	Name    string  `json:"name"`
+	Fields  []field `json:"fields"`
 }
 type program struct {
-	Schema     string              `json:"schema"`
-	Version    int                 `json:"version"`
-	Rules      int                 `json:"execution_rules,omitempty"`
-	Edition    string              `json:"language_edition,omitempty"`
-	Statements []stmt              `json:"statements"`
-	Records    []record            `json:"records,omitempty"`
-	Foreign    []json.RawMessage   `json:"foreign_symbols,omitempty"`
-	Modules    map[string]*program `json:"modules,omitempty"`
-	Links      map[string]string   `json:"links,omitempty"`
+	ConsumerExamples []json.RawMessage   `json:"consumer_examples,omitempty"`
+	Schema           string              `json:"schema"`
+	Version          int                 `json:"version"`
+	LegacyParameters bool                `json:"legacy_parameters,omitempty"`
+	Rules            int                 `json:"execution_rules,omitempty"`
+	Edition          string              `json:"language_edition,omitempty"`
+	Statements       []stmt              `json:"statements"`
+	Records          []record            `json:"records,omitempty"`
+	Foreign          []json.RawMessage   `json:"foreign_symbols,omitempty"`
+	Modules          map[string]*program `json:"modules,omitempty"`
+	Links            map[string]string   `json:"links,omitempty"`
 }
 type fault struct{ msg string }
 
@@ -71,6 +74,8 @@ func loadProgram(raw []byte) *program {
 
 func checkProgram(p *program) {
 	require(p.Schema == "bir" && (p.Version == 1 || p.Version == 2 || p.Version == 3), "unsupported BIR format")
+	require(len(p.ConsumerExamples) == 0 || p.Version == 3, "consumer examples require linked BIR")
+	require(!p.LegacyParameters || p.Version == 3, "legacy parameter rules require linked BIR")
 	if p.Version == 3 || len(p.Modules) != 0 || len(p.Links) != 0 {
 		require(p.Version == 3, "linked modules require BIR 3")
 		checkLinks(p)

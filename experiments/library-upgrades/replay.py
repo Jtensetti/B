@@ -51,7 +51,10 @@ def measure(task, solver, dependencies):
                 path.write_bytes(original)
                 if path.suffix == ".py":
                     shutil.rmtree(project / "pycache", ignore_errors=True)
+        originals = {seed["file"]: (project / "libs" / seed["file"]).read_bytes() for seed in SEEDS[task]}
         for control in ("clean", "comments", "equivalent"):
+            for name, content in originals.items():
+                (project / "libs" / name).write_bytes(content)
             for seed in SEEDS[task]:
                 path = project / "libs" / seed["file"]
                 source = path.read_text()

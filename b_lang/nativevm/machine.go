@@ -26,6 +26,7 @@ func (s *scope) get(name string) any {
 }
 
 type machine struct {
+	work            *int
 	global          *scope
 	records         map[string][]field
 	in              *bufio.Reader
@@ -45,7 +46,7 @@ type boundFunction struct {
 }
 
 func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
-	m := machine{global: (&scope{}).child(), records: map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2, links: map[string]boundFunction{}}
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, links: map[string]boundFunction{}}
 	modules := map[string]*machine{}
 	for alias, module := range p.Modules {
 		modules[alias] = instantiate(module, input, output)
@@ -108,6 +109,12 @@ func (m *machine) call(f *stmt, args []any) any {
 	return v
 }
 func (m *machine) eval(e *expr, s *scope) any {
+	if m.work != nil {
+		*m.work--
+		if *m.work < 0 {
+			fail("E_LIMIT: scalar comparison work budget")
+		}
+	}
 	a := e.Operands
 	arg := func(i int) any { return m.eval(a[i], s) }
 	args := func(start int) []any {
@@ -160,7 +167,13 @@ func (m *machine) eval(e *expr, s *scope) any {
 	case "cmp":
 		return compare(name, arg(0), arg(1))
 	case "add", "sub", "mul", "div", "mod":
-		return arithmetic(e.Op, arg(0), arg(1))
+		v := arithmetic(e.Op, arg(0), arg(1))
+		if m.work != nil {
+			if n, ok := v.(*big.Int); ok && n.BitLen() > 4096 {
+				fail("E_LIMIT: scalar comparison integer budget")
+			}
+		}
+		return v
 	case "call":
 		f := arg(0).(*stmt)
 		return m.call(f, args(1))

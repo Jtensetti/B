@@ -6,12 +6,18 @@ import subprocess
 
 def run(compiled, source_file, engine, facade, names):
     module = ast.parse(compiled.source)
+    try:
+        from b_lang.lowering import _python_name
+    except ImportError:
+        def _python_name(name):
+            return name
+    bindings = {_python_name(name): name for name in names}
     found = set()
     for fn in module.body:
-        if not isinstance(fn, ast.FunctionDef) or fn.name not in names:
+        if not isinstance(fn, ast.FunctionDef) or fn.name not in bindings:
             continue
         call = ast.Call(func=ast.Name(id="_b_link_call", ctx=ast.Load()),
-                        args=[ast.Constant(fn.name), *(ast.Name(id=a.arg, ctx=ast.Load()) for a in fn.args.args)],
+                        args=[ast.Constant(bindings[fn.name]), *(ast.Name(id=a.arg, ctx=ast.Load()) for a in fn.args.args)],
                         keywords=[])
         for statement in fn.body:
             if isinstance(statement, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "_b_result" for t in statement.targets):
@@ -21,7 +27,7 @@ def run(compiled, source_file, engine, facade, names):
             if len(fn.body) != 1 or not isinstance(fn.body[0], ast.Return):
                 raise ValueError(f"E_LIBRARY: unrecognised function layout for {fn.name}")
             fn.body[0].value = call
-        found.add(fn.name)
+        found.add(bindings[fn.name])
     if found != set(names):
         raise ValueError(f"E_API_SIGNATURE: missing host functions {sorted(set(names)-found)}")
     with subprocess.Popen([engine, "serve", str(facade)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,

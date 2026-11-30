@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -204,9 +206,19 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		}
 	}
 	if examples != "" {
-		checkProviderCases(readFile(examples), p.Modules)
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, readFile(examples)); err != nil {
+			fail("E_API_CONTRACT: %v", err)
+		}
+		cases := compact.Bytes()
+		if !slices.ContainsFunc(p.ConsumerExamples, func(old json.RawMessage) bool { return bytes.Equal(old, cases) }) {
+			p.ConsumerExamples = append(p.ConsumerExamples, cases)
+		}
 	}
 
+	for _, cases := range p.ConsumerExamples {
+		checkProviderCases(cases, p.Modules)
+	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		fail("E_BIR: %v", err)

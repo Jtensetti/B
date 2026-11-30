@@ -121,7 +121,9 @@ def qualify(file, config, *, verify=False):
     finally:
         if "_b_js_session" in ns:
             ns["_b_js_session"].close()
-    return {"schema": "b-api-lock", "version": 1, "operations": results}
+    return {"schema": "b-api-lock", "version": 1, "operations": results,
+            "coverage": {"used": len(used), "qualified": len(results),
+                         "without_examples": sorted(used - results.keys())}}
 
 
 def for_edition(file, config, edition, *, verify=False):

@@ -22,7 +22,12 @@ def configuration(file):
                     if not isinstance(value, str):
                         raise BError("E_LIBRARY", f"{path}: {name} must be a string")
                     options.extend([option, f"{name}={directory / value if key == 'libraries' else value}"])
-            tests = data.get("compatibility", {}).get("examples")
+            compatibility = data.get("compatibility", {})
+            if not isinstance(compatibility, dict):
+                raise BError("E_LIBRARY", f"{path}: compatibility must be a table")
+            tests = compatibility.get("examples")
+            if tests is not None and not isinstance(tests, str):
+                raise BError("E_LIBRARY", f"{path}: compatibility.examples requires a file path")
             if tests:
                 options.extend(["--examples", str(directory / tests)])
             return options

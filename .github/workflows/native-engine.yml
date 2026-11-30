@@ -44,6 +44,7 @@ jobs:
           python -m scripts.freeze_source_units
           git diff --exit-code -- b_lang/nativevm/source-editions.json b_lang/nativevm/source-units.json
           python -m scripts.replay_native_history
+          python -m scripts.replay_native_source_cases
       - name: Build from the installed wheel outside the checkout
         if: runner.os == 'Linux'
         shell: bash

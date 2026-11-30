@@ -460,6 +460,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			v.Type = base + "[" + spec + "]"
 			return v
 		}
+		if op == "to" {
+			fail("E_UNIT: to needs a tagged numeric value")
+		}
 		if op == "quantity" {
 			if v.Type != "Int" && v.Type != "Float" {
 				fail("E_UNIT: a unit needs a scalar")
@@ -804,19 +807,7 @@ func compileSource(file, source, edition string, libs map[string]*program) (*pro
 	c.checkRecordCycles()
 	// Imported declarations remain isolated in their original module. Only their
 	// signatures enter this source checker; private names cannot shadow the client.
-	var imported []stmt
-	links := map[string]string{}
-	for _, alias := range sortedModuleNames(libs) {
-		lib := libs[alias]
-		for _, f := range lib.Statements {
-			if f.Op != "fn" {
-				continue
-			}
-			n := qualifiedName(alias, f.Name)
-			imported = append(imported, stmt{Op: "fn", Name: n, Type: f.Type, API: f.API, Parameters: f.Parameters, Expression: literal(nil)})
-			links[n] = n
-		}
-	}
+	imported, links := c.libraryCalls(libs)
 	env := types{}
 	c.globals = env
 	for i := range imported {
@@ -885,7 +876,7 @@ func compileSource(file, source, edition string, libs map[string]*program) (*pro
 			if v, ok := constantValue(s.Expression, c.constants, c.proofMachine()); ok {
 				c.constants[s.Name] = v
 			}
-		case "assert", "print", "example_check":
+		case "assert", "print", "probe", "example_check":
 			s.Expression = c.check(s.Expression, env, "")
 			if s.Op == "assert" {
 				if v, ok := constantValue(s.Expression, c.constants, c.proofMachine()); ok && v == false {
@@ -940,6 +931,7 @@ func compileSource(file, source, edition string, libs map[string]*program) (*pro
 		}
 	}
 	c.checkKeeping()
+	c.checkFacts()
 	pr.Statements = append(imported, pr.Statements...)
 	return pr, links
 }

@@ -191,7 +191,10 @@ def main(argv: list[str] | None = None) -> int:
                 data = json.loads(args.cases.read_text(encoding="utf-8"))
                 result = for_edition(program, data, editions.select(program, args.edition))
                 write_lock(dest, result)
-                print(f"Recorded {len(result['operations'])} dependency operations in {dest}")
+                coverage = result["coverage"]
+                print(f"Recorded {coverage['qualified']} of {coverage['used']} used dependency operations in {dest}")
+                if coverage["without_examples"]:
+                    print("Without examples: " + ", ".join(coverage["without_examples"]))
                 return 0
             if args.command == "verify-api" or lock.is_file():
                 if args.command == "verify-api" and args.lock:

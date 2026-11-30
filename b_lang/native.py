@@ -85,6 +85,12 @@ def deliver(args, artifact):
         artifact = link(artifact, options)
     output = getattr(args, 'output', None)
     output_ok(args.file, output)
+    if output is not None:
+        for option, arg in zip(options[::2], options[1::2]):
+            if option == '--library':
+                output_ok(Path(arg.split('=', 1)[1]), output)
+            elif option == '--examples':
+                output_ok(Path(arg), output)
     is_native = args.command == 'run' or getattr(args, 'target', '') == 'native'
     if is_native:
         clean(artifact)

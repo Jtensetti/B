@@ -16,6 +16,7 @@ type token struct {
 	line int
 }
 type sourceParser struct {
+	precedents    []precedent
 	tokens        []token
 	pos           int
 	file, edition string
@@ -205,9 +206,9 @@ func (p *sourceParser) binary(min int, noIn bool) *expr {
 		p.pop()
 		switch op {
 		case "as":
-			p.feature("unit_tag")
+			p.feature("convert", "unit_tag")
 		case "to":
-			p.feature("convert", "unit_convert")
+			p.feature("unit_convert")
 		case "??":
 			p.feature("coalesce")
 		case "|>":
@@ -596,7 +597,10 @@ func (p *sourceParser) read() *program {
 			p.need("=")
 			p.nl()
 			s.Expression = p.parse(0)
-		case "print", "assert":
+		case "print", "assert", "probe":
+			if tok == "probe" {
+				p.feature("probe_stmt")
+			}
 			s.Op = tok
 			s.Expression = p.parse(0)
 		case "permit":
@@ -711,6 +715,11 @@ func (p *sourceParser) read() *program {
 			p.need("(")
 			args := p.list(")")
 			p.additions[name] = append(p.additions[name], args)
+			if p.accept("like") {
+				p.feature("also_like")
+				p.need("(")
+				p.precedents = append(p.precedents, precedent{name, args, p.list(")")})
+			}
 			if p.accept("keeping") {
 				seen := map[string]bool{}
 				for {
