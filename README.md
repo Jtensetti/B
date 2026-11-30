@@ -335,8 +335,8 @@ This limitation matters more than adding new punctuation or another file extensi
 | Layer | Working today | Not yet provided |
 | --- | --- | --- |
 | B language | Own grammar, immutable names, typed functions (with optional return inference), nominal & structural records (`record { ... }`, `with`), dimensioned `unit`/`currency` types (`as`, `to`, `scalar`), conditions, ordered decision tables, heterogeneous `summarize` with `.field` access, ordered counts, list comprehensions, `|>`, `??`, `pure`, `requires`, `ensures`, `permit`, `adopt`, `probe`, `expect` | General loops, sum types/pattern matching, user generics |
-| BIR v2 | Typed semantic nodes, units/currencies/records, function contracts, effect inventory, foreign catalog with semantic facets, JSON view, pure constant optimization, **two independent lowering backends** (Python & Node.js JS) | Independently verified IR loading, source maps, native AOT backend |
-| Sibling interop | Direct live bridges for **Python (`py:`)**, **.NET (`net:`)**, **Node/npm (`js:`)**, **Go (`go:`)**, and **Rust (`rs:`, `rust:`)**, and local C# projects (`cs:`). Behavioral dependency lockfiles (`b lock` / `b check --lock`) | Full typeshed / unrestricted external package discovery, async/promises, general object handles |
+| BIR | Portable v1/v2 programs, v3 linked modules, checked signatures, effects and contracts. Standalone execution and hosted Python and JavaScript backends | Independent proof of wire-level types, source maps, native machine-code generation |
+| Sibling interop | Direct live bridges for **Python (`py:`)**, **.NET (`net:`)**, **Node/npm (`js:`)**, **Go (`go:`)**, and **Rust (`rs:`, `rust:`)**, and local C# projects (`cs:`). Behavioral dependency locks and consumer examples (`b lock`, `b qualify`) | Full typeshed / unrestricted external package discovery, async/promises, general object handles |
 | Correctness | Static types/units/currencies/false-friend checks, integer bounds, conditional guarantees, affine equalities, revision comparison, runtime contracts, behavioral drift locking, and conservative effect classification | General proof system, fine-grained external effects, sandboxing |
 | Measured studies | Preregistered [Study A (false friends)](experiments/false-friends/README.md) (`25/25 = 100%` vs max sibling `5/25`) and [Study B (54-run 6-language lifecycle)](experiments/sibling-study/README.md) (`0/540` errors; lowest `o200k_base` tokens on every lifecycle metric under `1,494`-token guide cap) | Human developer studies, cross-model ensembles, multi-file systems codebases |
 
@@ -358,6 +358,6 @@ This limitation matters more than adding new punctuation or another file extensi
 - [Research directions beyond interoperability](docs/research-directions.md)
 - [Roadmap](docs/roadmap.md)
 
-**Status:** research prototype with 681 passing tests, live 5-ecosystem adapters (`py`, `net`, `js`, `go`, `rs`), two BIR lowering backends, and preregistered reproducible empirical evaluations ([Study A](experiments/false-friends/README.md) & [Study B](experiments/sibling-study/README.md)).
+The test suites cover the standalone engine, frozen editions and external adapters. [Compatibility tests](https://github.com/Jtensetti/B/actions/workflows/native-engine.yml) · [Library and language tests](https://github.com/Jtensetti/B/actions/workflows/ci.yml).
 
 MIT licensed.

@@ -6,14 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 )
 
 type expr struct {
-	Op       string  `json:"op"`
-	Type     string  `json:"type,omitempty"`
-	Value    any     `json:"value,omitempty"`
-	Operands []*expr `json:"operands,omitempty"`
-	Foreign  string  `json:"foreign,omitempty"`
+	exact    *big.Rat // compile-time value of a folded physical quantity
+	Op       string   `json:"op"`
+	Type     string   `json:"type,omitempty"`
+	Value    any      `json:"value,omitempty"`
+	Operands []*expr  `json:"operands,omitempty"`
+	Foreign  string   `json:"foreign,omitempty"`
 }
 type field struct {
 	Name string `json:"name"`

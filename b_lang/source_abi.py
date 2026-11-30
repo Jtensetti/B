@@ -12,12 +12,16 @@ def attach(artifact, source):
 
     def name(t):
         base, args = t
-        if not args and base in data["types"]:
+        if base in data["types"]:
             return dimension(data["types"][base])
         if base in ("Money", "Pengar") and len(args) == 1:
             currency, inner = args[0]
-            if not inner and currency in data["units"]:
+            if not inner and currency in data["currencies"]:
                 return dimension(data["units"][currency][1])
+        if base in ("Rate", "Kurs") and len(args) == 2:
+            top, bottom = (a[0] for a in args)
+            if top in data["currencies"] and bottom in data["currencies"]:
+                return dimension({top: 1, bottom: -1}) if top != bottom else "Float"
         return base + ("[" + ", ".join(name(a) for a in args) + "]" if args else "")
 
     functions = {s["name"]: s for s in artifact["statements"] if s["op"] == "fn"}

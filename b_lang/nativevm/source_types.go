@@ -111,17 +111,27 @@ func expectType(want, got string) {
 	}
 }
 func (c *checker) resolve(t string) string {
-	if x, ok := c.dimensions[t]; ok {
+	if x, ok := c.dimensions[t]; ok && sourceProfiles[c.parser.edition]["quantity"] {
 		return x
 	}
 	base, args := descriptor(t)
 	if _, ok := c.records[t]; ok {
 		return t
 	}
+	if dimension, ok := c.dimensions[base]; ok && len(args) == 1 && sourceProfiles[c.parser.edition]["quantity"] {
+		if u, ok := c.parser.units[args[0]]; !ok || dimName(u.dim) != dimension {
+			fail("E_UNIT: %s is not a unit of %s", args[0], base)
+		}
+		return dimension
+	}
 	switch base {
+	case "Rate", "Kurs":
+		if len(args) == 2 && sourceProfiles[c.parser.edition]["quantity"] && c.parser.currencies[args[0]] && c.parser.currencies[args[1]] {
+			return dimName(dimensions(dimension{args[0]: 1}, dimension{args[1]: 1}, -1))
+		}
 	case "Money", "Pengar":
 		if len(args) == 1 {
-			if u, ok := c.parser.units[args[0]]; ok && u.dim[args[0]] == 1 {
+			if u, ok := c.parser.units[args[0]]; ok && sourceProfiles[c.parser.edition]["quantity"] && c.parser.currencies[args[0]] {
 				return dimName(u.dim)
 			}
 		}
@@ -152,6 +162,11 @@ func (c *checker) resolve(t string) string {
 	return ""
 }
 func guardAs(e *expr, t string) *expr {
+	if zeroQuantity(e, t) {
+		out := floatNode(rat("0"))
+		out.Type = t
+		return out
+	}
 	expectType(t, e.Type)
 	if t == e.Type {
 		return e
@@ -336,6 +351,12 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_NAME: undefined %s", n)
 		}
 		return e
+	case "neg":
+		if k[0].Op == "quantity" && k[0].Operands[0].Op == "literal" {
+			magnitude := k[0].Operands[0]
+			magnitude.Value = json.Number("-" + magnitude.Value.(json.Number).String())
+			return c.check(k[0], env, hint)
+		}
 	case "invoke":
 		target := k[0]
 		name, _ := target.Value.(string)
@@ -368,6 +389,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			return c.check(record, env, name)
 		}
 		if name == "from_json" {
+			c.parser.feature("word_from_json")
 			if len(k) != 2 || hint == "" {
 				fail("E_TYPE: from_json needs one input and a target type")
 			}
@@ -393,6 +415,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fail("E_TYPE: %s needs a declared return type before its use", name)
 			}
 			return &expr{Op: "call", Type: f.Type, Operands: args}
+		}
+		if _, builtin := wordArity[name]; builtin && env[name] != "Any" {
+			c.parser.feature("word_" + name)
 		}
 		if (name == "min" || name == "max") && len(k) == 2 {
 			name += "_of"
@@ -439,7 +464,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		u := c.parser.measure(e.Value.(string))
 		t := dimName(u.dim)
 		spec := e.Value.(string)
-		if op == "as" && c.parser.tagged[spec] {
+		if op == "as" && c.parser.tagged[spec] && !strings.Contains(v.Type, "^") {
 			if v.Type != "Int" && v.Type != "Float" {
 				fail("E_UNIT: tagging requires a scalar")
 			}
@@ -543,6 +568,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if !isNumericType(k[0].Type) {
 			fail("E_TYPE: negation expects a number")
 		}
+		if k[0].Type == "Float[Tabs^1]" {
+			fail("E_UNIT: cannot negate an absolute temperature")
+		}
 		e.Type = k[0].Type
 	case "not", "and", "or":
 		for _, v := range k {
@@ -623,6 +651,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			break
 		}
+		if op == "add" || op == "sub" || op == "mod" {
+			if zeroQuantity(k[0], b) {
+				a = b
+			}
+			if zeroQuantity(k[1], a) {
+				b = a
+			}
+		}
 		da, db := fromDimName(a), fromDimName(b)
 		if op == "mul" || op == "div" {
 			if da["Tabs"] != 0 || db["Tabs"] != 0 {
@@ -650,6 +686,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		} else {
 			e.Type = unify(a, b)
 		}
+		return foldQuantity(e)
 	case "list":
 		t := "Any"
 		for _, v := range k {
@@ -774,8 +811,8 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 }
 
 func compileSource(file, source, edition string, libs map[string]*program) (*program, map[string]string) {
-	units, dims := sourceUnits()
-	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, pure: map[string]bool{}}
+	units, dims, currencies := sourceUnits()
+	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}}
 	p.tagged = map[string]bool{"codepoints": true, "utf16_units": true, "utf8_bytes": true}
 	p.domains = map[string][]any{}
 	p.groups = map[string]sourceGroup{}

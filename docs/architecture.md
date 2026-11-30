@@ -4,7 +4,11 @@
 
 A new programming language with defined semantics and a compiler/runtime that reuses foreign ecosystems through typed adapters. The future machine-facing representation should optimize **total cost per independently correct result**, not merely source length.
 
-## Implemented pipeline (v0.5)
+## Current execution paths
+
+The standalone compiler reads pure B source, checks it under its selected edition and emits portable BIR or a single executable. The engine runs pure BIR directly and links libraries with independently versioned rules. The complete tools add frozen reference compilers, editing and proof commands, and external library hosts. [Compatibility and distributions](compatibility.md).
+
+## Original pipeline in B 0.5
 
 ```text
 .bee -> B grammar -> B syntax AST -> B checker and foreign catalog
@@ -22,7 +26,7 @@ A new programming language with defined semantics and a compiler/runtime that re
 
 The lowering backend **consumes checked BIR**, not the parsed syntax. The foreign symbol catalog uses one shape for Python and .NET function signatures, includes provenance and never claims behavior is proved. See [BIR](bir.md) and [library coverage](library-audit.md).
 
-The JSON BIR view (`b ir`) cannot be supplied directly as trusted executable input: it is not independently verified on re-import.
+The engine now accepts structurally checked pure BIR. Executability and trust in its producer are separate questions.
 
 ## Proposed design beyond v0.3
 

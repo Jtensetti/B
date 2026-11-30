@@ -185,3 +185,14 @@ def test_large_b_library_keeps_private_records_and_helpers(engine, tmp_path):
     package = json.loads(out.read_text())
     assert set(package["links"]) == {"data.row"}
     assert len(package["modules"]["data"]["statements"]) >= 1501
+
+
+def test_frozen_core_words_and_physical_rules(engine, tmp_path):
+    src = tmp_path / "physics.bee"
+    src.write_text("print len([1,2])")
+    assert "unavailable" in invoke(engine, "check", src, "--edition", "0.1", ok=False)
+    assert invoke(engine, "run", src, "--edition", "0.25.0") == "2\n"
+    src.write_text('fn exchange(n: Money[USD], r: Rate[SEK, USD]) -> Money[SEK] pure = n * r\n'
+                   'print exchange(10 USD, 9 SEK per USD) as SEK\n'
+                   'print (-5 degC) as K\nprint (0.1 m + 0.2 m) as m\n')
+    assert invoke(engine, "run", src) == invoke(*CLI, "run", src) == "90.0\n268.15\n0.3\n"

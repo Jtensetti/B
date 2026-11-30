@@ -64,10 +64,11 @@ func fromDimName(t string) dimension {
 	}
 	return d
 }
-func sourceUnits() (map[string]sourceUnit, map[string]string) {
+func sourceUnits() (map[string]sourceUnit, map[string]string, map[string]bool) {
 	var data struct {
-		Units map[string][]json.RawMessage
-		Types map[string]dimension
+		Units      map[string][]json.RawMessage
+		Types      map[string]dimension
+		Currencies []string
 	}
 	if err := json.Unmarshal(unitData, &data); err != nil {
 		panic(err)
@@ -85,7 +86,11 @@ func sourceUnits() (map[string]sourceUnit, map[string]string) {
 	for k, d := range data.Types {
 		types[k] = dimName(d)
 	}
-	return units, types
+	currencies := map[string]bool{}
+	for _, name := range data.Currencies {
+		currencies[name] = true
+	}
+	return units, types, currencies
 }
 func (p *sourceParser) declareUnit(kind string) {
 	n := p.id()
@@ -141,11 +146,10 @@ func floatNode(n *big.Rat) *expr {
 	if !strings.ContainsAny(s, ".eE") {
 		s += ".0"
 	}
-	return &expr{Op: "literal", Type: "Float", Value: json.Number(s)}
+	return &expr{Op: "literal", Type: "Float", Value: json.Number(s), exact: new(big.Rat).Set(n)}
 }
 func scaleExpr(e *expr, u sourceUnit, inverse bool) *expr {
-	if n, ok := e.Value.(json.Number); ok && e.Op == "literal" {
-		r := rat(n.String())
+	if r := literalFraction(e); r != nil {
 		if inverse {
 			r.Sub(r, u.offset)
 			r.Quo(r, u.factor)
@@ -168,4 +172,51 @@ func scaleExpr(e *expr, u sourceUnit, inverse bool) *expr {
 	}
 	e.Type = "Float"
 	return e
+}
+
+func literalFraction(e *expr) *big.Rat {
+	if e.exact != nil {
+		return new(big.Rat).Set(e.exact)
+	}
+	if n, ok := e.Value.(json.Number); ok && e.Op == "literal" {
+		return rat(n.String())
+	}
+	return nil
+}
+
+func zeroQuantity(e *expr, target string) bool {
+	if !strings.Contains(target, "^") || e.Op != "literal" || (e.Type != "Int" && e.Type != "Float") {
+		return false
+	}
+	n := literalFraction(e)
+	return n != nil && n.Sign() == 0
+}
+
+func foldQuantity(e *expr) *expr {
+	a, b := e.Operands[0], e.Operands[1]
+	if len(fromDimName(a.Type)) == 0 && len(fromDimName(b.Type)) == 0 {
+		return e
+	}
+	x, y := literalFraction(a), literalFraction(b)
+	if x == nil || y == nil {
+		return e
+	}
+	switch e.Op {
+	case "add":
+		x.Add(x, y)
+	case "sub":
+		x.Sub(x, y)
+	case "mul":
+		x.Mul(x, y)
+	case "div":
+		if y.Sign() == 0 {
+			return e
+		}
+		x.Quo(x, y)
+	default:
+		return e
+	}
+	v := floatNode(x)
+	v.Type = e.Type
+	return v
 }

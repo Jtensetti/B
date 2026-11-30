@@ -16,6 +16,7 @@ type token struct {
 	line int
 }
 type sourceParser struct {
+	currencies    map[string]bool
 	precedents    []precedent
 	tokens        []token
 	pos           int
