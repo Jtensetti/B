@@ -1,0 +1,21 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { a: Float = 30.0 }
+
+action set_a(v: Float) { a = v }
+
+view app() = page(title: "Alloc", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Alloc"),
+            number_input("Alpha", value: a, on_input: set_a),
+            metric("Alpha", to_fixed(a, 0)),
+            bar_chart("Split", items: [
+                record { label: "Alpha", value: a, color: hex("#1d4ed8") },
+                record { label: "Beta", value: 100.0 - a, color: hex("#059669") }
+            ], width: 480 as px)
+        ])
+    ])
+])

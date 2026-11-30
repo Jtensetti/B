@@ -8,20 +8,20 @@ import tomllib
 from .types import BError
 
 
-def configuration(file):
+def manifest_data(file: Path) -> dict:
     for directory in file.resolve().parents:
         path = directory / "b.toml"
         if path.is_file():
             data = tomllib.loads(path.read_text(encoding="utf-8"))
-            options = []
-            for key, option in (("libraries", "--library"), ("bindings", "--bind")):
+            out: dict = {"libraries": {}, "adapters": {}, "bindings": {}, "examples": None, "root": directory}
+            for key in ("libraries", "adapters", "bindings"):
                 values = data.get(key, {})
                 if not isinstance(values, dict):
                     raise BError("E_LIBRARY", f"{path}: {key} must be a table")
                 for name, value in values.items():
                     if not isinstance(value, str):
                         raise BError("E_LIBRARY", f"{path}: {name} must be a string")
-                    options.extend([option, f"{name}={directory / value if key == 'libraries' else value}"])
+                    out[key][name] = (directory / value) if key in ("libraries", "adapters") else value
             compatibility = data.get("compatibility", {})
             if not isinstance(compatibility, dict):
                 raise BError("E_LIBRARY", f"{path}: compatibility must be a table")
@@ -29,9 +29,30 @@ def configuration(file):
             if tests is not None and not isinstance(tests, str):
                 raise BError("E_LIBRARY", f"{path}: compatibility.examples requires a file path")
             if tests:
-                options.extend(["--examples", str(directory / tests)])
-            return options
-    return []
+                out["examples"] = directory / tests
+            return out
+    return {}
+
+
+def configuration(file):
+    cfg = manifest_data(file)
+    if not cfg:
+        return []
+    options = []
+    for name, path in cfg["libraries"].items():
+        if name in cfg["adapters"]:
+            from .immortal import compile_adapter_bir
+            cache_dir = cfg["root"] / ".b-adapters"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            adapted = cache_dir / f"adapted_{name}.bir"
+            compile_adapter_bir(cfg["adapters"][name], path, adapted, upstream_alias="upstream")
+            path = adapted
+        options.extend(["--library", f"{name}={path}"])
+    for name, value in cfg["bindings"].items():
+        options.extend(["--bind", f"{name}={value}"])
+    if cfg["examples"]:
+        options.extend(["--examples", str(cfg["examples"])])
+    return options
 
 
 def link(artifact, options):

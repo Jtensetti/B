@@ -1,0 +1,8 @@
+fn classify_path(p: Text) -> Text pure =
+    if starts_with(p, "/api/") and ends_with(p, ".json") then "api-json"
+    else if starts_with(p, "/api/") then "api"
+    else "static"
+
+print(classify_path("/api/v1/users.json"))
+print(classify_path("/api/health"))
+print(classify_path("/assets/logo.svg"))

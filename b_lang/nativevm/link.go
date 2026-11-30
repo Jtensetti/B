@@ -92,7 +92,7 @@ func checkLinks(p *program) {
 		providers[alias] = functionIndex(mod)
 		for _, s := range mod.Statements {
 			switch s.Op {
-			case "fn", "record", "unit", "currency", "permit", "let", "example_check", "assert":
+			case "fn", "record", "enum", "unit", "currency", "permit", "let", "example_check", "assert":
 				for _, e := range []*expr{s.Expression, s.Requires, s.Ensures} {
 					if hasIO(e, nil) {
 						fail("E_LIBRARY: %s.%s reads application input", alias, s.Name)

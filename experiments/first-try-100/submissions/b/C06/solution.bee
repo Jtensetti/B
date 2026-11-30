@@ -1,0 +1,28 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+enum Tab { Overview, Metrics, Settings }
+
+state { tab: Tab = Tab.Overview }
+
+action set_tab(t: Tab) { tab = t }
+
+view app() = page(title: "Tabs", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Tabs"),
+            row(style: Stack, [
+                button("Overview", on_click: set_tab(Tab.Overview), style: PrimaryBtn),
+                button("Metrics", on_click: set_tab(Tab.Metrics), style: PrimaryBtn),
+                button("Settings", on_click: set_tab(Tab.Settings), style: PrimaryBtn)
+            ]),
+            metric("Active Tab", match tab {
+                Tab.Overview => "Overview",
+                Tab.Metrics => "Metrics",
+                Tab.Settings => "Settings"
+            })
+        ])
+    ])
+])

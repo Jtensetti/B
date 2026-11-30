@@ -443,7 +443,10 @@ class _Checker:
     def fold(self, kind, a, b, parts, dimension):
         """Compute a quantity expression exactly when both operands are known."""
         left, right = self.known(a, parts[0]), self.known(b, parts[1])
+        is_money = bool(dimension) and len(dimension) == 1 and dimension[0][1] == 1 and dimension[0][0] in CURRENCIES
         if dimension is None or left is None or right is None or (kind == "div" and right == 0):
+            if is_money and kind in ("add", "sub", "mul"):
+                return Expr("invoke", (Expr("name", (f"money_{kind}",)), (a, b)))
             return Expr(kind, (a, b))
         if not (self._is_exact(a) or self._is_exact(b) or dimension):
             return Expr(kind, (a, b))

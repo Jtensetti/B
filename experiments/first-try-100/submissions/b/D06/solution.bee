@@ -1,0 +1,4 @@
+use py:math as m
+
+print(m.factorial(5))
+print(m.comb(6, 2))

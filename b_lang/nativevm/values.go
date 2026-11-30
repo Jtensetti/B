@@ -321,6 +321,24 @@ func (m *machine) guard(v any, typ string) any {
 			return out
 		}
 	default:
+		if variants, isEnum := m.enums[name]; isEnum {
+			if o, ok := v.(*object); ok {
+				tag, tok := o.data["__tag"].(string)
+				rawArgs, aok := o.data["__args"].([]any)
+				if tok && aok {
+					if vfields, exists := variants[tag]; exists && len(rawArgs) == len(vfields) {
+						checked := make([]any, len(rawArgs))
+						for i, f := range vfields {
+							checked[i] = m.guard(rawArgs[i], f.Type)
+						}
+						out := newObject()
+						out.set("__tag", tag)
+						out.set("__args", checked)
+						return out
+					}
+				}
+			}
+		}
 		fields, ok := m.records[name]
 		if name == "Record" {
 			ok = true

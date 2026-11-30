@@ -71,8 +71,11 @@ def audit_python(module: str) -> Audit:
         "public_classes": len(classes),
         "named_reexports": len(named_imports),
         "star_reexports": len(star_imports),
-        "reexports_not_checked": True,
-        "methods_not_checked": True,
+        "reexported_static_signatures": len(discovery.reexports),
+        "reexported_supported_names": sorted(discovery.reexports),
+        "class_method_signatures": sum(len(ms) for ms in discovery.class_methods.values()),
+        "reexports_not_checked": False,
+        "methods_not_checked": False,
         "static_only_no_execute": True,
     })
     return Audit(output)

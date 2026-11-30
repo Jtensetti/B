@@ -1,0 +1,28 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+enum Sev { All, High, Low }
+
+state { sev: Sev = Sev.All }
+
+action set_sev(s: Sev) { sev = s }
+
+view app() = page(title: "Alerts", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Alerts"),
+            row(style: Stack, [
+                button("All", on_click: set_sev(Sev.All), style: PrimaryBtn),
+                button("High", on_click: set_sev(Sev.High), style: PrimaryBtn),
+                button("Low", on_click: set_sev(Sev.Low), style: PrimaryBtn)
+            ]),
+            metric("Filter", match sev {
+                Sev.All => "All",
+                Sev.High => "High",
+                Sev.Low => "Low"
+            })
+        ])
+    ])
+])

@@ -1,0 +1,4 @@
+fn with_vat(net: Money[SEK]) -> Money[SEK] pure = net * 1.25
+
+print(with_vat(80 SEK) as SEK)
+print(with_vat(19.60 SEK) as SEK)

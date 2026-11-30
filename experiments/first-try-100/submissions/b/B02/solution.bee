@@ -1,0 +1,4 @@
+fn line_total(unit_price: Money[USD], qty: Int) -> Money[USD] pure = unit_price * qty
+
+print(line_total(19.99 USD, 3) as USD)
+print(line_total(0.15 USD, 7) as USD)

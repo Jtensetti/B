@@ -165,15 +165,92 @@ def main(argv: list[str] | None = None) -> int:
     ask_command.add_argument("--answer", metavar="VALUE", help="Answer the open question with one of the offered values")
     ask_command.add_argument("--apply", action="store_true", help="Write the answered revision back to the files")
     ask_command.add_argument("--json", action="store_true")
+    seal_cmd = sub.add_parser("seal", help="Seal a B program and its checked dependencies into an immortal offline capsule")
+    seal_cmd.add_argument("file", type=Path, help="B source file")
+    seal_cmd.add_argument("-o", "--output", type=Path, help="Capsule output path (default: FILE.bcapsule.json)")
+    seal_cmd.add_argument("--native", type=Path, help="Also pack a standalone offline native executable")
+    seal_cmd.add_argument("--library", action="append", default=[], help="Attach BIR library (ALIAS=PATH)")
+    seal_cmd.add_argument("--adapter", action="append", default=[], help="Attach pure B compatibility adapter (ALIAS=SHIM.bee)")
+    seal_cmd.add_argument("--json", action="store_true")
+    upgrade_cmd = sub.add_parser("upgrade", help="Atomically upgrade a sealed capsule to a new library (with optional adapter)")
+    upgrade_cmd.add_argument("capsule", type=Path, help="Existing .bcapsule.json file")
+    upgrade_cmd.add_argument("--library", required=True, help="Candidate BIR library (ALIAS=NEW.bir)")
+    upgrade_cmd.add_argument("--adapter", type=Path, help="Optional pure B compatibility adapter (.bee) wrapping upstream")
+    upgrade_cmd.add_argument("--native", type=Path, help="Also atomically update standalone native executable")
+    upgrade_cmd.add_argument("--json", action="store_true")
     source_commands = ("check", "run", "build", "ir", "lock", "ask", "next", "view", "discover",
                        "revision", "impact", "clarify", "migrate-comments")
-    for command in (*source_commands, "qualify", "verify-api"):
+    for command in (*source_commands, "qualify", "verify-api", "seal"):
         sub.choices[command].add_argument("--edition", help="Source rule edition (also configurable in b.toml)")
     args = parser.parse_args(argv)
     if args.command == "editions":
         print("\n".join(editions.catalog()))
         return 0
+    if args.command == "seal":
+        from .immortal import seal_program
+        try:
+            def _parse_kv(items):
+                out = {}
+                for item in items:
+                    if "=" not in item:
+                        raise BError("E_USAGE", f"Expected ALIAS=PATH, got {item!r}")
+                    k, v = item.split("=", 1)
+                    out[k] = Path(v)
+                return out
+            out_path = args.output or args.file.with_suffix(args.file.suffix + ".bcapsule.json")
+            report = seal_program(
+                args.file,
+                out_path,
+                edition=args.edition,
+                native_out=args.native,
+                extra_libraries=_parse_kv(args.library),
+                extra_adapters=_parse_kv(args.adapter),
+            )
+            if args.json:
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+            else:
+                print(f"Sealed {args.file} -> {out_path} (edition {report['edition']})")
+            return 0
+        except (BError, OSError, ValueError) as exc:
+            print(f"B seal: {exc}", file=sys.stderr)
+            return 1
+    if args.command == "upgrade":
+        from .immortal import upgrade_capsule
+        try:
+            if "=" not in args.library:
+                raise BError("E_USAGE", f"Expected ALIAS=PATH, got {args.library!r}")
+            alias, cand = args.library.split("=", 1)
+            report = upgrade_capsule(
+                args.capsule,
+                alias,
+                Path(cand),
+                adapter_source=args.adapter,
+                native_out=args.native,
+            )
+            if args.json:
+                print(json.dumps(report, indent=2, ensure_ascii=False))
+            elif report["upgraded"]:
+                print(f"Upgraded {args.capsule} ({alias} -> {cand}, 0 client bytes changed)")
+            else:
+                print(f"B upgrade preserved {args.capsule}: {report['diagnostic']}", file=sys.stderr)
+            return 0 if report["upgraded"] else 1
+        except (BError, OSError, ValueError) as exc:
+            print(f"B upgrade: {exc}", file=sys.stderr)
+            return 1
     program = getattr(args, "file", None)
+    if args.command == "run" and isinstance(program, Path) and program.name.endswith(".bcapsule.json"):
+        from .immortal import run_capsule
+        try:
+            stdin_data = None if sys.stdin.isatty() else sys.stdin.read()
+            rc, out, err = run_capsule(program, stdin_text=stdin_data)
+            if out:
+                sys.stdout.write(out)
+            if err:
+                sys.stderr.write(err)
+            return rc
+        except (BError, OSError, ValueError) as exc:
+            print(f"B run: {exc}", file=sys.stderr)
+            return 1
     if isinstance(program, Path):
         # As Python does for a script: modules next to the program can be imported.
         folder = str(program.resolve().parent)

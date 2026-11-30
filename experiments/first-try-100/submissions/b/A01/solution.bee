@@ -1,0 +1,13 @@
+enum OrderState { Draft, Paid(Int), Shipped(Text), Cancelled }
+
+fn describe(s: OrderState) -> Text pure = match s {
+    OrderState.Draft => "draft",
+    OrderState.Paid(n) => "paid:" + text(n),
+    OrderState.Shipped(code) => "shipped:" + code,
+    OrderState.Cancelled => "cancelled"
+}
+
+print(describe(OrderState.Draft))
+print(describe(OrderState.Paid(250)))
+print(describe(OrderState.Shipped("SE99")))
+print(describe(OrderState.Cancelled))

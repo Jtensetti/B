@@ -1,0 +1,15 @@
+record Reading { site: Text, temp: Int, ok: Bool }
+
+let readings = [
+    Reading("N", 18, true),
+    Reading("S", 24, true),
+    Reading("E", 31, false),
+    Reading("W", 15, true)
+]
+
+let s = summarize r in readings { total: count; ok_count: count where r.ok; ok_sum: sum r.temp where r.ok; peak: max r.temp default 0 }
+
+print(s.total)
+print(s.ok_count)
+print(s.ok_sum)
+print(s.peak)

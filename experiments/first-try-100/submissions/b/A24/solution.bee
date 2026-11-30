@@ -1,0 +1,6 @@
+fn net_margin_pct(rev: Float, cost: Float) -> Text pure =
+    let profit = rev - cost
+    let pct = if rev > 0.0 then (profit / rev) * 100.0 else 0.0
+    to_fixed(pct, 1) + "%"
+
+print(net_margin_pct(250.0, 175.0))

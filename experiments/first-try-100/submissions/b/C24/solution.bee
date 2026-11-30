@@ -1,0 +1,22 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+state { n: Int = 1 }
+
+action inc() { n = n + 1 }
+action dec() { n = max(1, n - 1) }
+
+view app() = page(title: "Floor", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Floor"),
+            metric("Count", text(n)),
+            row(style: Stack, [
+                button("Minus", on_click: dec, disabled: n <= 1, style: PrimaryBtn),
+                button("Plus", on_click: inc, style: PrimaryBtn)
+            ])
+        ])
+    ])
+])

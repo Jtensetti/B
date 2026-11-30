@@ -75,6 +75,38 @@ In `rates.json`, the consumer specifies what it needs.
 
 `bvm build client.bee -o invoice` validates the types on both sides and checks the consumer's examples before replacing the output. A private helper in the library keeps its own scope and edition. The executable contains the resolved library. A linked BIR archive also carries its consumer examples. To upgrade without source, use `bvm build invoice.bir --library rates=tariffs-v2.bir -o invoice`. The engine rechecks the archived contracts against the replacement before writing. A previously distributed executable keeps its original provider until its owner chooses to relink. New pure clients may call `rates.tariff(4)` directly using `bvm`. For an existing hosted client, `b run client.bee` can combine a manifest binding with its existing external imports.
 
+## Seal forever and survive breaking library upgrades (`b seal`, `b upgrade`, `[adapters]`)
+
+B 0.37 packages the frozen edition, checked BIR v2/v3 artifact, embedded library modules, and consumer behavioral contracts into a single offline-runnable **immortal capsule** (`.bcapsule.json`) — and optionally a zero-dependency native executable (`--native`):
+
+```sh
+b seal client.bee -o client.bcapsule.json --native client_bin
+b run client.bcapsule.json
+```
+
+Once sealed, the capsule continues running identically even if the original library files are deleted or replaced. When a dependency publishes a breaking v2 release (renamed function, swapped/added parameter, unit scale change, VAT policy drift, renamed record field, `Option[T]` return change, or an `enum`/`match` rewrite):
+
+```sh
+b upgrade client.bcapsule.json --library rates=tariffs-v2.bir --native client_bin
+```
+
+1. **Zero-downtime rollback:** If the breaking v2 violates the client's frozen ABI or behavioral contract examples, `b upgrade` leaves the working capsule and native executable **byte-for-byte untouched** and prints a ready-to-edit pure-B adapter stub.
+2. **Checked pure-B compatibility adapter (`0` client bytes edited):** Attach a small pure-B adapter file (either via `--adapter rates_adapter.bee` or declaratively under `[adapters]` in `b.toml`) that calls `upstream.<fn>(...)` and translates back to the legacy ABI and semantics:
+
+```toml
+[libraries]
+rates = "tariffs-v2.bir"
+[adapters]
+rates = "rates_adapter.bee"
+```
+
+```sh
+b upgrade client.bcapsule.json --library rates=tariffs-v2.bir --adapter rates_adapter.bee --native client_bin
+```
+
+B compiles the adapter against `tariffs-v2.bir` into a linked BIR v3 module, re-verifies every archived consumer contract against the adapted v2 library, and atomically swaps the capsule and executable — with **0 bytes modified in the legacy client** (verified across all 35 frozen historical editions `0.1–0.33` and 10 breaking v2 mutation families in [the immortal compatibility benchmark](../experiments/immortal-compat/README.md)).
+
 ## Check an external provider upgrade
 
 `b qualify app.bee --cases calls.json` records the declared interfaces and outputs of the selected calls beside the program. For example, if the program calls Python's `math.sqrt`, the input file could contain `{"py:math.sqrt": [[0.0], [4.0], [9.0]]}`. The report identifies the operations used by the program that lack examples. Run qualification against a trusted known-good dependency. Calls must be suitable for repeatable execution with JSON inputs and outputs. After an upgrade, `b verify-api app.bee`, `b check app.bee`, `b build app.bee` and `b run app.bee` verify the default lock before proceeding. Verification imports and invokes dependency code. It leaves the application's top-level statements and standard input untouched. A result on an input outside the contract can still change. [Measured coverage and controls](../experiments/library-upgrades/RESULTS.md).
+

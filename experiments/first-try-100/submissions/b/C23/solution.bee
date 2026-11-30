@@ -1,0 +1,19 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { qty: Int = 2, plan: Text = "Basic" }
+
+action set_qty(q: Int) { qty = q }
+action set_plan(p: Text) { plan = p }
+
+view app() = page(title: "Quote", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Quote"),
+            number_input("Seats", value: qty, on_input: set_qty),
+            select("Plan", value: plan, options: ["Basic", "Pro"], on_change: set_plan),
+            metric("Total", "$" + text(qty * (if plan == "Pro" then 25 else 10)))
+        ])
+    ])
+])

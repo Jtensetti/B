@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Directory</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="card" aria-labelledby="app-title">
+      <h1 id="app-title">Directory</h1>
+      <div class="field">
+        <label for="search-input">Search</label>
+        <input id="search-input" type="text" placeholder="Filter cities..." autocomplete="off" />
+      </div>
+      <div class="b-metric" data-metric-label="Matches">
+        <span class="b-metric-label">Matches</span>
+        <span class="b-metric-value" id="matches-value">4</span>
+      </div>
+      <ul id="city-list" class="city-list" aria-label="Cities">
+        <li>Stockholm</li>
+        <li>Oslo</li>
+        <li>Copenhagen</li>
+        <li>Helsinki</li>
+      </ul>
+    </section>
+  </main>
+  <script src="app.js" defer></script>
+</body>
+</html>

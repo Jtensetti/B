@@ -1,0 +1,3 @@
+fn cart_total(a: Money[USD], b: Money[USD], c: Money[USD]) -> Money[USD] pure = (a + b) + c
+
+print(cart_total(0.1 USD, 0.2 USD, 0.3 USD) as USD)

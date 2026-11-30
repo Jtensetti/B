@@ -1,0 +1,22 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+state { val: Int = 10 }
+
+action up() { val = val + 5 }
+action down() { val = max(0, val - 5) }
+
+view app() = page(title: "Steps", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Steps"),
+            metric("Value", text(val)),
+            row(style: Stack, [
+                button("+5", on_click: up, style: PrimaryBtn),
+                button("-5", on_click: down, style: PrimaryBtn)
+            ])
+        ])
+    ])
+])

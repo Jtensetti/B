@@ -1,0 +1,4 @@
+use py:math as m
+
+print(m.log2(32.0))
+print(m.log10(1000.0))

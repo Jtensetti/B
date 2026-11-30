@@ -1,0 +1,2 @@
+print((20 degC + 5 dK) as degC)
+print((20 degC + 5 dK) as degF)

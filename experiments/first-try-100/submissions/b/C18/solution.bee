@@ -1,0 +1,17 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { c: Float = 0.0 }
+
+action set_c(v: Float) { c = v }
+
+view app() = page(title: "Temp", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Temp"),
+            number_input("Celsius", value: c, on_input: set_c),
+            metric("Fahrenheit", to_fixed(c * 1.8 + 32.0, 1))
+        ])
+    ])
+])

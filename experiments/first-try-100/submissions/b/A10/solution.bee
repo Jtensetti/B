@@ -1,0 +1,11 @@
+enum Op { Add(Int, Int), Sub(Int, Int), Mul(Int, Int) }
+
+fn eval_op(o: Op) -> Int pure = match o {
+    Op.Add(a, b) => a + b,
+    Op.Sub(a, b) => a - b,
+    Op.Mul(a, b) => a * b
+}
+
+print(eval_op(Op.Add(4, 6)))
+print(eval_op(Op.Sub(15, 7)))
+print(eval_op(Op.Mul(3, 9)))

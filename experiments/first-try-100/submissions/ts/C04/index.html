@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sales</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="card" aria-labelledby="app-title">
+      <h1 id="app-title">Sales</h1>
+      <div class="field">
+        <label for="region-select">Region</label>
+        <select id="region-select">
+          <option value="All">All</option>
+          <option value="North">North</option>
+          <option value="South">South</option>
+        </select>
+      </div>
+      <div class="b-metric" data-metric-label="Selected">
+        <span class="b-metric-label">Selected</span>
+        <span class="b-metric-value" id="selected-value">All</span>
+      </div>
+      <div class="chart-container">
+        <svg
+          id="revenue-chart"
+          class="chart-svg"
+          role="img"
+          aria-label="Revenue"
+          viewBox="0 0 320 200"
+          width="320"
+          height="200"
+        >
+          <rect x="60" y="30" width="72" height="130" rx="4" fill="#1d4ed8"></rect>
+          <text x="96" y="22" text-anchor="middle" fill="#0f172a" font-size="13" font-weight="600">120</text>
+          <text x="96" y="182" text-anchor="middle" fill="#0f172a" font-size="13" font-weight="600">North</text>
+          <rect x="188" y="73" width="72" height="87" rx="4" fill="#1d4ed8"></rect>
+          <text x="224" y="65" text-anchor="middle" fill="#0f172a" font-size="13" font-weight="600">80</text>
+          <text x="224" y="182" text-anchor="middle" fill="#0f172a" font-size="13" font-weight="600">South</text>
+        </svg>
+      </div>
+    </section>
+  </main>
+  <script src="app.js" defer></script>
+</body>
+</html>

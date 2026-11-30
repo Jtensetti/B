@@ -1,5 +1,17 @@
 # B experiments — reproducible evidence
 
+## B 0.37 blind 100-task first-try benchmark (Study E, pre-registered)
+
+[One hundred blind first-try tasks](../experiments/first-try-100/README.md) across four 25-task domains (`A01–A25` standalone Go `bvm` logic/enums/records/summarize/contracts, `B01–B25` physical units & exact decimal `Money[...]`, `C01–C25` interactive Web UI/WCAG/SVG in headless Chromium, `D01–D25` cross-ecosystem libraries & pure-B compatibility adapters), written as pure Attempt #1 with zero compiler runs under a `1,990`-token unified guide (`docs/B_UNIFIED_GUIDE.md`, ≤ 2,000 cap). On the initial `0.37.0-rc1` check B scored **98/100 (98.0%)** compile & behavior, exposing two Python-vs-Go-`bvm` compiler parity bugs (`to_int(Text)` in `source_types.go`, `with { field = expr }` in `syntax.lark`); after fixing those two compiler parity bugs without modifying any submission, B `0.37.0` scored **100/100 (100.0%)** first-try compile OK and **100/100 (100.0%)** first-try behavior OK. On the matched 15-task CLI slice, B achieved **15/15 (0 errors)** in **918** `o200k_base` tokens vs Typed Python **15/15 (2,069 tokens, 2.25×)**, Go **14/15 (2,072 tokens, 2.26×)**, TypeScript **14/15 (2,861 tokens, 3.12×)**, and Rust **14/15 (2,920 tokens, 3.18×)**. On the matched 5-task Chromium Web slice, B achieved **5/5 (0 errors)** in **1,122** tokens vs TypeScript + HTML + CSS **5/5 (6,546 tokens, 5.83×)**.
+
+## B 0.37 immortal backward compatibility & breaking library survival
+
+[Automated eternal-compatibility suite](../experiments/immortal-compat/README.md) verifying `b seal`, `b upgrade`, and `[adapters]`: **35/35** frozen historical B editions (`0.1`–`0.33`, `0.20.1`, `0.33-claude`) sealed and executed offline via standalone Go `bvm`; **10/10** sealed capsules and native executables survived deletion of their v1 library; **10/10** breaking v2 library mutations (rename, swapped/added params, unit scale drift, VAT policy change, record field rename, rounding change, `Option[T]` return change, cross-edition `0.1` client -> `0.37` `enum`/`match` library) were rejected with zero downtime (working capsule & native executable preserved byte-for-byte); and **10/10** upgraded cleanly via checked pure-B compatibility adapters with **0 bytes edited** in the legacy client.
+
+## B 0.37 universal library compatibility audit
+
+[Static zero-execution library discovery audit](../experiments/library-coverage/README.md) verifying Python AST re-exports, `Sequence`/`Mapping`/`Literal`/`int | float`/`TypeAlias`/class methods, curated Python stdlib bindings, and automatic npm `.d.ts` discovery (`discover_dts`) across real installed packages (including `typescript.d.ts` and uncataloged npm/Python packages under `b check --strict`).
+
 ## B 0.36 interactive web lifecycle study (Study D, pre-registered)
 
 [Three interactive web applications](../experiments/web-lifecycle-study/README.md) (`W1_currency_quote_studio`, `W2_incident_ops_board`, `W3_sprint_capacity_planner`) × 6 lifecycle stages (empty file + 5 edits) × 3 independent solvers per stack (108 graded stages in headless Chromium, 255 hidden DOM/interaction/SVG/a11y/WCAG checks per stack). B delivered **0 remaining errors** (255/255) vs TypeScript + HTML + CSS **1 remaining error** (254/255), used **205,319** total lifecycle `o200k_base` tokens (**46.8%** of TS+HTML+CSS's **438,451**) under a `1,908`-token guide cap, and had **0 raw HTML/CSS/JS strings**. Deterministic `replay.py` verifies all 18 Stage 5 snapshots with 0 mismatches.

@@ -50,6 +50,7 @@ style_prop: NAME ":" _NL* expr
 state_field: NAME ":" type_expr "=" _NL* expr
 state_assign: NAME "=" _NL* expr
 record_entry: NAME ":" _NL* expr                         -> record_entry_kv
+            | NAME "=" _NL* expr                         -> record_entry_kv
             | NAME                                       -> record_entry_shorthand
 record_lit: _RECORD_LIT_START "{" _NL* record_entry (_row_sep_comma record_entry)* _row_sep_comma? "}"
 

@@ -1,0 +1,3 @@
+fn sum_kr(a: Money[SEK], b: Money[SEK]) -> Money[SEK] pure = a + b
+
+print(sum_kr(49.5 kr, 50.5 kr) as kr)

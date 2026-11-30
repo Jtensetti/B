@@ -1,0 +1,9 @@
+enum Shape { Circle(Float), Rect(Float, Float) }
+
+fn area(s: Shape) -> Float pure = match s {
+    Shape.Circle(r) => 3.14 * r * r,
+    Shape.Rect(w, h) => w * h
+}
+
+print(to_fixed(area(Shape.Circle(2.0)), 2))
+print(to_fixed(area(Shape.Rect(3.0, 4.5)), 2))

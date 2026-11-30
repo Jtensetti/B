@@ -1,0 +1,6 @@
+fn lookup_or(d: Dict[Text, Int], k: Text, fallback: Int) -> Int pure = d[k] ?? fallback
+
+let d: Dict[Text, Int] = {"a": 10, "b": 25}
+
+print(lookup_or(d, "b", 0))
+print(lookup_or(d, "z", 99))

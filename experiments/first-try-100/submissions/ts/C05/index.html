@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Budget</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="card" aria-labelledby="app-title">
+      <h1 id="app-title">Budget</h1>
+      <div class="field">
+        <label for="spent-input">Spent</label>
+        <input id="spent-input" type="number" value="400" min="0" step="1" />
+      </div>
+      <div class="b-metric" data-metric-label="Status">
+        <span class="b-metric-label">Status</span>
+        <span class="b-metric-value" id="status-value">OK</span>
+      </div>
+      <div class="progress-field">
+        <div class="progress-header">
+          <label for="usage-progress">Usage</label>
+          <span id="usage-percent" class="usage-percent">40%</span>
+        </div>
+        <progress id="usage-progress" aria-label="Usage" value="400" max="1000">40%</progress>
+      </div>
+    </section>
+  </main>
+  <script src="app.js" defer></script>
+</body>
+</html>

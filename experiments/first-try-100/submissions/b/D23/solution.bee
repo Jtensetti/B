@@ -1,0 +1,1 @@
+fn base_price(qty: Int) -> Float pure = upstream.base_price(qty) / 1.25

@@ -1,0 +1,4 @@
+use py:urllib.parse as u
+
+print(u.quote_plus("a b+c"))
+print(u.unquote_plus("hello+world"))

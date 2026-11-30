@@ -96,6 +96,36 @@ function _b_b_to_text(x) {
 function _b_b_to_float(x) { return Number(x); }
 function _b_b_to_int(x) { return Math.trunc(x); }
 function _b_b_to_fixed(x, d) { return Number(x).toFixed(d); }
+function _b_b_clamp(x, lo, hi) { return x < lo ? lo : (x > hi ? hi : x); }
+function _b_dec_parse(v) {
+  const s = String(v).trim();
+  if (s.includes('e') || s.includes('E')) return null;
+  const neg = s.startsWith('-');
+  const body = (neg || s.startsWith('+')) ? s.slice(1) : s;
+  const dot = body.indexOf('.');
+  const scale = dot < 0 ? 0 : body.length - dot - 1;
+  const digits = dot < 0 ? body : body.slice(0, dot) + body.slice(dot + 1);
+  return { m: (neg ? -1n : 1n) * BigInt(digits || '0'), s: scale };
+}
+function _b_dec_op(a, b, op) {
+  const pa = _b_dec_parse(a), pb = _b_dec_parse(b);
+  if (!pa || !pb) return op === '+' ? a + b : op === '-' ? a - b : a * b;
+  let m, scale;
+  if (op === '*') { m = pa.m * pb.m; scale = pa.s + pb.s; }
+  else {
+    scale = Math.max(pa.s, pb.s);
+    const ma = pa.m * (10n ** BigInt(scale - pa.s));
+    const mb = pb.m * (10n ** BigInt(scale - pb.s));
+    m = op === '+' ? ma + mb : ma - mb;
+  }
+  const neg = m < 0n;
+  const digits = (neg ? -m : m).toString().padStart(scale + 1, '0');
+  const str = (neg ? '-' : '') + (scale === 0 ? digits : digits.slice(0, -scale) + '.' + digits.slice(-scale));
+  return Number(str);
+}
+function _b_b_money_add(a, b) { return _b_dec_op(a, b, '+'); }
+function _b_b_money_sub(a, b) { return _b_dec_op(a, b, '-'); }
+function _b_b_money_mul(a, b) { return _b_dec_op(a, b, '*'); }
 function _b_b_hex(raw) {
   const s = String(raw).trim().toLowerCase();
   if (/^#[0-9a-f]{6}$/.test(s)) return s;

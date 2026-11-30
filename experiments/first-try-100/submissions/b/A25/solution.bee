@@ -1,0 +1,5 @@
+record Report { count: Int, ok: Bool }
+
+let r = Report { count = 3, ok = true }
+
+print(json_encode(r))

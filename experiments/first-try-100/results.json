@@ -1,0 +1,1950 @@
+{
+  "study": "Study E — 100-Task Blind First-Try Compilation, Correctness & Token Study (B Tools 0.37.0)",
+  "b_100": {
+    "tasks": 100,
+    "first_try_compile_ok": 100,
+    "first_try_compile_rate": 1.0,
+    "first_try_behavior_ok": 100,
+    "first_try_behavior_rate": 1.0,
+    "remaining_errors": 0,
+    "total_tokens": 9088,
+    "mean_tokens": 90.9
+  },
+  "b_by_domain": {
+    "A": {
+      "tasks": 25,
+      "first_try_compile_ok": 25,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 25,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 1737,
+      "mean_tokens": 69.5
+    },
+    "B": {
+      "tasks": 25,
+      "first_try_compile_ok": 25,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 25,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 1075,
+      "mean_tokens": 43.0
+    },
+    "C": {
+      "tasks": 25,
+      "first_try_compile_ok": 25,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 25,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 5574,
+      "mean_tokens": 223.0
+    },
+    "D": {
+      "tasks": 25,
+      "first_try_compile_ok": 25,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 25,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 702,
+      "mean_tokens": 28.1
+    }
+  },
+  "matched_15_cli": {
+    "b": {
+      "tasks": 15,
+      "first_try_compile_ok": 15,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 15,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 918,
+      "mean_tokens": 61.2
+    },
+    "py": {
+      "tasks": 15,
+      "first_try_compile_ok": 15,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 15,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 2069,
+      "mean_tokens": 137.9
+    },
+    "ts": {
+      "tasks": 15,
+      "first_try_compile_ok": 15,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 14,
+      "first_try_behavior_rate": 0.9333,
+      "remaining_errors": 1,
+      "total_tokens": 2861,
+      "mean_tokens": 190.7
+    },
+    "go": {
+      "tasks": 15,
+      "first_try_compile_ok": 15,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 14,
+      "first_try_behavior_rate": 0.9333,
+      "remaining_errors": 1,
+      "total_tokens": 2072,
+      "mean_tokens": 138.1
+    },
+    "rs": {
+      "tasks": 15,
+      "first_try_compile_ok": 15,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 14,
+      "first_try_behavior_rate": 0.9333,
+      "remaining_errors": 1,
+      "total_tokens": 2920,
+      "mean_tokens": 194.7
+    }
+  },
+  "matched_5_web": {
+    "b": {
+      "tasks": 5,
+      "first_try_compile_ok": 5,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 5,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 1122,
+      "mean_tokens": 224.4
+    },
+    "ts_html_css": {
+      "tasks": 5,
+      "first_try_compile_ok": 5,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 5,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 6546,
+      "mean_tokens": 1309.2
+    }
+  },
+  "matched_20_full": {
+    "b": {
+      "tasks": 20,
+      "first_try_compile_ok": 20,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 20,
+      "first_try_behavior_rate": 1.0,
+      "remaining_errors": 0,
+      "total_tokens": 2040,
+      "mean_tokens": 102.0
+    },
+    "ts": {
+      "tasks": 20,
+      "first_try_compile_ok": 20,
+      "first_try_compile_rate": 1.0,
+      "first_try_behavior_ok": 19,
+      "first_try_behavior_rate": 0.95,
+      "remaining_errors": 1,
+      "total_tokens": 9407,
+      "mean_tokens": 470.4
+    }
+  },
+  "b_details": [
+    {
+      "tid": "A01",
+      "domain": "A",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 119,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A02",
+      "domain": "A",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 118,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A03",
+      "domain": "A",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 59,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A04",
+      "domain": "A",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 79,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A05",
+      "domain": "A",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 119,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A06",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 75,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A07",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 46,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A08",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 80,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A09",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 47,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A10",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 105,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A11",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 29,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A12",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 37,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A13",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 71,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A14",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 109,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A15",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 38,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A16",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 58,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A17",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 34,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A18",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 83,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A19",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 18,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A20",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 111,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A21",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 88,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A22",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 71,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A23",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 34,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A24",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 79,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "A25",
+      "domain": "A",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 30,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B01",
+      "domain": "B",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 68,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B02",
+      "domain": "B",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 56,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B03",
+      "domain": "B",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 51,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B04",
+      "domain": "B",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 35,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B05",
+      "domain": "B",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 30,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B06",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 63,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B07",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 38,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B08",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 36,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B09",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 34,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B10",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 50,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B11",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 60,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B12",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 30,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B13",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 36,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B14",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 50,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B15",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 45,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B16",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 69,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B17",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 62,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B18",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 14,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B19",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 20,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B20",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 36,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B21",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 36,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B22",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 58,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B23",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 49,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B24",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 20,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "B25",
+      "domain": "B",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 29,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C01",
+      "domain": "C",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 231,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C02",
+      "domain": "C",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 210,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C03",
+      "domain": "C",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 161,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C04",
+      "domain": "C",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 311,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C05",
+      "domain": "C",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 209,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C06",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 285,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C07",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 172,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C08",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 238,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C09",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 238,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C10",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 263,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C11",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 192,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C12",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 158,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C13",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 224,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C14",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 242,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C15",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 175,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C16",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 179,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C17",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 289,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C18",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 175,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C19",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 153,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C20",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 217,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C21",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 288,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C22",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 272,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C23",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 218,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C24",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 245,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "C25",
+      "domain": "C",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 229,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D01",
+      "domain": "D",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 32,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D02",
+      "domain": "D",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 62,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D03",
+      "domain": "D",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 32,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D04",
+      "domain": "D",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 32,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D05",
+      "domain": "D",
+      "matched": true,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 26,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D06",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 24,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D07",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 26,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D08",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 24,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D09",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 27,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D10",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 29,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D11",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 25,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D12",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 23,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D13",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 34,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D14",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 37,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D15",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 41,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D16",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 27,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D17",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 33,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D18",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 16,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D19",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 27,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D20",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 15,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D21",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 19,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D22",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 21,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D23",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 24,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D24",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 18,
+      "compile_error": "",
+      "behavior_error": ""
+    },
+    {
+      "tid": "D25",
+      "domain": "D",
+      "matched": false,
+      "compile_ok": true,
+      "behavior_ok": true,
+      "tokens": 28,
+      "compile_error": "",
+      "behavior_error": ""
+    }
+  ],
+  "baseline_details": {
+    "b": [
+      {
+        "tid": "A01",
+        "domain": "A",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 119,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A02",
+        "domain": "A",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 118,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A03",
+        "domain": "A",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 59,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A04",
+        "domain": "A",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 79,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A05",
+        "domain": "A",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 119,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B01",
+        "domain": "B",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 68,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B02",
+        "domain": "B",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 56,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B03",
+        "domain": "B",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 51,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B04",
+        "domain": "B",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 35,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B05",
+        "domain": "B",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 30,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C01",
+        "domain": "C",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 231,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C02",
+        "domain": "C",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 210,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C03",
+        "domain": "C",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 161,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C04",
+        "domain": "C",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 311,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C05",
+        "domain": "C",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 209,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D01",
+        "domain": "D",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 32,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D02",
+        "domain": "D",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 62,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D03",
+        "domain": "D",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 32,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D04",
+        "domain": "D",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 32,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D05",
+        "domain": "D",
+        "matched": true,
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 26,
+        "compile_error": "",
+        "behavior_error": ""
+      }
+    ],
+    "py": [
+      {
+        "tid": "A01",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 253,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A02",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 255,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A03",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 96,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A04",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 113,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A05",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 195,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B01",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 190,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B02",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 178,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B03",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 182,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B04",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 151,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B05",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 124,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D01",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 54,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D02",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 91,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D03",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 60,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D04",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 53,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D05",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 74,
+        "compile_error": "",
+        "behavior_error": ""
+      }
+    ],
+    "ts": [
+      {
+        "tid": "A01",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 224,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A02",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": false,
+        "tokens": 272,
+        "compile_error": "",
+        "behavior_error": "expected '4\\n3\\n57\\n31\\n', got '4\\n3\\n57\\n24\\n' ()"
+      },
+      {
+        "tid": "A03",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 104,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A04",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 120,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A05",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 198,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B01",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 348,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B02",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 372,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B03",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 485,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B04",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 177,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B05",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 135,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C01",
+        "domain": "C",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 1021,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C02",
+        "domain": "C",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 1218,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C03",
+        "domain": "C",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 1074,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C04",
+        "domain": "C",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 1905,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "C05",
+        "domain": "C",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 1328,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D01",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 94,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D02",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 153,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D03",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 35,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D04",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 91,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D05",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 53,
+        "compile_error": "",
+        "behavior_error": ""
+      }
+    ],
+    "go": [
+      {
+        "tid": "A01",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 218,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A02",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": false,
+        "tokens": 202,
+        "compile_error": "",
+        "behavior_error": "expected '4\\n3\\n57\\n31\\n', got '4\\n3\\n57\\n24\\n' ()"
+      },
+      {
+        "tid": "A03",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 104,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A04",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 109,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A05",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 195,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B01",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 206,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B02",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 205,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B03",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 266,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B04",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 109,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B05",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 79,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D01",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 103,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D02",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 136,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D03",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 38,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D04",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 44,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D05",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 58,
+        "compile_error": "",
+        "behavior_error": ""
+      }
+    ],
+    "rs": [
+      {
+        "tid": "A01",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 157,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A02",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": false,
+        "tokens": 318,
+        "compile_error": "",
+        "behavior_error": "expected '4\\n3\\n57\\n31\\n', got '4\\n3\\n57\\n24\\n' ()"
+      },
+      {
+        "tid": "A03",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 79,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A04",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 98,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "A05",
+        "domain": "A",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 243,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B01",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 275,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B02",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 269,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B03",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 397,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B04",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 299,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "B05",
+        "domain": "B",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 148,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D01",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 93,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D02",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 161,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D03",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 94,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D04",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 228,
+        "compile_error": "",
+        "behavior_error": ""
+      },
+      {
+        "tid": "D05",
+        "domain": "D",
+        "compile_ok": true,
+        "behavior_ok": true,
+        "tokens": 61,
+        "compile_error": "",
+        "behavior_error": ""
+      }
+    ]
+  }
+}

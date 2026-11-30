@@ -1,0 +1,4 @@
+fn add_sek(a: Money[SEK], b: Money[SEK]) -> Money[SEK] pure = a + b
+
+print(add_sek(0.1 SEK, 0.2 SEK) as SEK)
+print(add_sek(19.95 SEK, 0.05 SEK) as SEK)

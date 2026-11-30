@@ -1,0 +1,3 @@
+fn total_kg(a: Mass, b: Mass) -> Float pure = (a + b) as kg
+
+print(total_kg(2 kg, 500 g))

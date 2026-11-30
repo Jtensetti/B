@@ -1,0 +1,5 @@
+use py:html as h
+use py:urllib.parse as u
+
+print(h.escape("<b>B</b>"))
+print(u.quote("a b"))

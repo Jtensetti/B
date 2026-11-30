@@ -1,0 +1,5 @@
+fn pct(x: Int) -> Int pure requires x >= 0 ensures result >= 0 = clamp(x, 0, 100)
+
+print(pct(0))
+print(pct(42))
+print(pct(150))

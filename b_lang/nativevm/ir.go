@@ -38,6 +38,14 @@ type record struct {
 	Name    string  `json:"name"`
 	Fields  []field `json:"fields"`
 }
+type enumVariant struct {
+	Name   string  `json:"name"`
+	Fields []field `json:"fields"`
+}
+type enumDecl struct {
+	Name     string        `json:"name"`
+	Variants []enumVariant `json:"variants"`
+}
 type program struct {
 	ConsumerExamples []json.RawMessage   `json:"consumer_examples,omitempty"`
 	Schema           string              `json:"schema"`
@@ -47,6 +55,7 @@ type program struct {
 	Edition          string              `json:"language_edition,omitempty"`
 	Statements       []stmt              `json:"statements"`
 	Records          []record            `json:"records,omitempty"`
+	Enums            []enumDecl          `json:"enums,omitempty"`
 	Foreign          []json.RawMessage   `json:"foreign_symbols,omitempty"`
 	Modules          map[string]*program `json:"modules,omitempty"`
 	Links            map[string]string   `json:"links,omitempty"`
@@ -90,7 +99,7 @@ func checkProgram(p *program) {
 	for i := range p.Statements {
 		s := &p.Statements[i]
 		switch s.Op {
-		case "unit", "currency", "record", "permit", "probe":
+		case "unit", "currency", "record", "enum", "permit", "probe":
 		case "let", "print", "assert", "fn", "example_check":
 			require(s.Expression != nil, "missing statement expression")
 		case "import", "foreign", "expect":
@@ -127,8 +136,8 @@ func validate(e *expr) {
 		name, ok := e.Value.(string)
 		arity, known := wordArity[name]
 		require(ok && known && n >= arity.min && n <= arity.max, "unknown core operation or invalid arity")
-	case "list", "record", "record_make":
-	case "each", "summarize", "record_with", "call":
+	case "list", "record", "record_make", "enum_make":
+	case "each", "summarize", "record_with", "call", "match":
 		require(n > 0, "missing source or target")
 	case "attr", "catch":
 		fail("E_FOREIGN: this operation needs a library host")

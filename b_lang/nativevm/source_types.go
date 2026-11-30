@@ -16,6 +16,7 @@ type checker struct {
 	program    *program
 	funcs      map[string]*stmt
 	records    map[string][]field
+	enums      map[string]enumDecl
 	dimensions map[string]string
 	effects    map[string]bool
 	activePure bool
@@ -111,11 +112,20 @@ func expectType(want, got string) {
 	}
 }
 func (c *checker) resolve(t string) string {
+	if dot := strings.IndexByte(t, '.'); dot > 0 && !strings.Contains(t, "[") {
+		alias, rest := t[:dot], t[dot+1:]
+		if prefix, ok := c.parser.imports[alias]; ok {
+			t = prefix + rest
+		}
+	}
 	if x, ok := c.dimensions[t]; ok && sourceProfiles[c.parser.edition]["quantity"] {
 		return x
 	}
 	base, args := descriptor(t)
 	if _, ok := c.records[t]; ok {
+		return t
+	}
+	if _, ok := c.enums[t]; ok {
 		return t
 	}
 	if dimension, ok := c.dimensions[base]; ok && len(args) == 1 && sourceProfiles[c.parser.edition]["quantity"] {
@@ -223,6 +233,12 @@ func (c *checker) word(name string, kids []*expr) string {
 	arg := kids[0].Type
 	switch name {
 	case "abs", "round", "ceil", "floor", "round_even", "round_away", "to_float", "to_int", "scalar":
+		if (name == "to_int" || name == "to_float") && arg == "Text" {
+			if name == "to_int" {
+				return "Int"
+			}
+			return "Float"
+		}
 		if !isNumericType(arg) && arg != "Any" {
 			fail("E_TYPE: %s needs a number", name)
 		}
@@ -248,6 +264,17 @@ func (c *checker) word(name string, kids []*expr) string {
 			}
 		}
 		return arg
+	case "to_fixed":
+		if !isNumericType(arg) && arg != "Any" {
+			fail("E_TYPE: to_fixed needs a number")
+		}
+		expectType("Int", kids[1].Type)
+		return "Text"
+	case "clamp":
+		if !isNumericType(arg) || !isNumericType(kids[1].Type) || !isNumericType(kids[2].Type) {
+			fail("E_TYPE: clamp expects numeric arguments")
+		}
+		return unify(unify(arg, kids[1].Type), kids[2].Type)
 	case "len":
 		if arg != "Text" && !strings.HasPrefix(arg, "List[") && !strings.HasPrefix(arg, "Dict[") {
 			fail("E_TYPE: len expects a collection")
@@ -263,14 +290,14 @@ func (c *checker) word(name string, kids []*expr) string {
 	case "upper", "lower", "trim", "str_lower", "str_upper", "str_trim":
 		expectType("Text", arg)
 		return "Text"
-	case "str_replace", "str_contains", "str_starts", "str_ends", "str_split":
+	case "str_replace", "replace", "str_contains", "contains", "str_starts", "starts_with", "str_ends", "ends_with", "str_split", "split":
 		for _, k := range kids {
 			expectType("Text", k.Type)
 		}
 		switch name {
-		case "str_replace":
+		case "str_replace", "replace":
 			return "Text"
-		case "str_split":
+		case "str_split", "split":
 			return "List[Text]"
 		}
 		return "Bool"
@@ -384,11 +411,162 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			magnitude.Value = json.Number("-" + magnitude.Value.(json.Number).String())
 			return c.check(k[0], env, hint)
 		}
+	case "attribute":
+		// Handle module alias access (m.val) and 0-arg enum variant access (Enum.Variant or m.Enum.Variant)
+		if k[0].Op == "name" {
+			head := k[0].Value.(string)
+			member := e.Value.(string)
+			if prefix, isMod := c.parser.imports[head]; isMod {
+				return c.check(&expr{Op: "name", Value: prefix + member}, env, hint)
+			}
+			if ed, isEnum := c.enums[head]; isEnum {
+				for _, v := range ed.Variants {
+					if v.Name == member {
+						if len(v.Fields) != 0 {
+							fail("E_ARITY: %s.%s expects %d argument(s)", head, member, len(v.Fields))
+						}
+						return &expr{Op: "enum_make", Type: head, Value: map[string]any{"enum": head, "variant": member}}
+					}
+				}
+				fail("E_NAME: enum %s has no variant %s", head, member)
+			}
+		} else if k[0].Op == "attribute" && k[0].Operands[0].Op == "name" {
+			alias := k[0].Operands[0].Value.(string)
+			if prefix, isMod := c.parser.imports[alias]; isMod {
+				ename := prefix + k[0].Value.(string)
+				member := e.Value.(string)
+				if ed, isEnum := c.enums[ename]; isEnum {
+					for _, v := range ed.Variants {
+						if v.Name == member {
+							if len(v.Fields) != 0 {
+								fail("E_ARITY: %s.%s expects %d argument(s)", ename, member, len(v.Fields))
+							}
+							return &expr{Op: "enum_make", Type: ename, Value: map[string]any{"enum": ename, "variant": member}}
+						}
+					}
+					fail("E_NAME: enum %s has no variant %s", ename, member)
+				}
+			}
+		}
+	case "match_raw":
+		scrut := c.check(k[0], env, "")
+		ed, ok := c.enums[scrut.Type]
+		if !ok {
+			fail("E_MATCH: match requires an enum value, got %s", scrut.Type)
+		}
+		vmap := map[string]enumVariant{}
+		for _, v := range ed.Variants {
+			vmap[v.Name] = v
+		}
+		rawArms := e.Value.([][]any)
+		seen := map[string]bool{}
+		armMeta := make([]any, 0, len(rawArms))
+		armNodes := make([]*expr, 0, len(rawArms))
+		resType := ""
+		for i, arm := range rawArms {
+			pat := arm[0].(string)
+			binders := arm[1].([]any)
+			parts := strings.Split(pat, ".")
+			var ename, vname string
+			if len(parts) == 2 {
+				ename, vname = parts[0], parts[1]
+			} else if len(parts) == 3 {
+				if prefix, isMod := c.parser.imports[parts[0]]; isMod {
+					ename, vname = prefix+parts[1], parts[2]
+				} else {
+					fail("E_MATCH: unknown enum module %s", parts[0])
+				}
+			} else {
+				fail("E_MATCH: expected Enum.Variant pattern, got %s", pat)
+			}
+			if ename != ed.Name {
+				fail("E_MATCH: pattern %s does not match enum %s", pat, ed.Name)
+			}
+			vdef, exists := vmap[vname]
+			if !exists {
+				fail("E_MATCH: enum %s has no variant %s", ed.Name, vname)
+			}
+			if seen[vname] {
+				fail("E_MATCH_DUPLICATE: duplicate match arm for %s.%s", ed.Name, vname)
+			}
+			seen[vname] = true
+			if len(binders) != len(vdef.Fields) {
+				fail("E_MATCH_ARITY: %s.%s has %d field(s), got %d binder(s)", ed.Name, vname, len(vdef.Fields), len(binders))
+			}
+			local := env.local()
+			for j, b := range binders {
+				local[b.(string)] = vdef.Fields[j].Type
+			}
+			body := c.check(k[i+1], local, hint)
+			if resType == "" {
+				resType = body.Type
+			} else {
+				resType = unify(resType, body.Type)
+			}
+			armMeta = append(armMeta, []any{vname, binders})
+			armNodes = append(armNodes, body)
+		}
+		var missing []string
+		for _, v := range ed.Variants {
+			if !seen[v.Name] {
+				missing = append(missing, ed.Name+"."+v.Name)
+			}
+		}
+		if len(missing) > 0 {
+			fail("E_EXHAUSTIVE: non-exhaustive match on %s; missing: %s", ed.Name, strings.Join(missing, ", "))
+		}
+		ops := make([]*expr, 0, len(armNodes)+1)
+		ops = append(ops, scrut)
+		for _, n := range armNodes {
+			ops = append(ops, c.widen(n, resType, "if"))
+		}
+		return &expr{Op: "match", Type: resType, Value: map[string]any{"enum": ed.Name, "arms": armMeta}, Operands: ops}
 	case "invoke":
 		target := k[0]
+		// Check Enum.Variant(args...) or m.Enum.Variant(args...)
+		if target.Op == "attribute" {
+			var ename string
+			vname := target.Value.(string)
+			if target.Operands[0].Op == "name" {
+				cand := target.Operands[0].Value.(string)
+				if _, ok := c.enums[cand]; ok {
+					ename = cand
+				}
+			} else if target.Operands[0].Op == "attribute" && target.Operands[0].Operands[0].Op == "name" {
+				alias := target.Operands[0].Operands[0].Value.(string)
+				if prefix, isMod := c.parser.imports[alias]; isMod {
+					cand := prefix + target.Operands[0].Value.(string)
+					if _, ok := c.enums[cand]; ok {
+						ename = cand
+					}
+				}
+			}
+			if ename != "" {
+				ed := c.enums[ename]
+				for _, v := range ed.Variants {
+					if v.Name == vname {
+						if len(k)-1 != len(v.Fields) {
+							fail("E_ARITY: %s.%s expects %d argument(s), got %d", ename, vname, len(v.Fields), len(k)-1)
+						}
+						ops := make([]*expr, 0, len(v.Fields))
+						for i, argExpr := range k[1:] {
+							checked := c.check(argExpr, env, v.Fields[i].Type)
+							ops = append(ops, guardAs(checked, v.Fields[i].Type))
+						}
+						return &expr{Op: "enum_make", Type: ename, Value: map[string]any{"enum": ename, "variant": vname}, Operands: ops}
+					}
+				}
+				fail("E_NAME: enum %s has no variant %s", ename, vname)
+			}
+		}
 		name, _ := target.Value.(string)
 		if target.Op == "attribute" && target.Operands[0].Op == "name" {
-			name = qualifiedName(target.Operands[0].Value.(string), name)
+			head := target.Operands[0].Value.(string)
+			if prefix, isMod := c.parser.imports[head]; isMod {
+				name = prefix + name
+			} else {
+				name = qualifiedName(head, name)
+			}
 		} else if target.Op != "name" {
 			fail("E_NAME: expected a named function")
 		}
@@ -444,7 +622,22 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			return &expr{Op: "call", Type: f.Type, Operands: args}
 		}
 		if _, builtin := wordArity[name]; builtin && env[name] != "Any" {
-			c.parser.feature("word_" + name)
+			feat := name
+			switch name {
+			case "contains":
+				feat = "str_contains"
+			case "starts_with":
+				feat = "str_starts"
+			case "ends_with":
+				feat = "str_ends"
+			case "split":
+				feat = "str_split"
+			case "replace":
+				feat = "str_replace"
+			case "to_fixed", "clamp":
+				feat = "to_text"
+			}
+			c.parser.feature("word_" + feat)
 		}
 		if (name == "min" || name == "max") && len(k) == 2 {
 			name += "_of"
@@ -740,7 +933,18 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		} else {
 			e.Type = unify(a, b)
 		}
-		return foldQuantity(e)
+		folded := foldQuantity(e)
+		if folded.Op != "literal" && (op == "add" || op == "sub" || op == "mul") {
+			d := fromDimName(folded.Type)
+			if len(d) == 1 {
+				for code, exp := range d {
+					if exp == 1 && c.parser.currencies[code] {
+						return &expr{Op: "core", Type: folded.Type, Value: "money_" + op, Operands: folded.Operands}
+					}
+				}
+			}
+		}
+		return folded
 	case "list":
 		t := "Any"
 		for _, v := range k {
@@ -884,12 +1088,31 @@ func compileSource(file, source, edition string, libs map[string]*program) (*pro
 
 	pr := p.read()
 	p.expandDecisions(pr)
-	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, dimensions: dims, effects: map[string]bool{}}
+	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, enums: map[string]enumDecl{}, dimensions: dims, effects: map[string]bool{}}
+	for _, ed := range pr.Enums {
+		if _, ok := c.enums[ed.Name]; ok || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, ed.Name) {
+			fail("E_NAME: duplicate enum %s", ed.Name)
+		}
+		c.enums[ed.Name] = ed
+	}
 	for _, r := range pr.Records {
-		if _, ok := c.records[r.Name]; ok || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, r.Name) {
+		if _, ok := c.records[r.Name]; ok || c.enums[r.Name].Name != "" || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, r.Name) {
 			fail("E_NAME: duplicate record %s", r.Name)
 		}
 		c.records[r.Name] = r.Fields
+	}
+	for i := range pr.Enums {
+		seen := map[string]bool{}
+		for j, v := range pr.Enums[i].Variants {
+			if seen[v.Name] {
+				fail("E_NAME: duplicate variant %s in enum %s", v.Name, pr.Enums[i].Name)
+			}
+			seen[v.Name] = true
+			for k, f := range v.Fields {
+				pr.Enums[i].Variants[j].Fields[k].Type = c.resolve(f.Type)
+			}
+		}
+		c.enums[pr.Enums[i].Name] = pr.Enums[i]
 	}
 	for _, r := range pr.Records {
 		seen := map[string]bool{}

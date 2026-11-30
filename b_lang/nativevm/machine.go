@@ -29,6 +29,7 @@ type machine struct {
 	work            *int
 	global          *scope
 	records         map[string][]field
+	enums           map[string]map[string][]field
 	in              *bufio.Reader
 	out             io.Writer
 	rules           int
@@ -46,7 +47,7 @@ type boundFunction struct {
 }
 
 func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
-	m := machine{global: (&scope{}).child(), records: map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, links: map[string]boundFunction{}}
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, links: map[string]boundFunction{}}
 	modules := map[string]*machine{}
 	for alias, module := range p.Modules {
 		modules[alias] = instantiate(module, input, output)
@@ -58,6 +59,13 @@ func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
 	}
 	for _, r := range p.Records {
 		m.records[r.Name] = r.Fields
+	}
+	for _, ed := range p.Enums {
+		vm := map[string][]field{}
+		for _, v := range ed.Variants {
+			vm[v.Name] = v.Fields
+		}
+		m.enums[ed.Name] = vm
 	}
 	for i := range p.Statements {
 		s := &p.Statements[i]
@@ -213,6 +221,30 @@ func (m *machine) eval(e *expr, s *scope) any {
 			o.set(k.(string), arg(start+i))
 		}
 		return o
+	case "enum_make":
+		d := e.Value.(map[string]any)
+		o := newObject()
+		o.set("__tag", d["variant"].(string))
+		o.set("__args", args(0))
+		return o
+	case "match":
+		scrut := arg(0).(*object)
+		tag := scrut.data["__tag"].(string)
+		payload := scrut.data["__args"].([]any)
+		d := e.Value.(map[string]any)
+		arms := d["arms"].([]any)
+		for i, rawArm := range arms {
+			arm := rawArm.([]any)
+			if arm[0].(string) == tag {
+				local := s.child()
+				binders := arm[1].([]any)
+				for j, b := range binders {
+					local.values[b.(string)] = payload[j]
+				}
+				return m.eval(a[i+1], local)
+			}
+		}
+		fail("E_MATCH: unhandled enum variant %s", tag)
 	case "index":
 		xs := arg(0).([]any)
 		n := arg(1).(*big.Int)

@@ -1,0 +1,18 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+state { done: Int = 1, total: Int = 5 }
+
+action complete_one() { done = min(total, done + 1) }
+
+view app() = page(title: "Sprint", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Sprint"),
+            metric("Progress", text(done) + "/" + text(total)),
+            button("Complete", on_click: complete_one, style: PrimaryBtn)
+        ])
+    ])
+])

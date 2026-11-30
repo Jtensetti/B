@@ -1,0 +1,18 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { spent: Int = 400, limit: Int = 1000 }
+
+action set_spent(v: Int) { spent = v }
+
+view app() = page(title: "Budget", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Budget"),
+            number_input("Spent", value: spent, on_input: set_spent),
+            metric("Status", if spent > limit then "Over" else "OK"),
+            progress_bar("Usage", value: spent, max: limit, color: if spent > limit then hex("#dc2626") else hex("#059669"))
+        ])
+    ])
+])

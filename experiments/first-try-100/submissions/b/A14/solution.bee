@@ -1,0 +1,12 @@
+record User { name: Text, age: Int, active: Bool, role: Text }
+
+fn eligible(u: User) -> Bool pure = u.active and u.age >= 18 and u.role != "guest"
+
+let users = [
+    User("Ada", 28, true, "admin"),
+    User("Bob", 16, true, "member"),
+    User("Eve", 30, true, "guest")
+]
+
+let names = [u.name for u in users where eligible(u)]
+print(join(names, ","))

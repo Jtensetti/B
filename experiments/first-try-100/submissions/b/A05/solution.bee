@@ -1,0 +1,15 @@
+record Task { title: Text, pts: Int, done: Bool }
+
+let tasks = [
+    Task("API", 5, false),
+    Task("UI", 3, true),
+    Task("DB", 8, false)
+]
+
+let updated = [if t.title == "API" then (t with { done = true }) else t for t in tasks]
+
+let done_pts = sum([t.pts for t in updated where t.done])
+let open_count = len([t for t in updated where t.done == false])
+
+print(done_pts)
+print(open_count)

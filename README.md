@@ -2,30 +2,32 @@
 
 **B is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 
-**Tools 0.36.0, default source edition 0.33.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
+**Tools 0.37.0, default source edition 0.33.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Unified B 0.37 guide](docs/B_UNIFIED_GUIDE.md) · [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
 
 ## Execution and libraries
 
-The standalone B compiler and engine is one executable. `bvm build app.bee -o app` reads pure B source and produces a self-contained executable, offline, with no Python, Node or Go at either end. `bvm build app.bee --target bir -o app.bir` produces portable BIR. Each B library can use its own edition. A project can link a new provider to an unchanged older client and check consumer examples before publishing the result. [Downloads, editions and examples](docs/compatibility.md).
+The standalone B compiler and engine is one executable (`bvm`, written in Go). `bvm build app.bee -o app` reads pure B source — including `enum` sum types with exhaustive `match`, multi-module `.bee` imports, exact decimal `Money[...]` arithmetic (`big.Rat`), contracts, units, and linked BIR v3 libraries — and produces a self-contained native executable, offline, with no Python, Node or Go at either end. `b seal app.bee -o app.bcapsule.json --native app` seals the program's edition, checked BIR, embedded libraries and consumer contracts into an offline-runnable immortal capsule; when an upstream library publishes a breaking v2 release, `b upgrade` refuses breaking upgrades without touching the working artifact and lets you attach a checked pure-B compatibility adapter (`[adapters]` in `b.toml` / `--adapter`) with **0 bytes edited** in the legacy client. [Downloads, editions, immortal capsules and adapters](docs/compatibility.md).
 
 The complete tools provide the frozen reference readers and foreign-library hosts. For a project that relies on native Python packages such as NumPy, use the hosted installation in that Python environment. `b qualify` records representative dependency calls and checks them on subsequent builds. In the registered upgrade suite B detected 24/24 faults, including 18 that required isolated library calls. [Method and comparison with Rust and Go](experiments/library-upgrades/RESULTS.md).
 
-`b check --strict` rejects known static warnings. `b run` uses the Python-hosted BIR backend. `b build --target js` generates standalone Node.js for a subset of B and compatible `js:` imports. `b build --target web` lowers pure B logic, sum types (`enum`/`match`), reactive state, styles, views and SVG charts directly via BIR into a standalone HTML + CSS + JS bundle. Unsupported operations produce a backend diagnostic. Foreign code and native builds run with the caller's permissions. Checking a local project can invoke its toolchain.
+`b check --strict` rejects known static warnings. `b run` uses the Python-hosted BIR backend (and also executes sealed `.bcapsule.json` capsules directly). `b build --target js` generates standalone Node.js for a subset of B and compatible `js:` imports. `b build --target web` lowers pure B logic, sum types (`enum`/`match`), reactive state, styles, views and SVG charts directly via BIR into a standalone HTML + CSS + JS bundle. Unsupported operations produce a backend diagnostic. Foreign code and native builds run with the caller's permissions. Checking a local project can invoke its toolchain.
 
 | Ecosystem | Import and coverage |
 | --- | --- |
-| Python | `py:` reads supported signatures. `adopt py:` translates a subset of pure source functions to BIR. |
-| Node/npm | `js:` calls supported synchronous exports using catalog or declared signatures. |
+| Python | `py:` statically discovers direct functions, re-exports, `Sequence`/`Mapping`/`Literal`/`int \| float` annotations, class methods, plus curated stdlib bindings (`math`, `statistics`, `textwrap`, `html`, `urllib.parse`, `difflib`, `re`). `adopt py:` translates a subset of pure source functions to BIR. |
+| Node/npm | `js:` calls supported synchronous exports using catalog metadata, **automatic `.d.ts` discovery** for installed npm packages, or explicit `foreign` declarations. |
 | Go | `go:strings` uses catalog metadata. `go:"./geo"` or `go:"strings"` reads supported Go functions through the toolchain. |
 | Rust | `rs:std.f64` uses the supported standard-library catalog. `rust:"./pricing"` reads supported public functions of a local crate. |
 | .NET | `net:System.Math` uses a host catalog. `cs:"./pricing"` reads supported public static methods from a local C# project. |
 
-Unit annotations check the values a program passes across a boundary. A library's declared behavior can be exercised with `b check --library-examples`. `b lock` and `b check --lock` compare recorded signatures and supported behavioral probes. These checks cover the declared interface and the inputs exercised.
+Unit annotations check the values a program passes across a boundary. `Money[SEK]`, `Money[USD]`, `Money[EUR]` and declared currencies execute with **exact decimal arithmetic** across Python, standalone Go `bvm`, Node.js and Web (`0.1 SEK + 0.2 SEK == 0.3 SEK`, `19.99 USD * 3 == 59.97 USD`). A library's declared behavior can be exercised with `b check --library-examples`. `b lock` and `b check --lock` compare recorded signatures and supported behavioral probes. These checks cover the declared interface and the inputs exercised.
 
 ## What the measurements show
 
 | Experiment | Result on its own protocol |
 | --- | --- |
+| 100-task blind first-try benchmark (Study E, B 0.37) | Pure Attempt #1 (zero compiler runs) under a `1,990`-token guide: **98/100 (98.0%)** on `0.37.0-rc1` → **100/100 (100.0%)** compile & behavior on `0.37.0` after fixing 2 Python-vs-Go-`bvm` compiler parity bugs on the untouched submissions. Matched 15 CLI tasks: B **15/15 (0 errors, 918 tokens)** vs Python **15/15 (2,069, 2.25×)**, Go **14/15 (2,072, 2.26×)**, TypeScript **14/15 (2,861, 3.12×)**, Rust **14/15 (2,920, 3.18×)**. Matched 5 Chromium Web tasks: B **5/5 (1,122 tokens)** vs TS+HTML+CSS **5/5 (6,546, 5.83×)**. [Study E & preregistration](experiments/first-try-100/README.md) |
+| Immortal backward compatibility & breaking v2 survival (B 0.37) | **35/35** frozen historical editions (`0.1–0.33`, `0.20.1`, `0.33-claude`) sealed & executed offline via Go `bvm`; **10/10** survived v1 deletion; **10/10** breaking v2 library mutations rejected with zero downtime; **10/10** upgraded via checked pure-B adapters with **0 bytes edited** in the legacy client. [Immortal compatibility benchmark](experiments/immortal-compat/README.md) |
 | Saved program changes across three tasks, B 0.20.1 | B used 11,402 added-source tokens. TypeScript came second at 13,095. All six languages had zero remaining errors in 540 hidden checks each. [Study and replay](experiments/sibling-study/README.md) |
 | Model output across registered delivery and payroll tasks | B delivered zero wrong outputs in both. It used the most output tokens on delivery and the fewest on payroll. The registered third task does not yet have a complete comparable collection. [A/B totals](experiments/sibling/task-b/PREREGISTRATION.md) · [Third-task collection](experiments/sibling/task-c/COLLECTION.md) |
 | Seeded boundary faults | With locks and probes B detected 25/25 planted faults and accepted all five clean controls. In a separate test of upstream changes on submitted programs, B 0.32's standard check detected 6/24. [Lock study](experiments/false-friends/README.md) · [Upstream change results](experiments/sibling/border/RESULTS.md) |
@@ -34,9 +36,9 @@ Unit annotations check the values a program passes across a boundary. A library'
 
 These experiments cover particular tasks, libraries, compiler versions and comparison languages. Overall model cost, execution speed, fault detection and library coverage remain open research goals.
 
-## Visual, interactive web apps with static guarantees (0.36)
+## Visual, interactive web apps with static guarantees (0.36–0.37)
 
-B 0.36 compiles multi-module `.bee` programs — combining `enum` sum types with exhaustive `match`, typed units/currencies, `know` knowledge/decisions, reactive `state`/`action`, typed `style` blocks, declarative `view` trees and SVG charts — directly through BIR into a standalone web application (`b build --target web`), with zero raw inline HTML, CSS or JS strings:
+B compiles multi-module `.bee` programs — combining `enum` sum types with exhaustive `match`, typed units/exact decimal currencies, `know` knowledge/decisions, reactive `state`/`action`, typed `style` blocks, declarative `view` trees and SVG charts — directly through BIR into a standalone web application (`b build --target web`), with zero raw inline HTML, CSS or JS strings:
 
 ```sh
 b build examples/web/nordic_cloud_studio/app.bee --strict --target web -o examples/web/nordic_cloud_studio/dist/index.html

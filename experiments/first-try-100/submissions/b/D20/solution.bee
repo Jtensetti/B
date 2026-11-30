@@ -1,0 +1,3 @@
+use py:re as r
+
+print(r.escape("a.b*c"))

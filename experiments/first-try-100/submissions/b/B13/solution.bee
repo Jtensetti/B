@@ -1,0 +1,3 @@
+fn travel_dist(v: Speed, t: Duration) -> Length pure = v * t
+
+print(travel_dist(80 km per h, 150 min) as km)

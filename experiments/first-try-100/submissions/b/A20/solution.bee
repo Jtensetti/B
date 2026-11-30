@@ -1,0 +1,8 @@
+record Addr { city: Text, zip: Option[Text] }
+record Customer { name: Text, addr: Addr }
+
+let c1 = Customer { name = "Lin", addr = Addr { city = "Stockholm" } }
+let c2 = Customer { name = "Max", addr = Addr { city = "Oslo", zip = "0150" } }
+
+print(c1.addr.city + ":" + (c1.addr.zip ?? "none"))
+print(c2.addr.city + ":" + (c2.addr.zip ?? "none"))

@@ -222,6 +222,27 @@ def b_max(a: Any, b: Any) -> Any:
     return a if a >= b else b
 
 
+def b_clamp(x: Any, lo: Any, hi: Any) -> Any:
+    return lo if x < lo else (hi if x > hi else x)
+
+
+def _to_dec(v: Any):
+    from decimal import Decimal
+    return Decimal(str(v))
+
+
+def b_money_add(a: Any, b: Any) -> float:
+    return float(_to_dec(a) + _to_dec(b))
+
+
+def b_money_sub(a: Any, b: Any) -> float:
+    return float(_to_dec(a) - _to_dec(b))
+
+
+def b_money_mul(a: Any, b: Any) -> float:
+    return float(_to_dec(a) * _to_dec(b))
+
+
 def b_round_even(value: float) -> int:
     f = float(value)
     if not math.isfinite(f):

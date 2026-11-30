@@ -1,0 +1,3 @@
+fn trip_km(a: Length, b: Length) -> Float pure = (a + b) as km
+
+print(trip_km(2 mil, 5000 m))

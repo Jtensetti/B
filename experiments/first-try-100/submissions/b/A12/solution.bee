@@ -1,0 +1,5 @@
+let line = "12,8,15,5"
+let nums = [to_int(part) for part in split(line, ",")]
+
+print(sum(nums))
+print(len(nums))

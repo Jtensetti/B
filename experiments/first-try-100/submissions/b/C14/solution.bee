@@ -1,0 +1,29 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+record Sale { amount: Int, paid: Bool }
+
+let sales: List[Sale] = [
+    Sale(100, true),
+    Sale(50, false),
+    Sale(200, true)
+]
+
+state { paid_only: Bool = false }
+
+action set_paid(v: Bool) { paid_only = v }
+
+let visible = [x for x in sales where (not paid_only) or x.paid]
+
+let s = summarize x in visible { n: count; total: sum x.amount }
+
+view app() = page(title: "KPIs", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "KPIs"),
+            toggle("Paid only", checked: paid_only, on_toggle: set_paid),
+            metric("Total", text(s.total))
+        ])
+    ])
+])

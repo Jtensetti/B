@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"math"
 	"math/big"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -16,8 +18,8 @@ var wordArity = func() map[string]arity {
 	for shape, names := range map[arity]string{
 		{0, 0}: "stdin_text read_line",
 		{1, 1}: "len abs round_even round_away scalar to_text to_float to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
-		{2, 2}: "min max div_euclid rem_euclid rem_trunc str_contains str_starts str_ends str_split str_join join",
-		{3, 3}: "str_replace", {1, 2}: "round",
+		{2, 2}: "min max to_fixed money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
+		{3, 3}: "str_replace replace clamp", {1, 2}: "round",
 	} {
 		for _, name := range strings.Fields(names) {
 			table[name] = shape
@@ -25,6 +27,18 @@ var wordArity = func() map[string]arity {
 	}
 	return table
 }()
+
+func exactMoneyRat(v any) *big.Rat {
+	if i, ok := v.(*big.Int); ok {
+		return new(big.Rat).SetInt(i)
+	}
+	s := strconv.FormatFloat(num(v), 'g', -1, 64)
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return new(big.Rat).SetFloat64(num(v))
+	}
+	return r
+}
 
 func minmax(op string, values []any) any {
 	if len(values) == 0 {
@@ -73,6 +87,34 @@ func (m *machine) word(name string, args []any) any {
 		return math.Abs(num(v))
 	case "min", "max":
 		return minmax(name, args)
+	case "money_add", "money_sub", "money_mul":
+		a, b := exactMoneyRat(args[0]), exactMoneyRat(args[1])
+		var out *big.Rat
+		switch name {
+		case "money_add":
+			out = new(big.Rat).Add(a, b)
+		case "money_sub":
+			out = new(big.Rat).Sub(a, b)
+		default:
+			out = new(big.Rat).Mul(a, b)
+		}
+		f, _ := out.Float64()
+		return f
+	case "clamp":
+		x, lo, hi := args[0], args[1], args[2]
+		if compare("<", x, lo) {
+			return lo
+		}
+		if compare(">", x, hi) {
+			return hi
+		}
+		return x
+	case "to_fixed":
+		d := args[1].(*big.Int).Int64()
+		if d < 0 {
+			fail("E_VALUE: to_fixed decimals must be >= 0")
+		}
+		return fmt.Sprintf("%.*f", int(d), num(v))
 	case "min_of", "max_of":
 		return minmax(strings.TrimSuffix(name, "_of"), v.([]any))
 	case "round_even":
@@ -125,6 +167,13 @@ func (m *machine) word(name string, args []any) any {
 		}
 		return exactInt(num(v))
 	case "to_float":
+		if s, ok := v.(string); ok {
+			f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+			if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+				fail("E_VALUE: invalid Float")
+			}
+			return f
+		}
 		f := num(v)
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			fail("E_VALUE: nonfinite Float")
@@ -145,11 +194,11 @@ func (m *machine) word(name string, args []any) any {
 		return render(v, "json")
 	case "json_encode":
 		return render(v, "compact")
-	case "str_contains":
+	case "str_contains", "contains":
 		return strings.Contains(v.(string), args[1].(string))
-	case "str_starts":
+	case "str_starts", "starts_with":
 		return strings.HasPrefix(v.(string), args[1].(string))
-	case "str_ends":
+	case "str_ends", "ends_with":
 		return strings.HasSuffix(v.(string), args[1].(string))
 	case "lower", "str_lower":
 		return bCase(v.(string), false)
@@ -157,7 +206,7 @@ func (m *machine) word(name string, args []any) any {
 		return bCase(v.(string), true)
 	case "trim", "str_trim":
 		return strings.TrimFunc(v.(string), bWhitespace)
-	case "str_split":
+	case "str_split", "split":
 		sep := args[1].(string)
 		if sep == "" {
 			fail("E_VALUE: empty separator")
@@ -175,7 +224,7 @@ func (m *machine) word(name string, args []any) any {
 			parts[i] = x.(string)
 		}
 		return strings.Join(parts, args[1].(string))
-	case "str_replace":
+	case "str_replace", "replace":
 		return strings.ReplaceAll(v.(string), args[1].(string), args[2].(string))
 	case "sorted":
 		xs := append([]any{}, v.([]any)...)

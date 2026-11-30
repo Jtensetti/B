@@ -1,0 +1,3 @@
+fn ratio(a: Duration, b: Duration) -> Float pure = a / b
+
+print(ratio(2 h, 30 min))

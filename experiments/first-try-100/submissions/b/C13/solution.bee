@@ -1,0 +1,21 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+state { nodes: Int = 2 }
+
+action add_node() { nodes = nodes + 1 }
+
+view app() = page(title: "Cluster", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Cluster"),
+            row(style: Stack, [
+                metric("Nodes", text(nodes)),
+                metric("Monthly", "$" + text(nodes * 50))
+            ]),
+            button("Add Node", on_click: add_node, style: PrimaryBtn)
+        ])
+    ])
+])

@@ -1,0 +1,3 @@
+use py:difflib as d
+
+print(join(d.get_close_matches("appel", ["apple", "banana", "apricot"], 1), ","))

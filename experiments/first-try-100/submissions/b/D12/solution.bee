@@ -1,0 +1,3 @@
+use py:html as h
+
+print(h.unescape("A &amp; B &lt; 5"))

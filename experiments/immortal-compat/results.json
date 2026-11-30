@@ -1,0 +1,288 @@
+{
+  "benchmark": "Immortal Backward Compatibility & Adapter Suite (B Tools 0.37.0)",
+  "mutation_scenarios": 10,
+  "sealed_offline_passed": 10,
+  "breaking_upgrades_blocked_and_preserved": 10,
+  "zero_client_edit_adapter_upgrades_passed": 10,
+  "historical_editions_total": 35,
+  "historical_editions_passed": 35,
+  "scenarios": [
+    {
+      "id": "M01_fn_rename",
+      "title": "Function rename (tariff -> compute_tariff) on frozen B 0.1 client",
+      "client_edition": "0.1",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_SIGNATURE: binding price to rates.tariff requires both functions",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M02_currency_scale",
+      "title": "Monetary unit scaling (EUR -> cents, x100) on frozen B 0.20.1 client",
+      "client_edition": "0.20.1",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_BEHAVIOR: pricing.eur_quote on [1]: expected 50, observed 5000",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M03_unit_km_to_m",
+      "title": "Physical unit drift (km -> meters, x1000) on frozen B 0.25 client",
+      "client_edition": "0.25",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_BEHAVIOR: geo.route_km on [1]: expected 4.5, observed 4500.0",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M04_vat_policy_drift",
+      "title": "Silent VAT-exclusive -> VAT-inclusive (x1.25) policy change",
+      "client_edition": "0.33",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_BEHAVIOR: billing.base_price on [1]: expected 100.0, observed 125.0",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M05_added_parameter",
+      "title": "Added required parameter (rate(w) -> rate(w, zone)) on B 0.20.1 client",
+      "client_edition": "0.20.1",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_SIGNATURE: ship expects [Int Int], carrier.rate provides [Int Int Text]",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M06_swapped_args",
+      "title": "Swapped argument order (discount(price, pct) -> discount(pct, price))",
+      "client_edition": "0.33",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_BEHAVIOR: promo.discount on [200, 10]: expected 180, observed -10",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M07_record_field_rename",
+      "title": "Return record field renamed (total -> amount_due)",
+      "client_edition": "0.33",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_SIGNATURE: summarize_order expects [Summary{total:Int} Int], orders.build provides [Summary{amount_due:Int} Int]",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M08_rounding_mode_change",
+      "title": "Rounding rule changed silently (floor -> ceil) in upstream tax calc",
+      "client_edition": "0.33",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_BEHAVIOR: taxlib.vat on [11]: expected 2, observed 3",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M09_option_return_change",
+      "title": "Return type changed from Int to Option[Int] (none on 0 -> legacy 0)",
+      "client_edition": "0.33",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_SIGNATURE: lookup expects [Int Int], codes.score provides [Option[Int] Int]",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    },
+    {
+      "id": "M10_cross_edition_enum_rewrite",
+      "title": "Frozen B 0.1 client upgraded to B 0.37 v2 library using enum/match",
+      "client_edition": "0.1",
+      "sealed_offline_ok": true,
+      "breaking_v2_blocked_and_preserved": true,
+      "blocked_diagnostic": "E_API_SIGNATURE: binding fee to plans.cost requires both functions",
+      "adapter_upgrade_ok": true,
+      "client_bytes_changed": 0
+    }
+  ],
+  "editions": [
+    {
+      "edition": "0.1",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.2",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.3",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.4",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.5",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.6",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.7",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.8",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.9",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.10",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.11",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.12",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.13",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.14",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.15",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.16",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.17",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.18",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.19",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.20",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.21",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.22",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.23",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.24",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.25",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.26",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.27",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.28",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.29",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.30",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.31",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.32",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.33-claude",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.20.1",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.33",
+      "ok": true,
+      "error": ""
+    }
+  ]
+}

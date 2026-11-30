@@ -1,0 +1,4 @@
+fn change_due(paid: Money[EUR], cost: Money[EUR]) -> Money[EUR] pure = paid - cost
+
+print(change_due(1.0 EUR, 0.9 EUR) as EUR)
+print(change_due(50.00 EUR, 19.99 EUR) as EUR)

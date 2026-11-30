@@ -1,0 +1,1 @@
+fn rate(kg: Int) -> Int pure = upstream.rate(kg, "EU")

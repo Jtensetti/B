@@ -334,12 +334,13 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
 
     if name == "input":
         _reject_unknown({"value", "label", "on_input", "placeholder", "style", "id"})
-        if pos or "value" not in named or "label" not in named or "on_input" not in named:
-            raise BError("E_A11Y" if "label" not in named else "E_ARITY",
-                         "input requires named arguments: value, label, on_input")
+        raw_label = named.get("label") if "label" in named else (pos.pop(0) if pos else None)
+        if pos or "value" not in named or raw_label is None or "on_input" not in named:
+            raise BError("E_A11Y" if raw_label is None else "E_ARITY",
+                         "input requires value, label, and on_input")
         vv = compiler.infer(named["value"], symbols)
         compiler._check_type(vv, TEXT, "input value")
-        lv = compiler.infer(named["label"], symbols)
+        lv = compiler.infer(raw_label, symbols)
         _require_nonempty_text(lv, "input label")
         ev = compiler.infer(named["on_input"], symbols)
         if ev.type != action_type((TEXT,)):
@@ -358,13 +359,14 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
 
     if name == "number_input":
         _reject_unknown({"value", "label", "on_input", "min", "max", "step", "style", "id"})
-        if pos or "value" not in named or "label" not in named or "on_input" not in named:
-            raise BError("E_A11Y" if "label" not in named else "E_ARITY",
-                         "number_input requires named arguments: value, label, on_input")
+        raw_label = named.get("label") if "label" in named else (pos.pop(0) if pos else None)
+        if pos or "value" not in named or raw_label is None or "on_input" not in named:
+            raise BError("E_A11Y" if raw_label is None else "E_ARITY",
+                         "number_input requires value, label, and on_input")
         vv = compiler.infer(named["value"], symbols)
         if not is_numeric(vv.type):
             raise BError("E_TYPE", f"number_input value must be numeric, got {vv.type}")
-        lv = compiler.infer(named["label"], symbols)
+        lv = compiler.infer(raw_label, symbols)
         _require_nonempty_text(lv, "number_input label")
         ev = compiler.infer(named["on_input"], symbols)
         if ev.type.name != "Action" or len(ev.type.args) != 1 or not assignable(vv.type, ev.type.args[0]):
@@ -387,12 +389,13 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
 
     if name == "select":
         _reject_unknown({"value", "label", "options", "on_change", "style", "id"})
-        if pos or "value" not in named or "label" not in named or "options" not in named or "on_change" not in named:
-            raise BError("E_A11Y" if "label" not in named else "E_ARITY",
-                         "select requires named arguments: value, label, options, on_change")
+        raw_label = named.get("label") if "label" in named else (pos.pop(0) if pos else None)
+        if pos or "value" not in named or raw_label is None or "options" not in named or "on_change" not in named:
+            raise BError("E_A11Y" if raw_label is None else "E_ARITY",
+                         "select requires value, label, options, and on_change")
         vv = compiler.infer(named["value"], symbols)
         compiler._check_type(vv, TEXT, "select value")
-        lv = compiler.infer(named["label"], symbols)
+        lv = compiler.infer(raw_label, symbols)
         _require_nonempty_text(lv, "select label")
         ov = compiler.infer(named["options"], symbols)
         compiler._check_type(ov, Type("List", (TEXT,)), "select options")
@@ -410,12 +413,13 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
 
     if name == "toggle":
         _reject_unknown({"checked", "label", "on_toggle", "style", "id"})
-        if pos or "checked" not in named or "label" not in named or "on_toggle" not in named:
-            raise BError("E_A11Y" if "label" not in named else "E_ARITY",
-                         "toggle requires named arguments: checked, label, on_toggle")
+        raw_label = named.get("label") if "label" in named else (pos.pop(0) if pos else None)
+        if pos or "checked" not in named or raw_label is None or "on_toggle" not in named:
+            raise BError("E_A11Y" if raw_label is None else "E_ARITY",
+                         "toggle requires checked, label, and on_toggle")
         cv = compiler.infer(named["checked"], symbols)
         compiler._check_type(cv, BOOL, "toggle checked")
-        lv = compiler.infer(named["label"], symbols)
+        lv = compiler.infer(raw_label, symbols)
         _require_nonempty_text(lv, "toggle label")
         ev = compiler.infer(named["on_toggle"], symbols)
         if ev.type not in (ACTION, action_type((BOOL,))):
@@ -431,9 +435,10 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
 
     if name == "progress_bar":
         _reject_unknown({"value", "max", "label", "color", "style", "id"})
-        if pos or "value" not in named or "max" not in named or "label" not in named:
-            raise BError("E_A11Y" if "label" not in named else "E_ARITY",
-                         "progress_bar requires value, max, label")
+        raw_label = named.get("label") if "label" in named else (pos.pop(0) if pos else None)
+        if pos or "value" not in named or "max" not in named or raw_label is None:
+            raise BError("E_A11Y" if raw_label is None else "E_ARITY",
+                         "progress_bar requires value, max, and label")
         vv = compiler.infer(named["value"], symbols)
         mv = compiler.infer(named["max"], symbols)
         if not is_numeric(vv.type) or not is_numeric(mv.type):
@@ -443,7 +448,7 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
                          f"progress_bar value ({vv.type}) and max ({mv.type}) have incompatible units")
         if isinstance(mv.constant, (int, float)) and type(mv.constant) is not bool and mv.constant <= 0:
             raise BError("E_LAYOUT", f"progress_bar max must be positive, got {mv.constant}")
-        lv = compiler.infer(named["label"], symbols)
+        lv = compiler.infer(raw_label, symbols)
         _require_nonempty_text(lv, "progress_bar label")
         props = [("value", vv.node), ("max", mv.node), ("label", lv.node)]
         if "color" in named:
@@ -460,8 +465,9 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
 
     if name == "bar_chart":
         _reject_unknown({"items", "label", "width", "height", "color", "style", "id"})
-        if pos or "items" not in named or "label" not in named:
-            raise BError("E_A11Y" if "label" not in named else "E_ARITY",
+        raw_label = named.get("label") if "label" in named else (pos.pop(0) if pos else None)
+        if pos or "items" not in named or raw_label is None:
+            raise BError("E_A11Y" if raw_label is None else "E_ARITY",
                          "bar_chart requires items and label")
         iv = compiler.infer(named["items"], symbols)
         if iv.type.name != "List":
@@ -476,7 +482,7 @@ def check_ui_call(compiler: Any, name: str, raw_args: tuple[Any, ...], symbols: 
             raise BError("E_TYPE", f"bar_chart items must have fields label: Text and numeric value, got {elt}")
         if fmap["label"] != TEXT or not is_numeric(fmap["value"]):
             raise BError("E_TYPE", f"bar_chart items need label: Text and numeric value, got {fmap['label']}, {fmap['value']}")
-        lv = compiler.infer(named["label"], symbols)
+        lv = compiler.infer(raw_label, symbols)
         _require_nonempty_text(lv, "bar_chart label")
         props = [("items", iv.node), ("label", lv.node)]
         if "width" in named:

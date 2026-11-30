@@ -1,0 +1,323 @@
+"""Immortal backward compatibility: sealed capsules, checked adapters, and atomic upgrades.
+
+A B program sealed today carries its exact source edition, checked BIR v2/v3
+artifact, embedded library modules, and behavioral consumer contracts. When an
+upstream library introduces a breaking API or behavioral change, B:
+  1. Never breaks or overwrites the previously working sealed artifact.
+  2. Allows attaching a pure B compatibility adapter (`[adapters]` in `b.toml`
+     or `--adapter`) that maps the breaking v2 library back to the legacy
+     client's exact frozen ABI and behavioral contract — with 0 bytes edited
+     in the legacy client.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from . import editions, native, package_link
+from .types import BError
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    return sha256_bytes(path.read_bytes())
+
+
+def compile_adapter_bir(
+    adapter_source: Path,
+    upstream_bir: Path,
+    out_bir: Path,
+    *,
+    upstream_alias: str = "upstream",
+    edition: str = "0.33",
+) -> Path:
+    """Compile a pure-B compatibility adapter against a breaking upstream BIR module.
+
+    The produced BIR v3 module embeds `upstream_bir` privately under `upstream_alias`
+    and exposes the legacy client's expected ABI.
+    """
+    bvm = native.engine()
+    with tempfile.TemporaryDirectory(prefix="b-adapter-src-") as td:
+        isolated = Path(td) / adapter_source.name
+        isolated.write_bytes(adapter_source.read_bytes())
+        cmd = [
+            bvm, "build", str(isolated),
+            "--edition", edition,
+            "--library", f"{upstream_alias}={upstream_bir.resolve()}",
+            "--target", "bir",
+            "-o", str(out_bir.resolve()),
+        ]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if res.returncode != 0:
+        err = res.stderr.decode("utf-8", "replace").strip() or res.stdout.decode("utf-8", "replace").strip()
+        raise BError("E_ADAPTER", f"Adapter {adapter_source.name} failed to compile: {err}")
+    return out_bir
+
+
+def _resolve_project_options(
+    source_file: Path,
+    extra_libraries: dict[str, Path] | None = None,
+    extra_adapters: dict[str, Path] | None = None,
+    tmpdir: Path | None = None,
+) -> tuple[list[str], dict[str, Any]]:
+    """Build `bvm` link options from `b.toml` plus CLI overrides, compiling any `[adapters]`."""
+    cfg = package_link.manifest_data(source_file)
+    libraries: dict[str, Path] = dict(cfg.get("libraries", {}))
+    adapters: dict[str, Path] = dict(cfg.get("adapters", {}))
+    bindings: dict[str, str] = dict(cfg.get("bindings", {}))
+    examples: Path | None = cfg.get("examples")
+
+    if extra_libraries:
+        libraries.update(extra_libraries)
+    if extra_adapters:
+        adapters.update(extra_adapters)
+
+    compiled_adapters: dict[str, str] = {}
+    options: list[str] = []
+    for alias in sorted(libraries):
+        lib_path = libraries[alias]
+        if alias in adapters:
+            if tmpdir is None:
+                raise BError("E_INTERNAL", "Temporary directory required to compile adapter")
+            adapter_src = adapters[alias]
+            adapted_out = tmpdir / f"adapted_{alias}.bir"
+            compile_adapter_bir(adapter_src, lib_path, adapted_out, upstream_alias="upstream")
+            lib_path = adapted_out
+            compiled_adapters[alias] = str(adapter_src)
+        options.extend(["--library", f"{alias}={lib_path}"])
+    for name in sorted(bindings):
+        options.extend(["--bind", f"{name}={bindings[name]}"])
+    if examples is not None:
+        options.extend(["--examples", str(examples)])
+    meta = {
+        "libraries": {k: str(v) for k, v in sorted(libraries.items())},
+        "adapters": compiled_adapters,
+        "bindings": dict(sorted(bindings.items())),
+        "examples": str(examples) if examples else None,
+    }
+    return options, meta
+
+
+def seal_program(
+    source_file: Path,
+    out_capsule: Path,
+    *,
+    edition: str | None = None,
+    native_out: Path | None = None,
+    extra_libraries: dict[str, Path] | None = None,
+    extra_adapters: dict[str, Path] | None = None,
+) -> dict[str, Any]:
+    """Seal a B program into a self-contained, offline-runnable immortal capsule (.bcapsule.json).
+
+    Optionally also packs a standalone zero-dependency native executable (`native_out`).
+    """
+    chosen_edition = editions.select(source_file, edition)
+    bvm = native.engine()
+    with tempfile.TemporaryDirectory(prefix="b-seal-") as td:
+        tdir = Path(td)
+        options, meta = _resolve_project_options(
+            source_file,
+            extra_libraries=extra_libraries,
+            extra_adapters=extra_adapters,
+            tmpdir=tdir,
+        )
+        bir_out = tdir / "sealed.bir"
+        cmd = [bvm, "build", str(source_file), "--edition", chosen_edition, "--target", "bir", "-o", str(bir_out), *options]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if res.returncode != 0:
+            err = res.stderr.decode("utf-8", "replace").strip() or res.stdout.decode("utf-8", "replace").strip()
+            raise BError("E_SEAL", err)
+        bir_bytes = bir_out.read_bytes()
+        bir_obj = json.loads(bir_bytes.decode("utf-8"))
+
+        if native_out is not None:
+            native.output_ok(source_file, native_out)
+            pack_cmd = [bvm, "pack", str(bir_out), str(native_out)]
+            pres = subprocess.run(pack_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if pres.returncode != 0:
+                err = pres.stderr.decode("utf-8", "replace").strip()
+                raise BError("E_SEAL", f"Failed to pack native executable: {err}")
+
+    src_bytes = source_file.read_bytes()
+    capsule: dict[str, Any] = {
+        "schema": "b-immortal-capsule",
+        "version": 1,
+        "client_file": source_file.name,
+        "client_edition": chosen_edition,
+        "client_sha256": sha256_bytes(src_bytes),
+        "bir_sha256": sha256_bytes(bir_bytes),
+        "client_source": src_bytes.decode("utf-8"),
+        "project": meta,
+        "bir": bir_obj,
+    }
+    encoded = (json.dumps(capsule, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+    _atomic_write(out_capsule, encoded)
+    return {
+        "status": "sealed",
+        "capsule": str(out_capsule),
+        "native": str(native_out) if native_out else None,
+        "edition": chosen_edition,
+        "client_sha256": capsule["client_sha256"],
+        "bir_sha256": capsule["bir_sha256"],
+        "adapters": meta["adapters"],
+    }
+
+
+def run_capsule(capsule_path: Path, stdin_text: str | None = None) -> tuple[int, str, str]:
+    """Execute a sealed immortal capsule directly via standalone Go `bvm` (no source or external libs needed)."""
+    data = json.loads(capsule_path.read_text(encoding="utf-8"))
+    if data.get("schema") != "b-immortal-capsule" or data.get("version") != 1:
+        raise BError("E_CAPSULE", f"Unsupported capsule format in {capsule_path}")
+    bvm = native.engine()
+    with tempfile.TemporaryDirectory(prefix="b-capsule-run-") as td:
+        bir_file = Path(td) / "program.bir"
+        bir_file.write_text(json.dumps(data["bir"], ensure_ascii=False, allow_nan=False), encoding="utf-8")
+        res = subprocess.run(
+            [bvm, str(bir_file)],
+            input=stdin_text,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        return res.returncode, res.stdout, res.stderr
+
+
+def _suggest_adapter_stub(bir_obj: dict[str, Any], alias: str) -> str:
+    """Generate a ready-to-edit pure B adapter stub matching the client's archived ABI for `alias`."""
+    links = bir_obj.get("links", {})
+    needed_members: dict[str, dict[str, Any]] = {}
+    stmts_by_name = {s.get("name"): s for s in bir_obj.get("statements", []) if s.get("op") == "fn"}
+    for client_fn, target in sorted(links.items()):
+        if target.startswith(f"{alias}."):
+            member = target.split(".", 1)[1]
+            if client_fn in stmts_by_name:
+                needed_members[member] = stmts_by_name[client_fn]
+    if not needed_members:
+        return f"// Adapter stub for library '{alias}': re-export required functions calling upstream.<fn>(...)\n"
+    lines = []
+    for member, fn_stmt in needed_members.items():
+        params = fn_stmt.get("parameters", [])
+        api = fn_stmt.get("api_types")
+        if api and len(api) == len(params) + 1:
+            ret_t = api[0]
+            ptypes = api[1:]
+        else:
+            ret_t = fn_stmt.get("type", "Any")
+            ptypes = [p.get("type", "Any") for p in params]
+        param_sig = ", ".join(f"{p['name']}: {t}" for p, t in zip(params, ptypes))
+        call_args = ", ".join(p["name"] for p in params)
+        lines.append(f"fn {member}({param_sig}) -> {ret_t} pure = upstream.{member}({call_args})")
+    return "\n".join(lines) + "\n"
+
+
+def upgrade_capsule(
+    capsule_path: Path,
+    library_alias: str,
+    candidate_bir: Path,
+    *,
+    adapter_source: Path | None = None,
+    native_out: Path | None = None,
+) -> dict[str, Any]:
+    """Atomically upgrade a sealed capsule to `candidate_bir` (with optional compatibility `adapter_source`).
+
+    If ABI or archived behavioral contracts fail, the sealed capsule and existing
+    native executable are left 100% untouched, and an exact diagnostic + adapter
+    stub are returned.
+    """
+    capsule = json.loads(capsule_path.read_text(encoding="utf-8"))
+    if capsule.get("schema") != "b-immortal-capsule" or capsule.get("version") != 1:
+        raise BError("E_CAPSULE", f"Unsupported capsule format in {capsule_path}")
+    bvm = native.engine()
+    old_bir = capsule["bir"]
+    with tempfile.TemporaryDirectory(prefix="b-upgrade-") as td:
+        tdir = Path(td)
+        old_bir_file = tdir / "old.bir"
+        old_bir_file.write_text(json.dumps(old_bir, ensure_ascii=False, allow_nan=False), encoding="utf-8")
+
+        link_bir = candidate_bir
+        if adapter_source is not None:
+            adapted = tdir / f"adapted_{library_alias}.bir"
+            try:
+                compile_adapter_bir(adapter_source, candidate_bir, adapted, upstream_alias="upstream")
+            except BError as exc:
+                return {
+                    "status": "preserved",
+                    "upgraded": False,
+                    "library": library_alias,
+                    "candidate": str(candidate_bir),
+                    "adapter": str(adapter_source),
+                    "diagnostic": str(exc),
+                    "suggested_adapter": _suggest_adapter_stub(old_bir, library_alias),
+                }
+            link_bir = adapted
+
+        new_bir_file = tdir / "upgraded.bir"
+        cmd = [
+            bvm, "build", str(old_bir_file),
+            "--library", f"{library_alias}={link_bir}",
+            "--target", "bir",
+            "-o", str(new_bir_file),
+        ]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if res.returncode != 0:
+            diag = res.stderr.decode("utf-8", "replace").strip() or res.stdout.decode("utf-8", "replace").strip()
+            return {
+                "status": "preserved",
+                "upgraded": False,
+                "library": library_alias,
+                "candidate": str(candidate_bir),
+                "adapter": str(adapter_source) if adapter_source else None,
+                "diagnostic": diag,
+                "suggested_adapter": _suggest_adapter_stub(old_bir, library_alias),
+            }
+
+        new_bir_bytes = new_bir_file.read_bytes()
+        if native_out is not None:
+            pres = subprocess.run([bvm, "pack", str(new_bir_file), str(native_out)],
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if pres.returncode != 0:
+                diag = pres.stderr.decode("utf-8", "replace").strip()
+                return {
+                    "status": "preserved",
+                    "upgraded": False,
+                    "library": library_alias,
+                    "diagnostic": f"Pack failed: {diag}",
+                }
+
+        capsule["bir"] = json.loads(new_bir_bytes.decode("utf-8"))
+        capsule["bir_sha256"] = sha256_bytes(new_bir_bytes)
+        proj = capsule.setdefault("project", {})
+        proj.setdefault("libraries", {})[library_alias] = str(candidate_bir)
+        if adapter_source is not None:
+            proj.setdefault("adapters", {})[library_alias] = str(adapter_source)
+        encoded = (json.dumps(capsule, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        _atomic_write(capsule_path, encoded)
+        return {
+            "status": "upgraded",
+            "upgraded": True,
+            "library": library_alias,
+            "candidate": str(candidate_bir),
+            "adapter": str(adapter_source) if adapter_source else None,
+            "bir_sha256": capsule["bir_sha256"],
+            "client_bytes_changed": 0,
+        }
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(data)
+            f.close()
+            os.replace(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)

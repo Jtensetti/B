@@ -1,0 +1,17 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { tier: Text = "Standard" }
+
+action set_tier(t: Text) { tier = t }
+
+view app() = page(title: "Pricing", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Pricing"),
+            select("Tier", value: tier, options: ["Standard", "Pro", "VIP"], on_change: set_tier),
+            metric("Price", if tier == "VIP" then "$70" else if tier == "Pro" then "$85" else "$100")
+        ])
+    ])
+])

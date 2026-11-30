@@ -50,8 +50,8 @@ def test_functions_take_and_return_quantities():
               "print fare(25 km) as kr\n")
     speed, fare = output(source)
     assert speed == "20.0"
-    # Computed at runtime in Float: 25000 m * 0.0012 kr/m. Money is not yet exact decimal.
-    assert float(fare) == pytest.approx(30.0) and fare != "30.0"
+    # Exact decimal Money arithmetic (B 0.37): 25000 m * 0.0012 kr/m == exact 30.0 kr.
+    assert fare == "30.0"
     names = {}
     exec(compile_b("fn speed(distance: Length, time: Duration) -> Speed pure = distance / time").code, names)
     assert names["speed"](1000.0, 100.0) == 10.0  # the units are erased: SI base values at runtime

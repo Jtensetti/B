@@ -1,0 +1,21 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+state { ok: Bool = true }
+
+action flip() { ok = not ok }
+
+view app() = page(title: "Status SVG", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Status SVG"),
+            metric("Health", if ok then "Healthy" else "Alert"),
+            svg(label: "Indicator", width: 100 as px, height: 40 as px, [
+                svg_circle(cx: 20, cy: 20, r: 10, fill: if ok then hex("#059669") else hex("#dc2626"))
+            ]),
+            button("Toggle", on_click: flip, style: PrimaryBtn)
+        ])
+    ])
+])

@@ -1,0 +1,9 @@
+fn min_or_zero(xs: List[Int]) -> Int pure =
+    let s = summarize v in xs { lo: min v default 0 }
+    s.lo
+
+let vals = [12, 4, 19, 7]
+let empty_vals: List[Int] = []
+
+print(min_or_zero(vals))
+print(min_or_zero(empty_vals))

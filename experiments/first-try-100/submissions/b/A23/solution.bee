@@ -1,0 +1,4 @@
+let m = {"z": 3, "a": 1, "m": 2}
+
+print(join(sorted(keys(m)), "-"))
+print(sum(values(m)))

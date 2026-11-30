@@ -1,0 +1,3 @@
+fn convert(eur: Money[EUR], rate: Rate[USD, EUR]) -> Money[USD] pure = eur * rate
+
+print(convert(50 EUR, 1.1 USD per EUR) as USD)

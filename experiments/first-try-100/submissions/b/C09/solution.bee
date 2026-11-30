@@ -1,0 +1,28 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+record Job { name: Text, active: Bool }
+
+let jobs: List[Job] = [
+    Job("Build", true),
+    Job("Deploy", true),
+    Job("Archive", false)
+]
+
+state { only_active: Bool = false }
+
+action set_only(v: Bool) { only_active = v }
+
+let visible = [j for j in jobs where (not only_active) or j.active]
+
+view app() = page(title: "Jobs", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Jobs"),
+            toggle("Active only", checked: only_active, on_toggle: set_only),
+            metric("Shown", text(len(visible))),
+            col(style: Stack, [text(j.name) for j in visible])
+        ])
+    ])
+])

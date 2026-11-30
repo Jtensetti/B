@@ -1,0 +1,5 @@
+record InvoiceLine { sku: Text, amount: Money[SEK] }
+
+let l1 = InvoiceLine { sku = "A", amount = 12.10 SEK }
+let l2 = InvoiceLine { sku = "B", amount = 7.20 SEK }
+print((l1.amount + l2.amount) as SEK)

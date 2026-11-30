@@ -1,0 +1,3 @@
+print((0 degC) as degF)
+print((20 degC) as degF)
+print((100 degC) as degF)

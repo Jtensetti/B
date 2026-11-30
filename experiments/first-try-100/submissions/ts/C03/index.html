@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Theme Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="app">
+    <section class="card" aria-labelledby="app-title">
+      <h1 id="app-title">Theme Studio</h1>
+      <div class="toggle-field">
+        <input id="dark-mode-toggle" type="checkbox" />
+        <label for="dark-mode-toggle">Dark mode</label>
+      </div>
+      <div class="b-metric" data-metric-label="Theme">
+        <span class="b-metric-label">Theme</span>
+        <span class="b-metric-value" id="theme-value">Light</span>
+      </div>
+    </section>
+  </main>
+  <script src="app.js" defer></script>
+</body>
+</html>

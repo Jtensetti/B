@@ -1,0 +1,3 @@
+fn after_discount(price: Money[EUR], pct: Float) -> Money[EUR] pure = price - (price * (pct / 100.0))
+
+print(after_discount(49.90 EUR, 10.0) as EUR)

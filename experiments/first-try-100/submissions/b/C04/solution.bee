@@ -1,0 +1,29 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { region: Text = "All" }
+
+action set_region(r: Text) { region = r }
+
+let revenue_bars = if region == "All" then [
+    record { label: "North", value: 120.0, color: hex("#1d4ed8") },
+    record { label: "South", value: 80.0, color: hex("#059669") }
+]
+else if region == "North" then [
+    record { label: "North", value: 120.0, color: hex("#1d4ed8") }
+]
+else [
+    record { label: "South", value: 80.0, color: hex("#059669") }
+]
+
+view app() = page(title: "Sales", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Sales"),
+            select("Region", value: region, options: ["All", "North", "South"], on_change: set_region),
+            metric("Selected", region),
+            bar_chart("Revenue", items: revenue_bars, width: 480 as px)
+        ])
+    ])
+])

@@ -1,0 +1,7 @@
+record Entry { id: Text, score: Int }
+
+let raw = "[{\"id\":\"x\",\"score\":40},{\"id\":\"y\",\"score\":85},{\"id\":\"z\",\"score\":60}]"
+let entries: List[Entry] = from_json(raw)
+let passed = sorted([e.id for e in entries where e.score >= 50])
+
+print(join(passed, ","))

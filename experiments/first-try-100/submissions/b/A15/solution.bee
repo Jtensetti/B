@@ -1,0 +1,5 @@
+let xs = ["alpha", "beta", "gamma", "delta"]
+
+print(xs[0] ?? "")
+print(xs[-1] ?? "")
+print(xs[9] ?? "missing")

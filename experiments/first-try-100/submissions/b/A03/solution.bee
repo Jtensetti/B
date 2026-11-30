@@ -1,0 +1,4 @@
+fn spikes(xs: List[Int]) -> Int pure = count adjacent a, b in xs where b - a >= 5
+
+print(spikes([10, 12, 18, 25, 24, 30]))
+print(spikes([5, 5, 5]))

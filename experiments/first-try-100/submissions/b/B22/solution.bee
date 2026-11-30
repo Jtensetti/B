@@ -1,0 +1,3 @@
+fn grand_total(unit_price: Money[USD], qty: Int, ship: Money[USD]) -> Money[USD] pure = (unit_price * qty) + ship
+
+print(grand_total(14.95 USD, 2, 5.10 USD) as USD)

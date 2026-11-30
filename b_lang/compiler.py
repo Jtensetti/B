@@ -676,25 +676,45 @@ class Compiler:
             const = (wcag_contrast_ratio(fg.constant[:3], bg.constant[:3])
                      if isinstance(fg.constant, tuple) and isinstance(bg.constant, tuple) else NOT_CONST)
             return self.val(FLOAT, "builtin", fg.node, bg.node, data="contrast_ratio", constant=const)
-        str_sigs: dict[str, tuple[tuple[Type, ...], Type]] = {
-            "str_contains": ((TEXT, TEXT), BOOL),
-            "str_starts": ((TEXT, TEXT), BOOL),
-            "str_ends": ((TEXT, TEXT), BOOL),
-            "str_lower": ((TEXT,), TEXT),
-            "str_upper": ((TEXT,), TEXT),
-            "str_trim": ((TEXT,), TEXT),
-            "str_split": ((TEXT, TEXT), Type("List", (TEXT,))),
-            "str_join": ((Type("List", (TEXT,)), TEXT), TEXT),
-            "str_replace": ((TEXT, TEXT, TEXT), TEXT),
+        if name in ("money_add", "money_sub", "money_mul"):
+            if len(raw_args) != 2:
+                raise BError("E_ARITY", f"{name} expects 2 arguments, got {len(raw_args)}")
+            va, vb = self.infer(raw_args[0], symbols), self.infer(raw_args[1], symbols)
+            if not (is_numeric(va.type) and is_numeric(vb.type)):
+                raise BError("E_TYPE", f"{name} expects numeric arguments, got {va.type}, {vb.type}")
+            return self.val(FLOAT, "builtin", va.node, vb.node, data=name)
+        if name == "clamp":
+            if len(raw_args) != 3:
+                raise BError("E_ARITY", f"clamp expects 3 arguments (x, lo, hi), got {len(raw_args)}")
+            vx, vlo, vhi = (self.infer(a, symbols) for a in raw_args)
+            if not (is_numeric(vx.type) and is_numeric(vlo.type) and is_numeric(vhi.type)):
+                raise BError("E_TYPE", f"clamp expects numeric arguments, got {vx.type}, {vlo.type}, {vhi.type}")
+            out_t = self._join_numeric(self._join_numeric(vx.type, vlo.type, "clamp"), vhi.type, "clamp")
+            return self.val(out_t, "builtin", vx.node, vlo.node, vhi.node, data="clamp")
+        str_sigs: dict[str, tuple[tuple[Type, ...], Type, str]] = {
+            "str_contains": ((TEXT, TEXT), BOOL, "str_contains"),
+            "contains": ((TEXT, TEXT), BOOL, "str_contains"),
+            "str_starts": ((TEXT, TEXT), BOOL, "str_starts"),
+            "starts_with": ((TEXT, TEXT), BOOL, "str_starts"),
+            "str_ends": ((TEXT, TEXT), BOOL, "str_ends"),
+            "ends_with": ((TEXT, TEXT), BOOL, "str_ends"),
+            "str_lower": ((TEXT,), TEXT, "str_lower"),
+            "str_upper": ((TEXT,), TEXT, "str_upper"),
+            "str_trim": ((TEXT,), TEXT, "str_trim"),
+            "str_split": ((TEXT, TEXT), Type("List", (TEXT,)), "str_split"),
+            "split": ((TEXT, TEXT), Type("List", (TEXT,)), "str_split"),
+            "str_join": ((Type("List", (TEXT,)), TEXT), TEXT, "str_join"),
+            "str_replace": ((TEXT, TEXT, TEXT), TEXT, "str_replace"),
+            "replace": ((TEXT, TEXT, TEXT), TEXT, "str_replace"),
         }
         if name in str_sigs:
-            params, res = str_sigs[name]
+            params, res, canonical_op = str_sigs[name]
             if len(raw_args) != len(params):
                 raise BError("E_ARITY", f"{name} expects {len(params)} arguments, got {len(raw_args)}")
             vals = [self.infer(arg, symbols) for arg in raw_args]
             for idx, (v, expected) in enumerate(zip(vals, params), start=1):
                 self._check_type(v, expected, f"argument {idx} to {name}")
-            return self.val(res, "builtin", *(v.node for v in vals), data=name)
+            return self.val(res, "builtin", *(v.node for v in vals), data=canonical_op)
         return None
 
     def infer(self, ex: Expr, scope: dict[str, Symbol] | None = None,
@@ -1802,6 +1822,11 @@ class Compiler:
                     key = f"js:{path}.{name}"
                     if not self.registry.lookup(key):
                         self.registry.add(key, sig, jsmeta.provenance(path))
+                dts_sigs, _ = jsmeta.discover_dts(path, self.base_dir)
+                for name, sig in dts_sigs.items():
+                    key = f"js:{path}.{name}"
+                    if not self.registry.lookup(key):
+                        self.registry.add(key, sig, "dts-auto-discovery")
             elif backend in ("go", "rust", "cs"):
                 if backend == "go":
                     from .goadapter import describe as describe_foreign

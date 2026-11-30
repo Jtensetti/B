@@ -1,0 +1,237 @@
+{
+  "audit": "Universal Library Compatibility Audit (B Tools 0.37.0)",
+  "python_modules": [
+    {
+      "module": "b_examples.demo_lib",
+      "source_kind": "pyi",
+      "version": null,
+      "direct_public_functions": 3,
+      "direct_static_signatures": 3,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 3,
+      "sample_names": [
+        "clamp",
+        "repeat",
+        "weighted_mean"
+      ]
+    },
+    {
+      "module": "b_examples.poly_lib",
+      "source_kind": "pyi",
+      "version": null,
+      "direct_public_functions": 4,
+      "direct_static_signatures": 4,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 4,
+      "sample_names": [
+        "adjust",
+        "broken",
+        "describe",
+        "find_code"
+      ]
+    },
+    {
+      "module": "packaging.utils",
+      "source_kind": "py",
+      "version": "26.4",
+      "direct_public_functions": 5,
+      "direct_static_signatures": 1,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 1,
+      "sample_names": [
+        "is_normalized_name"
+      ]
+    },
+    {
+      "module": "idna.core",
+      "source_kind": "py",
+      "version": "3.20",
+      "direct_public_functions": 14,
+      "direct_static_signatures": 7,
+      "reexported_static_signatures": 1,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 8,
+      "sample_names": [
+        "check_bidi",
+        "check_hyphen_ok",
+        "check_initial_combiner",
+        "check_nfc",
+        "intranges_contain",
+        "uts46_remap",
+        "valid_contextj",
+        "valid_contexto"
+      ]
+    },
+    {
+      "module": "anyio",
+      "source_kind": "py",
+      "version": "4.16.0",
+      "direct_public_functions": 0,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 3,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 3,
+      "sample_names": [
+        "fix_package_names",
+        "install_lazy_importer",
+        "set_deprecated_aliases"
+      ]
+    },
+    {
+      "module": "pydantic",
+      "source_kind": "py",
+      "version": "2.14.3",
+      "direct_public_functions": 0,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 0,
+      "sample_names": []
+    },
+    {
+      "module": "pytest",
+      "source_kind": "py",
+      "version": "9.2.0",
+      "direct_public_functions": 0,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 3,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 3,
+      "sample_names": [
+        "console_main",
+        "freeze_includes",
+        "importorskip"
+      ]
+    },
+    {
+      "module": "statistics",
+      "source_kind": "py",
+      "version": null,
+      "direct_public_functions": 18,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 11,
+      "total_statically_typed_callables": 11,
+      "sample_names": [
+        "fmean",
+        "geometric_mean",
+        "harmonic_mean",
+        "mean",
+        "median_high",
+        "median_low",
+        "pstdev",
+        "pvariance"
+      ]
+    },
+    {
+      "module": "textwrap",
+      "source_kind": "py",
+      "version": null,
+      "direct_public_functions": 5,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 5,
+      "total_statically_typed_callables": 5,
+      "sample_names": [
+        "dedent",
+        "fill",
+        "indent",
+        "shorten",
+        "wrap"
+      ]
+    },
+    {
+      "module": "urllib.parse",
+      "source_kind": "py",
+      "version": null,
+      "direct_public_functions": 28,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 5,
+      "total_statically_typed_callables": 5,
+      "sample_names": [
+        "quote",
+        "quote_plus",
+        "unquote",
+        "unquote_plus",
+        "urljoin"
+      ]
+    },
+    {
+      "module": "html",
+      "source_kind": "py",
+      "version": null,
+      "direct_public_functions": 2,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 2,
+      "total_statically_typed_callables": 2,
+      "sample_names": [
+        "escape",
+        "unescape"
+      ]
+    },
+    {
+      "module": "re",
+      "source_kind": "py",
+      "version": null,
+      "direct_public_functions": 12,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 4,
+      "total_statically_typed_callables": 4,
+      "sample_names": [
+        "escape",
+        "findall",
+        "split",
+        "sub"
+      ]
+    },
+    {
+      "module": "json",
+      "source_kind": "py",
+      "version": null,
+      "direct_public_functions": 5,
+      "direct_static_signatures": 0,
+      "reexported_static_signatures": 0,
+      "class_method_signatures": 0,
+      "curated_stdlib_signatures": 0,
+      "total_statically_typed_callables": 0,
+      "sample_names": []
+    }
+  ],
+  "npm_dts_packages": [
+    {
+      "package": "typescript",
+      "dts_found": true,
+      "discovered_functions": 12,
+      "sample_names": [
+        "couldStartTrivia",
+        "decodedTextSpanIntersectsWith",
+        "getShebang",
+        "getSupportedCodeFixes",
+        "isBuildCommand",
+        "isExternalModuleNameRelative",
+        "isInferredProjectName",
+        "isLineBreak"
+      ]
+    }
+  ],
+  "uncataloged_npm_dts_strict_live_ok": true,
+  "python_reexport_rich_typing_strict_live_ok": true
+}

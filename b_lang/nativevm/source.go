@@ -5,6 +5,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"text/scanner"
@@ -33,6 +35,8 @@ type sourceParser struct {
 	additions     map[string][][]*expr
 	pending       []sourcePending
 	tagged        map[string]bool
+	importing     map[string]bool
+	imports       map[string]string
 }
 
 var decimalLiteral = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
@@ -69,7 +73,8 @@ func lex(source, file, edition string) []token {
 			continue
 		}
 		if r == scanner.EOF {
-			return append(tokens, token{"<eof>", line})
+			tokens = append(tokens, token{"<eof>", line})
+			break
 		}
 		if r >= '0' && r <= '9' {
 			for s.Peek() >= '0' && s.Peek() <= '9' {
@@ -100,6 +105,20 @@ func lex(source, file, edition string) []token {
 		}
 		tokens = append(tokens, token{t, line})
 	}
+	filtered := make([]token, 0, len(tokens))
+	for i := 0; i < len(tokens); i++ {
+		if tokens[i].text == "\n" && i+1 < len(tokens) {
+			next := tokens[i+1].text
+			isElseCase := next == "else" && i+2 < len(tokens) && tokens[i+2].text == "=>"
+			if next == "then" || (next == "else" && !isElseCase) ||
+				next == "and" || next == "or" || next == "|>" || next == "??" ||
+				next == "+" || next == "*" || next == "/" {
+				continue
+			}
+		}
+		filtered = append(filtered, tokens[i])
+	}
+	return filtered
 }
 func (p *sourceParser) peek() string { return p.tokens[p.pos].text }
 func (p *sourceParser) pop() string {
@@ -148,6 +167,9 @@ func expression(op string, value any, kids ...*expr) *expr {
 func literal(v any) *expr { return expression("literal", v) }
 func (p *sourceParser) typ() string {
 	n := p.id()
+	for p.accept(".") {
+		n += "." + p.id()
+	}
 	if p.accept("[") {
 		args := []string{p.typ()}
 		for p.accept(",") {
@@ -438,6 +460,48 @@ func (p *sourceParser) primary(noIn bool) *expr {
 		p.need("where")
 		p.nl()
 		e = expression("history_count", map[string]any{"past": before, "current": now, "mode": mode}, source, p.parse(0))
+	case t == "match":
+		scrut := p.parse(0)
+		p.need("{")
+		p.nl()
+		var armMeta [][]any
+		armExprs := []*expr{scrut}
+		for !p.accept("}") {
+			pat := p.id()
+			for p.accept(".") {
+				pat += "." + p.id()
+			}
+			binders := []any{}
+			if p.accept("(") {
+				p.nl()
+				if !p.accept(")") {
+					for {
+						binders = append(binders, p.id())
+						p.nl()
+						if p.accept(",") {
+							p.nl()
+							if p.peek() == ")" {
+								p.pop()
+								break
+							}
+							continue
+						}
+						p.need(")")
+						break
+					}
+				}
+			}
+			p.need("=>")
+			p.nl()
+			body := p.parse(0)
+			armMeta = append(armMeta, []any{pat, binders})
+			armExprs = append(armExprs, body)
+			if p.peek() != "}" && p.peek() != "\n" && !p.accept(",") && !p.accept(";") {
+				p.problem("expected match arm separator")
+			}
+			p.nl()
+		}
+		e = expression("match_raw", armMeta, armExprs...)
 	case ident(t) && unicode.IsUpper([]rune(t)[0]) && p.accept("{"):
 		p.feature("named_record_literal")
 		keys, vs := p.recordEntries("}", true)
@@ -641,6 +705,110 @@ func (p *sourceParser) read() *program {
 			pr.Records = append(pr.Records, record{Name: name, Fields: fields})
 			s.Op = "record"
 			s.Name = name
+		case "enum":
+			name := p.id()
+			p.need("{")
+			p.nl()
+			var variants []enumVariant
+			for !p.accept("}") {
+				vname := p.id()
+				var vfields []field
+				if p.accept("(") {
+					p.nl()
+					idx := 0
+					for !p.accept(")") {
+						var fn, ft string
+						if ident(p.peek()) && p.tokens[p.pos+1].text == ":" {
+							fn = p.id()
+							p.need(":")
+							ft = p.typ()
+						} else {
+							fn = fmt.Sprintf("_%d", idx)
+							ft = p.typ()
+						}
+						vfields = append(vfields, field{fn, ft})
+						idx++
+						p.nl()
+						if p.accept(",") {
+							p.nl()
+							continue
+						}
+						p.need(")")
+						break
+					}
+				}
+				variants = append(variants, enumVariant{Name: vname, Fields: vfields})
+				if p.peek() != "}" && p.peek() != "\n" && !p.accept(",") && !p.accept(";") {
+					p.problem("expected enum variant separator")
+				}
+				p.nl()
+			}
+			pr.Enums = append(pr.Enums, enumDecl{Name: name, Variants: variants})
+			s.Op = "enum"
+			s.Name = name
+		case "import":
+			rawPath := p.pop()
+			if !strings.HasPrefix(rawPath, "\"") {
+				p.problem("import expects a quoted relative path")
+			}
+			var relPath string
+			if err := json.Unmarshal([]byte(rawPath), &relPath); err != nil {
+				p.problem("invalid import path: %v", err)
+			}
+			p.need("as")
+			alias := p.id()
+			if p.imports == nil {
+				p.imports = map[string]string{}
+			}
+			if _, dup := p.imports[alias]; dup {
+				fail("E_NAME: duplicate import alias %s", alias)
+			}
+			baseDir := filepath.Dir(p.file)
+			absPath, err := filepath.Abs(filepath.Join(baseDir, relPath))
+			if err != nil {
+				fail("E_IMPORT: %v", err)
+			}
+			if p.importing == nil {
+				p.importing = map[string]bool{}
+			}
+			selfAbs, _ := filepath.Abs(p.file)
+			p.importing[selfAbs] = true
+			if p.importing[absPath] {
+				fail("E_IMPORT_CYCLE: circular .bee import involving %s", relPath)
+			}
+			rawBytes, err := os.ReadFile(absPath)
+			if err != nil {
+				fail("E_IMPORT: cannot read %s: %v", relPath, err)
+			}
+			p.importing[absPath] = true
+			child := sourceParser{
+				tokens: lex(string(rawBytes), absPath, p.edition),
+				file: absPath, edition: p.edition,
+				units: map[string]sourceUnit{}, currencies: map[string]bool{},
+				pure: map[string]bool{}, domains: map[string][]any{},
+				groups: map[string]sourceGroup{}, facts: map[string][]sourceFact{},
+				acquired: map[string]bool{}, additions: map[string][][]*expr{},
+				keeping: map[string][]string{}, guarded: map[string][][]*expr{},
+				tagged: map[string]bool{}, importing: p.importing, imports: map[string]string{},
+			}
+			for k, v := range p.units {
+				child.units[k] = v
+			}
+			for k, v := range p.currencies {
+				child.currencies[k] = v
+			}
+			for k, v := range p.tagged {
+				child.tagged[k] = v
+			}
+			part := child.read()
+			delete(p.importing, absPath)
+			prefix := "__m_" + alias + "__"
+			p.imports[alias] = prefix
+			prefixModule(part, prefix, &child, p)
+			pr.Records = append(pr.Records, part.Records...)
+			pr.Enums = append(pr.Enums, part.Enums...)
+			pr.Statements = append(pr.Statements, part.Statements...)
+			s.Op = "permit"
 		case "unit", "currency":
 			p.declareUnit(tok)
 			s.Op = tok
@@ -755,4 +923,135 @@ func (p *sourceParser) read() *program {
 		}
 	}
 	return pr
+}
+
+func prefixTypeStr(t string, renamed map[string]string) string {
+	if r, ok := renamed[t]; ok {
+		return r
+	}
+	base, args := descriptor(t)
+	if len(args) == 0 {
+		return t
+	}
+	if r, ok := renamed[base]; ok {
+		base = r
+	}
+	for i, a := range args {
+		args[i] = prefixTypeStr(a, renamed)
+	}
+	return base + "[" + strings.Join(args, ", ") + "]"
+}
+
+func prefixModule(part *program, prefix string, child, parent *sourceParser) {
+	renamed := map[string]string{}
+	for i := range part.Records {
+		old := part.Records[i].Name
+		renamed[old] = prefix + old
+		part.Records[i].Name = prefix + old
+	}
+	for i := range part.Enums {
+		old := part.Enums[i].Name
+		renamed[old] = prefix + old
+		part.Enums[i].Name = prefix + old
+	}
+	for i := range part.Statements {
+		s := &part.Statements[i]
+		if (s.Op == "fn" || s.Op == "let") && s.Name != "" {
+			old := s.Name
+			renamed[old] = prefix + old
+			s.Name = prefix + old
+			if child.pure[old] {
+				parent.pure[s.Name] = true
+			}
+		}
+		if (s.Op == "record" || s.Op == "enum") && s.Name != "" {
+			s.Name = prefix + s.Name
+		}
+	}
+	for k, v := range child.units {
+		if _, exists := parent.units[k]; !exists {
+			parent.units[k] = v
+		}
+		parent.units[prefix+k] = v
+	}
+	for k, v := range child.tagged {
+		if v {
+			parent.tagged[k] = true
+			parent.tagged[prefix+k] = true
+		}
+	}
+	for i := range part.Records {
+		for j := range part.Records[i].Fields {
+			part.Records[i].Fields[j].Type = prefixTypeStr(part.Records[i].Fields[j].Type, renamed)
+		}
+	}
+	for i := range part.Enums {
+		for j := range part.Enums[i].Variants {
+			for k := range part.Enums[i].Variants[j].Fields {
+				part.Enums[i].Variants[j].Fields[k].Type = prefixTypeStr(part.Enums[i].Variants[j].Fields[k].Type, renamed)
+			}
+		}
+	}
+	var rewriteExpr func(*expr, map[string]bool)
+	rewriteExpr = func(e *expr, locals map[string]bool) {
+		if e == nil {
+			return
+		}
+		if e.Type != "" {
+			e.Type = prefixTypeStr(e.Type, renamed)
+		}
+		switch e.Op {
+		case "name":
+			if s, ok := e.Value.(string); ok && !locals[s] {
+				if r, found := renamed[s]; found {
+					e.Value = r
+				}
+			}
+		case "bind", "let_expr":
+			rewriteExpr(e.Operands[0], locals)
+			nextLoc := map[string]bool{}
+			for k, v := range locals {
+				nextLoc[k] = v
+			}
+			nextLoc[e.Value.(string)] = true
+			rewriteExpr(e.Operands[1], nextLoc)
+			return
+		case "match_raw":
+			rewriteExpr(e.Operands[0], locals)
+			arms := e.Value.([][]any)
+			for i, arm := range arms {
+				pat := arm[0].(string)
+				if dot := strings.IndexByte(pat, '.'); dot > 0 {
+					head := pat[:dot]
+					if r, found := renamed[head]; found {
+						arm[0] = r + pat[dot:]
+					}
+				}
+				nextLoc := map[string]bool{}
+				for k, v := range locals {
+					nextLoc[k] = v
+				}
+				for _, b := range arm[1].([]any) {
+					nextLoc[b.(string)] = true
+				}
+				rewriteExpr(e.Operands[i+1], nextLoc)
+			}
+			return
+		}
+		for _, ch := range e.Operands {
+			rewriteExpr(ch, locals)
+		}
+	}
+	for i := range part.Statements {
+		s := &part.Statements[i]
+		s.Type = prefixTypeStr(s.Type, renamed)
+		loc := map[string]bool{}
+		for j := range s.Parameters {
+			s.Parameters[j].Type = prefixTypeStr(s.Parameters[j].Type, renamed)
+			loc[s.Parameters[j].Name] = true
+		}
+		rewriteExpr(s.Requires, loc)
+		rewriteExpr(s.Expression, loc)
+		rewriteExpr(s.Ensures, loc)
+	}
 }

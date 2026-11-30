@@ -1,0 +1,4 @@
+record Item { price: Money[SEK] }
+
+let items = [Item { price = 0.1 SEK }, Item { price = 0.2 SEK }, Item { price = 0.7 SEK }]
+print(round(sum([x.price for x in items]) as SEK, 2))

@@ -1,0 +1,15 @@
+style LightPage { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style DarkPage { bg: hex("#0f172a"), color: hex("#f8fafc"), padding: 24 as px }
+style Stack { gap: 12 as px }
+
+state { dark: Bool = false }
+
+action set_dark(v: Bool) { dark = v }
+
+view app() = page(title: "Theme Studio", style: if dark then DarkPage else LightPage, [
+    col(style: Stack, [
+        heading(1, "Theme Studio"),
+        toggle("Dark mode", checked: dark, on_toggle: set_dark),
+        metric("Theme", if dark then "Dark" else "Light")
+    ])
+])

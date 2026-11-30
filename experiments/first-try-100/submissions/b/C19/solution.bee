@@ -1,0 +1,13 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style BaseCard { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 10 as px }
+style DarkCard extends BaseCard { bg: hex("#0f172a"), color: hex("#f8fafc") }
+style Stack { gap: 12 as px }
+
+view app() = page(title: "Styles", style: Page, [
+    card(style: BaseCard, [
+        col(style: Stack, [
+            heading(1, "Styles"),
+            metric("Mode", "Ready", style: DarkCard)
+        ])
+    ])
+])

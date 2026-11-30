@@ -1,0 +1,3 @@
+record Summary { total: Int }
+
+fn build(n: Int) -> Summary pure = Summary { total = upstream.build(n).amount_due }

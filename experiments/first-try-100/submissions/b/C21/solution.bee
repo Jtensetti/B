@@ -1,0 +1,22 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+state { val: Int = 40 }
+
+action bump() { val = 80 }
+
+view app() = page(title: "Spark", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Spark"),
+            metric("Peak", text(val)),
+            svg(label: "Trend", width: 120 as px, height: 60 as px, [
+                svg_line(x1: 10, y1: 50, x2: 110, y2: 10, stroke: hex("#2563eb"), stroke_width: 2),
+                svg_circle(cx: 110, cy: 10, r: 4, fill: hex("#2563eb"))
+            ]),
+            button("Bump", on_click: bump, style: PrimaryBtn)
+        ])
+    ])
+])

@@ -58,6 +58,10 @@ class ForeignCatalog:
             key = f"py:{path}.{name}"
             if key not in BINDINGS and key not in self.symbols:
                 self.add(key, binding, discovered.source_kind)
+        for name, binding in getattr(discovered, "reexports", {}).items():
+            key = f"py:{path}.{name}"
+            if key not in BINDINGS and key not in self.symbols:
+                self.add(key, binding, f"{discovered.source_kind}-reexport")
 
     def add_net_registry(self, signatures: dict[str, Binding]) -> None:
         for key, binding in signatures.items():

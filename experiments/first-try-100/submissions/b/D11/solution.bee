@@ -1,0 +1,3 @@
+use py:urllib.parse as u
+
+print(u.urljoin("https://example.com/docs/intro", "guide.html"))

@@ -1,0 +1,4 @@
+fn pack_boxes(items: Int, cap: Int) -> Text pure requires cap > 0 =
+    text(div_euclid(items, cap)) + " full, " + text(rem_euclid(items, cap)) + " left"
+
+print(pack_boxes(23, 5))

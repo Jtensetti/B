@@ -1,0 +1,1 @@
+fn score(code: Int) -> Int pure = upstream.score(code) ?? 0

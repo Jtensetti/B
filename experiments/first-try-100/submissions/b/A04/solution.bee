@@ -1,0 +1,7 @@
+fn tier(days: Int) -> Text pure = cases days { < 0 => "late"; == 0 => "same-day"; <= 2 => "express"; <= 5 => "standard"; else => "economy" }
+
+print(tier(-1))
+print(tier(0))
+print(tier(2))
+print(tier(5))
+print(tier(9))

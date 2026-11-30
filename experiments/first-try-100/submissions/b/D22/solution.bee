@@ -1,0 +1,1 @@
+fn discount(price: Int, pct: Int) -> Int pure = upstream.discount(pct, price)

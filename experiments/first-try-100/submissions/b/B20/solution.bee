@@ -1,0 +1,3 @@
+fn quarterly(monthly: Money[SEK]) -> Money[SEK] pure = monthly * 3
+
+print(quarterly(299.90 SEK) as SEK)

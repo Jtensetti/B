@@ -1,0 +1,22 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+record Todo { id: Int, name: Text, done: Bool }
+
+state { items: List[Todo] = [Todo(1, "Ship", false), Todo(2, "Test", true)] }
+
+action toggle_item(tid: Int) {
+    items = [if x.id == tid then x with { done = not x.done } else x for x in items]
+}
+
+view app() = page(title: "Todos", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Todos"),
+            metric("Done", text(len([x for x in items where x.done]))),
+            button("Toggle Ship", on_click: toggle_item(1), style: PrimaryBtn)
+        ])
+    ])
+])

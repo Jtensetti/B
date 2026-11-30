@@ -1,0 +1,3 @@
+fn has_higher_before(xs: List[Int]) -> Int pure = count earlier prev, cur in xs where prev > cur
+
+print(has_higher_before([3, 7, 5, 8, 2]))

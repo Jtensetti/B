@@ -1,0 +1,22 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style PrimaryBtn { bg: hex("#1d4ed8"), color: hex("#ffffff"), padding_x: 14 as px, padding_y: 8 as px, radius: 8 as px }
+style Stack { gap: 12 as px }
+
+state { count: Int = 0 }
+
+action inc() { count = count + 1 }
+action reset() { count = 0 }
+
+view app() = page(title: "Counter", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Counter"),
+            metric("Count", text(count)),
+            row(style: Stack, [
+                button("Increment", on_click: inc, style: PrimaryBtn),
+                button("Reset", on_click: reset, style: PrimaryBtn)
+            ])
+        ])
+    ])
+])

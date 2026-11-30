@@ -1,0 +1,17 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { usd: Float = 10.0 }
+
+action set_usd(v: Float) { usd = v }
+
+view app() = page(title: "FX", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "FX"),
+            number_input("USD", value: usd, on_input: set_usd),
+            metric("SEK", to_fixed(usd * 10.5, 2))
+        ])
+    ])
+])

@@ -1,0 +1,17 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+state { inc_vat: Bool = false }
+
+action set_vat(v: Bool) { inc_vat = v }
+
+view app() = page(title: "VAT", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "VAT"),
+            toggle("Include VAT", checked: inc_vat, on_toggle: set_vat),
+            metric("Total", if inc_vat then "125 SEK" else "100 SEK")
+        ])
+    ])
+])

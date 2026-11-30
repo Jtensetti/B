@@ -1,0 +1,4 @@
+use py:math as m
+
+print(round(m.degrees(m.pi), 1))
+print(round(m.sin(m.radians(90.0)), 1))

@@ -1,0 +1,3 @@
+use py:re as r
+
+print(join(r.findall("[0-9]+", "ord-42-item-7"), ","))

@@ -1,0 +1,1 @@
+fn tariff(n: Int) -> Int pure = div_euclid(upstream.compute_tariff_cents(n), 100)

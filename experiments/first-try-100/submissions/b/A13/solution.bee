@@ -1,0 +1,6 @@
+let prices = {"a": 10, "b": 20, "c": 5}
+let doubled = {k: v * 2 for k, v in prices where v >= 10}
+
+print(doubled["a"] ?? 0)
+print(doubled["b"] ?? 0)
+print(len(doubled))

@@ -1,0 +1,4 @@
+use js:"node:path/posix" as p
+
+print(p.join("/var/log", "app.log"))
+print(p.extname("report.tar.gz"))

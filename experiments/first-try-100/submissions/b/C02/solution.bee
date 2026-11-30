@@ -1,0 +1,22 @@
+style Page { bg: hex("#f8fafc"), color: hex("#0f172a"), padding: 24 as px }
+style Card { bg: hex("#ffffff"), color: hex("#0f172a"), padding: 16 as px, radius: 12 as px }
+style Stack { gap: 12 as px }
+
+let names = ["Stockholm", "Oslo", "Copenhagen", "Helsinki"]
+
+state { query: Text = "" }
+
+action set_query(q: Text) { query = q }
+
+let visible = [n for n in names where contains(lower(n), lower(query))]
+
+view app() = page(title: "Directory", style: Page, [
+    card(style: Card, [
+        col(style: Stack, [
+            heading(1, "Directory"),
+            input("Search", value: query, on_input: set_query),
+            metric("Matches", text(len(visible))),
+            col(style: Stack, [text(n) for n in visible])
+        ])
+    ])
+])
