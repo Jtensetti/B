@@ -1,10 +1,10 @@
-# BIR v2 — B's typed semantic representation
+# BIR and executable modules
 
 ## Status and goal
 
 **BIR introduced in B 0.5; contracts and effects added in B 0.6.** BIR is the language's backend-independent, typed intermediate representation. It is deliberately *not* Python AST or a textual Python translation. The B checker turns parsed expressions into typed operations, then the Python lowering backend compiles **those operations** to a Python AST. BIR is also exposed as JSON via `b ir`.
 
-BIR is an intermediate compiler artifact; its JSON output is intended for **inspection**, not for trusted code execution. We do not currently deserialize external BIR as executable programs: a malicious JSON document could otherwise forge type checks. A future BIR loader needs independent structural and type verification before execution.
+The native engine loads pure BIR v1 and v2 and linked programs in BIR v3. It checks the wire structure, operation names, supported execution rules and linked signatures before running. Source type-checking takes place in the compiler. A wire file alone provides no provenance for code received from another party. [Build and distribution](compatibility.md).
 
 ## Pipeline
 
@@ -43,7 +43,7 @@ The `call` has B return type `Float` and foreign path `py:statistics.mean`. The 
 - Unrecognized Python members may remain dynamic in non-strict mode. Their BIR call is tagged with a foreign path but has no assumed static signature. `--strict` refuses associated unresolved warnings.
 - All `System.Math` / `Regex` signatures come from the currently small, allowlisted .NET host metadata. `net:` does **not** grant access to arbitrary .NET assemblies.
 - FFI execution is outside the formal checking boundary. Side effects, library versions and external behavior are not established by the BIR type.
-- The compiled output is Python bytecode through Python AST, not a native executable. Other backends are research proposals.
+- The hosted backend emits Python bytecode. The standalone engine executes pure BIR directly, including linked modules on their own execution profiles. A native executable packages this engine with the program.
 - The optimizer reduces only known-pure native literal expressions. Runtime checks and external calls remain in place, including for branches not statically selected.
 
 ## Commands

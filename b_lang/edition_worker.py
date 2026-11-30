@@ -86,19 +86,34 @@ def main():
             from b_lang.cli import main as previous_cli
             return previous_cli(flags)
         sys.stdout.reconfigure(encoding='utf-8', newline='\n')
+        if action in ('qualified-calls', 'verified-calls'):
+            import runpy
+            helper = runpy.run_path(str(Path(__file__).with_name("qualification.py")))
+            inputs = json.loads(Path(flags[0]).read_text(encoding="utf-8"))
+            report = helper["qualify"](path, inputs, verify=action == 'verified-calls')
+            json.dump(report, sys.stdout, ensure_ascii=False, allow_nan=False)
+            return 0
         source = path.read_text(encoding='utf-8')
         if '--with' in flags:
             from b_lang.revisions import attach_delta
             source = attach_delta(source, Path(flags[flags.index('--with') + 1]).read_text(encoding='utf-8'))
         result = compile_b(source, strict='--strict' in flags)
+        if action == 'linked-run':
+            import runpy
+            bridge = runpy.run_path(str(Path(__file__).with_name("linked_host.py")))
+            bridge["run"](result, path, flags[1], flags[0], json.loads(flags[2]))
+            return 0
         if hasattr(result, 'ir'):
             ir = getattr(result, 'optimized_ir', result.ir) if '--optimized' in flags else result.ir
             artifact = ir.to_dict()
         else:
             artifact = early_ir(result)
+        if action == 'link-ir':
+            import runpy
+            runpy.run_path(str(Path(__file__).with_name("source_abi.py")))["attach"](artifact, source)
         artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
         json.dump(artifact, sys.stdout, ensure_ascii=False, allow_nan=False)
-    except (BError, ValueError, OSError, ImportError) as exc:
+    except (BError, ValueError, OSError, ImportError, AttributeError) as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0

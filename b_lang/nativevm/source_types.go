@@ -1,0 +1,962 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"slices"
+	"strings"
+)
+
+type checker struct {
+	constants  map[string]any
+	globals    types
+	locals     types
+	parser     *sourceParser
+	program    *program
+	funcs      map[string]*stmt
+	records    map[string][]field
+	dimensions map[string]string
+	effects    map[string]bool
+	activePure bool
+}
+type types map[string]string
+
+func (env types) local() types {
+	n := types{}
+	for k, v := range env {
+		n[k] = v
+	}
+	return n
+}
+func isNumericType(t string) bool {
+	return t == "Int" || t == "Float" || strings.HasPrefix(t, "Int[") || strings.HasPrefix(t, "Float[")
+}
+func option(t string) string {
+	if t == "None" || strings.HasPrefix(t, "Option[") {
+		return t
+	}
+	return "Option[" + t + "]"
+}
+func itemType(t string) string {
+	_, args := descriptor(t)
+	if len(args) == 0 {
+		return "Any"
+	}
+	return args[len(args)-1]
+}
+func unify(a, b string) string {
+	if a == b {
+		return a
+	}
+	if a == "Any" {
+		return b
+	}
+	if b == "Any" {
+		return a
+	}
+	if a == "None" {
+		return option(b)
+	}
+	if b == "None" {
+		return option(a)
+	}
+	if strings.HasPrefix(a, "Option[") {
+		if b == itemType(a) {
+			return a
+		}
+	}
+	if strings.HasPrefix(b, "Option[") {
+		if a == itemType(b) {
+			return b
+		}
+	}
+	if (a == "Int" && b == "Float") || (b == "Int" && a == "Float") {
+		return "Float"
+	}
+	x, xs := descriptor(a)
+	y, ys := descriptor(b)
+	if x == y && len(xs) > 0 && len(xs) == len(ys) && slices.Contains([]string{"List", "Dict", "Option"}, x) {
+		var ts []string
+		for i := range xs {
+			ts = append(ts, unify(xs[i], ys[i]))
+		}
+		return x + "[" + strings.Join(ts, ", ") + "]"
+	}
+	fail("E_TYPE: incompatible %s and %s", a, b)
+	return ""
+}
+func assignable(want, got string) bool {
+	if want == got || want == "Any" || got == "Any" || want == "Float" && got == "Int" {
+		return true
+	}
+	w, wa := descriptor(want)
+	g, ga := descriptor(got)
+	if w == "Option" && len(wa) == 1 && g != "Option" {
+		return got == "None" || assignable(wa[0], got)
+	}
+	if w != g || len(wa) != len(ga) || len(wa) == 0 {
+		return false
+	}
+	for i := range wa {
+		if !assignable(wa[i], ga[i]) {
+			return false
+		}
+	}
+	return true
+}
+func expectType(want, got string) {
+	if !assignable(want, got) {
+		fail("E_TYPE: expected %s, found %s", want, got)
+	}
+}
+func (c *checker) resolve(t string) string {
+	if x, ok := c.dimensions[t]; ok {
+		return x
+	}
+	base, args := descriptor(t)
+	if _, ok := c.records[t]; ok {
+		return t
+	}
+	switch base {
+	case "Money", "Pengar":
+		if len(args) == 1 {
+			if u, ok := c.parser.units[args[0]]; ok && u.dim[args[0]] == 1 {
+				return dimName(u.dim)
+			}
+		}
+	case "Int", "Float", "Text", "Bool", "Any", "None":
+		if (base == "Int" || base == "Float") && len(args) == 1 && c.parser.tagged[args[0]] {
+			return base + "[" + args[0] + "]"
+		}
+		if len(args) == 0 {
+			return base
+		}
+	case "Option", "List":
+		if len(args) == 1 {
+			item := c.resolve(args[0])
+			if strings.Contains(item, "^") {
+				fail("E_UNIT: quantities inside %s need a scalar representation", base)
+			}
+			return base + "[" + item + "]"
+		}
+	case "Dict":
+		if len(args) == 2 && args[0] == "Text" {
+			return "Dict[Text, " + c.resolve(args[1]) + "]"
+		}
+	}
+	if _, ok := c.parser.units[t]; ok {
+		return dimName(c.parser.units[t].dim)
+	}
+	fail("E_TYPE: unknown type %s", t)
+	return ""
+}
+func guardAs(e *expr, t string) *expr {
+	expectType(t, e.Type)
+	if t == e.Type {
+		return e
+	}
+	return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
+}
+func (c *checker) effect(name string) {
+	if c.activePure {
+		fail("E_EFFECT: %s in a pure function", name)
+	}
+	if p := c.parser.permits; p != nil && !p[name] {
+		fail("E_EFFECT: %s is not permitted", name)
+	}
+}
+func (c *checker) word(name string, kids []*expr) string {
+	a, ok := wordArity[name]
+	if !ok {
+		fail("E_NAME: unknown function %s", name)
+	}
+	if len(kids) < a.min || len(kids) > a.max {
+		fail("E_ARITY: %s expects %d..%d arguments", name, a.min, a.max)
+	}
+	if len(kids) == 0 {
+		c.effect("console")
+		return "Text"
+	}
+	arg := kids[0].Type
+	switch name {
+	case "abs", "round", "ceil", "floor", "round_even", "round_away", "to_float", "to_int", "scalar":
+		if !isNumericType(arg) && arg != "Any" {
+			fail("E_TYPE: %s needs a number", name)
+		}
+		if len(kids) == 2 {
+			expectType("Int", kids[1].Type)
+		}
+		switch name {
+		case "round":
+			if len(kids) == 2 {
+				return arg
+			}
+			return "Int"
+		case "ceil", "floor", "round_even", "round_away", "to_int":
+			return "Int"
+		case "to_float":
+			return "Float"
+		case "scalar":
+			if strings.HasPrefix(arg, "Int[") {
+				return "Int"
+			}
+			if strings.HasPrefix(arg, "Float[") {
+				return "Float"
+			}
+		}
+		return arg
+	case "len":
+		if arg != "Text" && !strings.HasPrefix(arg, "List[") && !strings.HasPrefix(arg, "Dict[") {
+			fail("E_TYPE: len expects a collection")
+		}
+		return "Int"
+	case "text":
+		if !slices.Contains([]string{"Int", "Float", "Text", "Bool", "Any"}, arg) {
+			fail("E_TYPE: text requires a scalar")
+		}
+		return "Text"
+	case "to_text", "json_encode", "to_json":
+		return "Text"
+	case "upper", "lower", "trim", "str_lower", "str_upper", "str_trim":
+		expectType("Text", arg)
+		return "Text"
+	case "str_replace", "str_contains", "str_starts", "str_ends", "str_split":
+		for _, k := range kids {
+			expectType("Text", k.Type)
+		}
+		switch name {
+		case "str_replace":
+			return "Text"
+		case "str_split":
+			return "List[Text]"
+		}
+		return "Bool"
+	case "range":
+		expectType("Int", arg)
+		return "List[Int]"
+	case "div_euclid", "rem_euclid", "rem_trunc":
+		for _, k := range kids {
+			expectType("Int", k.Type)
+		}
+		return "Int"
+	case "min", "max":
+		return unify(arg, kids[1].Type)
+	case "sorted", "sum", "min_of", "max_of":
+		if !strings.HasPrefix(arg, "List[") {
+			fail("E_TYPE: %s expects a list", name)
+		}
+		t := itemType(arg)
+		if name == "sorted" || name == "min_of" || name == "max_of" {
+			leaf := t
+			for strings.HasPrefix(leaf, "List[") {
+				leaf = itemType(leaf)
+			}
+			if !slices.Contains([]string{"Int", "Float", "Text", "Any"}, leaf) {
+				fail("E_TYPE: cannot sort %s", arg)
+			}
+			if name == "sorted" {
+				return arg
+			}
+			return option(t)
+		}
+		if name == "sum" {
+			if !isNumericType(t) {
+				fail("E_TYPE: sum expects numbers")
+			}
+			return t
+		}
+		return option(t)
+	case "keys", "values":
+		if !strings.HasPrefix(arg, "Dict[") {
+			fail("E_TYPE: %s expects a dictionary", name)
+		}
+		if name == "keys" {
+			return "List[Text]"
+		}
+		return "List[" + itemType(arg) + "]"
+	case "join", "str_join":
+		expectType("List[Text]", arg)
+		expectType("Text", kids[1].Type)
+		return "Text"
+	}
+	fail("E_TYPE: unsupported core word %s", name)
+	return ""
+}
+func (c *checker) shape(fields []field) string {
+	for _, r := range c.program.Records {
+		if slices.Equal(r.Fields, fields) {
+			return r.Name
+		}
+	}
+	name := fmt.Sprintf("$record%d", len(c.program.Records))
+	c.program.Records = append(c.program.Records, record{Name: name, Fields: fields})
+	c.records[name] = fields
+	return name
+}
+func (c *checker) check(e *expr, env types, hint string) *expr {
+	if e == nil {
+		return nil
+	}
+	op := e.Op
+	k := e.Operands
+	switch op {
+	case "literal":
+		switch v := e.Value.(type) {
+		case nil:
+			e.Type = "None"
+		case bool:
+			e.Type = "Bool"
+		case string:
+			e.Type = "Text"
+		case json.Number:
+			e.Type = "Int"
+			if strings.ContainsAny(string(v), ".eE") {
+				e.Type = "Float"
+			}
+		}
+		return e
+	case "name":
+		n := e.Value.(string)
+		if g, found := c.parser.groups[n]; found {
+			var vs []*expr
+			for _, v := range g.values {
+				vs = append(vs, literal(v))
+			}
+			return c.check(expression("list", nil, vs...), env, hint)
+		}
+		if c.activePure && c.globals[n] != "" && c.locals[n] == "" {
+			if _, known := c.constants[n]; !known || strings.HasPrefix(c.globals[n], "List[") || strings.HasPrefix(c.globals[n], "Dict[") {
+				fail("E_EFFECT: pure function captures global %s", n)
+			}
+		}
+		var ok bool
+		e.Type, ok = env[n]
+		if !ok {
+			fail("E_NAME: undefined %s", n)
+		}
+		return e
+	case "invoke":
+		target := k[0]
+		name, _ := target.Value.(string)
+		if target.Op == "attribute" && target.Operands[0].Op == "name" {
+			name = qualifiedName(target.Operands[0].Value.(string), name)
+		} else if target.Op != "name" {
+			fail("E_NAME: expected a named function")
+		}
+		if fs, ok := c.records[name]; ok {
+			if len(k)-1 > len(fs) {
+				fail("E_ARITY: too many fields for %s", name)
+			}
+			keys := []string{}
+			values := []*expr{}
+			named := len(k) > 1 && k[1].Op == "named_arg"
+			for i, v := range k[1:] {
+				if (v.Op == "named_arg") != named {
+					fail("E_TYPE: cannot mix positional and named record fields")
+				}
+				key := fs[i].Name
+				if named {
+					key = v.Value.(string)
+					v = v.Operands[0]
+				}
+				keys = append(keys, key)
+				values = append(values, v)
+			}
+			record := expression("record", keys, values...)
+			record.Type = name
+			return c.check(record, env, name)
+		}
+		if name == "from_json" {
+			if len(k) != 2 || hint == "" {
+				fail("E_TYPE: from_json needs one input and a target type")
+			}
+			v := c.check(k[1], env, "Text")
+			expectType("Text", v.Type)
+			return &expr{Op: "builtin_from_json", Value: hint, Type: hint, Operands: []*expr{v}}
+		}
+		if f := c.funcs[name]; f != nil {
+			if len(k)-1 != len(f.Parameters) {
+				fail("E_ARITY: %s expects %d arguments", name, len(f.Parameters))
+			}
+			if c.effects[name] {
+				c.effect("console")
+			}
+			target = &expr{Op: "name", Value: name, Type: "Function"}
+			args := []*expr{target}
+			for i, v := range k[1:] {
+				want := f.Parameters[i].Type
+				args = append(args, guardAs(c.check(v, env, want), want))
+			}
+			c.verifyCall(f, args[1:])
+			if f.Type == "" {
+				fail("E_TYPE: %s needs a declared return type before its use", name)
+			}
+			return &expr{Op: "call", Type: f.Type, Operands: args}
+		}
+		if (name == "min" || name == "max") && len(k) == 2 {
+			name += "_of"
+		}
+		args := []*expr{}
+		for _, v := range k[1:] {
+			args = append(args, c.check(v, env, ""))
+		}
+		if env[name] == "Any" {
+			if c.activePure {
+				fail("E_EFFECT: indirect call in pure function")
+			}
+			return &expr{Op: "call", Type: "Any", Operands: append([]*expr{c.check(target, env, "")}, args...)}
+		}
+		return &expr{Op: "core", Type: c.word(name, args), Value: name, Operands: args}
+	case "bind":
+		local := env.local()
+		if c.funcs[e.Value.(string)] != nil {
+			fail("E_NAME: local binding hides a function")
+		}
+		v := c.check(k[0], env, e.Type)
+		if e.Type != "" {
+			v = guardAs(v, c.resolve(e.Type))
+		}
+		local[e.Value.(string)] = v.Type
+		body := c.check(k[1], local, hint)
+		e.Operands = []*expr{v, body}
+		e.Type = body.Type
+		return e
+	case "conditional":
+		k[0] = c.check(k[0], env, "Bool")
+		expectType("Bool", k[0].Type)
+		k[1] = c.check(k[1], narrowed(env, k[0], true), hint)
+		k[2] = c.check(k[2], narrowed(env, k[0], false), hint)
+		e.Type = unify(k[1].Type, k[2].Type)
+		for i := 1; i <= 2; i++ {
+			if k[i].Type != e.Type {
+				k[i] = guardAs(k[i], e.Type)
+			}
+		}
+		return e
+	case "quantity", "as", "to":
+		v := c.check(k[0], env, "")
+		u := c.parser.measure(e.Value.(string))
+		t := dimName(u.dim)
+		spec := e.Value.(string)
+		if op == "as" && c.parser.tagged[spec] {
+			if v.Type != "Int" && v.Type != "Float" {
+				fail("E_UNIT: tagging requires a scalar")
+			}
+			v.Type = v.Type + "[" + spec + "]"
+			return v
+		}
+		base, srcTag := descriptor(v.Type)
+		if op == "to" && len(srcTag) == 1 && c.parser.tagged[srcTag[0]] && c.parser.tagged[spec] {
+			old := c.parser.measure(srcTag[0])
+			if dimName(old.dim) != t {
+				fail("E_UNIT: cannot convert %s to %s", base, spec)
+			}
+			factor := new(big.Rat).Quo(old.factor, u.factor)
+			if factor.Cmp(rat("1")) != 0 {
+				v = scaleExpr(v, sourceUnit{factor, rat("0"), nil}, false)
+				base = "Float"
+			}
+			v.Type = base + "[" + spec + "]"
+			return v
+		}
+		if op == "quantity" {
+			if v.Type != "Int" && v.Type != "Float" {
+				fail("E_UNIT: a unit needs a scalar")
+			}
+			v = scaleExpr(v, u, false)
+			v.Type = t
+			return v
+		}
+		if v.Type != t {
+			fail("E_UNIT: cannot convert %s to %s", v.Type, e.Value)
+		}
+		return scaleExpr(v, u, true)
+	case "each":
+		d := e.Value.(map[string]any)
+		names := d["binders"].([]string)
+		if len(names) == 2 && names[0] == names[1] {
+			fail("E_NAME: duplicate binders")
+		}
+		for _, n := range names {
+			if env[n] != "" || c.funcs[n] != nil {
+				fail("E_NAME: binder hides %s", n)
+			}
+		}
+		k[0] = c.check(k[0], env, "")
+		base, args := descriptor(k[0].Type)
+		local := env.local()
+		if base == "List" && len(names) == 1 {
+			local[names[0]] = args[0]
+		} else if base == "Dict" && (len(names) == 1 || len(names) == 2) {
+			local[names[0]] = "Text"
+			if len(names) == 2 {
+				local[names[1]] = args[1]
+			}
+		} else {
+			fail("E_TYPE: invalid iteration over %s", k[0].Type)
+		}
+		last := 1
+		if d["shape"] == "dict" {
+			last = 2
+		}
+		if len(k) > last+1 {
+			g := c.check(k[last+1], local, "Bool")
+			expectType("Bool", g.Type)
+			k[last+1] = g
+			local = narrowed(local, g, true)
+		}
+		for i := 1; i <= last; i++ {
+			k[i] = c.check(k[i], local, "")
+		}
+		if last == 2 {
+			expectType("Text", k[1].Type)
+			e.Type = "Dict[Text, " + k[2].Type + "]"
+		} else {
+			e.Type = "List[" + k[1].Type + "]"
+		}
+		return e
+	case "summarize":
+		return c.checkSummary(e, env, hint)
+	case "history_count":
+		d := e.Value.(map[string]any)
+		k[0] = c.check(k[0], env, "")
+		if !strings.HasPrefix(k[0].Type, "List[") {
+			fail("E_TYPE: history expects a list")
+		}
+		local := env.local()
+		local[d["past"].(string)] = itemType(k[0].Type)
+		local[d["current"].(string)] = itemType(k[0].Type)
+		k[1] = c.check(k[1], local, "Bool")
+		expectType("Bool", k[1].Type)
+		e.Type = "Int"
+		return e
+	}
+	for i, v := range k {
+		k[i] = c.check(v, env, "")
+	}
+	switch op {
+	case "neg":
+		if !isNumericType(k[0].Type) {
+			fail("E_TYPE: negation expects a number")
+		}
+		e.Type = k[0].Type
+	case "not", "and", "or":
+		for _, v := range k {
+			expectType("Bool", v.Type)
+		}
+		e.Type = "Bool"
+	case "cmp", "example":
+		zeroDimension := func(a, b *expr) bool {
+			return strings.Contains(a.Type, "^") && intLiteral(b) != nil && intLiteral(b).Sign() == 0
+		}
+		if k[0].Type != "None" && k[1].Type != "None" && !zeroDimension(k[0], k[1]) && !zeroDimension(k[1], k[0]) {
+			a, b := k[0].Type, k[1].Type
+			if strings.HasPrefix(a, "$record") && strings.HasPrefix(b, "Dict[") {
+				for _, f := range c.records[a] {
+					expectType(itemType(b), f.Type)
+				}
+			} else if strings.HasPrefix(b, "$record") && strings.HasPrefix(a, "Dict[") {
+				for _, f := range c.records[b] {
+					expectType(itemType(a), f.Type)
+				}
+			} else {
+				unify(a, b)
+			}
+		}
+		e.Type = "Bool"
+	case "contains":
+		base, args := descriptor(k[1].Type)
+		switch base {
+		case "List":
+			expectType(args[0], k[0].Type)
+		case "Text", "Dict":
+			expectType("Text", k[0].Type)
+		default:
+			fail("E_TYPE: expected a collection")
+		}
+		e.Type = "Bool"
+	case "coalesce":
+		a := k[0].Type
+		if a == "None" {
+			e.Type = k[1].Type
+		} else if strings.HasPrefix(a, "Option[") {
+			e.Type = unify(itemType(a), k[1].Type)
+		} else {
+			e.Type = unify(a, k[1].Type)
+		}
+	case "add", "sub", "mul", "div", "mod":
+		a, b := k[0].Type, k[1].Type
+		if op == "div" || op == "mod" {
+			if v, yes := constantValue(k[1], c.constants, c.proofMachine()); yes && equal(v, integer(0)) {
+				fail("E_DIV_ZERO: guaranteed division by zero")
+			}
+		}
+		if op == "add" && a == b && (a == "Text" || strings.HasPrefix(a, "List[")) {
+			e.Type = a
+			break
+		}
+		if !isNumericType(a) || !isNumericType(b) {
+			fail("E_TYPE: %s expects numbers (%s, %s)", op, a, b)
+		}
+		tag := func(t string) string {
+			_, args := descriptor(t)
+			if len(args) == 1 && c.parser.tagged[args[0]] {
+				return args[0]
+			}
+			return ""
+		}
+		at, bt := tag(a), tag(b)
+		if (op == "mul" || op == "div") && (at != "" || bt != "") {
+			switch {
+			case at != "" && (b == "Int" || b == "Float"):
+				e.Type = a
+			case bt != "" && op == "mul" && (a == "Int" || a == "Float"):
+				e.Type = b
+			case at == bt && op == "div":
+				e.Type = "Float"
+			default:
+				fail("E_UNIT: incompatible tagged operands %s, %s", a, b)
+			}
+			break
+		}
+		da, db := fromDimName(a), fromDimName(b)
+		if op == "mul" || op == "div" {
+			if da["Tabs"] != 0 || db["Tabs"] != 0 {
+				fail("E_UNIT: absolute temperatures cannot be multiplied or divided")
+			}
+			sign := 1
+			if op == "div" {
+				sign = -1
+			}
+			e.Type = dimName(dimensions(da, db, sign))
+			if op == "mul" && a == "Int" && b == "Int" {
+				e.Type = "Int"
+			}
+		} else if a == "Float[Tabs^1]" || b == "Float[Tabs^1]" {
+			switch {
+			case a == b && op == "sub":
+				e.Type = "Float[K^1]"
+			case a == "Float[Tabs^1]" && b == "Float[K^1]" && (op == "add" || op == "sub"):
+				e.Type = a
+			case a == "Float[K^1]" && b == "Float[Tabs^1]" && op == "add":
+				e.Type = b
+			default:
+				fail("E_UNIT: incompatible absolute temperatures")
+			}
+		} else {
+			e.Type = unify(a, b)
+		}
+	case "list":
+		t := "Any"
+		for _, v := range k {
+			if strings.Contains(v.Type, "^") {
+				fail("E_UNIT: convert a quantity before putting it in a list")
+			}
+			t = unify(t, v.Type)
+		}
+		e.Type = "List[" + t + "]"
+	case "dict":
+		t := "Any"
+		for i, v := range k {
+			if i%2 == 0 {
+				expectType("Text", v.Type)
+			} else {
+				t = unify(t, v.Type)
+			}
+		}
+		e.Type = "Dict[Text, " + t + "]"
+	case "subscript":
+		base, args := descriptor(k[0].Type)
+		switch base {
+		case "List":
+			expectType("Int", k[1].Type)
+			e.Op = "index"
+			e.Type = option(args[0])
+		case "Dict":
+			expectType("Text", k[1].Type)
+			e.Op = "lookup"
+			e.Type = option(args[1])
+		default:
+			fs := c.records[base]
+			if len(fs) == 0 || !strings.HasPrefix(base, "$record") {
+				fail("E_TYPE: %s has no index", base)
+			}
+			expectType("Text", k[1].Type)
+			t := "Any"
+			for _, f := range fs {
+				t = unify(t, f.Type)
+			}
+			e.Op = "lookup"
+			e.Type = option(t)
+		}
+	case "attribute":
+		if k[0].Type == "Any" {
+			e.Op = "field"
+			e.Type = "Any"
+			return e
+		}
+		n := e.Value.(string)
+		for _, f := range c.records[k[0].Type] {
+			if f.Name == n {
+				e.Op = "field"
+				e.Type = f.Type
+				return e
+			}
+		}
+		fail("E_TYPE: %s has no field %s", k[0].Type, n)
+	case "record", "record_with":
+		names := e.Value.([]string)
+		start := 0
+		target := hint
+		if e.Type != "" {
+			target = e.Type
+		}
+		if op == "record_with" {
+			target = k[0].Type
+			start = 1
+		}
+		actual := map[string]string{}
+		for i, n := range names {
+			if _, ok := actual[n]; ok {
+				fail("E_TYPE: duplicate field %s", n)
+			}
+			actual[n] = k[i+start].Type
+		}
+		valid := func(fs []field) bool {
+			if op == "record" {
+				for _, f := range fs {
+					if _, ok := actual[f.Name]; !ok && !strings.HasPrefix(f.Type, "Option[") {
+						return false
+					}
+				}
+			}
+			matched := 0
+			for _, f := range fs {
+				if v, ok := actual[f.Name]; ok {
+					if !assignable(f.Type, v) {
+						return false
+					}
+					matched++
+				}
+			}
+			return matched == len(actual)
+		}
+		if target == "" {
+			for n, fs := range c.records {
+				if valid(fs) {
+					if target != "" {
+						fail("E_TYPE: ambiguous record fields")
+					}
+					target = n
+				}
+			}
+		}
+		if target == "" && op == "record" {
+			var fs []field
+			for _, k := range names {
+				fs = append(fs, field{k, actual[k]})
+			}
+			target = c.shape(fs)
+		}
+		fs, exists := c.records[target]
+		if !exists || !valid(fs) {
+			fail("E_TYPE: invalid record fields for %s", target)
+		}
+		e.Type = target
+	default:
+		fail("E_SOURCE: unsupported expression %s", op)
+	}
+	return e
+}
+
+func compileSource(file, source, edition string, libs map[string]*program) (*program, map[string]string) {
+	units, dims := sourceUnits()
+	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, pure: map[string]bool{}}
+	p.tagged = map[string]bool{"codepoints": true, "utf16_units": true, "utf8_bytes": true}
+	p.domains = map[string][]any{}
+	p.groups = map[string]sourceGroup{}
+	p.facts = map[string][]sourceFact{}
+	p.acquired = map[string]bool{}
+	p.additions = map[string][][]*expr{}
+	p.keeping = map[string][]string{}
+	p.guarded = map[string][][]*expr{}
+
+	pr := p.read()
+	p.expandDecisions(pr)
+	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, dimensions: dims, effects: map[string]bool{}}
+	for _, r := range pr.Records {
+		if _, ok := c.records[r.Name]; ok || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, r.Name) {
+			fail("E_NAME: duplicate record %s", r.Name)
+		}
+		c.records[r.Name] = r.Fields
+	}
+	for _, r := range pr.Records {
+		seen := map[string]bool{}
+		for i, f := range r.Fields {
+			if seen[f.Name] {
+				fail("E_NAME: duplicate field %s", f.Name)
+			}
+			seen[f.Name] = true
+			r.Fields[i].Type = c.resolve(f.Type)
+		}
+	}
+	c.checkRecordCycles()
+	// Imported declarations remain isolated in their original module. Only their
+	// signatures enter this source checker; private names cannot shadow the client.
+	var imported []stmt
+	links := map[string]string{}
+	for _, alias := range sortedModuleNames(libs) {
+		lib := libs[alias]
+		for _, f := range lib.Statements {
+			if f.Op != "fn" {
+				continue
+			}
+			n := qualifiedName(alias, f.Name)
+			imported = append(imported, stmt{Op: "fn", Name: n, Type: f.Type, API: f.API, Parameters: f.Parameters, Expression: literal(nil)})
+			links[n] = n
+		}
+	}
+	env := types{}
+	c.globals = env
+	for i := range imported {
+		f := &imported[i]
+		c.funcs[f.Name] = f
+	}
+	for i := range pr.Statements {
+		s := &pr.Statements[i]
+		switch s.Op {
+		case "fn":
+			if c.funcs[s.Name] != nil || env[s.Name] != "" {
+				fail("E_NAME: duplicate %s", s.Name)
+			}
+			c.funcs[s.Name] = s
+			local := env.local()
+			params := map[string]bool{}
+			for i, f := range s.Parameters {
+				if params[f.Name] {
+					fail("E_NAME: duplicate parameter %s", f.Name)
+				}
+				params[f.Name] = true
+				t := c.resolve(f.Type)
+				s.Parameters[i].Type = t
+				local[f.Name] = t
+			}
+			if s.Type != "" {
+				s.Type = c.resolve(s.Type)
+			}
+			c.locals = types{}
+			for _, f := range s.Parameters {
+				c.locals[f.Name] = f.Type
+			}
+			c.activePure = p.pure[s.Name]
+			if s.Requires != nil {
+				s.Requires = c.check(s.Requires, local, "Bool")
+				expectType("Bool", s.Requires.Type)
+			}
+			s.Expression = c.check(s.Expression, local, s.Type)
+			if s.Type == "" {
+				s.Type = s.Expression.Type
+			} else {
+				s.Expression = guardAs(s.Expression, s.Type)
+			}
+			if s.Ensures != nil {
+				local["result"] = s.Type
+				s.Ensures = c.check(s.Ensures, local, "Bool")
+				expectType("Bool", s.Ensures.Type)
+			}
+			c.verifyContracts(s)
+			c.checkAddedContracts(s)
+			c.activePure = false
+			c.effects[s.Name] = hasIO(s.Expression, c.effects)
+		case "let":
+			if c.funcs[s.Name] != nil || env[s.Name] != "" {
+				fail("E_NAME: duplicate %s", s.Name)
+			}
+			if s.Type != "" {
+				s.Type = c.resolve(s.Type)
+			}
+			s.Expression = c.check(s.Expression, env, s.Type)
+			if s.Type != "" {
+				s.Expression = guardAs(s.Expression, s.Type)
+			}
+			s.Type = s.Expression.Type
+			env[s.Name] = s.Type
+			if v, ok := constantValue(s.Expression, c.constants, c.proofMachine()); ok {
+				c.constants[s.Name] = v
+			}
+		case "assert", "print", "example_check":
+			s.Expression = c.check(s.Expression, env, "")
+			if s.Op == "assert" {
+				if v, ok := constantValue(s.Expression, c.constants, c.proofMachine()); ok && v == false {
+					fail("E_ASSERT: assertion is statically false")
+				}
+			}
+			if s.Op == "print" {
+				if strings.Contains(s.Expression.Type, "^") {
+					fail("E_UNIT: convert the quantity before printing")
+				}
+				c.effect("console")
+			} else {
+				expectType("Bool", s.Expression.Type)
+			}
+		}
+	}
+	for _, row := range p.pending {
+		f := c.funcs[row.name]
+		if f == nil {
+			fail("E_HANDOFF: unknown function %s", row.name)
+		}
+		local := env.local()
+		for _, param := range f.Parameters {
+			local[param.Name] = param.Type
+		}
+		cond := c.check(row.cond, local, "Bool")
+		expectType("Bool", cond.Type)
+		allowed := map[string]bool{}
+		for _, arg := range f.Parameters {
+			if arg.Type != "Any" {
+				allowed[arg.Name] = true
+			}
+		}
+		contractNames(cond, allowed)
+		next := c.check(row.value, local, f.Type)
+		expectType(f.Type, next.Type)
+		fallback := f.Expression
+		if fallback.Op == "guard" {
+			fallback = fallback.Operands[0]
+		}
+		if joined := unify(next.Type, fallback.Type); joined != fallback.Type && joined != f.Type {
+			fail("E_HANDOFF: next changes the existing fallback conversion in %s", f.Name)
+		}
+	}
+	for i := range pr.Statements {
+		f := &pr.Statements[i]
+		if f.Op == "fn" {
+			f.API = []string{f.Type}
+			for _, param := range f.Parameters {
+				f.API = append(f.API, param.Type)
+			}
+		}
+	}
+	c.checkKeeping()
+	pr.Statements = append(imported, pr.Statements...)
+	return pr, links
+}
+func hasIO(e *expr, effects map[string]bool) bool {
+	if e == nil {
+		return false
+	}
+	if e.Op == "core" && (e.Value == "stdin_text" || e.Value == "read_line") {
+		return true
+	}
+	if e.Op == "call" && len(e.Operands) > 0 && effects[e.Operands[0].Value.(string)] {
+		return true
+	}
+	for _, v := range e.Operands {
+		if hasIO(v, effects) {
+			return true
+		}
+	}
+	return false
+}

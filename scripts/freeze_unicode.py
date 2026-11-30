@@ -15,7 +15,7 @@ def main():
     if unicodedata.unidata_version != '15.0.0':
         raise SystemExit('Use a Python with Unicode 15.0.0 to reproduce these edition tables')
     data = {'unicode_version': unicodedata.unidata_version, 'upper': {}, 'lower': {},
-            'cased': [], 'ignorable': [], 'space': []}
+            'cased': [], 'ignorable': [], 'space': [], 'nameStart': [], 'nameContinue': [], 'nonNormalized': []}
     for i in range(0x110000):
         c = chr(i)
         for method in ('upper', 'lower'):
@@ -28,6 +28,13 @@ def main():
             extend(data['cased'], i)
         elif ('A' + c + 'Σ').lower().endswith('ς'):
             extend(data['ignorable'], i)
+        if c.isalnum() or c == '_':
+            if c.isidentifier():
+                extend(data['nameStart'], i)
+            elif ('A' + c).isidentifier():
+                extend(data['nameContinue'], i)
+            if unicodedata.normalize('NFKC', c) != c:
+                extend(data['nonNormalized'], i)
         if c.isspace():
             extend(data['space'], i)
     path = Path(__file__).resolve().parents[1] / 'b_lang' / 'nativevm' / 'unicode.json'

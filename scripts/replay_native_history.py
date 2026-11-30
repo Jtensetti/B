@@ -49,10 +49,15 @@ def worker(package, edition, vm):
                 status = 1
             finally:
                 sys.stdin = previous
-            actual = subprocess.run([vm, str(path)], input='', capture_output=True, text=True, timeout=30)
-            if (actual.returncode, actual.stdout) != (status, output.getvalue()):
-                results['mismatches'].append({'file': filename, 'expected': [status, output.getvalue()],
-                                              'actual': [actual.returncode, actual.stdout, actual.stderr]})
+            source_file = Path(tmp) / 'program.bee'
+            source_file.write_text(source, encoding='utf-8')
+            for mode, command in (('BIR', [vm, str(path)]),
+                                  ('source', [vm, 'run', str(source_file), '--edition', edition])):
+                actual = subprocess.run(command, input='', capture_output=True, text=True, timeout=30)
+                if (actual.returncode, actual.stdout) != (status, output.getvalue()):
+                    results['mismatches'].append({'file': filename, 'mode': mode,
+                                                  'expected': [status, output.getvalue()],
+                                                  'actual': [actual.returncode, actual.stdout, actual.stderr]})
             results['executed'] += 1
     print(json.dumps(results))
 

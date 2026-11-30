@@ -2,11 +2,13 @@
 
 **B is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 
-**Tools 0.34.0, default source edition 0.33.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
+**Tools 0.35.0, default source edition 0.33.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
 
 ## Execution and libraries
 
-`b build app.bee --target native -o app` creates a standalone executable with its own BIR engine. A pure B executable runs without Python, Node, Go or an installed B. `b build app.bee --target bir -o app.bir` produces a portable program for `bvm app.bir`. Historical source editions can be selected once in `b.toml`. [Build, distribute and preserve a B program](docs/compatibility.md).
+The standalone B compiler and engine is one executable. `bvm build app.bee -o app` reads pure B source and produces a self-contained executable, offline, with no Python, Node or Go at either end. `bvm build app.bee --target bir -o app.bir` produces portable BIR. Each B library can use its own edition. A project can link a new provider to an unchanged older client and check consumer examples before publishing the result. [Downloads, editions and examples](docs/compatibility.md).
+
+The complete tools provide the frozen reference readers and foreign-library hosts. For a project that relies on native Python packages such as NumPy, use the hosted installation in that Python environment. `b qualify` records representative dependency calls and checks them on subsequent builds. In the registered upgrade suite B detected 24/24 faults, including 18 that required isolated library calls. [Method and comparison with Rust and Go](experiments/library-upgrades/RESULTS.md).
 
 `b check --strict` rejects known static warnings. `b run` uses the Python-hosted BIR backend. `b build --target js` generates standalone Node.js for a subset of B and compatible `js:` imports. Unsupported operations produce a backend diagnostic. Foreign code and native builds run with the caller's permissions. Checking a local project can invoke its toolchain.
 
@@ -272,7 +274,7 @@ print successor(41)
 
 ## BIR pipeline
 
-The B parser and checker produce BIR v2, which records operations, contracts, effects and the assumed signatures of foreign calls. Both executable backends consume this representation. `b ir FILE` prints it as JSON. The Python backend handles all supported library adapters. The JavaScript backend handles its supported operations and direct npm imports.
+The B parser and checker produce BIR v2, which records operations, contracts, effects and the assumed signatures of foreign calls. The standalone engine executes pure BIR directly, including linked B libraries in BIR v3. `b ir FILE` prints it as JSON. The Python backend handles all supported library adapters. The JavaScript backend handles its supported operations and direct npm imports.
 
 BIR optimization folds supported pure literals without evaluating foreign functions or removing runtime type guards.
 
@@ -293,7 +295,7 @@ This is B source, not a Python program. The `statistics.mean` function runs in C
 
 ## Install and run
 
-Requires Python 3.11+. The .NET example requires the .NET 10 SDK. The JavaScript examples use Node.js (CI uses Node 22) and any packages imported by the program.
+Installing the hosted tools from source requires Python 3.11+. The .NET example requires the .NET 10 SDK. The JavaScript examples use Node.js (CI uses Node 22) and any packages imported by the program.
 
 ```sh
 python -m pip install -e '.[dev]'

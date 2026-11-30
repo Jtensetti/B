@@ -1,0 +1,96 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+func (p *sourceParser) summary() *expr {
+	binder := p.id()
+	p.need("in")
+	source := p.parse(0)
+	p.need("{")
+	p.nl()
+	var fields [][]any
+	operands := []*expr{source}
+	for !p.accept("}") {
+		key := p.id()
+		p.need(":")
+		op := p.id()
+		var value, guard, def any
+		switch op {
+		case "sum", "min", "max":
+			value = len(operands)
+			operands = append(operands, p.parse(0))
+		case "count":
+		default:
+			p.problem("unknown reduction %s", op)
+		}
+		if p.accept("where") {
+			p.nl()
+			guard = len(operands)
+			operands = append(operands, p.parse(0))
+		}
+		if op == "min" || op == "max" {
+			p.need("default")
+			s := ""
+			if p.accept("-") {
+				s = "-"
+			} else {
+				p.accept("+")
+			}
+			n := p.pop()
+			if !decimalLiteral.MatchString(n) {
+				p.problem("expected numeric default")
+			}
+			def = json.Number(s + n)
+		}
+		fields = append(fields, []any{key, op, value, guard, def})
+		if p.peek() != "}" && p.peek() != "\n" && !p.accept(";") {
+			p.problem("expected summary row separator")
+		}
+		p.nl()
+	}
+	return expression("summarize", map[string]any{"binder": binder, "fields": fields}, operands...)
+}
+func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
+	d := e.Value.(map[string]any)
+	k := e.Operands
+	k[0] = c.check(k[0], env, "")
+	base, args := descriptor(k[0].Type)
+	if base != "List" {
+		fail("E_TYPE: summarize needs a list")
+	}
+	local := env.local()
+	local[d["binder"].(string)] = args[0]
+	var fields []field
+	seen := map[string]bool{}
+	for _, row := range d["fields"].([][]any) {
+		key := row[0].(string)
+		if seen[key] {
+			fail("E_TYPE: duplicate summary field %s", key)
+		}
+		seen[key] = true
+		t := "Int"
+		if i, ok := row[2].(int); ok {
+			k[i] = c.check(k[i], local, "")
+			t = k[i].Type
+			if !isNumericType(t) && t != "Any" {
+				fail("E_TYPE: numeric reduction expects a number")
+			}
+		}
+		if i, ok := row[3].(int); ok {
+			k[i] = c.check(k[i], local, "Bool")
+			expectType("Bool", k[i].Type)
+		}
+		fields = append(fields, field{key, t})
+	}
+	e.Type = c.shape(fields)
+	if strings.HasPrefix(hint, "Dict[") {
+		for _, f := range fields {
+			expectType(itemType(hint), f.Type)
+		}
+		e.Type = hint
+	}
+	return e
+}

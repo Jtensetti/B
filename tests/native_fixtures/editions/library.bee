@@ -1,0 +1,4 @@
+fn twice(n: Int) -> Int pure = n * 2
+fn tariff(n: Int) -> Int pure =
+    let amount = twice(n)
+    amount

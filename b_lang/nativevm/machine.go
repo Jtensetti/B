@@ -32,10 +32,29 @@ type machine struct {
 	out             io.Writer
 	rules           int
 	guardParameters bool
+	links           map[string]boundFunction
 }
 
 func execute(p *program, input io.Reader, output io.Writer) {
-	m := machine{(&scope{}).child(), map[string][]field{}, bufio.NewReader(input), output, p.Rules, p.Version >= 2}
+	instantiate(p, bufio.NewReader(input), output)
+}
+
+type boundFunction struct {
+	owner    *machine
+	function *stmt
+}
+
+func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2, links: map[string]boundFunction{}}
+	modules := map[string]*machine{}
+	for alias, module := range p.Modules {
+		modules[alias] = instantiate(module, input, output)
+	}
+	for name, target := range p.Links {
+		alias, member, _ := strings.Cut(target, ".")
+		owner := modules[alias]
+		m.links[name] = boundFunction{owner, owner.global.get(member).(*stmt)}
+	}
 	for _, r := range p.Records {
 		m.records[r.Name] = r.Fields
 	}
@@ -60,6 +79,7 @@ func execute(p *program, input io.Reader, output io.Writer) {
 			}
 		}
 	}
+	return &m
 }
 func (m *machine) call(f *stmt, args []any) any {
 	require(len(args) == len(f.Parameters), "wrong function arity")
@@ -73,7 +93,12 @@ func (m *machine) call(f *stmt, args []any) any {
 	if f.Requires != nil && !m.eval(f.Requires, local).(bool) {
 		fail("E_CONTRACT: Precondition of %s failed", f.Name)
 	}
-	v := m.eval(f.Expression, local)
+	var v any
+	if target, ok := m.links[f.Name]; ok {
+		v = target.owner.call(target.function, args)
+	} else {
+		v = m.eval(f.Expression, local)
+	}
 	if f.Ensures != nil {
 		local.values["result"] = v
 		if !m.eval(f.Ensures, local).(bool) {

@@ -29,9 +29,9 @@ def engine(program=None):
         raise BError('E_BACKEND', 'Install bvm on PATH or set BVM to the standalone engine executable.')
     src = Path(__file__).resolve().parent / 'nativevm'
     digest = hashlib.sha256()
-    for f in sorted(src.iterdir()):
-        if f.suffix in ('.go', '.json', '.mod') and not f.name.endswith('_test.go'):
-            digest.update(f.name.encode() + b'\0' + f.read_bytes())
+    for f in sorted(src.rglob("*")):
+        if f.is_file() and (f.suffix in ('.go', '.json', '.mod', '.sum') or f.name == 'modules.txt') and not f.name.endswith('_test.go'):
+            digest.update(f.relative_to(src).as_posix().encode() + b'\0' + f.read_bytes())
     root = Path(os.getenv('B_CACHE_DIR') or Path.home() / '.cache' / 'b')
     directory = root / 'native' / (platform.system() + '-' + platform.machine()) / digest.hexdigest()
     directory.mkdir(exist_ok=True, parents=True)
@@ -79,6 +79,10 @@ def output_ok(source, dest):
 
 
 def deliver(args, artifact):
+    from .package_link import configuration, link
+    options = configuration(args.file)
+    if options:
+        artifact = link(artifact, options)
     output = getattr(args, 'output', None)
     output_ok(args.file, output)
     is_native = args.command == 'run' or getattr(args, 'target', '') == 'native'
@@ -107,7 +111,9 @@ def historical(args, file, edition, argv):
             flags.append('--optimized')
         if getattr(args, 'delta', None):
             flags.extend(['--with', str(args.delta.resolve())])
-        built = editions.invoke(args.file, edition, 'ir', flags, capture=True)
+        from .package_link import configuration
+        action = "link-ir" if configuration(args.file) or (args.command == "build" and args.target == "bir") else "ir"
+        built = editions.invoke(args.file, edition, action, flags, capture=True)
         return built.returncode or deliver(args, json.loads(built.stdout))
     # The historical CLI owns its diagnostics and command options. Strip only
     # the modern dispatcher options before handing it the original arguments.

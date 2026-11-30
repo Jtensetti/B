@@ -1,0 +1,24 @@
+"""Exercise the downloaded tools with no languages on PATH; preserve modes in the archive."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+bundle = root / "dist/b-tools"
+exe = ".exe" if os.name == "nt" else ""
+engine = Path(os.environ["BVM"]).resolve()
+env = {**os.environ, "PATH": "", "PYTHONPATH": "", "PYTHONHOME": ""}
+env.pop("BVM", None)
+with tempfile.TemporaryDirectory() as work:
+    tmp = Path(work)
+    for name, command in (("reference", bundle / ("b" + exe)), ("native", engine)):
+        out = tmp / (name + exe)
+        subprocess.run([command, "build", root / "tests/native_fixtures/scale.bee", "--edition", "0.20.1",
+                        "--target", "native", "-o", out], env=env, check=True)
+        assert subprocess.check_output([out], env=env, text=True).splitlines() == ["2.0"]
+with tarfile.open(root / "dist" / f"b-tools-{sys.argv[1]}.tar.gz", "w:gz") as archive:
+    archive.add(bundle, arcname="b-tools")
+    archive.add(engine, arcname="b-tools/bvm" + exe)

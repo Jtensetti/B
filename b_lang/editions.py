@@ -76,6 +76,9 @@ def reader(edition):
 
 def invoke(file, edition, action, flags, *, capture=False):
     with reader(edition) as root:
-        return subprocess.run([sys.executable, '-I', str(HERE / 'edition_worker.py'), str(root),
-                               str(file.resolve()), edition, action, *flags],
+        if getattr(sys, 'frozen', False):
+            command = [sys.executable, '--b-edition-worker']
+        else:
+            command = [sys.executable, '-I', str(HERE / 'edition_worker.py')]
+        return subprocess.run([*command, str(root), str(file.resolve()), edition, action, *flags],
                               stdout=subprocess.PIPE if capture else None, check=False)

@@ -1,0 +1,6 @@
+{
+  "go:./libs/hours.Parse": [["0:00"], ["8:30"], ["12:15"]],
+  "rust:./libs/quarter.round_up": [[0.0], [7.1], [8.25]],
+  "cs:./libs/Rules.Overtime.Multiplier": [["Mon"], ["Tue"], ["Wed"], ["Thu"], ["Fri"], ["Sat"], ["Sun"]],
+  "py:libs.payroll.withholding.withholding": [[0.0, 32], [36000.0, 32], [57000.0, 34]]
+}
