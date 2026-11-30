@@ -1,0 +1,536 @@
+enum Track { Backend, Frontend, Infra }
+
+enum TrackFilter { All, Backend, Frontend, Infra }
+
+record Task {
+    id: Int,
+    title: Text,
+    track: Track,
+    points: Int,
+    assignee: Text,
+    done: Bool
+}
+
+let seed_tasks: List[Task] = [
+    Task(id: 1, title: "OAuth PKCE Flow", track: Track.Backend, points: 8, assignee: "Ada", done: false),
+    Task(id: 2, title: "BIR Web Lowerer", track: Track.Frontend, points: 8, assignee: "Linus", done: true),
+    Task(id: 3, title: "WCAG Audit Pass", track: Track.Frontend, points: 5, assignee: "Grace", done: false),
+    Task(id: 4, title: "SQLite Index Tune", track: Track.Infra, points: 5, assignee: "Linus", done: false),
+    Task(id: 5, title: "Docs & Examples", track: Track.Infra, points: 3, assignee: "Ada", done: true)
+]
+
+let assignee_options: List[Text] = ["All", "Ada", "Linus", "Grace"]
+
+state {
+    tasks: List[Task] = seed_tasks,
+    track_filter: TrackFilter = TrackFilter.All,
+    assignee_filter: Text = "All",
+    capacity_pts: Int = 30,
+    buffer_pct: Int = 20,
+    search_query: Text = "",
+    open_only: Bool = false,
+    dark_mode: Bool = false
+}
+
+fn track_label(t: Track) -> Text = match t {
+    Track.Backend => "Backend",
+    Track.Frontend => "Frontend",
+    Track.Infra => "Infra"
+}
+
+fn track_color(t: Track, is_dark: Bool) -> Color = match t {
+    Track.Backend => if is_dark then hex("#60a5fa") else hex("#1d4ed8"),
+    Track.Frontend => if is_dark then hex("#2dd4bf") else hex("#0f766e"),
+    Track.Infra => if is_dark then hex("#a78bfa") else hex("#6d28d9")
+}
+
+fn matches_track(t: Track, f: TrackFilter) -> Bool = match f {
+    TrackFilter.All => true,
+    TrackFilter.Backend => match t { Track.Backend => true, Track.Frontend => false, Track.Infra => false },
+    TrackFilter.Frontend => match t { Track.Backend => false, Track.Frontend => true, Track.Infra => false },
+    TrackFilter.Infra => match t { Track.Backend => false, Track.Frontend => false, Track.Infra => true }
+}
+
+fn matches_search(t: Task, query: Text) -> Bool =
+    let q = str_lower(str_trim(query)) in
+    q == "" or str_contains(str_lower(t.title), q) or str_contains(str_lower(t.assignee), q)
+
+fn matches_assignee(t: Task, selected: Text) -> Bool =
+    selected == "All" or t.assignee == selected
+
+fn is_visible(t: Task, tf: TrackFilter, af: Text, q: Text, only_open: Bool) -> Bool =
+    matches_track(t.track, tf) and matches_assignee(t, af) and matches_search(t, q) and (not only_open or not t.done)
+
+action set_track_filter(f: TrackFilter) {
+    track_filter = f
+}
+
+action inc_points(tid: Int) {
+    tasks = [if t.id == tid then t with { points: t.points + 1 } else t for t in tasks]
+}
+
+action dec_points(tid: Int) {
+    tasks = [if t.id == tid then t with { points: max(1, t.points - 1) } else t for t in tasks]
+}
+
+action toggle_done(tid: Int) {
+    tasks = [if t.id == tid then t with { done: not t.done } else t for t in tasks]
+}
+
+action set_capacity(v: Int) {
+    capacity_pts = max(0, v)
+}
+
+action set_buffer_pct(v: Int) {
+    buffer_pct = min(50, max(0, v))
+}
+
+action set_search_query(q: Text) {
+    search_query = q
+}
+
+action set_open_only(v: Bool) {
+    open_only = v
+}
+
+action set_assignee_filter(a: Text) {
+    assignee_filter = a
+}
+
+action set_dark_mode(v: Bool) {
+    dark_mode = v
+}
+
+action complete_visible() {
+    tasks = [
+        if is_visible(t, track_filter, assignee_filter, search_query, open_only)
+        then t with { done: true }
+        else t
+        for t in tasks
+    ]
+}
+
+action reset_sprint() {
+    tasks = seed_tasks;
+    track_filter = TrackFilter.All;
+    assignee_filter = "All";
+    search_query = "";
+    open_only = false;
+    capacity_pts = 30;
+    buffer_pct = 20
+}
+
+let visible_tasks = [
+    t for t in tasks
+    where is_visible(t, track_filter, assignee_filter, search_query, open_only)
+]
+
+let completed_visible = [t for t in visible_tasks where t.done]
+
+let open_visible = [t for t in visible_tasks where not t.done]
+
+let total_stats = summarize t in visible_tasks {
+    count: count;
+    points: sum t.points
+}
+
+let done_stats = summarize t in completed_visible {
+    count: count;
+    points: sum t.points
+}
+
+let remaining_stats = summarize t in open_visible {
+    count: count;
+    points: sum t.points
+}
+
+let effective_capacity = to_int(capacity_pts * (100 - buffer_pct) / 100)
+
+let over_capacity = total_stats.points > effective_capacity
+
+style PageLight {
+    bg: hex("#f8fafc"),
+    color: hex("#0f172a"),
+    padding: 24 as px,
+    max_width: 1080 as px,
+    margin: 0 as px
+}
+
+style PageDark {
+    bg: hex("#0f172a"),
+    color: hex("#f8fafc"),
+    padding: 24 as px,
+    max_width: 1080 as px,
+    margin: 0 as px
+}
+
+style Stack {
+    gap: 16 as px
+}
+
+style ToolbarRow {
+    gap: 8 as px,
+    wrap: "wrap",
+    align: "center"
+}
+
+style MetricsGrid {
+    columns: 4,
+    gap: 16 as px
+}
+
+style CardLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm"
+}
+
+style CardDark {
+    bg: hex("#1e293b"),
+    color: hex("#f8fafc"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#334155"),
+    border_width: 1 as px,
+    shadow: "sm"
+}
+
+style MetricLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm"
+}
+
+style MetricDark {
+    bg: hex("#1e293b"),
+    color: hex("#f8fafc"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#334155"),
+    border_width: 1 as px,
+    shadow: "sm"
+}
+
+style TaskHeader {
+    justify: "between",
+    align: "center",
+    gap: 12 as px,
+    wrap: "wrap"
+}
+
+style TaskMeta {
+    gap: 12 as px,
+    align: "center",
+    wrap: "wrap"
+}
+
+style MutedTextLight {
+    color: hex("#334155")
+}
+
+style MutedTextDark {
+    color: hex("#cbd5e1")
+}
+
+style BtnActive {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnIdleLight {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BtnIdleDark {
+    bg: hex("#334155"),
+    color: hex("#f8fafc"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BtnDone {
+    bg: hex("#15803d"),
+    color: hex("#ffffff"),
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnReset {
+    bg: hex("#b91c1c"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnActionLight {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BtnActionDark {
+    bg: hex("#334155"),
+    color: hex("#f8fafc"),
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BadgeBackendLight {
+    bg: hex("#dbeafe"),
+    color: hex("#1e3a8a"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeBackendDark {
+    bg: hex("#1e3a8a"),
+    color: hex("#dbeafe"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeFrontendLight {
+    bg: hex("#ccfbf1"),
+    color: hex("#115e59"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeFrontendDark {
+    bg: hex("#115e59"),
+    color: hex("#ccfbf1"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeInfraLight {
+    bg: hex("#ede9fe"),
+    color: hex("#5b21b6"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeInfraDark {
+    bg: hex("#4c1d95"),
+    color: hex("#ede9fe"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeDoneLight {
+    bg: hex("#dcfce7"),
+    color: hex("#166534"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeDoneDark {
+    bg: hex("#14532d"),
+    color: hex("#dcfce7"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOpenLight {
+    bg: hex("#ffedd5"),
+    color: hex("#9a3412"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOpenDark {
+    bg: hex("#7c2d12"),
+    color: hex("#ffedd5"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOverCapacityLight {
+    bg: hex("#fee2e2"),
+    color: hex("#991b1b"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOverCapacityDark {
+    bg: hex("#7f1d1d"),
+    color: hex("#fee2e2"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style InputLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    border_color: hex("#94a3b8"),
+    border_width: 1 as px,
+    padding_x: 10 as px,
+    padding_y: 6 as px,
+    radius: 8 as px
+}
+
+style InputDark {
+    bg: hex("#0f172a"),
+    color: hex("#f8fafc"),
+    border_color: hex("#475569"),
+    border_width: 1 as px,
+    padding_x: 10 as px,
+    padding_y: 6 as px,
+    radius: 8 as px
+}
+
+fn track_badge_style(t: Track, is_dark: Bool) -> Style = match t {
+    Track.Backend => if is_dark then BadgeBackendDark else BadgeBackendLight,
+    Track.Frontend => if is_dark then BadgeFrontendDark else BadgeFrontendLight,
+    Track.Infra => if is_dark then BadgeInfraDark else BadgeInfraLight
+}
+
+fn filter_btn_style(target: TrackFilter, current: TrackFilter, is_dark: Bool) -> Style =
+    if target == current then BtnActive else (if is_dark then BtnIdleDark else BtnIdleLight)
+
+view task_card(t: Task) = card(style: if dark_mode then CardDark else CardLight, [
+    col(style: Stack, [
+        row(style: TaskHeader, [
+            heading(3, t.title),
+            row(style: TaskMeta, [
+                badge(track_label(t.track), style: track_badge_style(t.track, dark_mode)),
+                badge(
+                    if t.done then "Done" else "Open",
+                    style: if t.done
+                        then (if dark_mode then BadgeDoneDark else BadgeDoneLight)
+                        else (if dark_mode then BadgeOpenDark else BadgeOpenLight)
+                )
+            ])
+        ]),
+        row(style: TaskMeta, [
+            text("Assignee: " + t.assignee, style: if dark_mode then MutedTextDark else MutedTextLight),
+            text("Points: " + to_text(t.points), style: if dark_mode then MutedTextDark else MutedTextLight)
+        ]),
+        row(style: ToolbarRow, [
+            button("+1 " + t.title, on_click: inc_points(t.id), style: if dark_mode then BtnActionDark else BtnActionLight),
+            button("-1 " + t.title, on_click: dec_points(t.id), style: if dark_mode then BtnActionDark else BtnActionLight),
+            button("Toggle " + t.title, on_click: toggle_done(t.id), style: if t.done then BtnDone else (if dark_mode then BtnActionDark else BtnActionLight))
+        ])
+    ])
+])
+
+view app() = page(title: "Sprint Capacity Planner", style: if dark_mode then PageDark else PageLight, [
+    col(style: Stack, [
+        header([
+            row(style: TaskHeader, [
+                heading(1, "Sprint Capacity Planner"),
+                toggle(label: "Dark mode", checked: dark_mode, on_toggle: set_dark_mode)
+            ])
+        ]),
+        row(style: TaskHeader, [
+            row(style: ToolbarRow, [
+                button("All", on_click: set_track_filter(TrackFilter.All), style: filter_btn_style(TrackFilter.All, track_filter, dark_mode)),
+                button("Backend", on_click: set_track_filter(TrackFilter.Backend), style: filter_btn_style(TrackFilter.Backend, track_filter, dark_mode)),
+                button("Frontend", on_click: set_track_filter(TrackFilter.Frontend), style: filter_btn_style(TrackFilter.Frontend, track_filter, dark_mode)),
+                button("Infra", on_click: set_track_filter(TrackFilter.Infra), style: filter_btn_style(TrackFilter.Infra, track_filter, dark_mode))
+            ]),
+            row(style: ToolbarRow, [
+                button("Complete Visible", on_click: complete_visible, style: BtnActive),
+                button("Reset Sprint", on_click: reset_sprint, style: BtnReset)
+            ])
+        ]),
+        card(style: if dark_mode then CardDark else CardLight, [
+            row(style: TaskHeader, [
+                input(label: "Search tasks", value: search_query, on_input: set_search_query, placeholder: "Filter by title or assignee", style: if dark_mode then InputDark else InputLight),
+                select(label: "Assignee", value: assignee_filter, options: assignee_options, on_change: set_assignee_filter, style: if dark_mode then InputDark else InputLight),
+                toggle(label: "Open only", checked: open_only, on_toggle: set_open_only)
+            ])
+        ]),
+        grid(style: MetricsGrid, [
+            metric("Total Points", to_text(total_stats.points), style: if dark_mode then MetricDark else MetricLight),
+            metric("Completed Points", to_text(done_stats.points), style: if dark_mode then MetricDark else MetricLight),
+            metric("Remaining Points", to_text(remaining_stats.points), style: if dark_mode then MetricDark else MetricLight),
+            metric("Effective Capacity", to_text(effective_capacity), style: if dark_mode then MetricDark else MetricLight)
+        ]),
+        card(style: if dark_mode then CardDark else CardLight, [
+            col(style: Stack, [
+                row(style: TaskHeader, [
+                    row(style: TaskMeta, [
+                        number_input(label: "Capacity pts", value: capacity_pts, on_input: set_capacity, min: 0, step: 1, style: if dark_mode then InputDark else InputLight),
+                        number_input(label: "Buffer %", value: buffer_pct, on_input: set_buffer_pct, min: 0, max: 50, step: 1, style: if dark_mode then InputDark else InputLight)
+                    ]),
+                    badge(
+                        if over_capacity then "Over Capacity" else "On Track",
+                        style: if over_capacity
+                            then (if dark_mode then BadgeOverCapacityDark else BadgeOverCapacityLight)
+                            else (if dark_mode then BadgeDoneDark else BadgeDoneLight)
+                    )
+                ]),
+                progress_bar(
+                    label: "Sprint Load",
+                    value: total_stats.points,
+                    max: effective_capacity,
+                    color: if over_capacity
+                        then (if dark_mode then hex("#f87171") else hex("#b91c1c"))
+                        else (if dark_mode then hex("#4ade80") else hex("#15803d"))
+                )
+            ])
+        ]),
+        card(style: if dark_mode then CardDark else CardLight, [
+            bar_chart(
+                label: "Points by Task",
+                items: [record { label: t.title, value: t.points, color: track_color(t.track, dark_mode) } for t in visible_tasks],
+                width: 680 as px,
+                height: 220 as px
+            )
+        ]),
+        col(style: Stack, [task_card(t) for t in visible_tasks])
+    ])
+])

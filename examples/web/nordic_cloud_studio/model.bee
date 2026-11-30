@@ -1,0 +1,78 @@
+currency EUR, SEK
+unit kWh, gCO2
+
+enum Region {
+    All,
+    Stockholm,
+    Frankfurt,
+    Dublin
+}
+
+enum Tier {
+    Essential,
+    Scale,
+    MissionCritical
+}
+
+record Workload {
+    id: Int,
+    name: Text,
+    region: Region,
+    tier: Tier,
+    nodes: Int,
+    unit_cost: EUR,
+    unit_kwh: kWh,
+    active: Bool
+}
+
+fn region_label(r: Region) -> Text = match r {
+    Region.All => "All Regions",
+    Region.Stockholm => "Stockholm (SE)",
+    Region.Frankfurt => "Frankfurt (DE)",
+    Region.Dublin => "Dublin (IE)"
+}
+
+fn region_short(r: Region) -> Text = match r {
+    Region.All => "ALL",
+    Region.Stockholm => "SE-North",
+    Region.Frankfurt => "DE-Central",
+    Region.Dublin => "IE-West"
+}
+
+fn region_carbon_factor(r: Region) -> Float = match r {
+    Region.All => 0.0,
+    Region.Stockholm => 18.0,
+    Region.Dublin => 260.0,
+    Region.Frankfurt => 340.0
+}
+
+fn tier_label(t: Tier) -> Text = match t {
+    Tier.Essential => "Essential",
+    Tier.Scale => "Scale",
+    Tier.MissionCritical => "Mission Critical"
+}
+
+fn tier_multiplier(t: Tier) -> Float = match t {
+    Tier.Essential => 1.0,
+    Tier.Scale => 1.15,
+    Tier.MissionCritical => 1.35
+}
+
+fn matches_region(w: Workload, filter: Region) -> Bool = match filter {
+    Region.All => true,
+    Region.Stockholm => w.region == Region.Stockholm,
+    Region.Frankfurt => w.region == Region.Frankfurt,
+    Region.Dublin => w.region == Region.Dublin
+}
+
+fn monthly_cost_eur(w: Workload) -> EUR =
+    if w.active then w.unit_cost * to_float(w.nodes) * tier_multiplier(w.tier) else 0.0 as EUR
+
+fn eur_to_sek(amount: EUR, fx_rate: Float) -> SEK =
+    (scalar(amount) * fx_rate) as SEK
+
+fn monthly_energy(w: Workload) -> kWh =
+    if w.active then w.unit_kwh * to_float(w.nodes) else 0.0 as kWh
+
+fn monthly_emissions(w: Workload) -> gCO2 =
+    (scalar(monthly_energy(w)) * region_carbon_factor(w.region)) as gCO2

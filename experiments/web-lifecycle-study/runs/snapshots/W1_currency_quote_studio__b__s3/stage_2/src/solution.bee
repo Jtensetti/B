@@ -1,0 +1,300 @@
+currency USD, EUR
+
+enum Category { Core, AddOn }
+enum CategoryFilter { All, Core, AddOn }
+
+record LineItem {
+    id: Int,
+    name: Text,
+    category: Category,
+    qty: Int,
+    unit_price: USD,
+    active: Bool
+}
+
+fn category_label(c: Category) -> Text = match c {
+    Category.Core => "Core",
+    Category.AddOn => "AddOn"
+}
+
+fn filter_label(f: CategoryFilter) -> Text = match f {
+    CategoryFilter.All => "All",
+    CategoryFilter.Core => "Core",
+    CategoryFilter.AddOn => "AddOn"
+}
+
+fn matches_category(item: LineItem, f: CategoryFilter) -> Bool = match f {
+    CategoryFilter.All => true,
+    CategoryFilter.Core => match item.category { Category.Core => true, Category.AddOn => false },
+    CategoryFilter.AddOn => match item.category { Category.Core => false, Category.AddOn => true }
+}
+
+fn matches_filters(item: LineItem, f: CategoryFilter, q: Text, only_active: Bool) -> Bool =
+    matches_category(item, f) and str_contains(str_lower(item.name), str_lower(q)) and (if only_active then item.active else true)
+
+fn item_monthly_usd(item: LineItem) -> USD =
+    if item.active then item.unit_price * to_float(item.qty) else 0.0 as USD
+
+fn usd_to_eur(amount: USD) -> EUR =
+    (scalar(amount) * 0.92) as EUR
+
+fn format_usd(amount: USD) -> Text =
+    "$" + to_fixed(scalar(amount), 2)
+
+fn format_eur(amount: EUR) -> Text =
+    "€" + to_fixed(scalar(amount), 2)
+
+fn format_display_money(amount: USD, as_eur: Bool) -> Text =
+    if as_eur then format_eur(usd_to_eur(amount)) else format_usd(amount)
+
+fn chart_value(amount: USD, as_eur: Bool) -> Float =
+    if as_eur then scalar(usd_to_eur(amount)) else scalar(amount)
+
+let seed_items: List[LineItem] = [
+    LineItem(id: 1, name: "Analytics Pro", category: Category.Core, qty: 1, unit_price: 400.0 as USD, active: true),
+    LineItem(id: 2, name: "Team Seats", category: Category.Core, qty: 3, unit_price: 100.0 as USD, active: true),
+    LineItem(id: 3, name: "Audit Vault", category: Category.AddOn, qty: 1, unit_price: 250.0 as USD, active: true),
+    LineItem(id: 4, name: "Priority SLA", category: Category.AddOn, qty: 1, unit_price: 150.0 as USD, active: false)
+]
+
+state {
+    items: List[LineItem] = seed_items,
+    category_filter: CategoryFilter = CategoryFilter.All,
+    search_query: Text = "",
+    active_only: Bool = false,
+    show_eur: Bool = false
+}
+
+action set_category_filter(f: CategoryFilter) {
+    category_filter = f
+}
+
+action set_search_query(q: Text) {
+    search_query = q
+}
+
+action set_active_only(v: Bool) {
+    active_only = v
+}
+
+action set_show_eur(v: Bool) {
+    show_eur = v
+}
+
+action inc_qty(item_id: Int) {
+    items = [if x.id == item_id then x with { qty: x.qty + 1 } else x for x in items]
+}
+
+action dec_qty(item_id: Int) {
+    items = [if x.id == item_id then x with { qty: max(1, x.qty - 1) } else x for x in items]
+}
+
+action toggle_item(item_id: Int) {
+    items = [if x.id == item_id then x with { active: not x.active } else x for x in items]
+}
+
+let visible_items = [x for x in items where matches_filters(x, category_filter, search_query, active_only)]
+
+let quote_stats = summarize x in visible_items {
+    total_count: count;
+    active_count: count where x.active;
+    monthly_usd: sum item_monthly_usd(x)
+}
+
+style PageLight {
+    bg: hex("#f8fafc"),
+    color: hex("#0f172a"),
+    padding: 24 as px
+}
+
+style Shell {
+    max_width: 1080 as px,
+    gap: 20 as px
+}
+
+style HeaderBar {
+    gap: 8 as px
+}
+
+style Subtitle {
+    color: hex("#334155")
+}
+
+style RowGap {
+    gap: 10 as px,
+    wrap: "wrap",
+    align: "center"
+}
+
+style RowBetween {
+    justify: "between",
+    align: "center",
+    gap: 12 as px,
+    wrap: "wrap"
+}
+
+style MetricsGrid {
+    columns: 3,
+    gap: 16 as px
+}
+
+style ItemsGrid {
+    columns: 2,
+    gap: 16 as px
+}
+
+style CardLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    shadow: "sm",
+    gap: 12 as px
+}
+
+style MetricCard {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    shadow: "sm"
+}
+
+style BtnActive {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px
+}
+
+style BtnIdle {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px
+}
+
+style BtnControl {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 10 as px,
+    padding_y: 6 as px,
+    radius: 6 as px
+}
+
+style BadgeCategory {
+    bg: hex("#1e40af"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px
+}
+
+style BadgeActive {
+    bg: hex("#166534"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px
+}
+
+style BadgeInactive {
+    bg: hex("#475569"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px
+}
+
+style InputLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding_x: 12 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    border_color: hex("#94a3b8")
+}
+
+style ItemTitle {
+    weight: "semibold"
+}
+
+style LineTotal {
+    weight: "bold"
+}
+
+view filter_button(target: CategoryFilter) =
+    button(
+        filter_label(target),
+        on_click: set_category_filter(target),
+        style: if filter_label(category_filter) == filter_label(target) then BtnActive else BtnIdle
+    )
+
+view item_card(item: LineItem) =
+    card(style: CardLight, [
+        row(style: RowBetween, [
+            heading(3, item.name, style: ItemTitle),
+            row(style: RowGap, [
+                badge(category_label(item.category), style: BadgeCategory),
+                badge(if item.active then "Active" else "Inactive", style: if item.active then BadgeActive else BadgeInactive)
+            ])
+        ]),
+        row(style: RowBetween, [
+            text("Unit: " + format_display_money(item.unit_price, show_eur) + " / mo", style: Subtitle),
+            text("Qty: " + to_text(item.qty), style: Subtitle),
+            text("Line: " + format_display_money(item_monthly_usd(item), show_eur), style: LineTotal)
+        ]),
+        row(style: RowGap, [
+            button("+ " + item.name, on_click: inc_qty(item.id), style: BtnControl),
+            button("- " + item.name, on_click: dec_qty(item.id), style: BtnControl),
+            button("Toggle " + item.name, on_click: toggle_item(item.id), style: if item.active then BtnActive else BtnIdle)
+        ])
+    ])
+
+view app() =
+    page(title: "SaaS Quote Studio", style: PageLight, [
+        col(style: Shell, [
+            header(style: HeaderBar, [
+                heading(1, "SaaS Quote Studio"),
+                text("Configure SaaS line items, quantities, and active quote breakdown.", style: Subtitle)
+            ]),
+            row(style: RowBetween, [
+                row(style: RowGap, [
+                    filter_button(CategoryFilter.All),
+                    filter_button(CategoryFilter.Core),
+                    filter_button(CategoryFilter.AddOn)
+                ]),
+                row(style: RowGap, [
+                    input(label: "Search items", value: search_query, on_input: set_search_query, placeholder: "Filter by name...", style: InputLight),
+                    toggle(label: "Active only", checked: active_only, on_toggle: set_active_only),
+                    toggle(label: "Show EUR", checked: show_eur, on_toggle: set_show_eur)
+                ])
+            ]),
+            grid(style: MetricsGrid, [
+                metric("Active Items", to_text(quote_stats.active_count) + " / " + to_text(quote_stats.total_count), style: MetricCard),
+                metric("Monthly USD", format_usd(quote_stats.monthly_usd), style: MetricCard),
+                metric("Converted EUR", format_eur(usd_to_eur(quote_stats.monthly_usd)), style: MetricCard)
+            ]),
+            section(style: CardLight, [
+                heading(2, "Quote Breakdown"),
+                bar_chart(
+                    label: "Quote Breakdown",
+                    items: [
+                        record {
+                            label: x.name,
+                            value: chart_value(item_monthly_usd(x), show_eur),
+                            color: if x.active then hex("#1d4ed8") else hex("#475569")
+                        }
+                        for x in visible_items
+                    ],
+                    width: 640 as px,
+                    height: 220 as px
+                )
+            ]),
+            grid(style: ItemsGrid, [item_card(x) for x in visible_items])
+        ])
+    ])

@@ -28,8 +28,18 @@ TEXT = Type("Text")
 NONE = Type("None")
 ANY = Type("Any")
 MODULE = Type("Module")
-KNOWN = {t.name: t for t in (INT, FLOAT, BOOL, TEXT, NONE, ANY)}
+COLOR = Type("Color")
+STYLE = Type("Style")
+VIEW = Type("View")
+SVG_NODE = Type("SvgNode")
+ACTION = Type("Action")
+KNOWN = {t.name: t for t in (INT, FLOAT, BOOL, TEXT, NONE, ANY, COLOR, STYLE, VIEW, SVG_NODE, ACTION)}
 BUILTIN_SEMANTIC_UNITS = frozenset({"utf8_bytes", "utf16_units", "codepoints"})
+BUILTIN_VISUAL_UNITS = frozenset({"px", "rem", "pct", "vh", "vw", "ms", "deg"})
+
+
+def action_type(params: tuple[Type, ...] = ()) -> Type:
+    return Type("Action", params)
 
 
 class BError(Exception):
@@ -102,12 +112,13 @@ def record_fields(typ: Type) -> dict[str, Type]:
     return {field.name: field.args[0] for field in typ.args}
 
 
-def from_syntax(node, *, units: Collection[str] = (), records: Collection[str] = (), opaque: Collection[str] = ()) -> Type:
+def from_syntax(node, *, units: Collection[str] = (), records: Collection[str] = (),
+                opaque: Collection[str] = (), enums: Collection[str] = ()) -> Type:
     name, raw_args = node
     if name == "Record":
         if not raw_args or any(len(inner) != 1 for _, inner in raw_args):
             raise BError("E_TYPE", "Record requires named fields with one type each")
-        return record_type([(field, from_syntax(inner[0], units=units, records=records, opaque=opaque))
+        return record_type([(field, from_syntax(inner[0], units=units, records=records, opaque=opaque, enums=enums))
                             for field, inner in raw_args])
     if name in opaque and not raw_args:
         return Type("Opaque", (Type(name),))
@@ -115,19 +126,21 @@ def from_syntax(node, *, units: Collection[str] = (), records: Collection[str] =
         return Type("Opaque", (Type(raw_args[0][0]),))
     if name in ("Int", "Float") and len(raw_args) == 1:
         dim_name, dim_args = raw_args[0]
-        if not dim_args and (dim_name in units or dim_name in BUILTIN_SEMANTIC_UNITS):
+        if not dim_args and (dim_name in units or dim_name in BUILTIN_SEMANTIC_UNITS or dim_name in BUILTIN_VISUAL_UNITS):
             return Type(name, (Type(dim_name),))
         if not dim_args and units:
             raise BError("E_UNIT", f"Unknown unit or currency {dim_name}")
-    args = tuple(from_syntax(n, units=units, records=records, opaque=opaque) for n in raw_args)
+    args = tuple(from_syntax(n, units=units, records=records, opaque=opaque, enums=enums) for n in raw_args)
     if name in KNOWN:
         if args:
             raise BError("E_TYPE", f"Type {name} has no type arguments")
         return KNOWN[name]
-    if name in records:
+    if name in records or name in enums:
         if args:
-            raise BError("E_TYPE", f"Record type {name} has no type arguments")
+            raise BError("E_TYPE", f"Type {name} has no type arguments")
         return Type(name)
+    if not args and (name in units or name in BUILTIN_SEMANTIC_UNITS or name in BUILTIN_VISUAL_UNITS):
+        return Type("Float", (Type(name),))
     if name in ("List", "Option"):
         if len(args) != 1 or args[0] == NONE:
             raise BError("E_TYPE", f"{name} requires exactly one non-None element type")
@@ -136,6 +149,8 @@ def from_syntax(node, *, units: Collection[str] = (), records: Collection[str] =
         if len(args) != 2 or args[0] not in (TEXT,):
             raise BError("E_TYPE", "Dict requires exactly two arguments; keys must be Text")
         return Type(name, args)
+    if name == "Action":
+        return Type("Action", args)
     raise BError("E_TYPE", f"Unknown type {name}")
 
 

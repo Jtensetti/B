@@ -1,0 +1,245 @@
+import "./model" as m
+import "./theme" as t
+
+let seed_workloads: List[m.Workload] = [
+    m.Workload(id: 1, name: "Realtime Inference API", region: m.Region.Stockholm, tier: m.Tier.MissionCritical, nodes: 4, unit_cost: 165.0 as m.EUR, unit_kwh: 110.0 as m.kWh, active: true),
+    m.Workload(id: 2, name: "Nordic Data Lakehouse", region: m.Region.Stockholm, tier: m.Tier.Scale, nodes: 3, unit_cost: 140.0 as m.EUR, unit_kwh: 95.0 as m.kWh, active: true),
+    m.Workload(id: 3, name: "EU Billing Ledger", region: m.Region.Frankfurt, tier: m.Tier.MissionCritical, nodes: 2, unit_cost: 190.0 as m.EUR, unit_kwh: 130.0 as m.kWh, active: true),
+    m.Workload(id: 4, name: "Telemetry Ingestion", region: m.Region.Dublin, tier: m.Tier.Scale, nodes: 3, unit_cost: 120.0 as m.EUR, unit_kwh: 85.0 as m.kWh, active: true),
+    m.Workload(id: 5, name: "Edge Search Index", region: m.Region.Dublin, tier: m.Tier.Essential, nodes: 2, unit_cost: 95.0 as m.EUR, unit_kwh: 65.0 as m.kWh, active: true),
+    m.Workload(id: 6, name: "Nightly Compliance Batch", region: m.Region.Frankfurt, tier: m.Tier.Essential, nodes: 2, unit_cost: 110.0 as m.EUR, unit_kwh: 90.0 as m.kWh, active: false)
+]
+
+state {
+    workloads: List[m.Workload] = seed_workloads,
+    region_filter: m.Region = m.Region.All,
+    query: Text = "",
+    active_only: Bool = false,
+    show_sek: Bool = false,
+    dark_mode: Bool = false,
+    budget_eur: Float = 2600.0,
+    fx_rate: Float = 11.45
+}
+
+action set_region(r: m.Region) {
+    region_filter = r
+}
+
+action set_query(q: Text) {
+    query = q
+}
+
+action set_active_only(flag: Bool) {
+    active_only = flag
+}
+
+action set_show_sek(flag: Bool) {
+    show_sek = flag
+}
+
+action set_dark_mode(flag: Bool) {
+    dark_mode = flag
+}
+
+action set_budget(v: Float) {
+    budget_eur = if v > 100.0 then v else 100.0
+}
+
+action scale_up(target_id: Int) {
+    workloads = [
+        if w.id == target_id then w with { nodes: w.nodes + 1 } else w
+        for w in workloads
+    ]
+}
+
+action scale_down(target_id: Int) {
+    workloads = [
+        if w.id == target_id and w.nodes > 1 then w with { nodes: w.nodes - 1 } else w
+        for w in workloads
+    ]
+}
+
+action toggle_workload(target_id: Int) {
+    workloads = [
+        if w.id == target_id then w with { active: not w.active } else w
+        for w in workloads
+    ]
+}
+
+action migrate_to_stockholm(target_id: Int) {
+    workloads = [
+        if w.id == target_id then w with { region: m.Region.Stockholm } else w
+        for w in workloads
+    ]
+}
+
+action reset_studio() {
+    workloads = seed_workloads
+    region_filter = m.Region.All
+    query = ""
+    active_only = false
+    budget_eur = 2600.0
+}
+
+let visible = [
+    w for w in workloads
+    where m.matches_region(w, region_filter)
+       and (not active_only or w.active)
+       and str_contains(str_lower(w.name), str_lower(query))
+]
+
+let summary = summarize w in visible {
+    count: count
+    active_count: count where w.active
+    total_eur: sum m.monthly_cost_eur(w)
+    total_kwh: sum m.monthly_energy(w)
+    total_gco2: sum m.monthly_emissions(w)
+}
+
+let total_sek = m.eur_to_sek(summary.total_eur, fx_rate)
+let total_kg_co2 = scalar(summary.total_gco2) / 1000.0
+let over_budget = scalar(summary.total_eur) > budget_eur
+
+fn format_money(eur_val: m.EUR) -> Text =
+    if show_sek then to_fixed(m.eur_to_sek(eur_val, fx_rate), 0) + " SEK"
+    else "€" + to_fixed(eur_val, 0)
+
+fn region_bar_color(r: m.Region) -> Color = match r {
+    m.Region.All => hex("#2563eb"),
+    m.Region.Stockholm => hex("#2563eb"),
+    m.Region.Dublin => hex("#059669"),
+    m.Region.Frankfurt => hex("#d97706")
+}
+
+fn region_badge_style(r: m.Region) -> Style = match r {
+    m.Region.All => t.BadgeStockholm,
+    m.Region.Stockholm => t.BadgeStockholm,
+    m.Region.Dublin => t.BadgeDublin,
+    m.Region.Frankfurt => t.BadgeFrankfurt
+}
+
+let spend_bars = [
+    record {
+        label: w.name,
+        value: if show_sek then scalar(m.eur_to_sek(m.monthly_cost_eur(w), fx_rate)) else scalar(m.monthly_cost_eur(w)),
+        color: region_bar_color(w.region)
+    }
+    for w in visible
+]
+
+let co2_bars = [
+    record {
+        label: w.name,
+        value: scalar(m.monthly_emissions(w)) / 1000.0,
+        color: region_bar_color(w.region)
+    }
+    for w in visible
+]
+
+view region_btn(target: m.Region) = button(
+    m.region_label(target),
+    on_click: set_region(target),
+    style: if region_filter == target then t.BtnActive else (if dark_mode then t.BtnIdleDark else t.BtnIdleLight)
+)
+
+view workload_card(w: m.Workload) = card(
+    style: if dark_mode then t.CardDark else t.CardLight,
+    [
+        row(style: t.ToolbarRow, [
+            heading(3, w.name),
+            badge(
+                if w.active then m.region_short(w.region) else "Paused",
+                style: if w.active then region_badge_style(w.region) else t.BadgePaused
+            )
+        ]),
+        text(
+            m.tier_label(w.tier) + " · " + to_text(w.nodes) + " nodes · " + to_fixed(m.monthly_energy(w), 0) + " kWh",
+            style: if dark_mode then t.MutedDark else t.MutedLight
+        ),
+        row(style: t.ToolbarRow, [
+            text("Cost: " + format_money(m.monthly_cost_eur(w))),
+            text("CO₂: " + to_fixed(scalar(m.monthly_emissions(w)) / 1000.0, 1) + " kg")
+        ]),
+        divider(),
+        row(style: t.BtnRow, [
+            button("− Node", on_click: scale_down(w.id), style: if dark_mode then t.BtnIdleDark else t.BtnIdleLight, disabled: w.nodes <= 1),
+            button("+ Node", on_click: scale_up(w.id), style: t.BtnActive),
+            button(
+                if w.active then "Pause" else "Resume",
+                on_click: toggle_workload(w.id),
+                style: if w.active then t.BtnDanger else t.BtnSuccess
+            ),
+            if w.region != m.Region.Stockholm
+                then button("Move to SE", on_click: migrate_to_stockholm(w.id), style: t.BtnSuccess)
+                else empty()
+        ])
+    ]
+)
+
+view app() = page(
+    title: "Nordic Cloud & Carbon Studio — Built in B 0.36",
+    style: if dark_mode then t.PageDark else t.PageLight,
+    [
+        col(style: t.Container, [
+            header(style: if dark_mode then t.HeroDark else t.HeroLight, [
+                row(style: t.ToolbarRow, [
+                    col([
+                        heading(1, "Nordic Cloud & Carbon Studio"),
+                        text("Written 100% in B 0.36 · Typed EUR/SEK & kWh/gCO2 · WCAG AA verified at compile time", style: t.SubtitleLight)
+                    ]),
+                    row(style: t.BtnRow, [
+                        badge(if over_budget then "Over Budget" else "Within Budget", style: if over_budget then t.BadgeAlert else t.BadgeHealthy),
+                        toggle(label: "Show SEK", checked: show_sek, on_toggle: set_show_sek),
+                        toggle(label: "Dark mode", checked: dark_mode, on_toggle: set_dark_mode),
+                        button("Reset", on_click: reset_studio, style: t.BtnIdleDark)
+                    ])
+                ])
+            ]),
+
+            grid(style: t.KpiGrid, [
+                metric("Active Workloads", to_text(summary.active_count) + " / " + to_text(summary.count), style: if dark_mode then t.CardDark else t.CardLight),
+                metric("Monthly Spend", format_money(summary.total_eur), style: if dark_mode then t.CardDark else t.CardLight),
+                metric("Energy Demand", to_fixed(summary.total_kwh, 0) + " kWh", style: if dark_mode then t.CardDark else t.CardLight),
+                metric("Monthly Carbon", to_fixed(total_kg_co2, 1) + " kg CO₂", style: if dark_mode then t.CardDark else t.CardLight)
+            ]),
+
+            card(style: if dark_mode then t.CardDark else t.CardLight, [
+                row(style: t.ToolbarRow, [
+                    row(style: t.BtnRow, [
+                        region_btn(m.Region.All),
+                        region_btn(m.Region.Stockholm),
+                        region_btn(m.Region.Dublin),
+                        region_btn(m.Region.Frankfurt)
+                    ]),
+                    row(style: t.BtnRow, [
+                        input(label: "Search workloads", value: query, placeholder: "Filter by name...", on_input: set_query),
+                        number_input(label: "Monthly Budget (EUR)", value: budget_eur, min: 500.0, max: 10000.0, step: 100.0, on_input: set_budget),
+                        toggle(label: "Active only", checked: active_only, on_toggle: set_active_only)
+                    ])
+                ]),
+                progress_bar(
+                    label: "Budget Utilization (€" + to_fixed(summary.total_eur, 0) + " / €" + to_fixed(budget_eur, 0) + ")",
+                    value: scalar(summary.total_eur),
+                    max: budget_eur,
+                    color: if over_budget then hex("#dc2626") else hex("#059669")
+                )
+            ]),
+
+            grid(style: t.TwoColGrid, [
+                card(style: if dark_mode then t.CardDark else t.CardLight, [
+                    heading(2, if show_sek then "Monthly Cost Breakdown (SEK)" else "Monthly Cost Breakdown (EUR)"),
+                    bar_chart(label: "Monthly Cost Breakdown", items: spend_bars, width: 480 as px)
+                ]),
+                card(style: if dark_mode then t.CardDark else t.CardLight, [
+                    heading(2, "Carbon Footprint by Workload (kg CO₂)"),
+                    bar_chart(label: "Carbon Footprint Breakdown", items: co2_bars, width: 480 as px)
+                ])
+            ]),
+
+            section([
+                heading(2, "Workloads (" + to_text(summary.count) + ")"),
+                grid(style: t.CardGrid, [workload_card(w) for w in visible])
+            ])
+        ])
+    ]
+)

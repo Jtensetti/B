@@ -1,0 +1,638 @@
+currency USD, EUR
+
+enum Category { Core, AddOn }
+
+enum CategoryFilter { All, Core, AddOn }
+
+enum PlanTier { Starter, Growth, Enterprise }
+
+record LineItem {
+    id: Int,
+    name: Text,
+    category: Category,
+    qty: Int,
+    price: USD,
+    active: Bool
+}
+
+let initial_items: List[LineItem] = [
+    LineItem(id: 1, name: "Analytics Pro", category: Category.Core, qty: 1, price: 400.0 as USD, active: true),
+    LineItem(id: 2, name: "Team Seats", category: Category.Core, qty: 3, price: 100.0 as USD, active: true),
+    LineItem(id: 3, name: "Audit Vault", category: Category.AddOn, qty: 1, price: 250.0 as USD, active: true),
+    LineItem(id: 4, name: "Priority SLA", category: Category.AddOn, qty: 1, price: 150.0 as USD, active: false)
+]
+
+state {
+    items: List[LineItem] = initial_items,
+    category_filter: CategoryFilter = CategoryFilter.All,
+    search_query: Text = "",
+    active_only: Bool = false,
+    show_eur: Bool = false,
+    annual_billing: Bool = false,
+    budget_usd: Float = 1200.0,
+    plan_tier: PlanTier = PlanTier.Starter,
+    dark_mode: Bool = false
+}
+
+fn category_label(c: Category) -> Text = match c {
+    Category.Core => "Core",
+    Category.AddOn => "AddOn"
+}
+
+fn filter_label(f: CategoryFilter) -> Text = match f {
+    CategoryFilter.All => "All",
+    CategoryFilter.Core => "Core",
+    CategoryFilter.AddOn => "AddOn"
+}
+
+fn matches_category(item: LineItem, f: CategoryFilter) -> Bool = match f {
+    CategoryFilter.All => true,
+    CategoryFilter.Core => match item.category {
+        Category.Core => true,
+        Category.AddOn => false
+    },
+    CategoryFilter.AddOn => match item.category {
+        Category.Core => false,
+        Category.AddOn => true
+    }
+}
+
+fn plan_tier_label(t: PlanTier) -> Text = match t {
+    PlanTier.Starter => "Starter",
+    PlanTier.Growth => "Growth",
+    PlanTier.Enterprise => "Enterprise"
+}
+
+fn parse_plan_tier(raw: Text) -> PlanTier =
+    if raw == "Growth" then PlanTier.Growth
+    else if raw == "Enterprise" then PlanTier.Enterprise
+    else PlanTier.Starter
+
+fn tier_multiplier(t: PlanTier) -> Float = match t {
+    PlanTier.Starter => 1.0,
+    PlanTier.Growth => 0.95,
+    PlanTier.Enterprise => 0.88
+}
+
+fn active_monthly_usd(item: LineItem) -> USD =
+    if item.active then item.price * to_float(item.qty) else 0.0 as USD
+
+fn apply_discount(amount: USD, mult: Float) -> USD =
+    (scalar(amount) * mult) as USD
+
+fn usd_to_eur(amount: USD) -> EUR =
+    (scalar(amount) * 0.92) as EUR
+
+fn format_usd(amount: USD) -> Text =
+    "$" + to_fixed(scalar(amount), 2)
+
+fn format_eur(amount: EUR) -> Text =
+    "€" + to_fixed(scalar(amount), 2)
+
+fn format_display_price(amount: USD, in_eur: Bool) -> Text =
+    if in_eur then format_eur(usd_to_eur(amount)) else format_usd(amount)
+
+action set_category_filter(f: CategoryFilter) {
+    category_filter = f
+}
+
+action set_search_query(q: Text) {
+    search_query = q
+}
+
+action set_active_only(v: Bool) {
+    active_only = v
+}
+
+action set_show_eur(v: Bool) {
+    show_eur = v
+}
+
+action set_annual_billing(v: Bool) {
+    annual_billing = v
+}
+
+action set_budget_usd(v: Float) {
+    budget_usd = v
+}
+
+action set_plan_tier(raw: Text) {
+    plan_tier = parse_plan_tier(raw)
+}
+
+action increment_qty(item_id: Int) {
+    items = [
+        if x.id == item_id then x with { qty: x.qty + 1 } else x
+        for x in items
+    ]
+}
+
+action decrement_qty(item_id: Int) {
+    items = [
+        if x.id == item_id then x with { qty: max(1, x.qty - 1) } else x
+        for x in items
+    ]
+}
+
+action toggle_active(item_id: Int) {
+    items = [
+        if x.id == item_id then x with { active: not x.active } else x
+        for x in items
+    ]
+}
+
+action set_dark_mode(v: Bool) {
+    dark_mode = v
+}
+
+action reset_quote() {
+    items = initial_items;
+    category_filter = CategoryFilter.All;
+    search_query = "";
+    active_only = false;
+    show_eur = false;
+    annual_billing = false;
+    budget_usd = 1200.0;
+    plan_tier = PlanTier.Starter
+}
+
+let visible_items = [
+    x for x in items
+    where matches_category(x, category_filter)
+        and str_contains(str_lower(x.name), str_lower(search_query))
+        and (not active_only or x.active)
+]
+
+let summary = summarize x in visible_items {
+    total_count: count;
+    active_count: count where x.active;
+    monthly_usd: sum active_monthly_usd(x)
+}
+
+let combined_multiplier =
+    tier_multiplier(plan_tier) * (if annual_billing then 0.85 else 1.0)
+
+let effective_discount_label =
+    to_fixed((1.0 - combined_multiplier) * 100.0, 0) + "%"
+
+let discounted_monthly_usd = apply_discount(summary.monthly_usd, combined_multiplier)
+
+let discounted_monthly_eur = usd_to_eur(discounted_monthly_usd)
+
+let over_budget = scalar(discounted_monthly_usd) > budget_usd
+
+style PageLight {
+    bg: hex("#f8fafc"),
+    color: hex("#0f172a"),
+    padding: 24 as px,
+    min_height: 100 as vh
+}
+
+style PageDark extends PageLight {
+    bg: hex("#0f172a"),
+    color: hex("#f8fafc")
+}
+
+style Container {
+    max_width: 1040 as px,
+    gap: 20 as px
+}
+
+style HeaderBar {
+    justify: "between",
+    align: "center",
+    wrap: "wrap",
+    gap: 12 as px
+}
+
+style TitleLight {
+    color: hex("#0f172a"),
+    weight: "bold"
+}
+
+style TitleDark {
+    color: hex("#f8fafc"),
+    weight: "bold"
+}
+
+style SubtitleLight {
+    color: hex("#334155")
+}
+
+style SubtitleDark {
+    color: hex("#cbd5e1")
+}
+
+style FilterRow {
+    gap: 8 as px,
+    wrap: "wrap",
+    align: "center"
+}
+
+style FilterBarLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm",
+    justify: "between",
+    align: "center",
+    wrap: "wrap",
+    gap: 12 as px
+}
+
+style FilterBarDark extends FilterBarLight {
+    bg: hex("#1e293b"),
+    color: hex("#f8fafc"),
+    border_color: hex("#334155")
+}
+
+style InputLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    border_color: hex("#94a3b8"),
+    border_width: 1 as px,
+    padding_x: 12 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    min_width: 220 as px
+}
+
+style InputDark extends InputLight {
+    bg: hex("#0f172a"),
+    color: hex("#f8fafc"),
+    border_color: hex("#64748b")
+}
+
+style ToggleLight {
+    color: hex("#0f172a"),
+    padding_x: 8 as px,
+    padding_y: 6 as px,
+    weight: "medium"
+}
+
+style ToggleDark extends ToggleLight {
+    color: hex("#f8fafc")
+}
+
+style BtnActive {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnIdleLight {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BtnIdleDark extends BtnIdleLight {
+    bg: hex("#334155"),
+    color: hex("#f8fafc")
+}
+
+style BtnControlLight {
+    bg: hex("#f1f5f9"),
+    color: hex("#0f172a"),
+    border_color: hex("#94a3b8"),
+    border_width: 1 as px,
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 6 as px,
+    weight: "medium"
+}
+
+style BtnControlDark extends BtnControlLight {
+    bg: hex("#334155"),
+    color: hex("#f8fafc"),
+    border_color: hex("#64748b")
+}
+
+style BtnResetLight {
+    bg: hex("#fee2e2"),
+    color: hex("#991b1b"),
+    border_color: hex("#fca5a5"),
+    border_width: 1 as px,
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnResetDark extends BtnResetLight {
+    bg: hex("#7f1d1d"),
+    color: hex("#fef2f2"),
+    border_color: hex("#b91c1c")
+}
+
+style MetricsGrid {
+    columns: 4,
+    gap: 16 as px
+}
+
+style MetricCardLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm"
+}
+
+style MetricCardDark extends MetricCardLight {
+    bg: hex("#1e293b"),
+    color: hex("#f8fafc"),
+    border_color: hex("#334155")
+}
+
+style SectionCardLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 20 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm",
+    gap: 12 as px
+}
+
+style SectionCardDark extends SectionCardLight {
+    bg: hex("#1e293b"),
+    color: hex("#f8fafc"),
+    border_color: hex("#334155")
+}
+
+style ItemsGrid {
+    columns: 2,
+    gap: 16 as px
+}
+
+style ItemCardLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm",
+    gap: 12 as px
+}
+
+style ItemCardDark extends ItemCardLight {
+    bg: hex("#1e293b"),
+    color: hex("#f8fafc"),
+    border_color: hex("#334155")
+}
+
+style CardTopRow {
+    justify: "between",
+    align: "center",
+    wrap: "wrap",
+    gap: 8 as px
+}
+
+style BadgeCategoryLight {
+    bg: hex("#dbeafe"),
+    color: hex("#1e3a8a"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeCategoryDark extends BadgeCategoryLight {
+    bg: hex("#1e3a8a"),
+    color: hex("#dbeafe")
+}
+
+style BadgeActiveLight {
+    bg: hex("#dcfce7"),
+    color: hex("#14532d"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeActiveDark extends BadgeActiveLight {
+    bg: hex("#14532d"),
+    color: hex("#dcfce7")
+}
+
+style BadgeInactiveLight {
+    bg: hex("#f1f5f9"),
+    color: hex("#334155"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeInactiveDark extends BadgeInactiveLight {
+    bg: hex("#334155"),
+    color: hex("#e2e8f0")
+}
+
+style BadgeOverBudgetLight {
+    bg: hex("#fee2e2"),
+    color: hex("#991b1b"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOverBudgetDark extends BadgeOverBudgetLight {
+    bg: hex("#7f1d1d"),
+    color: hex("#fee2e2")
+}
+
+style NumberInputLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    border_color: hex("#94a3b8"),
+    border_width: 1 as px,
+    padding_x: 12 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    min_width: 140 as px
+}
+
+style NumberInputDark extends NumberInputLight {
+    bg: hex("#0f172a"),
+    color: hex("#f8fafc"),
+    border_color: hex("#64748b")
+}
+
+style SelectLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    border_color: hex("#94a3b8"),
+    border_width: 1 as px,
+    padding_x: 12 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    min_width: 150 as px
+}
+
+style SelectDark extends SelectLight {
+    bg: hex("#0f172a"),
+    color: hex("#f8fafc"),
+    border_color: hex("#64748b")
+}
+
+style ControlsRow {
+    gap: 8 as px,
+    wrap: "wrap",
+    align: "center"
+}
+
+style PriceLight {
+    color: hex("#0f172a"),
+    weight: "semibold"
+}
+
+style PriceDark {
+    color: hex("#f8fafc"),
+    weight: "semibold"
+}
+
+view filter_button(f: CategoryFilter) = button(
+    filter_label(f),
+    on_click: set_category_filter(f),
+    style: if category_filter == f then BtnActive else (if dark_mode then BtnIdleDark else BtnIdleLight)
+)
+
+view item_card(item: LineItem) = card(style: if dark_mode then ItemCardDark else ItemCardLight, [
+    row(style: CardTopRow, [
+        heading(3, item.name, style: if dark_mode then TitleDark else TitleLight),
+        row(style: FilterRow, [
+            badge(category_label(item.category), style: if dark_mode then BadgeCategoryDark else BadgeCategoryLight),
+            badge(
+                if item.active then "Active" else "Inactive",
+                style: if item.active then (if dark_mode then BadgeActiveDark else BadgeActiveLight) else (if dark_mode then BadgeInactiveDark else BadgeInactiveLight)
+            )
+        ])
+    ]),
+    text(
+        "Unit price: " + format_display_price(item.price, show_eur) + " / mo | Qty: " + to_text(item.qty),
+        style: if dark_mode then SubtitleDark else SubtitleLight
+    ),
+    text(
+        "Monthly contribution: " + format_display_price(active_monthly_usd(item), show_eur),
+        style: if dark_mode then PriceDark else PriceLight
+    ),
+    row(style: ControlsRow, [
+        button("+ " + item.name, on_click: increment_qty(item.id), style: if dark_mode then BtnControlDark else BtnControlLight),
+        button("- " + item.name, on_click: decrement_qty(item.id), style: if dark_mode then BtnControlDark else BtnControlLight),
+        button("Toggle " + item.name, on_click: toggle_active(item.id), style: if dark_mode then BtnControlDark else BtnControlLight)
+    ])
+])
+
+view app() = page(title: "SaaS Quote Studio", style: if dark_mode then PageDark else PageLight, [
+    col(style: Container, [
+        header(style: HeaderBar, [
+            col([
+                heading(1, "SaaS Quote Studio", style: if dark_mode then TitleDark else TitleLight),
+                text("Configure multi-tier SaaS quote line items and preview monthly totals.", style: if dark_mode then SubtitleDark else SubtitleLight)
+            ]),
+            row(style: FilterRow, [
+                toggle(label: "Dark mode", checked: dark_mode, on_toggle: set_dark_mode, style: if dark_mode then ToggleDark else ToggleLight),
+                button("Reset", on_click: reset_quote, style: if dark_mode then BtnResetDark else BtnResetLight)
+            ])
+        ]),
+        row(style: if dark_mode then FilterBarDark else FilterBarLight, [
+            row(style: FilterRow, [
+                filter_button(CategoryFilter.All),
+                filter_button(CategoryFilter.Core),
+                filter_button(CategoryFilter.AddOn)
+            ]),
+            row(style: FilterRow, [
+                input(
+                    label: "Search items",
+                    value: search_query,
+                    on_input: set_search_query,
+                    placeholder: "Filter by name...",
+                    style: if dark_mode then InputDark else InputLight
+                ),
+                select(
+                    label: "Plan Tier",
+                    value: plan_tier_label(plan_tier),
+                    options: ["Starter", "Growth", "Enterprise"],
+                    on_change: set_plan_tier,
+                    style: if dark_mode then SelectDark else SelectLight
+                ),
+                toggle(label: "Active only", checked: active_only, on_toggle: set_active_only, style: if dark_mode then ToggleDark else ToggleLight),
+                toggle(label: "Show EUR", checked: show_eur, on_toggle: set_show_eur, style: if dark_mode then ToggleDark else ToggleLight),
+                toggle(label: "Annual billing", checked: annual_billing, on_toggle: set_annual_billing, style: if dark_mode then ToggleDark else ToggleLight)
+            ])
+        ]),
+        grid(style: MetricsGrid, [
+            metric("Active Items", to_text(summary.active_count) + " / " + to_text(summary.total_count), style: if dark_mode then MetricCardDark else MetricCardLight),
+            metric("Monthly USD", format_usd(discounted_monthly_usd), style: if dark_mode then MetricCardDark else MetricCardLight),
+            metric("Converted EUR", format_eur(discounted_monthly_eur), style: if dark_mode then MetricCardDark else MetricCardLight),
+            metric("Effective Discount", effective_discount_label, style: if dark_mode then MetricCardDark else MetricCardLight)
+        ]),
+        section(style: if dark_mode then SectionCardDark else SectionCardLight, [
+            row(style: CardTopRow, [
+                heading(2, "Budget Guardrail", style: if dark_mode then TitleDark else TitleLight),
+                badge(
+                    if over_budget then "Over Budget" else "Within Budget",
+                    style: if over_budget then (if dark_mode then BadgeOverBudgetDark else BadgeOverBudgetLight) else (if dark_mode then BadgeActiveDark else BadgeActiveLight)
+                )
+            ]),
+            row(style: CardTopRow, [
+                number_input(
+                    label: "Budget USD",
+                    value: budget_usd,
+                    on_input: set_budget_usd,
+                    min: 0.0,
+                    step: 50.0,
+                    style: if dark_mode then NumberInputDark else NumberInputLight
+                ),
+                text(
+                    format_usd(discounted_monthly_usd) + " of " + format_usd(budget_usd as USD) + " (" + plan_tier_label(plan_tier) + ", " + effective_discount_label + " discount)",
+                    style: if dark_mode then SubtitleDark else SubtitleLight
+                )
+            ]),
+            progress_bar(
+                label: "Budget Usage",
+                value: scalar(discounted_monthly_usd),
+                max: budget_usd,
+                color: if over_budget then (if dark_mode then hex("#f87171") else hex("#b91c1c")) else (if dark_mode then hex("#60a5fa") else hex("#1d4ed8"))
+            )
+        ]),
+        section(style: if dark_mode then SectionCardDark else SectionCardLight, [
+            heading(2, if show_eur then "Quote Breakdown (EUR)" else "Quote Breakdown (USD)", style: if dark_mode then TitleDark else TitleLight),
+            bar_chart(
+                label: "Quote Breakdown",
+                items: [
+                    record {
+                        label: x.name,
+                        value: let amt = apply_discount(active_monthly_usd(x), combined_multiplier) in if show_eur then scalar(usd_to_eur(amt)) else scalar(amt),
+                        color: match x.category {
+                            Category.Core => if dark_mode then hex("#60a5fa") else hex("#1d4ed8"),
+                            Category.AddOn => if dark_mode then hex("#2dd4bf") else hex("#0f766e")
+                        }
+                    }
+                    for x in visible_items
+                ],
+                width: 640 as px,
+                height: 220 as px
+            )
+        ]),
+        section([
+            grid(style: ItemsGrid, [item_card(x) for x in visible_items])
+        ])
+    ])
+])

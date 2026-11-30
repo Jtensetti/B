@@ -1,0 +1,374 @@
+enum Track { Backend, Frontend, Infra }
+
+enum TrackFilter { All, Backend, Frontend, Infra }
+
+record SprintTask {
+    id: Int,
+    title: Text,
+    track: Track,
+    points: Int,
+    assignee: Text,
+    done: Bool
+}
+
+fn track_label(t: Track) -> Text = match t {
+    Track.Backend => "Backend",
+    Track.Frontend => "Frontend",
+    Track.Infra => "Infra"
+}
+
+fn track_color(t: Track) -> Color = match t {
+    Track.Backend => hex("#2563eb"),
+    Track.Frontend => hex("#7c3aed"),
+    Track.Infra => hex("#0f766e")
+}
+
+fn filter_label(f: TrackFilter) -> Text = match f {
+    TrackFilter.All => "All",
+    TrackFilter.Backend => "Backend",
+    TrackFilter.Frontend => "Frontend",
+    TrackFilter.Infra => "Infra"
+}
+
+fn matches_track(t: Track, f: TrackFilter) -> Bool = match f {
+    TrackFilter.All => true,
+    TrackFilter.Backend => match t {
+        Track.Backend => true,
+        Track.Frontend => false,
+        Track.Infra => false
+    },
+    TrackFilter.Frontend => match t {
+        Track.Backend => false,
+        Track.Frontend => true,
+        Track.Infra => false
+    },
+    TrackFilter.Infra => match t {
+        Track.Backend => false,
+        Track.Frontend => false,
+        Track.Infra => true
+    }
+}
+
+fn matches_search(t: SprintTask, q: Text) -> Bool =
+    let trimmed = str_trim(str_lower(q)) in
+    if trimmed == "" then true
+    else str_contains(str_lower(t.title), trimmed) or str_contains(str_lower(t.assignee), trimmed)
+
+fn matches_open(t: SprintTask, only_open: Bool) -> Bool =
+    if only_open then not t.done else true
+
+fn matches_assignee(t: SprintTask, assignee_filter: Text) -> Bool =
+    if assignee_filter == "All" then true else t.assignee == assignee_filter
+
+let assignee_options: List[Text] = ["All", "Ada", "Linus", "Grace"]
+
+let initial_tasks: List[SprintTask] = [
+    SprintTask(id: 1, title: "OAuth PKCE Flow", track: Track.Backend, points: 8, assignee: "Ada", done: false),
+    SprintTask(id: 2, title: "BIR Web Lowerer", track: Track.Frontend, points: 8, assignee: "Linus", done: true),
+    SprintTask(id: 3, title: "WCAG Audit Pass", track: Track.Frontend, points: 5, assignee: "Grace", done: false),
+    SprintTask(id: 4, title: "SQLite Index Tune", track: Track.Infra, points: 5, assignee: "Linus", done: false),
+    SprintTask(id: 5, title: "Docs & Examples", track: Track.Infra, points: 3, assignee: "Ada", done: true)
+]
+
+state {
+    tasks: List[SprintTask] = initial_tasks,
+    selected_track: TrackFilter = TrackFilter.All,
+    capacity: Int = 30,
+    search_query: Text = "",
+    open_only: Bool = false,
+    selected_assignee: Text = "All"
+}
+
+action set_track(f: TrackFilter) {
+    selected_track = f
+}
+
+action set_capacity(v: Int) {
+    capacity = max(1, v)
+}
+
+action set_search(q: Text) {
+    search_query = q
+}
+
+action set_open_only(v: Bool) {
+    open_only = v
+}
+
+action set_assignee(a: Text) {
+    selected_assignee = a
+}
+
+action add_point(tid: Int) {
+    tasks = [if t.id == tid then t with { points: t.points + 1 } else t for t in tasks]
+}
+
+action sub_point(tid: Int) {
+    tasks = [if t.id == tid then t with { points: max(1, t.points - 1) } else t for t in tasks]
+}
+
+action toggle_done(tid: Int) {
+    tasks = [if t.id == tid then t with { done: not t.done } else t for t in tasks]
+}
+
+let visible_tasks = [
+    t for t in tasks
+    where matches_track(t.track, selected_track)
+        and matches_search(t, search_query)
+        and matches_open(t, open_only)
+        and matches_assignee(t, selected_assignee)
+]
+
+let stats = summarize t in visible_tasks {
+    task_count: count;
+    total_points: sum t.points;
+    completed_points: sum (if t.done then t.points else 0);
+    remaining_points: sum (if t.done then 0 else t.points)
+}
+
+let over_capacity = stats.total_points > capacity
+
+style PageStyle {
+    bg: hex("#f8fafc"),
+    color: hex("#0f172a"),
+    padding: 24 as px,
+    min_height: 100 as vh
+}
+
+style ContainerStyle {
+    max_width: 1120 as px,
+    gap: 20 as px
+}
+
+style HeaderStyle {
+    gap: 8 as px
+}
+
+style SubtitleStyle {
+    color: hex("#475569"),
+    size: 14 as px
+}
+
+style FilterRowStyle {
+    gap: 8 as px,
+    wrap: "wrap"
+}
+
+style BtnActive {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnIdle {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BtnAction {
+    bg: hex("#f1f5f9"),
+    color: hex("#0f172a"),
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    padding_x: 10 as px,
+    padding_y: 6 as px,
+    radius: 6 as px,
+    weight: "medium"
+}
+
+style MetricsGrid {
+    columns: 3,
+    gap: 16 as px
+}
+
+style CardStyle {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm",
+    gap: 12 as px
+}
+
+style TaskGrid {
+    columns: 2,
+    gap: 16 as px
+}
+
+style TaskHeaderRow {
+    justify: "between",
+    align: "center",
+    gap: 8 as px,
+    wrap: "wrap"
+}
+
+style BadgeRow {
+    gap: 8 as px,
+    align: "center",
+    wrap: "wrap"
+}
+
+style TrackBadge {
+    bg: hex("#e0e7ff"),
+    color: hex("#3730a3"),
+    padding_x: 8 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style DoneBadge {
+    bg: hex("#dcfce7"),
+    color: hex("#166534"),
+    padding_x: 8 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style OpenBadge {
+    bg: hex("#fef3c7"),
+    color: hex("#92400e"),
+    padding_x: 8 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style OverCapacityBadge {
+    bg: hex("#fee2e2"),
+    color: hex("#991b1b"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style InputStyle {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    border_color: hex("#94a3b8"),
+    border_width: 1 as px,
+    padding_x: 10 as px,
+    padding_y: 8 as px,
+    radius: 8 as px
+}
+
+style CapacityControlsRow {
+    justify: "between",
+    align: "center",
+    gap: 12 as px,
+    wrap: "wrap"
+}
+
+style MetaText {
+    color: hex("#475569"),
+    size: 14 as px
+}
+
+style ActionsRow {
+    gap: 8 as px,
+    wrap: "wrap"
+}
+
+view filter_button(f: TrackFilter) =
+    button(
+        filter_label(f),
+        on_click: set_track(f),
+        style: if filter_label(selected_track) == filter_label(f) then BtnActive else BtnIdle
+    )
+
+view task_card(t: SprintTask) = card(style: CardStyle, [
+    row(style: TaskHeaderRow, [
+        heading(3, t.title),
+        row(style: BadgeRow, [
+            badge(track_label(t.track), style: TrackBadge),
+            badge(if t.done then "Done" else "In Progress", style: if t.done then DoneBadge else OpenBadge)
+        ])
+    ]),
+    text("Assignee: " + t.assignee + " | Points: " + to_text(t.points), style: MetaText),
+    row(style: ActionsRow, [
+        button("+1 " + t.title, on_click: add_point(t.id), style: BtnAction),
+        button("-1 " + t.title, on_click: sub_point(t.id), style: BtnAction),
+        button("Toggle " + t.title, on_click: toggle_done(t.id), style: BtnAction)
+    ])
+])
+
+view app() = page(title: "Sprint Capacity Planner", style: PageStyle, [
+    col(style: ContainerStyle, [
+        header(style: HeaderStyle, [
+            heading(1, "Sprint Capacity Planner"),
+            text("Plan sprint workload, track story points, and monitor completion across engineering tracks.", style: SubtitleStyle)
+        ]),
+        row(style: FilterRowStyle, [
+            filter_button(TrackFilter.All),
+            filter_button(TrackFilter.Backend),
+            filter_button(TrackFilter.Frontend),
+            filter_button(TrackFilter.Infra)
+        ]),
+        card(style: CardStyle, [
+            row(style: CapacityControlsRow, [
+                input(
+                    label: "Search tasks",
+                    value: search_query,
+                    on_input: set_search,
+                    placeholder: "Search by title or assignee...",
+                    style: InputStyle
+                ),
+                select(
+                    label: "Assignee",
+                    value: selected_assignee,
+                    options: assignee_options,
+                    on_change: set_assignee,
+                    style: InputStyle
+                ),
+                toggle(
+                    label: "Open only",
+                    checked: open_only,
+                    on_toggle: set_open_only
+                )
+            ])
+        ]),
+        grid(style: MetricsGrid, [
+            metric("Total Points", to_text(stats.total_points), style: CardStyle),
+            metric("Completed Points", to_text(stats.completed_points), style: CardStyle),
+            metric("Remaining Points", to_text(stats.remaining_points), style: CardStyle)
+        ]),
+        card(style: CardStyle, [
+            row(style: CapacityControlsRow, [
+                number_input(label: "Capacity pts", value: capacity, on_input: set_capacity, min: 1, step: 1, style: InputStyle),
+                badge(
+                    if over_capacity then "Over Capacity" else "On Track",
+                    style: if over_capacity then OverCapacityBadge else DoneBadge
+                )
+            ]),
+            progress_bar(
+                label: "Sprint Load",
+                value: stats.total_points,
+                max: capacity,
+                color: if over_capacity then hex("#b91c1c") else hex("#1d4ed8")
+            )
+        ]),
+        card(style: CardStyle, [
+            heading(2, "Story Points by Task"),
+            bar_chart(
+                label: "Points by Task",
+                items: [record { label: t.title, value: t.points, color: track_color(t.track) } for t in visible_tasks],
+                width: 640 as px,
+                height: 220 as px
+            )
+        ]),
+        section([
+            grid(style: TaskGrid, [task_card(t) for t in visible_tasks])
+        ])
+    ])
+])

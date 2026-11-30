@@ -102,6 +102,29 @@ function _b_b_to_float(x) {
   return f;
 }
 function _b_b_to_int(x) { return Math.trunc(x); }
+function _b_b_to_fixed(x, d) { return Number(x).toFixed(d); }
+function _b_b_hex(raw) {
+  const s = String(raw).trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(s)) return s;
+  if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1]+s[1]+s[2]+s[2]+s[3]+s[3];
+  throw new Error('Invalid hex color: ' + raw);
+}
+function _b_b_rgb(r, g, b) {
+  const h = (n) => Math.max(0, Math.min(255, Math.trunc(n))).toString(16).padStart(2, '0');
+  return '#' + h(r) + h(g) + h(b);
+}
+function _b_lum(hexStr) {
+  const c = _b_b_hex(hexStr);
+  const chan = [parseInt(c.slice(1,3),16), parseInt(c.slice(3,5),16), parseInt(c.slice(5,7),16)].map((v) => {
+    const s = v / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2];
+}
+function _b_b_contrast_ratio(fg, bg) {
+  const l1 = _b_lum(fg), l2 = _b_lum(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
 function _b_b_stdin_text() { return fs.readFileSync(0, 'utf8'); }
 function _b_b_json_encode(x) { return JSON.stringify(x); }
 function _b_b_from_json(text) { return JSON.parse(text); }
@@ -123,7 +146,7 @@ function _b_print(x) {
 function _b_assert(cond, msg) { if (!cond) throw new Error(msg); }
 function _b_guard(value, type) {
   const [name, ...args] = type;
-  if (name === 'Any') return value;
+  if (name === 'Any' || name === 'Color' || name === 'Style' || name === 'View' || name === 'SvgNode' || name === 'Action') return value;
   if (name === 'Option') return value === null ? null : _b_guard(value, args[0]);
   if ((name === 'Int' && Number.isSafeInteger(value)) ||
       (name === 'Float' && Number.isFinite(value)) ||
@@ -133,6 +156,7 @@ function _b_guard(value, type) {
   if (name === 'List' && Array.isArray(value)) return Array.from(value, v => _b_guard(v, args[0]));
   if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
       [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
+    if (Object.hasOwn(value, '__tag') && Object.hasOwn(value, '__args')) return value;
     if (name === 'Dict') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, _b_guard(v, args[1])]));
     const fields = name === 'Record' ? args : _b_records.get(name);
     if (fields) return Object.fromEntries(fields.map(([key, fieldType]) => {
@@ -195,12 +219,119 @@ class JavaScriptLowerer:
         if op == "record_with":
             pairs = ", ".join(f"{json.dumps(f)}: {self.expr(c)}" for f, c in zip(data, ch[1:]))
             return f"_b_record_with({self.expr(ch[0])}, {{{pairs}}})"
+        if op == "enum_make":
+            vals = ", ".join(self.expr(c) for c in ch)
+            return f"({{ __tag: {json.dumps(data['variant'])}, __args: [{vals}] }})"
+        if op == "match":
+            scr = self._fresh("scrut")
+            parts = [f"const {scr} = ({self.expr(ch[0])});"]
+            for arm_node, (vname, binders) in zip(ch[1:], data["arms"]):
+                binds = " ".join(
+                    f"const {_js_name(b)} = {scr}.__args[{idx}];"
+                    for idx, b in enumerate(binders) if b != "_"
+                )
+                body = f"{binds} return ({self.expr(arm_node)});"
+                if vname is None:
+                    parts.append(f"{{ {body} }}")
+                else:
+                    parts.append(f"if ({scr}.__tag === {json.dumps(vname)}) {{ {body} }}")
+            return "(() => { " + " ".join(parts) + " throw new Error('Non-exhaustive match'); })()"
+        if op == "record":
+            pairs = ", ".join(f"{json.dumps(f)}: {self.expr(c)}" for f, c in zip(data, ch))
+            return f"({{{pairs}}})"
+        if op == "field":
+            obj = self._fresh("rec")
+            if e.typ.name == "Option":
+                return f"((({obj}) => Object.prototype.hasOwnProperty.call({obj}, {json.dumps(data)}) ? {obj}[{json.dumps(data)}] : null)({self.expr(ch[0])}))"
+            return f"({self.expr(ch[0])})[{json.dumps(data)}]"
+        if op == "bind":
+            b = _js_name(data)
+            return f"((({b}) => ({self.expr(ch[1])}))({self.expr(ch[0])}))"
+        if op == "each":
+            shape = data["shape"]
+            binders = data["binders"]
+            src_kind = data["source"]
+            src_js = self.expr(ch[0])
+            idx = 1
+            key_expr = ch[idx] if shape == "dict" else None
+            if shape == "dict":
+                idx += 1
+            val_expr = ch[idx]
+            cond_expr = ch[idx + 1] if data.get("condition") else None
+            src_v = self._fresh("src")
+            out_v = self._fresh("out")
+            is_dict_src = src_kind == "Dict"
+            if len(binders) == 2:
+                b0, b1 = _js_name(binders[0]), _js_name(binders[1])
+                loop = f"for (const [{b0}, {b1}] of Object.entries({src_v}))"
+            else:
+                b0 = _js_name(binders[0])
+                iter_js = f"Object.keys({src_v})" if is_dict_src else src_v
+                loop = f"for (const {b0} of {iter_js})"
+            cond_js = f"if (!({self.expr(cond_expr)})) continue; " if cond_expr is not None else ""
+            if shape == "dict":
+                step = f"{out_v}[{self.expr(key_expr)}] = {self.expr(val_expr)};"
+                init = "{}"
+            else:
+                step = f"{out_v}.push({self.expr(val_expr)});"
+                init = "[]"
+            return f"(() => {{ const {src_v} = {src_js}; const {out_v} = {init}; {loop} {{ {cond_js}{step} }} return {out_v}; }})()"
+        if op == "contains":
+            needle = self.expr(ch[0])
+            hay = self.expr(ch[1])
+            hv = self._fresh("hay")
+            nv = self._fresh("ndl")
+            return f"((({nv}, {hv}) => typeof {hv} === 'string' ? {hv}.includes({nv}) : Array.isArray({hv}) ? {hv}.some((_x) => _b_eq(_x, {nv})) : Object.prototype.hasOwnProperty.call({hv}, {nv}))({needle}, {hay}))"
+        if op == "index":
+            seq = self.expr(ch[0])
+            pos = self.expr(ch[1])
+            sv = self._fresh("seq")
+            pv = self._fresh("pos")
+            return f"((({sv}, {pv}) => {{ const _i = {pv} < 0 ? {sv}.length + {pv} : {pv}; return _i >= 0 && _i < {sv}.length ? {sv}[_i] : null; }})({seq}, {pos}))"
         if op == "builtin":
             args = ", ".join(self.expr(c) for c in ch)
             return f"_b_b_{data}({args})"
-        if op == "core" and (data in ("len", "abs") or data in ("min", "max") and len(ch) == 2):
-            args = ", ".join(self.expr(c) for c in ch)
-            return f"_b_b_{data}({args})"
+        if op == "core":
+            args = [self.expr(c) for c in ch]
+            if data in ("len", "abs"):
+                return f"_b_b_{data}({', '.join(args)})"
+            if data in ("min", "max") and len(ch) == 2:
+                return f"_b_b_{data}({args[0]}, {args[1]})"
+            if data == "text":
+                return f"_b_b_to_text({args[0]})"
+            if data == "upper":
+                return f"({args[0]}).toUpperCase()"
+            if data == "lower":
+                return f"({args[0]}).toLowerCase()"
+            if data == "trim":
+                return f"({args[0]}).trim()"
+            if data == "join":
+                return f"({args[0]}).join({args[1]})"
+            if data == "keys":
+                return f"Object.keys({args[0]})"
+            if data == "values":
+                return f"Object.values({args[0]})"
+            if data == "sorted":
+                return f"({args[0]}).slice().sort(_b_cmp)"
+            if data == "sum":
+                return f"({args[0]}).reduce((_a, _b) => _a + _b, 0)"
+            if data == "min_of":
+                return f"(((_xs) => _xs.length ? _xs.reduce((_a, _b) => _b_cmp(_a, _b) <= 0 ? _a : _b) : null)({args[0]}))"
+            if data == "max_of":
+                return f"(((_xs) => _xs.length ? _xs.reduce((_a, _b) => _b_cmp(_a, _b) >= 0 ? _a : _b) : null)({args[0]}))"
+            if data == "round":
+                return f"_b_b_round_even({args[0]})"
+            if data == "ceil":
+                return f"Math.ceil({args[0]})"
+            if data == "floor":
+                return f"Math.floor({args[0]})"
+            if data == "to_json":
+                return f"JSON.stringify({args[0]})"
+            if data == "range":
+                if len(args) == 1:
+                    return f"Array.from({{ length: Math.max(0, {args[0]}) }}, (_, _i) => _i)"
+                return f"Array.from({{ length: Math.max(0, ({args[1]}) - ({args[0]})) }}, (_, _i) => ({args[0]}) + _i)"
+            raise BError("E_BACKEND", f"JS backend does not support core op: {data}")
         if op == "builtin_from_json":
             return _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)
         if op == "list":
@@ -313,7 +444,8 @@ class JavaScriptLowerer:
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
         lines = [_JS_RUNTIME, f"const _b_records = new Map({json.dumps(records)});"]
         for s in program.statements:
-            if s.op in ("permit", "foreign", "unit", "currency", "record", "probe", "expect"):
+            if s.op in ("permit", "foreign", "unit", "currency", "record", "probe", "expect",
+                        "enum", "style", "state", "action", "view", "import_b"):
                 continue
             if s.op == "import":
                 if s.backend != "js":

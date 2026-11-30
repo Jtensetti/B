@@ -126,6 +126,81 @@ class StmtIR:
 
 
 @dataclass(frozen=True)
+class EnumVariantDef:
+    name: str
+    fields: tuple[tuple[str, Type], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "fields": [{"name": n, "type": str(t)} for n, t in self.fields],
+        }
+
+
+@dataclass(frozen=True)
+class EnumDef:
+    name: str
+    variants: tuple[EnumVariantDef, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "variants": [v.to_dict() for v in self.variants],
+        }
+
+
+@dataclass(frozen=True)
+class StyleDef:
+    name: str
+    parent: str | None
+    props: tuple[tuple[str, Any], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"name": self.name, "props": dict(self.props)}
+        if self.parent is not None:
+            d["extends"] = self.parent
+        return d
+
+
+@dataclass(frozen=True)
+class StateVarDef:
+    name: str
+    typ: Type
+    init: ExprIR
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"name": self.name, "type": str(self.typ), "init": self.init.to_dict()}
+
+
+@dataclass(frozen=True)
+class ActionDef:
+    name: str
+    params: tuple[tuple[str, Type], ...]
+    updates: tuple[tuple[str, ExprIR], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "parameters": [{"name": n, "type": str(t)} for n, t in self.params],
+            "updates": [{"target": n, "value": e.to_dict()} for n, e in self.updates],
+        }
+
+
+@dataclass(frozen=True)
+class ViewDef:
+    name: str
+    params: tuple[tuple[str, Type], ...]
+    body: ExprIR
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "parameters": [{"name": n, "type": str(t)} for n, t in self.params],
+            "body": self.body.to_dict(),
+        }
+
+
+@dataclass(frozen=True)
 class ProgramIR:
     statements: tuple[StmtIR, ...]
     foreign_symbols: tuple[ForeignSymbol, ...]
@@ -137,6 +212,11 @@ class ProgramIR:
     units: tuple[tuple[str, str, float], ...] = ()  # (name, base_dim, scale_to_base)
     currencies: tuple[str, ...] = ()
     probes: tuple[ExprIR, ...] = ()
+    enums: tuple[EnumDef, ...] = ()
+    styles: tuple[StyleDef, ...] = ()
+    state_vars: tuple[StateVarDef, ...] = ()
+    actions: tuple[ActionDef, ...] = ()
+    views: tuple[ViewDef, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -157,4 +237,14 @@ class ProgramIR:
             out["currencies"] = list(self.currencies)
         if self.probes:
             out["probes"] = [p.to_dict() for p in self.probes]
+        if self.enums:
+            out["enums"] = [e.to_dict() for e in self.enums]
+        if self.styles:
+            out["styles"] = [s.to_dict() for s in self.styles]
+        if self.state_vars:
+            out["state"] = [sv.to_dict() for sv in self.state_vars]
+        if self.actions:
+            out["actions"] = [a.to_dict() for a in self.actions]
+        if self.views:
+            out["views"] = [v.to_dict() for v in self.views]
         return out

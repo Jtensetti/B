@@ -1,0 +1,315 @@
+enum Track { Backend, Frontend, Infra }
+
+enum TrackFilter { All, Backend, Frontend, Infra }
+
+record Task {
+    id: Int,
+    title: Text,
+    track: Track,
+    points: Int,
+    assignee: Text,
+    done: Bool
+}
+
+let seed_tasks: List[Task] = [
+    Task(id: 1, title: "OAuth PKCE Flow", track: Track.Backend, points: 8, assignee: "Ada", done: false),
+    Task(id: 2, title: "BIR Web Lowerer", track: Track.Frontend, points: 8, assignee: "Linus", done: true),
+    Task(id: 3, title: "WCAG Audit Pass", track: Track.Frontend, points: 5, assignee: "Grace", done: false),
+    Task(id: 4, title: "SQLite Index Tune", track: Track.Infra, points: 5, assignee: "Linus", done: false),
+    Task(id: 5, title: "Docs & Examples", track: Track.Infra, points: 3, assignee: "Ada", done: true)
+]
+
+state {
+    tasks: List[Task] = seed_tasks,
+    track_filter: TrackFilter = TrackFilter.All,
+    capacity_pts: Int = 30
+}
+
+fn track_label(t: Track) -> Text = match t {
+    Track.Backend => "Backend",
+    Track.Frontend => "Frontend",
+    Track.Infra => "Infra"
+}
+
+fn track_color(t: Track) -> Color = match t {
+    Track.Backend => hex("#1d4ed8"),
+    Track.Frontend => hex("#0f766e"),
+    Track.Infra => hex("#6d28d9")
+}
+
+fn matches_track(t: Track, f: TrackFilter) -> Bool = match f {
+    TrackFilter.All => true,
+    TrackFilter.Backend => match t { Track.Backend => true, Track.Frontend => false, Track.Infra => false },
+    TrackFilter.Frontend => match t { Track.Backend => false, Track.Frontend => true, Track.Infra => false },
+    TrackFilter.Infra => match t { Track.Backend => false, Track.Frontend => false, Track.Infra => true }
+}
+
+action set_track_filter(f: TrackFilter) {
+    track_filter = f
+}
+
+action inc_points(tid: Int) {
+    tasks = [if t.id == tid then t with { points: t.points + 1 } else t for t in tasks]
+}
+
+action dec_points(tid: Int) {
+    tasks = [if t.id == tid then t with { points: max(1, t.points - 1) } else t for t in tasks]
+}
+
+action toggle_done(tid: Int) {
+    tasks = [if t.id == tid then t with { done: not t.done } else t for t in tasks]
+}
+
+action set_capacity(v: Int) {
+    capacity_pts = max(0, v)
+}
+
+let visible_tasks = [t for t in tasks where matches_track(t.track, track_filter)]
+
+let completed_visible = [t for t in visible_tasks where t.done]
+
+let total_stats = summarize t in visible_tasks {
+    count: count;
+    points: sum t.points
+}
+
+let done_stats = summarize t in completed_visible {
+    count: count;
+    points: sum t.points
+}
+
+let over_capacity = total_stats.points > capacity_pts
+
+style PageStyle {
+    bg: hex("#f8fafc"),
+    color: hex("#0f172a"),
+    padding: 24 as px,
+    max_width: 1080 as px,
+    margin: 0 as px
+}
+
+style Stack {
+    gap: 16 as px
+}
+
+style ToolbarRow {
+    gap: 8 as px,
+    wrap: "wrap",
+    align: "center"
+}
+
+style MetricsGrid {
+    columns: 2,
+    gap: 16 as px
+}
+
+style CardStyle {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm"
+}
+
+style MetricStyle {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm"
+}
+
+style TaskHeader {
+    justify: "between",
+    align: "center",
+    gap: 12 as px,
+    wrap: "wrap"
+}
+
+style TaskMeta {
+    gap: 12 as px,
+    align: "center",
+    wrap: "wrap"
+}
+
+style MutedText {
+    color: hex("#334155")
+}
+
+style BtnActive {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnIdle {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BtnDone {
+    bg: hex("#15803d"),
+    color: hex("#ffffff"),
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnAction {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BadgeBackend {
+    bg: hex("#dbeafe"),
+    color: hex("#1e3a8a"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeFrontend {
+    bg: hex("#ccfbf1"),
+    color: hex("#115e59"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeInfra {
+    bg: hex("#ede9fe"),
+    color: hex("#5b21b6"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeDone {
+    bg: hex("#dcfce7"),
+    color: hex("#166534"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOpen {
+    bg: hex("#ffedd5"),
+    color: hex("#9a3412"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOverCapacity {
+    bg: hex("#fee2e2"),
+    color: hex("#991b1b"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style InputStyle {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    border_color: hex("#94a3b8"),
+    border_width: 1 as px,
+    padding_x: 10 as px,
+    padding_y: 6 as px,
+    radius: 8 as px
+}
+
+fn track_badge_style(t: Track) -> Style = match t {
+    Track.Backend => BadgeBackend,
+    Track.Frontend => BadgeFrontend,
+    Track.Infra => BadgeInfra
+}
+
+fn filter_btn_style(target: TrackFilter, current: TrackFilter) -> Style =
+    if target == current then BtnActive else BtnIdle
+
+view task_card(t: Task) = card(style: CardStyle, [
+    col(style: Stack, [
+        row(style: TaskHeader, [
+            heading(3, t.title),
+            row(style: TaskMeta, [
+                badge(track_label(t.track), style: track_badge_style(t.track)),
+                badge(if t.done then "Done" else "Open", style: if t.done then BadgeDone else BadgeOpen)
+            ])
+        ]),
+        row(style: TaskMeta, [
+            text("Assignee: " + t.assignee, style: MutedText),
+            text("Points: " + to_text(t.points), style: MutedText)
+        ]),
+        row(style: ToolbarRow, [
+            button("+1 " + t.title, on_click: inc_points(t.id), style: BtnAction),
+            button("-1 " + t.title, on_click: dec_points(t.id), style: BtnAction),
+            button("Toggle " + t.title, on_click: toggle_done(t.id), style: if t.done then BtnDone else BtnAction)
+        ])
+    ])
+])
+
+view app() = page(title: "Sprint Capacity Planner", style: PageStyle, [
+    col(style: Stack, [
+        header([
+            heading(1, "Sprint Capacity Planner")
+        ]),
+        row(style: ToolbarRow, [
+            button("All", on_click: set_track_filter(TrackFilter.All), style: filter_btn_style(TrackFilter.All, track_filter)),
+            button("Backend", on_click: set_track_filter(TrackFilter.Backend), style: filter_btn_style(TrackFilter.Backend, track_filter)),
+            button("Frontend", on_click: set_track_filter(TrackFilter.Frontend), style: filter_btn_style(TrackFilter.Frontend, track_filter)),
+            button("Infra", on_click: set_track_filter(TrackFilter.Infra), style: filter_btn_style(TrackFilter.Infra, track_filter))
+        ]),
+        grid(style: MetricsGrid, [
+            metric("Total Points", to_text(total_stats.points), style: MetricStyle),
+            metric("Completed Points", to_text(done_stats.points), style: MetricStyle)
+        ]),
+        card(style: CardStyle, [
+            col(style: Stack, [
+                row(style: TaskHeader, [
+                    number_input(label: "Capacity pts", value: capacity_pts, on_input: set_capacity, min: 0, step: 1, style: InputStyle),
+                    badge(
+                        if over_capacity then "Over Capacity" else "On Track",
+                        style: if over_capacity then BadgeOverCapacity else BadgeDone
+                    )
+                ]),
+                progress_bar(
+                    label: "Sprint Load",
+                    value: total_stats.points,
+                    max: capacity_pts,
+                    color: if over_capacity then hex("#b91c1c") else hex("#15803d")
+                )
+            ])
+        ]),
+        card(style: CardStyle, [
+            bar_chart(
+                label: "Points by Task",
+                items: [record { label: t.title, value: t.points, color: track_color(t.track) } for t in visible_tasks],
+                width: 680 as px,
+                height: 220 as px
+            )
+        ]),
+        col(style: Stack, [task_card(t) for t in visible_tasks])
+    ])
+])

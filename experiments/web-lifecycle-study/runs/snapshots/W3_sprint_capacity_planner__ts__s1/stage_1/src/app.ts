@@ -1,0 +1,465 @@
+type Track = "Backend" | "Frontend" | "Infra";
+type TrackFilter = "All" | Track;
+
+interface SprintTask {
+  id: number;
+  title: string;
+  track: Track;
+  points: number;
+  assignee: string;
+  done: boolean;
+}
+
+interface AppState {
+  tasks: SprintTask[];
+  activeTrack: TrackFilter;
+  capacity: number;
+  nextId: number;
+}
+
+interface DomRefs {
+  filterButtons: Map<TrackFilter, HTMLButtonElement>;
+  capacityInput: HTMLInputElement;
+  metricsGrid: HTMLElement;
+  loadStatusBadge: HTMLSpanElement;
+  loadSummary: HTMLSpanElement;
+  progressTrack: HTMLDivElement;
+  progressFill: HTMLDivElement;
+  chartWrapper: HTMLElement;
+  tasksHeading: HTMLHeadingElement;
+  tasksBody: HTMLElement;
+}
+
+const TRACK_FILTERS: readonly TrackFilter[] = ["All", "Backend", "Frontend", "Infra"];
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const state: AppState = {
+  tasks: [
+    { id: 1, title: "OAuth PKCE Flow", track: "Backend", points: 8, assignee: "Ada", done: false },
+    { id: 2, title: "BIR Web Lowerer", track: "Frontend", points: 8, assignee: "Linus", done: true },
+    { id: 3, title: "WCAG Audit Pass", track: "Frontend", points: 5, assignee: "Grace", done: false },
+    { id: 4, title: "SQLite Index Tune", track: "Infra", points: 5, assignee: "Linus", done: false },
+    { id: 5, title: "Docs & Examples", track: "Infra", points: 3, assignee: "Ada", done: true },
+  ],
+  activeTrack: "All",
+  capacity: 30,
+  nextId: 6,
+};
+
+let domRefs: DomRefs | null = null;
+
+function getVisibleTasks(): SprintTask[] {
+  if (state.activeTrack === "All") {
+    return state.tasks;
+  }
+  return state.tasks.filter((task) => task.track === state.activeTrack);
+}
+
+function getTotalPoints(tasks: readonly SprintTask[]): number {
+  return tasks.reduce((sum, task) => sum + task.points, 0);
+}
+
+function getCompletedPoints(tasks: readonly SprintTask[]): number {
+  return tasks.reduce((sum, task) => sum + (task.done ? task.points : 0), 0);
+}
+
+function adjustPoints(taskId: number, delta: number): void {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) {
+    return;
+  }
+  task.points = Math.max(1, task.points + delta);
+  render();
+}
+
+function toggleTaskDone(taskId: number): void {
+  const task = state.tasks.find((item) => item.id === taskId);
+  if (!task) {
+    return;
+  }
+  task.done = !task.done;
+  render();
+}
+
+function setTrackFilter(track: TrackFilter): void {
+  state.activeTrack = track;
+  render();
+}
+
+function createMetricCard(label: string, value: string): HTMLElement {
+  const card = document.createElement("div");
+  card.className = "metric-card";
+  card.dataset.metricLabel = label;
+
+  const labelEl = document.createElement("span");
+  labelEl.textContent = label;
+
+  const valueEl = document.createElement("strong");
+  valueEl.className = "metric-value";
+  valueEl.textContent = value;
+
+  card.append(labelEl, valueEl);
+  return card;
+}
+
+function createSvgElement<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, val] of Object.entries(attrs)) {
+    el.setAttribute(key, val);
+  }
+  return el;
+}
+
+function renderBarChart(tasks: readonly SprintTask[]): SVGSVGElement {
+  const chartWidth = 760;
+  const chartHeight = 240;
+  const padLeft = 40;
+  const padRight = 24;
+  const padTop = 28;
+  const padBottom = 56;
+  const plotWidth = chartWidth - padLeft - padRight;
+  const plotHeight = chartHeight - padTop - padBottom;
+
+  const svg = createSvgElement("svg", {
+    role: "img",
+    "aria-label": "Points by Task",
+    class: "chart-svg",
+    viewBox: `0 0 ${chartWidth} ${chartHeight}`,
+    width: String(chartWidth),
+    height: String(chartHeight),
+  });
+
+  const baselineY = padTop + plotHeight;
+  svg.appendChild(
+    createSvgElement("line", {
+      x1: String(padLeft),
+      y1: String(baselineY),
+      x2: String(chartWidth - padRight),
+      y2: String(baselineY),
+      stroke: "var(--bar-grid)",
+      "stroke-width": "1.5",
+    })
+  );
+
+  if (tasks.length === 0) {
+    const emptyText = createSvgElement("text", {
+      x: String(chartWidth / 2),
+      y: String(chartHeight / 2),
+      "text-anchor": "middle",
+      class: "chart-label",
+    });
+    emptyText.textContent = "No tasks match the active filter.";
+    svg.appendChild(emptyText);
+    return svg;
+  }
+
+  const maxPoints = Math.max(1, ...tasks.map((task) => task.points));
+  const slotWidth = plotWidth / tasks.length;
+  const barWidth = Math.min(72, Math.max(24, slotWidth * 0.56));
+
+  tasks.forEach((task, index) => {
+    const barHeight = Math.max(6, (task.points / maxPoints) * plotHeight);
+    const centerX = padLeft + index * slotWidth + slotWidth / 2;
+    const x = centerX - barWidth / 2;
+    const y = baselineY - barHeight;
+
+    const rect = createSvgElement("rect", {
+      x: x.toFixed(1),
+      y: y.toFixed(1),
+      width: barWidth.toFixed(1),
+      height: barHeight.toFixed(1),
+      rx: "4",
+      fill: task.done ? "var(--bar-done)" : "var(--bar-open)",
+      "data-bar-label": task.title,
+      "data-bar-value": String(task.points),
+    });
+    svg.appendChild(rect);
+
+    const valueLabel = createSvgElement("text", {
+      x: centerX.toFixed(1),
+      y: (y - 8).toFixed(1),
+      "text-anchor": "middle",
+      class: "chart-value-label",
+    });
+    valueLabel.textContent = String(task.points);
+    svg.appendChild(valueLabel);
+
+    const nameLabel = createSvgElement("text", {
+      x: centerX.toFixed(1),
+      y: String(baselineY + 20),
+      "text-anchor": "middle",
+      class: "chart-label",
+    });
+    nameLabel.textContent = task.title.length > 16 ? `${task.title.slice(0, 15)}…` : task.title;
+    svg.appendChild(nameLabel);
+  });
+
+  return svg;
+}
+
+function createTaskCard(task: SprintTask): HTMLElement {
+  const card = document.createElement("article");
+  card.className = "task-card";
+
+  const header = document.createElement("div");
+  header.className = "task-card-header";
+
+  const title = document.createElement("h3");
+  title.className = "task-title";
+  title.textContent = task.title;
+
+  const badgeRow = document.createElement("div");
+  badgeRow.className = "badge-row";
+
+  const trackBadge = document.createElement("span");
+  trackBadge.className = `badge badge-track-${task.track.toLowerCase()}`;
+  trackBadge.textContent = task.track;
+
+  const statusBadge = document.createElement("span");
+  statusBadge.className = `badge ${task.done ? "badge-done" : "badge-open"}`;
+  statusBadge.textContent = task.done ? "Done" : "Open";
+
+  badgeRow.append(trackBadge, statusBadge);
+  header.append(title, badgeRow);
+
+  const meta = document.createElement("div");
+  meta.className = "task-meta";
+
+  const assigneeEl = document.createElement("span");
+  assigneeEl.append("Assignee: ");
+  const assigneeVal = document.createElement("strong");
+  assigneeVal.textContent = task.assignee;
+  assigneeEl.appendChild(assigneeVal);
+
+  const pointsEl = document.createElement("span");
+  pointsEl.append("Points: ");
+  const pointsVal = document.createElement("strong");
+  pointsVal.textContent = String(task.points);
+  pointsEl.appendChild(pointsVal);
+
+  meta.append(assigneeEl, pointsEl);
+
+  const actions = document.createElement("div");
+  actions.className = "task-actions";
+
+  const incBtn = document.createElement("button");
+  incBtn.type = "button";
+  incBtn.textContent = `+1 ${task.title}`;
+  incBtn.addEventListener("click", () => adjustPoints(task.id, 1));
+
+  const decBtn = document.createElement("button");
+  decBtn.type = "button";
+  decBtn.textContent = `-1 ${task.title}`;
+  decBtn.addEventListener("click", () => adjustPoints(task.id, -1));
+
+  const toggleBtn = document.createElement("button");
+  toggleBtn.type = "button";
+  toggleBtn.className = task.done ? "" : "btn-primary";
+  toggleBtn.textContent = `Toggle ${task.title}`;
+  toggleBtn.addEventListener("click", () => toggleTaskDone(task.id));
+
+  actions.append(incBtn, decBtn, toggleBtn);
+  card.append(header, meta, actions);
+  return card;
+}
+
+function mountApp(): DomRefs | null {
+  const root = document.getElementById("app");
+  if (!root) {
+    return null;
+  }
+
+  const shell = document.createElement("main");
+  shell.className = "planner-shell";
+
+  const header = document.createElement("header");
+  header.className = "planner-header";
+
+  const headingGroup = document.createElement("div");
+  const h1 = document.createElement("h1");
+  h1.textContent = "Sprint Capacity Planner";
+  const subtitle = document.createElement("p");
+  subtitle.className = "planner-subtitle";
+  subtitle.textContent = "Track sprint story points, capacity limits, and engineering tracks.";
+  headingGroup.append(h1, subtitle);
+  header.appendChild(headingGroup);
+
+  const controlsBar = document.createElement("section");
+  controlsBar.className = "controls-bar";
+  controlsBar.setAttribute("aria-label", "Sprint filters and capacity");
+
+  const filterGroup = document.createElement("div");
+  filterGroup.className = "filter-group";
+
+  const filterLabel = document.createElement("span");
+  filterLabel.className = "filter-label";
+  filterLabel.textContent = "Track:";
+  filterGroup.appendChild(filterLabel);
+
+  const filterButtons = new Map<TrackFilter, HTMLButtonElement>();
+  for (const track of TRACK_FILTERS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "filter-btn";
+    btn.textContent = track;
+    btn.addEventListener("click", () => setTrackFilter(track));
+    filterButtons.set(track, btn);
+    filterGroup.appendChild(btn);
+  }
+
+  const capacityField = document.createElement("div");
+  capacityField.className = "field-group";
+
+  const capacityLabel = document.createElement("label");
+  capacityLabel.htmlFor = "capacity-pts-input";
+  capacityLabel.textContent = "Capacity pts";
+
+  const capacityInput = document.createElement("input");
+  capacityInput.id = "capacity-pts-input";
+  capacityInput.type = "number";
+  capacityInput.min = "0";
+  capacityInput.step = "1";
+  capacityInput.value = String(state.capacity);
+  capacityInput.addEventListener("input", () => {
+    const parsed = Number.parseInt(capacityInput.value, 10);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      state.capacity = parsed;
+      render();
+    }
+  });
+  capacityInput.addEventListener("blur", () => {
+    const parsed = Number.parseInt(capacityInput.value, 10);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      capacityInput.value = String(state.capacity);
+    }
+  });
+
+  capacityField.append(capacityLabel, capacityInput);
+  controlsBar.append(filterGroup, capacityField);
+
+  const metricsGrid = document.createElement("section");
+  metricsGrid.className = "metrics-grid";
+  metricsGrid.setAttribute("aria-label", "Sprint metrics");
+
+  const loadSection = document.createElement("section");
+  loadSection.className = "load-section";
+
+  const loadHeader = document.createElement("div");
+  loadHeader.className = "load-header";
+
+  const loadTitleRow = document.createElement("div");
+  loadTitleRow.className = "load-title-row";
+  const loadHeading = document.createElement("h2");
+  loadHeading.textContent = "Sprint Load";
+  const loadStatusBadge = document.createElement("span");
+  loadStatusBadge.className = "badge";
+  loadTitleRow.append(loadHeading, loadStatusBadge);
+
+  const loadSummary = document.createElement("span");
+  loadSummary.className = "load-summary";
+  loadHeader.append(loadTitleRow, loadSummary);
+
+  const progressTrack = document.createElement("div");
+  progressTrack.className = "progress-track";
+  progressTrack.setAttribute("role", "progressbar");
+  progressTrack.setAttribute("aria-label", "Sprint Load");
+  progressTrack.setAttribute("aria-valuemin", "0");
+
+  const progressFill = document.createElement("div");
+  progressFill.className = "progress-fill";
+  progressTrack.appendChild(progressFill);
+
+  loadSection.append(loadHeader, progressTrack);
+
+  const chartSection = document.createElement("section");
+  chartSection.className = "chart-section";
+  const chartHeading = document.createElement("h2");
+  chartHeading.textContent = "Points by Task";
+  const chartWrapper = document.createElement("div");
+  chartWrapper.className = "chart-wrapper";
+  chartSection.append(chartHeading, chartWrapper);
+
+  const tasksSection = document.createElement("section");
+  tasksSection.className = "tasks-section";
+  const tasksHeading = document.createElement("h2");
+  const tasksBody = document.createElement("div");
+  tasksSection.append(tasksHeading, tasksBody);
+
+  shell.append(header, controlsBar, metricsGrid, loadSection, chartSection, tasksSection);
+  root.replaceChildren(shell);
+
+  return {
+    filterButtons,
+    capacityInput,
+    metricsGrid,
+    loadStatusBadge,
+    loadSummary,
+    progressTrack,
+    progressFill,
+    chartWrapper,
+    tasksHeading,
+    tasksBody,
+  };
+}
+
+function render(): void {
+  if (!domRefs) {
+    domRefs = mountApp();
+  }
+  if (!domRefs) {
+    return;
+  }
+
+  const visibleTasks = getVisibleTasks();
+  const totalPoints = getTotalPoints(visibleTasks);
+  const completedPoints = getCompletedPoints(visibleTasks);
+  const isOverCapacity = totalPoints > state.capacity;
+
+  for (const [track, btn] of domRefs.filterButtons.entries()) {
+    const isActive = state.activeTrack === track;
+    btn.classList.toggle("is-active", isActive);
+    btn.setAttribute("aria-pressed", String(isActive));
+  }
+
+  domRefs.metricsGrid.replaceChildren(
+    createMetricCard("Total Points", String(totalPoints)),
+    createMetricCard("Completed Points", String(completedPoints))
+  );
+
+  domRefs.loadStatusBadge.textContent = isOverCapacity ? "Over Capacity" : "On Track";
+  domRefs.loadStatusBadge.className = `badge ${isOverCapacity ? "badge-danger" : "badge-done"}`;
+  domRefs.loadSummary.textContent = `${totalPoints} / ${state.capacity} pts`;
+
+  domRefs.progressTrack.setAttribute("aria-valuenow", String(totalPoints));
+  domRefs.progressTrack.setAttribute("aria-valuemax", String(state.capacity));
+  const fillPercent =
+    state.capacity > 0
+      ? Math.min(100, Math.round((totalPoints / state.capacity) * 100))
+      : totalPoints > 0
+        ? 100
+        : 0;
+  domRefs.progressFill.style.width = `${fillPercent}%`;
+  domRefs.progressFill.classList.toggle("is-over", isOverCapacity);
+
+  domRefs.chartWrapper.replaceChildren(renderBarChart(visibleTasks));
+
+  domRefs.tasksHeading.textContent = `Sprint Tasks (${visibleTasks.length})`;
+  if (visibleTasks.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "No sprint tasks found for this filter.";
+    domRefs.tasksBody.replaceChildren(empty);
+  } else {
+    const taskList = document.createElement("div");
+    taskList.className = "task-list";
+    for (const task of visibleTasks) {
+      taskList.appendChild(createTaskCard(task));
+    }
+    domRefs.tasksBody.replaceChildren(taskList);
+  }
+}
+
+render();

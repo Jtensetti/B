@@ -185,6 +185,10 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
                 raise BBoundaryError(f"Missing field {field_name} for record {typ.name}")
             out[field_name] = _guard_type(value[field_name], _descriptor(field_type), records)
         return out
+    if typ.name in ("Color", "Style", "View", "SvgNode", "Action"):
+        return value
+    if type(value) is dict and "__tag" in value and "__args" in value:
+        return value
     expected = _EXACT_SCALARS.get(typ)
     if expected is None:
         raise BBoundaryError(f"Unsupported B boundary type: {typ}")
@@ -280,6 +284,27 @@ def b_to_int(value: Any) -> int:
 
 def b_scalar(value: Any) -> Any:
     return value
+
+
+def b_to_fixed(value: Any, decimals: int) -> str:
+    return f"{float(value):.{int(decimals)}f}"
+
+
+def b_hex(raw: str) -> str:
+    from .web_types import parse_hex_color
+    return parse_hex_color(raw)[3]
+
+
+def b_rgb(r: int, g: int, b: int) -> str:
+    from .web_types import validate_rgb
+    return validate_rgb(int(r), int(g), int(b))[3]
+
+
+def b_contrast_ratio(fg: str, bg: str) -> float:
+    from .web_types import contrast_ratio, parse_hex_color
+    c1 = parse_hex_color(fg)[:3]
+    c2 = parse_hex_color(bg)[:3]
+    return contrast_ratio(c1, c2)
 
 
 def b_stdin_text() -> str:

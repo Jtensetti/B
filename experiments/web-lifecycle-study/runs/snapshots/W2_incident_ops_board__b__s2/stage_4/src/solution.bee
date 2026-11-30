@@ -1,0 +1,481 @@
+unit ms
+
+enum Severity { Critical, High, Medium }
+
+enum Status { Open, Investigating, Resolved }
+
+enum StatusFilter { All, Open, Investigating, Resolved }
+
+enum SeverityFilter { All, Critical, High, Medium }
+
+record Incident {
+    id: Int,
+    name: Text,
+    severity: Severity,
+    status: Status,
+    affected_users: Int,
+    latency: ms
+}
+
+let seed_incidents: List[Incident] = [
+    Incident(id: 1, name: "Auth 502 Spike", severity: Severity.Critical, status: Status.Open, affected_users: 1200, latency: 420 as ms),
+    Incident(id: 2, name: "EU DB Lag", severity: Severity.High, status: Status.Investigating, affected_users: 600, latency: 310 as ms),
+    Incident(id: 3, name: "Webhook Retry Storm", severity: Severity.High, status: Status.Open, affected_users: 450, latency: 280 as ms),
+    Incident(id: 4, name: "CDN Cache Stale", severity: Severity.Medium, status: Status.Resolved, affected_users: 150, latency: 120 as ms),
+    Incident(id: 5, name: "Billing Sync Delay", severity: Severity.Medium, status: Status.Investigating, affected_users: 300, latency: 210 as ms)
+]
+
+state {
+    incidents: List[Incident] = seed_incidents,
+    status_filter: StatusFilter = StatusFilter.All,
+    severity_filter: SeverityFilter = SeverityFilter.All,
+    search_query: Text = "",
+    sla_limit: ms = 250 as ms,
+    hide_resolved: Bool = false
+}
+
+fn severity_label(s: Severity) -> Text = match s {
+    Severity.Critical => "Critical",
+    Severity.High => "High",
+    Severity.Medium => "Medium"
+}
+
+fn severity_color(s: Severity) -> Color = match s {
+    Severity.Critical => hex("#b91c1c"),
+    Severity.High => hex("#9a3412"),
+    Severity.Medium => hex("#1d4ed8")
+}
+
+fn status_label(s: Status) -> Text = match s {
+    Status.Open => "Open",
+    Status.Investigating => "Investigating",
+    Status.Resolved => "Resolved"
+}
+
+fn next_status(s: Status) -> Status = match s {
+    Status.Open => Status.Investigating,
+    Status.Investigating => Status.Resolved,
+    Status.Resolved => Status.Open
+}
+
+fn matches_status(s: Status, f: StatusFilter) -> Bool = match f {
+    StatusFilter.All => true,
+    StatusFilter.Open => match s { Status.Open => true, Status.Investigating => false, Status.Resolved => false },
+    StatusFilter.Investigating => match s { Status.Open => false, Status.Investigating => true, Status.Resolved => false },
+    StatusFilter.Resolved => match s { Status.Open => false, Status.Investigating => false, Status.Resolved => true }
+}
+
+fn severity_filter_label(f: SeverityFilter) -> Text = match f {
+    SeverityFilter.All => "All",
+    SeverityFilter.Critical => "Critical",
+    SeverityFilter.High => "High",
+    SeverityFilter.Medium => "Medium"
+}
+
+fn parse_severity_filter(v: Text) -> SeverityFilter =
+    if v == "Critical" then SeverityFilter.Critical
+    else if v == "High" then SeverityFilter.High
+    else if v == "Medium" then SeverityFilter.Medium
+    else SeverityFilter.All
+
+fn matches_severity(s: Severity, f: SeverityFilter) -> Bool = match f {
+    SeverityFilter.All => true,
+    SeverityFilter.Critical => match s { Severity.Critical => true, Severity.High => false, Severity.Medium => false },
+    SeverityFilter.High => match s { Severity.Critical => false, Severity.High => true, Severity.Medium => false },
+    SeverityFilter.Medium => match s { Severity.Critical => false, Severity.High => false, Severity.Medium => true }
+}
+
+fn matches_search(name: Text, q: Text) -> Bool =
+    let trimmed = str_trim(q) in
+    if trimmed == "" then true else str_contains(str_lower(name), str_lower(trimmed))
+
+fn is_sla_breach(inc: Incident, limit: ms) -> Bool =
+    inc.latency > limit
+
+fn is_critical(s: Severity) -> Bool = match s {
+    Severity.Critical => true,
+    Severity.High => false,
+    Severity.Medium => false
+}
+
+fn is_resolved(s: Status) -> Bool = match s {
+    Status.Resolved => true,
+    Status.Open => false,
+    Status.Investigating => false
+}
+
+fn is_not_resolved(s: Status) -> Bool = not is_resolved(s)
+
+fn is_critical_open(inc: Incident) -> Bool = is_critical(inc.severity) and is_not_resolved(inc.status)
+
+fn can_escalate(s: Severity) -> Bool = match s {
+    Severity.Critical => false,
+    Severity.High => true,
+    Severity.Medium => true
+}
+
+fn next_severity(s: Severity) -> Severity = match s {
+    Severity.Medium => Severity.High,
+    Severity.High => Severity.Critical,
+    Severity.Critical => Severity.Critical
+}
+
+action set_status_filter(f: StatusFilter) {
+    status_filter = f
+}
+
+action set_severity_filter(v: Text) {
+    severity_filter = parse_severity_filter(v)
+}
+
+action set_search_query(q: Text) {
+    search_query = q
+}
+
+action set_sla_limit(v: Float) {
+    sla_limit = v as ms
+}
+
+action toggle_hide_resolved(v: Bool) {
+    hide_resolved = v
+}
+
+action advance_incident(inc_id: Int) {
+    incidents = [
+        if inc.id == inc_id then inc with { status: next_status(inc.status) } else inc
+        for inc in incidents
+    ]
+}
+
+action escalate_incident(inc_id: Int) {
+    incidents = [
+        if inc.id == inc_id and can_escalate(inc.severity) then
+            inc with {
+                severity: next_severity(inc.severity),
+                affected_users: inc.affected_users + 100
+            }
+        else inc
+        for inc in incidents
+    ]
+}
+
+let visible = [
+    inc for inc in incidents
+    where matches_status(inc.status, status_filter)
+      and matches_severity(inc.severity, severity_filter)
+      and matches_search(inc.name, search_query)
+      and (not hide_resolved or is_not_resolved(inc.status))
+]
+
+let stats = summarize inc in visible {
+    count: count;
+    impacted: sum inc.affected_users;
+    sla_breaches: count where is_sla_breach(inc, sla_limit);
+    critical_open: count where is_critical_open(inc)
+}
+
+let all_stats = summarize inc in incidents {
+    resolved: count where is_resolved(inc.status)
+}
+
+style PageStyle {
+    bg: hex("#f8fafc"),
+    color: hex("#0f172a"),
+    padding: 24 as px
+}
+
+style HeaderStyle {
+    gap: 12 as px,
+    margin_bottom: 20 as px
+}
+
+style ToolbarStyle {
+    gap: 12 as px,
+    wrap: "wrap",
+    align: "center"
+}
+
+style InputStyle {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding_x: 12 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px
+}
+
+style MetricsGrid {
+    columns: 4,
+    gap: 16 as px,
+    margin_bottom: 20 as px
+}
+
+style CardStyle {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 16 as px,
+    radius: 12 as px,
+    border_color: hex("#cbd5e1"),
+    border_width: 1 as px,
+    shadow: "sm",
+    gap: 12 as px
+}
+
+style ChartCardStyle extends CardStyle {
+    margin_bottom: 20 as px
+}
+
+style IncidentListStyle {
+    gap: 12 as px
+}
+
+style IncidentHeaderStyle {
+    justify: "between",
+    align: "center",
+    wrap: "wrap",
+    gap: 8 as px
+}
+
+style BadgeRowStyle {
+    gap: 8 as px,
+    align: "center",
+    wrap: "wrap"
+}
+
+style MetaRowStyle {
+    gap: 16 as px,
+    wrap: "wrap",
+    color: hex("#334155")
+}
+
+style BtnActive {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "semibold"
+}
+
+style BtnIdle {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style ActionRowStyle {
+    gap: 8 as px,
+    wrap: "wrap",
+    align: "center"
+}
+
+style BtnAdvance {
+    bg: hex("#0f172a"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BtnEscalate {
+    bg: hex("#9a3412"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    weight: "medium"
+}
+
+style BadgeCritical {
+    bg: hex("#b91c1c"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeHigh {
+    bg: hex("#9a3412"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeMedium {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeOpen {
+    bg: hex("#991b1b"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeInvestigating {
+    bg: hex("#92400e"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeResolved {
+    bg: hex("#166534"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeBreach {
+    bg: hex("#b91c1c"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+style BadgeWithinSla {
+    bg: hex("#166534"),
+    color: hex("#ffffff"),
+    padding_x: 10 as px,
+    padding_y: 4 as px,
+    radius: 6 as px,
+    weight: "semibold"
+}
+
+fn severity_badge_style(s: Severity) -> Style = match s {
+    Severity.Critical => BadgeCritical,
+    Severity.High => BadgeHigh,
+    Severity.Medium => BadgeMedium
+}
+
+fn status_badge_style(s: Status) -> Style = match s {
+    Status.Open => BadgeOpen,
+    Status.Investigating => BadgeInvestigating,
+    Status.Resolved => BadgeResolved
+}
+
+fn filter_btn_style(target: StatusFilter) -> Style =
+    if status_filter == target then BtnActive else BtnIdle
+
+view filter_button(label: Text, target: StatusFilter) =
+    button(label, on_click: set_status_filter(target), style: filter_btn_style(target))
+
+view incident_card(inc: Incident) = card(style: CardStyle, [
+    row(style: IncidentHeaderStyle, [
+        heading(3, inc.name),
+        row(style: BadgeRowStyle, [
+            badge(severity_label(inc.severity), style: severity_badge_style(inc.severity)),
+            badge(status_label(inc.status), style: status_badge_style(inc.status)),
+            badge(
+                if is_sla_breach(inc, sla_limit) then "SLA Breach" else "Within SLA",
+                style: if is_sla_breach(inc, sla_limit) then BadgeBreach else BadgeWithinSla
+            )
+        ])
+    ]),
+    row(style: MetaRowStyle, [
+        text("Affected users: " + to_text(inc.affected_users)),
+        text("Latency: " + to_text(scalar(inc.latency)) + " ms")
+    ]),
+    row(style: ActionRowStyle, [
+        button("Advance " + inc.name, on_click: advance_incident(inc.id), style: BtnAdvance),
+        if can_escalate(inc.severity) then
+            button("Escalate " + inc.name, on_click: escalate_incident(inc.id), style: BtnEscalate)
+        else
+            empty()
+    ])
+])
+
+view app() = page(title: "Incident Operations Board", style: PageStyle, [
+    header(style: HeaderStyle, [
+        heading(1, "Incident Operations Board"),
+        row(style: ToolbarStyle, [
+            filter_button("All", StatusFilter.All),
+            filter_button("Open", StatusFilter.Open),
+            filter_button("Investigating", StatusFilter.Investigating),
+            filter_button("Resolved", StatusFilter.Resolved),
+            select(
+                label: "Severity",
+                value: severity_filter_label(severity_filter),
+                options: ["All", "Critical", "High", "Medium"],
+                on_change: set_severity_filter,
+                style: InputStyle
+            ),
+            input(
+                label: "Search incidents",
+                value: search_query,
+                on_input: set_search_query,
+                placeholder: "Filter by incident name...",
+                style: InputStyle
+            ),
+            number_input(
+                label: "SLA Limit ms",
+                value: scalar(sla_limit),
+                on_input: set_sla_limit,
+                min: 0,
+                style: InputStyle
+            ),
+            toggle(
+                label: "Hide resolved",
+                checked: hide_resolved,
+                on_toggle: toggle_hide_resolved
+            )
+        ])
+    ]),
+    main([
+        grid(style: MetricsGrid, [
+            card(style: CardStyle, [
+                metric("Visible Incidents", to_text(stats.count))
+            ]),
+            card(style: CardStyle, [
+                metric("Impacted Users", to_text(stats.impacted))
+            ]),
+            card(style: CardStyle, [
+                metric("SLA Breaches", to_text(stats.sla_breaches))
+            ]),
+            card(style: CardStyle, [
+                metric("Critical Open", to_text(stats.critical_open))
+            ])
+        ]),
+        card(style: ChartCardStyle, [
+            row(style: IncidentHeaderStyle, [
+                heading(2, "Resolution Rate"),
+                text(to_text(all_stats.resolved) + " of " + to_text(len(incidents)) + " resolved")
+            ]),
+            progress_bar(
+                label: "Resolution Rate",
+                value: all_stats.resolved,
+                max: len(incidents),
+                color: hex("#166534")
+            )
+        ]),
+        card(style: ChartCardStyle, [
+            heading(2, "Impact by Incident"),
+            bar_chart(
+                label: "Impact by Incident",
+                items: [record { label: inc.name, value: inc.affected_users, color: severity_color(inc.severity) } for inc in visible]
+            )
+        ]),
+        col(style: IncidentListStyle, [incident_card(inc) for inc in visible])
+    ])
+])

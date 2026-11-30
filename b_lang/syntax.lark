@@ -6,6 +6,12 @@ _NL: NEWLINE
      | _UNIT_START names                                 -> unit_base_stmt
      | _CURRENCY_START names                             -> currency_stmt
      | _RECORD_START NAME "{" _NL* record_field (_row_sep_comma record_field)* _row_sep_comma? "}" -> record_stmt
+     | _ENUM_START NAME "{" _NL* enum_variant (_row_sep_comma enum_variant)* _row_sep_comma? "}" -> enum_stmt
+     | _STYLE_START NAME ["extends" path] "{" _NL* style_prop (_row_sep_comma style_prop)* _row_sep_comma? "}" -> style_stmt
+     | _STATE_START "{" _NL* state_field (_row_sep_comma state_field)* _row_sep_comma? "}" -> state_stmt
+     | _ACTION_START NAME "(" _NL* [params] ")" "{" _NL* state_assign (_row_sep state_assign)* _row_sep? "}" -> action_stmt
+     | _VIEW_START NAME "(" _NL* [params] ")" "=" _NL* expr -> view_stmt
+     | _IMPORT_START ESCAPED_STRING "as" NAME            -> import_stmt
      | _PROBE_START expr                                 -> probe_stmt
      | _EXPECT_START path NAME "=" NAME                  -> expect_stmt
      | "use" "js" ":" ESCAPED_STRING "as" NAME            -> js_string_use
@@ -36,6 +42,13 @@ facet_list: facet ("," facet)*
 facet: NAME "=" NAME
 equals_entry: NAME "=" expr -> record_entry_kv
 record_field: NAME ":" type_expr
+enum_variant: NAME ["(" _NL* [variant_fields] ")"]
+variant_fields: variant_field ("," _NL* variant_field)* [","] _NL*
+variant_field: NAME ":" type_expr                        -> variant_named_field
+             | type_expr                                 -> variant_pos_field
+style_prop: NAME ":" _NL* expr
+state_field: NAME ":" type_expr "=" _NL* expr
+state_assign: NAME "=" _NL* expr
 record_entry: NAME ":" _NL* expr                         -> record_entry_kv
             | NAME                                       -> record_entry_shorthand
 record_lit: _RECORD_LIT_START "{" _NL* record_entry (_row_sep_comma record_entry)* _row_sep_comma? "}"
@@ -51,7 +64,7 @@ path: NAME ("." NAME)*
 type_list: type_expr ("," type_expr)*
 params: param ("," _NL* param)* [","] _NL*
 param: NAME ":" type_expr
-type_expr: NAME ["[" type_expr ("," type_expr)* "]"]
+type_expr: path ["[" type_expr ("," type_expr)* "]"]
 
 ?expr: "if" _NL* expr _NL* "then" _NL* expr _NL* "else" _NL* expr -> conditional
      | "let" NAME [":" type_expr] "=" _NL* binding_value _NL* "in" _NL* expr -> let_expr
@@ -92,8 +105,8 @@ history_count: _HISTORY_START HISTORY_MODE NAME "," _NL* NAME "in" _NL* expr _NL
          | mul_expr "/" unit_expr -> divide
          | mul_expr "%" unit_expr -> modulo
          | unit_expr
-?unit_expr: unary_expr _TAG_AS NAME -> unit_tag
-          | unary_expr "to" NAME  -> unit_convert
+?unit_expr: unary_expr _TAG_AS path -> unit_tag
+          | unary_expr "to" path  -> unit_convert
           | unary_expr
 ?unary_expr: "not" unary_expr     -> not_op
            | "-" unary_expr       -> neg
@@ -128,6 +141,11 @@ _row_sep: _ROW_SEMI _NL* | _NL+
 _row_sep_comma: "," _NL* | _ROW_SEMI _NL* | _NL+
 case_table: CASES NAME "{" _NL* (case_row _row_sep)+ "else" "=>" _NL* expr _ROW_SEMI? _NL* "}"
 
+match_expr: _MATCH_START expr "{" _NL* match_arm (_row_sep_comma match_arm)* _row_sep_comma? "}"
+match_arm: match_pattern "=>" _NL* expr
+match_pattern: path ["(" _NL* [match_binders] ")"]
+match_binders: NAME ("," _NL* NAME)* [","] _NL*
+
 summary: _SUMMARY_START NAME "in" expr "{" _NL* summary_field (_row_sep summary_field)* _row_sep? "}"
 summary_field: NAME ":" summary_reduction
 ?summary_reduction: "count" ["where" _NL* expr]                           -> summary_count
@@ -143,6 +161,7 @@ list_body: expr "for" binders "in" expr ["where" _NL* expr] _NL* -> list_each
 unit: NAME ["per" NAME]
 
 ?atom: case_table
+     | match_expr
      | number_literal unit           -> quantity
      | CASES                         -> identifier
      | EXTREMUM                      -> identifier
@@ -163,6 +182,13 @@ _SUMMARY_START.2: /summarize(?=[ \t]+(?!(?:and|or|then|else)\b)[A-Za-z_][A-Za-z0
 _HISTORY_START.2: /count(?=[ \t]+(?:adjacent|earlier)\b)/
 _RECORD_START.2: /record(?=[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\{)/
 _RECORD_LIT_START.2: /record(?=[ \t]*\{)/
+_ENUM_START.2: /enum(?=[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\{)/
+_MATCH_START.2: /match(?=[ \t]+[A-Za-z_(][^{=\n]*\{)/
+_STYLE_START.2: /style(?=[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*(?:\{|extends\b))/
+_STATE_START.2: /state(?=[ \t]*\{)/
+_ACTION_START.2: /action(?=[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\()/
+_VIEW_START.2: /view(?=[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*\()/
+_IMPORT_START.2: /import(?=[ \t]+")/
 _UNIT_START.2: /unit(?=[ \t]+[A-Za-z_])/
 _CURRENCY_START.2: /currency(?=[ \t]+[A-Za-z_])/
 _PROBE_START.2: /probe(?=[ \t]+)/

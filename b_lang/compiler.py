@@ -10,6 +10,7 @@ import ast
 import math
 import operator
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 from lark.exceptions import LarkError
@@ -25,7 +26,10 @@ from .handoff import Handoff, materialize, validate_rewrite
 from .history import history_plan
 from .interop import ForeignCatalog
 from . import jsmeta
-from .ir import ExprIR, ProgramIR, RecordDef, StmtIR
+from .ir import (
+    ActionDef, EnumDef, EnumVariantDef, ExprIR, ProgramIR, RecordDef,
+    StateVarDef, StmtIR, StyleDef, ViewDef,
+)
 from .lowering import PythonLowerer
 from .optimizer import optimize
 from .model import Expr, Stmt, parse
@@ -33,13 +37,17 @@ from .netmeta import net_bindings
 from .rsmeta import rs_bindings, rs_semantics
 from .types import (
     Type, BError, INT, FLOAT, BOOL, TEXT, NONE, ANY, MODULE,
-    ATTRIBUTES, BUILTIN_SEMANTIC_UNITS, Signature, Overloads, Binding, assignable,
+    COLOR, STYLE, VIEW, SVG_NODE, ACTION,
+    ATTRIBUTES, BUILTIN_SEMANTIC_UNITS, BUILTIN_VISUAL_UNITS,
+    Signature, Overloads, Binding, action_type, assignable,
     base_numeric, dim_of, from_syntax, is_dim_float, is_dim_int, is_dim_numeric,
     is_numeric, is_struct_record, struct_fields, struct_record,
     unify, needs_dynamic_guard, needs_numeric_widening, option,
     supports_ordering, with_dim,
     record_fields, record_type, KNOWN,
 )
+from .web_check import audit_view_contrast, check_style_decl, check_ui_call
+from .web_types import contrast_ratio as wcag_contrast_ratio, parse_hex_color, validate_rgb
 
 NOT_CONST = object()
 NUMERIC = (INT, FLOAT)
@@ -125,11 +133,18 @@ class Symbol:
     requires: ExprIR | None = None
     parameter_names: tuple[str, ...] = ()
     is_record: bool = False
+    record_name: str | None = None
     known_fields: dict[str, Type] | None = None
+    enum_name: str | None = None
+    is_state: bool = False
+    action_params: tuple[Type, ...] | None = None
+    is_view: bool = False
+    b_module: dict[str, "Symbol"] | None = None
+    internal_name: str | None = None
 
 
 class Compiler:
-    def __init__(self):
+    def __init__(self, *, base_dir: Path | None = None, loading: frozenset[Path] = frozenset()):
         self.symbols: dict[str, Symbol] = {}
         self.diagnostics: list[Diagnostic] = []
         self.assumptions: list[str] = []
@@ -147,13 +162,41 @@ class Compiler:
         self.units: dict[str, tuple[str, float]] = {}
         self.currencies: set[str] = set()
         self.records: dict[str, RecordDef] = {}
+        self.enums: dict[str, EnumDef] = {}
+        self.styles: dict[str, StyleDef] = {}
+        self.style_meta: dict[str, dict[str, Any]] = {}
+        self.state_vars: dict[str, StateVarDef] = {}
+        self.actions: dict[str, ActionDef] = {}
+        self.views: dict[str, ViewDef] = {}
+        self.type_aliases: dict[str, Type] = {}
+        self.imported_stmts: list[StmtIR] = []
+        self.base_dir: Path | None = base_dir
+        self.loading: frozenset[Path] = loading
         self.probes: list[ExprIR] = []
 
-    def _all_dims(self) -> set[str]:
+    def _declared_dims(self) -> set[str]:
         return set(self.units) | self.currencies | set(BUILTIN_SEMANTIC_UNITS)
 
+    def _all_dims(self) -> set[str]:
+        return self._declared_dims() | set(BUILTIN_VISUAL_UNITS)
+
+    def _resolve_type_node(self, node):
+        name, raw_args = node
+        if name in self.type_aliases and not raw_args:
+            aliased = self.type_aliases[name]
+            if is_dim_numeric(aliased):
+                return (aliased.name, ((aliased.args[0].name, ()),))
+            return (aliased.name, ())
+        return (name, tuple(self._resolve_type_node(a) for a in raw_args))
+
     def _parse_type(self, node) -> Type:
-        return from_syntax(node, units=self._all_dims(), records=self.records.keys(), opaque=self.opaque)
+        return from_syntax(
+            self._resolve_type_node(node),
+            units=self._all_dims(),
+            records=self.records.keys(),
+            opaque=self.opaque,
+            enums=self.enums.keys(),
+        )
 
     def _mismatch_code(self, actual: Type, expected: Type) -> str:
         da, de = dim_of(actual), dim_of(expected)
@@ -255,6 +298,10 @@ class Compiler:
                 return converted if math.isfinite(converted) else NOT_CONST
             except (OverflowError, ValueError):
                 return NOT_CONST
+        if wanted == COLOR and isinstance(value, tuple) and len(value) == 4:
+            return value
+        if wanted == STYLE and isinstance(value, dict):
+            return value
         return NOT_CONST
 
     @staticmethod
@@ -414,7 +461,7 @@ class Compiler:
             result = TEXT
         return self.val(result, "core", *(a.node for a in args), data=word)
 
-    def _each(self, ex: Expr, scope: dict[str, Symbol]) -> Value:
+    def _each(self, ex: Expr, scope: dict[str, Symbol], expected_type: Type | None = None) -> Value:
         """[value for x in xs where c] and {key: value for k, v in d where c}."""
         shape, raw_key, raw_value, binders, source, raw_condition = ex.parts
         collection = self.infer(source, scope)
@@ -447,7 +494,8 @@ class Compiler:
             key = self.infer(raw_key, elements)
             self._check_type(key, TEXT, "dictionary key")
             operands.append(key.node)
-        value = self.infer(raw_value, elements)
+        val_expected = expected_type.args[0] if (shape == "list" and expected_type and expected_type.name == "List") else None
+        value = self.infer(raw_value, elements, expected_type=val_expected)
         operands.append(value.node)
         if condition is not None:
             operands.append(condition.node)
@@ -593,6 +641,41 @@ class Compiler:
             v = self.infer(raw_args[0], symbols)
             self._check_type(v, FLOAT, "argument 1 to to_int")
             return self.val(INT, "builtin", v.node, data="to_int")
+        if name == "to_fixed":
+            if len(raw_args) != 2:
+                raise BError("E_ARITY", f"to_fixed expects 2 arguments, got {len(raw_args)}")
+            v, d = self.infer(raw_args[0], symbols), self.infer(raw_args[1], symbols)
+            if not is_numeric(v.type):
+                raise BError("E_TYPE", f"argument 1 to to_fixed: expected numeric value, got {v.type}")
+            self._check_type(d, INT, "argument 2 to to_fixed")
+            if type(d.constant) is int and d.constant < 0:
+                raise BError("E_TYPE", "to_fixed decimals must be >= 0")
+            const = f"{float(v.constant):.{d.constant}f}" if isinstance(v.constant, (int, float)) and type(v.constant) is not bool and type(d.constant) is int else NOT_CONST
+            return self.val(TEXT, "builtin", v.node, d.node, data="to_fixed", constant=const)
+        if name == "hex":
+            if len(raw_args) != 1:
+                raise BError("E_ARITY", f"hex expects 1 argument, got {len(raw_args)}")
+            v = self.infer(raw_args[0], symbols)
+            self._check_type(v, TEXT, "argument 1 to hex")
+            const = parse_hex_color(v.constant) if type(v.constant) is str else NOT_CONST
+            return self.val(COLOR, "builtin", v.node, data="hex", constant=const)
+        if name == "rgb":
+            if len(raw_args) != 3:
+                raise BError("E_ARITY", f"rgb expects 3 arguments, got {len(raw_args)}")
+            vals = [self.infer(a, symbols) for a in raw_args]
+            for idx, v in enumerate(vals, start=1):
+                self._check_type(v, INT, f"argument {idx} to rgb")
+            const = validate_rgb(*(v.constant for v in vals)) if all(type(v.constant) is int for v in vals) else NOT_CONST
+            return self.val(COLOR, "builtin", *(v.node for v in vals), data="rgb", constant=const)
+        if name == "contrast_ratio":
+            if len(raw_args) != 2:
+                raise BError("E_ARITY", f"contrast_ratio expects 2 arguments, got {len(raw_args)}")
+            fg, bg = self.infer(raw_args[0], symbols), self.infer(raw_args[1], symbols)
+            self._check_type(fg, COLOR, "argument 1 to contrast_ratio")
+            self._check_type(bg, COLOR, "argument 2 to contrast_ratio")
+            const = (wcag_contrast_ratio(fg.constant[:3], bg.constant[:3])
+                     if isinstance(fg.constant, tuple) and isinstance(bg.constant, tuple) else NOT_CONST)
+            return self.val(FLOAT, "builtin", fg.node, bg.node, data="contrast_ratio", constant=const)
         str_sigs: dict[str, tuple[tuple[Type, ...], Type]] = {
             "str_contains": ((TEXT, TEXT), BOOL),
             "str_starts": ((TEXT, TEXT), BOOL),
@@ -660,9 +743,10 @@ class Compiler:
                 operands.append(guard.node)
             return self.val(Type("List", (body.type,)), "list_comp", *operands, data=binder)
         if kind == "unit_tag":
-            raw_expr, dim = p
+            raw_expr, raw_dim = p
+            dim = dim_of(self.type_aliases[raw_dim]) if raw_dim in self.type_aliases else raw_dim
             if dim not in self._all_dims():
-                raise BError("E_UNIT", f"Unknown unit or currency {dim}")
+                raise BError("E_UNIT", f"Unknown unit or currency {raw_dim}")
             v = self.infer(raw_expr, symbols)
             if is_dim_numeric(v.type):
                 existing = dim_of(v.type)
@@ -673,15 +757,16 @@ class Compiler:
             return self.val(with_dim(v.type, dim), v.node.op, *v.node.operands,
                             constant=v.constant, data=v.node.data, foreign=v.node.foreign_path)
         if kind == "unit_convert":
-            raw_expr, target = p
+            raw_expr, raw_target = p
+            target = dim_of(self.type_aliases[raw_target]) if raw_target in self.type_aliases else raw_target
             v = self.infer(raw_expr, symbols)
             src = dim_of(v.type)
             if src is None:
-                raise BError("E_UNIT", f"Cannot convert dimensionless {v.type} to {target}")
+                raise BError("E_UNIT", f"Cannot convert dimensionless {v.type} to {raw_target}")
             if src in self.currencies or target in self.currencies:
                 raise BError("E_CURRENCY", f"Cannot implicitly convert currency {src} to {target}; use an explicit exchange rate")
             if src not in self.units or target not in self.units:
-                raise BError("E_UNIT", f"Unknown unit in conversion {src} to {target}")
+                raise BError("E_UNIT", f"Unknown unit in conversion {src} to {raw_target}")
             src_base, src_scale = self.units[src]
             dst_base, dst_scale = self.units[target]
             if src_base != dst_base:
@@ -733,7 +818,7 @@ class Compiler:
         if kind == "summarize":
             return self._summarize(ex, symbols)
         if kind == "each":
-            return self._each(ex, symbols)
+            return self._each(ex, symbols, expected_type=expected_type)
         if kind == "locals":
             bindings, result = p
             scope = dict(symbols)
@@ -848,16 +933,81 @@ class Compiler:
             raw = p[0]
             typ = BOOL if type(raw) is bool else INT if type(raw) is int else FLOAT if type(raw) is float else TEXT if type(raw) is str else NONE
             return self.val(typ, "literal", data=raw, constant=raw)
+        if kind == "match":
+            scrut_expr, raw_arms = p
+            sv = self.infer(scrut_expr, symbols)
+            edef = self.enums.get(sv.type.name)
+            if edef is None:
+                raise BError("E_MATCH", f"match requires an enum value, got {sv.type}")
+            vmap = {v.name: v for v in edef.variants}
+            seen_variants: set[str] = set()
+            has_wildcard = False
+            arm_vals: list[Value] = []
+            arm_meta: list[tuple[str | None, tuple[str, ...]]] = []
+            for (pat_path, binders), arm_expr in raw_arms:
+                if has_wildcard:
+                    raise BError("E_MATCH", "Unreachable match arm after wildcard '_'")
+                if pat_path == "_":
+                    if binders:
+                        raise BError("E_MATCH", "Wildcard '_' cannot bind variables")
+                    has_wildcard = True
+                    av = self.infer(arm_expr, symbols, expected_type=expected_type)
+                    arm_vals.append(av)
+                    arm_meta.append((None, ()))
+                    continue
+                if "." not in pat_path:
+                    raise BError("E_MATCH", f"Match pattern {pat_path!r} must be EnumName.Variant or '_'")
+                enum_part, var_name = pat_path.rsplit(".", 1)
+                resolved_enum = self.type_aliases[enum_part].name if enum_part in self.type_aliases else enum_part
+                if resolved_enum != edef.name:
+                    raise BError("E_MATCH", f"Pattern {pat_path} does not match enum {edef.name}")
+                if var_name not in vmap:
+                    raise BError("E_MATCH", f"Enum {edef.name} has no variant {var_name}")
+                if var_name in seen_variants:
+                    raise BError("E_MATCH", f"Duplicate match arm for {edef.name}.{var_name}")
+                seen_variants.add(var_name)
+                vdef = vmap[var_name]
+                if len(binders) != len(vdef.fields):
+                    raise BError("E_ARITY", f"{edef.name}.{var_name} expects {len(vdef.fields)} binder(s), got {len(binders)}")
+                if len(set(binders)) != len(binders):
+                    raise BError("E_NAME", f"Duplicate binder in match arm {pat_path}")
+                local = symbols.copy()
+                for bname, (_, ftype) in zip(binders, vdef.fields):
+                    if bname.startswith("_b_") or bname in {"true", "false", "none", "if", "not"}:
+                        raise BError("E_NAME", f"Reserved match binder {bname}")
+                    if bname != "_":
+                        local[bname] = Symbol(ftype)
+                av = self.infer(arm_expr, local, expected_type=expected_type)
+                arm_vals.append(av)
+                arm_meta.append((var_name, tuple(binders)))
+            if not has_wildcard:
+                missing = [v.name for v in edef.variants if v.name not in seen_variants]
+                if missing:
+                    raise BError("E_EXHAUSTIVE", f"Non-exhaustive match on {edef.name}: missing {', '.join(missing)}")
+            res_type = arm_vals[0].type
+            for av in arm_vals[1:]:
+                merged = self._common_type(res_type, av.type)
+                if merged == ANY and res_type != ANY and av.type != ANY:
+                    raise BError(self._mismatch_code(res_type, av.type),
+                                 f"match arms have incompatible types: {res_type} versus {av.type}")
+                res_type = merged
+            arm_nodes = [self._widen(av, res_type).node for av in arm_vals]
+            return self.val(res_type, "match", sv.node, *arm_nodes,
+                            data={"enum": edef.name, "arms": tuple(arm_meta)})
         if kind == "name":
             name = p[0]
             if name not in symbols:
                 raise BError("E_NAME", f"Unknown name {name}")
             sym = symbols[name]
-            res = self.val(sym.type, "name", data=name, constant=sym.constant)
+            emit_name = sym.internal_name or name
+            if sym.action_params is not None:
+                return self.val(action_type(sym.action_params), "action_ref", data=emit_name)
+            res = self.val(sym.type, "name", data=emit_name, constant=sym.constant)
             res.known_fields = sym.known_fields
             return res
         if kind == "list":
-            items = [self.infer(i, symbols) for i in p]
+            elem_expected = expected_type.args[0] if (expected_type is not None and expected_type.name == "List") else None
+            items = [self.infer(i, symbols, expected_type=elem_expected) for i in p]
             element_type = ANY
             if items:
                 element_type = items[0].type
@@ -906,6 +1056,35 @@ class Compiler:
         if kind == "attr":
             base, name = p
             bv = self.infer(base, symbols)
+            if bv.type == MODULE and base.kind == "name" and base.parts[0] in symbols:
+                mod_exports = symbols[base.parts[0]].b_module
+                if mod_exports is not None:
+                    if name not in mod_exports:
+                        raise BError("E_NAME", f"Module {base.parts[0]} has no export {name}")
+                    msym = mod_exports[name]
+                    emit_name = msym.internal_name or name
+                    if msym.action_params is not None:
+                        return self.val(action_type(msym.action_params), "action_ref", data=emit_name)
+                    if msym.enum_name is not None:
+                        return self.val(Type("Enum"), "name", data=msym.enum_name)
+                    res = self.val(msym.type, "name", data=emit_name, constant=msym.constant)
+                    res.known_fields = msym.known_fields
+                    return res
+            if bv.type == Type("Enum"):
+                ename = bv.node.data
+                if base.kind == "name" and base.parts[0] in symbols and symbols[base.parts[0]].enum_name:
+                    ename = symbols[base.parts[0]].enum_name
+                edef = self.enums.get(ename)
+                if edef is None:
+                    raise BError("E_NAME", f"Unknown enum {ename}")
+                vdef = next((v for v in edef.variants if v.name == name), None)
+                if vdef is None:
+                    raise BError("E_NAME", f"Enum {edef.name} has no variant {name}")
+                if not vdef.fields:
+                    return self.val(Type(edef.name), "enum_make",
+                                    data={"enum": edef.name, "variant": name})
+                return self.val(Type("Function"), "enum_ctor",
+                                data={"enum": edef.name, "variant": name})
             if bv.type.name in self.records:
                 rec = self.records[bv.type.name]
                 for fname, ftype in rec.fields:
@@ -950,9 +1129,13 @@ class Compiler:
             return self.val(ANY, "attr", bv.node, data=name, foreign=path)
         if kind == "invoke" and p[0].kind == "name" and p[0].parts[0] in CORE_WORDS \
                 and p[0].parts[0] not in symbols:
-            if any(not isinstance(arg, Expr) for arg in p[1]):
-                raise BError("E_TYPE", "Named arguments are only supported for record constructors")
-            return self._core_word(p[0].parts[0], [self.infer(a, symbols) for a in p[1]])
+            is_ui_text = (p[0].parts[0] == "text" and (
+                expected_type == VIEW or any(not isinstance(arg, Expr) for arg in p[1])
+            ))
+            if not is_ui_text:
+                if any(not isinstance(arg, Expr) for arg in p[1]):
+                    raise BError("E_TYPE", "Named arguments are only supported for record constructors")
+                return self._core_word(p[0].parts[0], [self.infer(a, symbols) for a in p[1]])
         if kind == "invoke" and p[0].kind == "attr":
             owner = self.infer(p[0].parts[0], symbols)
             if owner.type.name == "Opaque":
@@ -974,14 +1157,50 @@ class Compiler:
         if kind == "invoke":
             target, raw_args = p
             has_named = any(isinstance(a, tuple) and len(a) == 3 and a[0] == "named" for a in raw_args)
+            if target.kind == "name" and target.parts[0] not in symbols:
+                ui_val = check_ui_call(self, target.parts[0], raw_args, symbols)
+                if ui_val is not None:
+                    return ui_val
             if not has_named and target.kind == "name":
                 builtin_val = self._infer_builtin(target.parts[0], raw_args, symbols, expected_type=expected_type)
                 if builtin_val is not None:
                     return builtin_val
             tv = self.infer(target, symbols)
-            # Record constructor call (positional or named/shorthand)
+            if tv.node.op == "enum_ctor":
+                if has_named:
+                    raise BError("E_TYPE", "Enum variant constructors use positional arguments")
+                ename = tv.node.data["enum"]
+                vname = tv.node.data["variant"]
+                vdef = next(v for v in self.enums[ename].variants if v.name == vname)
+                values = [self.infer(arg, symbols) for arg in raw_args]
+                if len(values) != len(vdef.fields):
+                    raise BError("E_ARITY", f"{ename}.{vname} expects {len(vdef.fields)} argument(s), got {len(values)}")
+                checked_nodes = []
+                for idx, ((_, ftype), val) in enumerate(zip(vdef.fields, values), start=1):
+                    self._check_type(val, ftype, f"argument {idx} to {ename}.{vname}")
+                    checked_nodes.append(self._widen(val, ftype).node)
+                return self.val(Type(ename), "enum_make", *checked_nodes,
+                                data={"enum": ename, "variant": vname})
+            if tv.node.op == "action_ref":
+                if has_named:
+                    raise BError("E_EVENT", "Action bindings use positional arguments")
+                aname = tv.node.data
+                expected_params = tv.type.args
+                values = [self.infer(arg, symbols) for arg in raw_args]
+                if len(values) != len(expected_params):
+                    raise BError("E_ARITY", f"Action {aname} expects {len(expected_params)} argument(s), got {len(values)}")
+                checked_nodes = []
+                for idx, (val, exp_t) in enumerate(zip(values, expected_params), start=1):
+                    self._check_type(val, exp_t, f"argument {idx} to action {aname}")
+                    checked_nodes.append(self._widen(val, exp_t).node)
+                return self.val(ACTION, "action_bind", *checked_nodes, data=aname)
+            # Record constructor call (local or imported B module)
+            rec: RecordDef | None = None
             if target.kind == "name" and target.parts[0] in self.records and symbols[target.parts[0]].is_record:
                 rec = self.records[target.parts[0]]
+            elif tv.node.op == "name" and tv.node.data in self.records:
+                rec = self.records[tv.node.data]
+            if rec is not None:
                 if has_named:
                     field_map = dict(rec.fields)
                     provided: dict[str, Value] = {}
@@ -1017,15 +1236,19 @@ class Compiler:
                 return self.val(Type(rec.name), "record_make", *checked_nodes,
                                 data={"record": rec.name, "fields": tuple(n for n, _ in rec.fields)})
             if has_named:
-                raise BError("E_TYPE", "Named arguments are only supported for record constructors")
+                raise BError("E_TYPE", "Named arguments are only supported for record constructors and UI elements")
             values = [self.infer(arg, symbols) for arg in raw_args]
             path = self._foreign_path(target, symbols)
             ref = self.registry.lookup(path)
             binding = ref.binding if ref else None
             if binding is None and target.kind == "name":
                 binding = symbols[target.parts[0]].signature
+            elif binding is None and target.kind == "attr" and target.parts[0].kind == "name":
+                mod_sym = symbols.get(target.parts[0].parts[0])
+                if mod_sym and mod_sym.b_module and target.parts[1] in mod_sym.b_module:
+                    binding = mod_sym.b_module[target.parts[1]].signature
             if binding:
-                label = path or target.parts[0]
+                label = path or (target.parts[0] if target.kind == "name" else f"{target.parts[0].parts[0]}.{target.parts[1]}")
                 sig = self._resolve_binding(binding, values, label)
                 if not sig.required <= len(values) <= len(sig.params):
                     wanted = str(sig.required) if sig.required == len(sig.params) else f"{sig.required}–{len(sig.params)}"
@@ -1201,6 +1424,153 @@ class Compiler:
         for operand in node.operands:
             self._pure_captures(operand, locals_)
 
+    @staticmethod
+    def _prefix_type(typ: Type, renamed_types: dict[str, str]) -> Type:
+        new_name = renamed_types.get(typ.name, typ.name)
+        new_args = tuple(Compiler._prefix_type(a, renamed_types) for a in typ.args)
+        return Type(new_name, new_args)
+
+    @staticmethod
+    def _prefix_expr(node: ExprIR, renamed_vals: dict[str, str], renamed_types: dict[str, str],
+                     locals_: set[str]) -> ExprIR:
+        new_typ = Compiler._prefix_type(node.typ, renamed_types)
+        if node.op == "name":
+            if node.data not in locals_ and node.data in renamed_vals:
+                return replace(node, typ=new_typ, data=renamed_vals[node.data])
+            return replace(node, typ=new_typ)
+        if node.op in ("let_expr", "list_comp", "bind"):
+            v0 = Compiler._prefix_expr(node.operands[0], renamed_vals, renamed_types, locals_)
+            bound = locals_ | {node.data}
+            rest = tuple(Compiler._prefix_expr(c, renamed_vals, renamed_types, bound) for c in node.operands[1:])
+            return replace(node, typ=new_typ, operands=(v0, *rest))
+        if node.op == "each":
+            v0 = Compiler._prefix_expr(node.operands[0], renamed_vals, renamed_types, locals_)
+            bound = locals_ | set(node.data["binders"])
+            rest = tuple(Compiler._prefix_expr(c, renamed_vals, renamed_types, bound) for c in node.operands[1:])
+            return replace(node, typ=new_typ, operands=(v0, *rest))
+        if node.op == "summarize":
+            v0 = Compiler._prefix_expr(node.operands[0], renamed_vals, renamed_types, locals_)
+            bound = locals_ | {node.data["binder"]}
+            rest = tuple(Compiler._prefix_expr(c, renamed_vals, renamed_types, bound) for c in node.operands[1:])
+            return replace(node, typ=new_typ, operands=(v0, *rest))
+        if node.op == "history_count":
+            v0 = Compiler._prefix_expr(node.operands[0], renamed_vals, renamed_types, locals_)
+            bound = locals_ | {node.data["past"], node.data["current"]}
+            v1 = Compiler._prefix_expr(node.operands[1], renamed_vals, renamed_types, bound)
+            return replace(node, typ=new_typ, operands=(v0, v1))
+        if node.op == "match":
+            s0 = Compiler._prefix_expr(node.operands[0], renamed_vals, renamed_types, locals_)
+            arms = []
+            for arm_node, (_, binders) in zip(node.operands[1:], node.data["arms"]):
+                arms.append(Compiler._prefix_expr(arm_node, renamed_vals, renamed_types, locals_ | set(binders)))
+            new_data = {**node.data, "enum": renamed_types.get(node.data["enum"], node.data["enum"])}
+            return replace(node, typ=new_typ, operands=(s0, *arms), data=new_data)
+        if node.op == "enum_make":
+            kids = tuple(Compiler._prefix_expr(c, renamed_vals, renamed_types, locals_) for c in node.operands)
+            new_data = {**node.data, "enum": renamed_types.get(node.data["enum"], node.data["enum"])}
+            return replace(node, typ=new_typ, operands=kids, data=new_data)
+        if node.op == "record_make":
+            kids = tuple(Compiler._prefix_expr(c, renamed_vals, renamed_types, locals_) for c in node.operands)
+            new_data = {**node.data, "record": renamed_types.get(node.data["record"], node.data["record"])}
+            return replace(node, typ=new_typ, operands=kids, data=new_data)
+        kids = tuple(Compiler._prefix_expr(c, renamed_vals, renamed_types, locals_) for c in node.operands)
+        return replace(node, typ=new_typ, operands=kids)
+
+    def _import_b_module(self, raw_path: str, alias: str) -> StmtIR:
+        base = self.base_dir or Path.cwd()
+        candidate = base / raw_path
+        if not candidate.suffix:
+            candidate = candidate.with_suffix(".bee")
+        resolved = candidate.resolve()
+        if not resolved.exists():
+            raise BError("E_IMPORT", f"B module not found: {raw_path} (searched {resolved})")
+        if resolved in self.loading:
+            raise BError("E_IMPORT_CYCLE", f"Circular B module import: {resolved}")
+        sub_source = resolved.read_text(encoding="utf-8")
+        sub = Compiler(base_dir=resolved.parent, loading=self.loading | {resolved})
+        sub_compiled = sub.compile(sub_source)
+        sub_ir = sub_compiled.ir
+        prefix = f"__m_{alias}__"
+        renamed_types: dict[str, str] = {}
+        renamed_vals: dict[str, str] = {}
+        for rname in sub.records:
+            renamed_types[rname] = prefix + rname
+            renamed_vals[rname] = prefix + rname
+        for ename in sub.enums:
+            renamed_types[ename] = prefix + ename
+            renamed_vals[ename] = prefix + ename
+        for sname in sub.styles:
+            renamed_vals[sname] = prefix + sname
+        for vname in sub.views:
+            renamed_vals[vname] = prefix + vname
+        for st in sub_ir.statements:
+            if st.op in ("let", "fn") and st.name:
+                renamed_vals[st.name] = prefix + st.name
+
+        for uname, uinfo in sub.units.items():
+            if uname not in self.units:
+                self.units[uname] = uinfo
+            self.type_aliases[f"{alias}.{uname}"] = with_dim(FLOAT, uname)
+        for cname in sub.currencies:
+            self.currencies.add(cname)
+            self.type_aliases[f"{alias}.{cname}"] = with_dim(FLOAT, cname)
+
+        exports: dict[str, Symbol] = {}
+        for rname, rdef in sub.records.items():
+            pname = renamed_types[rname]
+            pfields = tuple((fn, self._prefix_type(ft, renamed_types)) for fn, ft in rdef.fields)
+            self.records[pname] = RecordDef(pname, pfields)
+            self.type_aliases[f"{alias}.{rname}"] = Type(pname)
+            exports[rname] = Symbol(
+                Type("Function"),
+                signature=Signature(tuple(t for _, t in pfields), Type(pname)),
+                effects=frozenset(), is_record=True, record_name=pname, internal_name=pname,
+            )
+        for ename, edef in sub.enums.items():
+            pname = renamed_types[ename]
+            pvars = tuple(
+                EnumVariantDef(v.name, tuple((fn, self._prefix_type(ft, renamed_types)) for fn, ft in v.fields))
+                for v in edef.variants
+            )
+            self.enums[pname] = EnumDef(pname, pvars)
+            self.type_aliases[f"{alias}.{ename}"] = Type(pname)
+            exports[ename] = Symbol(Type("Enum"), enum_name=pname, internal_name=pname)
+        for sname, sdef in sub.styles.items():
+            pname = renamed_vals[sname]
+            self.styles[pname] = StyleDef(pname, renamed_vals.get(sdef.parent) if sdef.parent else None, sdef.props)
+            self.style_meta[pname] = sub.style_meta.get(sname, {})
+            exports[sname] = Symbol(STYLE, constant=self.style_meta[pname], internal_name=pname)
+        for st in sub_ir.statements:
+            if st.op == "let" and st.name:
+                pname = renamed_vals[st.name]
+                ptyp = self._prefix_type(st.typ, renamed_types)
+                pexpr = self._prefix_expr(st.expr, renamed_vals, renamed_types, set())
+                self.imported_stmts.append(replace(st, name=pname, typ=ptyp, expr=pexpr))
+                orig_sym = sub.symbols[st.name]
+                exports[st.name] = Symbol(ptyp, constant=orig_sym.constant, known_fields=orig_sym.known_fields, internal_name=pname)
+            elif st.op == "fn" and st.name:
+                pname = renamed_vals[st.name]
+                ptyp = self._prefix_type(st.typ, renamed_types)
+                pparams = tuple((pn, self._prefix_type(pt, renamed_types)) for pn, pt in st.params)
+                param_names = {pn for pn, _ in pparams}
+                pexpr = self._prefix_expr(st.expr, renamed_vals, renamed_types, param_names)
+                pre = self._prefix_expr(st.requires, renamed_vals, renamed_types, param_names) if st.requires else None
+                post = self._prefix_expr(st.ensures, renamed_vals, renamed_types, param_names | {"result"}) if st.ensures else None
+                self.imported_stmts.append(replace(st, name=pname, typ=ptyp, params=pparams, expr=pexpr, requires=pre, ensures=post))
+                sig = Signature(tuple(t for _, t in pparams), ptyp)
+                exports[st.name] = Symbol(Type("Function"), signature=sig, effects=frozenset(st.effects),
+                                          parameter_names=tuple(pn for pn, _ in pparams), internal_name=pname)
+        for vname, vdef in sub.views.items():
+            pname = renamed_vals[vname]
+            pparams = tuple((pn, self._prefix_type(pt, renamed_types)) for pn, pt in vdef.params)
+            pbody = self._prefix_expr(vdef.body, renamed_vals, renamed_types, {pn for pn, _ in pparams})
+            self.views[pname] = ViewDef(pname, pparams, pbody)
+            sig = Signature(tuple(t for _, t in pparams), VIEW)
+            exports[vname] = Symbol(Type("Function"), signature=sig, effects=frozenset(), is_view=True, internal_name=pname)
+
+        self._new(alias, Symbol(MODULE, b_module=exports))
+        return StmtIR("import_b", name=alias, target=raw_path)
+
     def statement(self, stmt: Stmt) -> StmtIR:
         kind, p = stmt.kind, stmt.parts
         if kind == "permit":
@@ -1212,15 +1582,19 @@ class Compiler:
             self.permitted_effects = tuple(sorted(declared))
             return StmtIR("permit")
         self.started_statements = True
+        if kind == "import_b":
+            if p[1] in self.symbols and self.symbols[p[1]].b_module is not None:
+                return StmtIR("import_b", name=p[1], target=p[0])
+            return self._import_b_module(p[0], p[1])
         if kind == "unit_base":
             for uname in p[0]:
-                if uname in self._all_dims():
+                if uname in self._declared_dims():
                     raise BError("E_UNIT", f"Duplicate unit or currency {uname}")
                 self.units[uname] = (uname, 1.0)
             return StmtIR("unit", name=",".join(p[0]))
         if kind == "unit_scale":
             uname, factor, base = p
-            if uname in self._all_dims():
+            if uname in self._declared_dims():
                 raise BError("E_UNIT", f"Duplicate unit or currency {uname}")
             if base in self.currencies:
                 raise BError("E_CURRENCY", f"Cannot define fixed unit scale on currency {base}")
@@ -1240,18 +1614,106 @@ class Compiler:
             return StmtIR("unit", name=uname)
         if kind == "currency":
             for cname in p[0]:
-                if cname in self._all_dims():
+                if cname in self._declared_dims():
                     raise BError("E_CURRENCY", f"Duplicate currency or unit {cname}")
                 self.currencies.add(cname)
             return StmtIR("currency", name=",".join(p[0]))
         if kind == "record":
             rname = p[0]
-            if rname in self._all_dims():
+            if rname in self._declared_dims():
                 raise BError("E_NAME", f"Redefinition of {rname}")
             rec = self.records[rname]
             sig = Signature(tuple(t for _, t in rec.fields), Type(rname))
-            self._new(rname, Symbol(Type("Function"), signature=sig, effects=frozenset(), is_record=True))
+            self._new(rname, Symbol(Type("Function"), signature=sig, effects=frozenset(), is_record=True, record_name=rname))
             return StmtIR("record", name=rname)
+        if kind == "enum":
+            ename, raw_variants = p
+            if ename in self.enums or ename in self.records or ename in self.symbols or ename in self._declared_dims():
+                raise BError("E_NAME", f"Redefinition of {ename}")
+            seen_v: set[str] = set()
+            variants: list[EnumVariantDef] = []
+            for vname, raw_vfields in raw_variants:
+                if vname in seen_v:
+                    raise BError("E_NAME", f"Duplicate variant {vname} in enum {ename}")
+                seen_v.add(vname)
+                vfields: list[tuple[str, Type]] = []
+                for idx, (fname, ftype_node) in enumerate(raw_vfields):
+                    ftype = self._parse_type(ftype_node)
+                    if ftype == NONE:
+                        raise BError("E_TYPE", f"Enum variant {ename}.{vname} field cannot have type None")
+                    vfields.append((fname or f"_{idx}", ftype))
+                variants.append(EnumVariantDef(vname, tuple(vfields)))
+            edef = EnumDef(ename, tuple(variants))
+            self.enums[ename] = edef
+            self._new(ename, Symbol(Type("Enum"), enum_name=ename))
+            return StmtIR("enum", name=ename)
+        if kind == "style":
+            sname, parent, raw_props = p
+            if parent is not None and "." in parent:
+                mod_alias, member = parent.split(".", 1)
+                mod_sym = self.symbols.get(mod_alias)
+                if mod_sym and mod_sym.b_module and member in mod_sym.b_module and mod_sym.b_module[member].internal_name:
+                    parent = mod_sym.b_module[member].internal_name
+            sdef, smeta = check_style_decl(self, sname, parent, raw_props)
+            self.styles[sname] = sdef
+            self.style_meta[sname] = smeta
+            self._new(sname, Symbol(STYLE, constant=smeta))
+            return StmtIR("style", name=sname)
+        if kind == "state":
+            for vname, type_node, init_expr in p[0]:
+                if vname in self.state_vars or vname in self.symbols:
+                    raise BError("E_NAME", f"Redefinition of state variable {vname}")
+                vtype = self._parse_type(type_node)
+                if vtype == NONE:
+                    raise BError("E_TYPE", f"State variable {vname} cannot have type None")
+                val = self.infer(init_expr, expected_type=vtype)
+                self._check_type(val, vtype, f"state initializer for {vname}")
+                init_node = self._widen(val, vtype).node
+                self.state_vars[vname] = StateVarDef(vname, vtype, init_node)
+                self._new(vname, Symbol(vtype, is_state=True))
+            return StmtIR("state")
+        if kind == "action":
+            aname, parameters, raw_updates = p
+            names = [pn for pn, _ in parameters]
+            if len(names) != len(set(names)):
+                raise BError("E_NAME", f"Duplicate parameter in action {aname}")
+            if any(n in self.symbols or n.startswith("_b_") for n in names):
+                raise BError("E_NAME", f"Action {aname} parameters cannot shadow existing names")
+            types = [self._parse_type(t) for _, t in parameters]
+            local = {**self.symbols, **{n: Symbol(t) for n, t in zip(names, types)}}
+            updates: list[tuple[str, ExprIR]] = []
+            seen_targets: set[str] = set()
+            for target_name, rhs_expr in raw_updates:
+                if target_name not in self.state_vars:
+                    raise BError("E_STATE", f"Action {aname} cannot assign unknown state variable {target_name}")
+                if target_name in seen_targets:
+                    raise BError("E_STATE", f"Action {aname} assigns {target_name} more than once")
+                seen_targets.add(target_name)
+                expected_t = self.state_vars[target_name].typ
+                val = self.infer(rhs_expr, local, expected_type=expected_t)
+                self._check_type(val, expected_t, f"action {aname} assignment to {target_name}")
+                updates.append((target_name, self._widen(val, expected_t).node))
+            adef = ActionDef(aname, tuple(zip(names, types)), tuple(updates))
+            self.actions[aname] = adef
+            self._new(aname, Symbol(action_type(tuple(types)), action_params=tuple(types), parameter_names=tuple(names)))
+            return StmtIR("action", name=aname)
+        if kind == "view":
+            vname, parameters, body_expr = p
+            names = [pn for pn, _ in parameters]
+            if len(names) != len(set(names)):
+                raise BError("E_NAME", f"Duplicate parameter in view {vname}")
+            if any(n in self.symbols or n.startswith("_b_") for n in names):
+                raise BError("E_NAME", f"View {vname} parameters cannot shadow existing names")
+            types = [self._parse_type(t) for _, t in parameters]
+            sig = Signature(tuple(types), VIEW)
+            self._new(vname, Symbol(Type("Function"), signature=sig, effects=frozenset(),
+                                    parameter_names=tuple(names), is_view=True))
+            local = {**self.symbols, **{n: Symbol(t) for n, t in zip(names, types)}}
+            body = self.infer(body_expr, local, expected_type=VIEW)
+            self._check_type(body, VIEW, f"view {vname}")
+            audit_view_contrast(body.node, self.style_meta)
+            self.views[vname] = ViewDef(vname, tuple(zip(names, types)), body.node)
+            return StmtIR("view", name=vname, typ=VIEW, expr=body.node, params=tuple(zip(names, types)))
         if kind == "probe":
             pv = self.infer(p[0])
             self._check_type(pv, BOOL, "probe")
@@ -1502,6 +1964,7 @@ class Compiler:
         if not declarations:
             return
         units = self._all_dims()
+        declared_enums = {s.parts[0] for s in parsed if s.kind == "enum"} | set(self.enums)
         for statement in parsed:
             if statement.kind in ("unit_base", "currency"):
                 units.update(statement.parts[0])
@@ -1523,7 +1986,13 @@ class Compiler:
             fields = []
             for field, annotation in declarations[name]:
                 resolve_type(annotation, (*visiting, name))
-                typ = from_syntax(annotation, units=units, records=declarations, opaque=self.opaque)
+                typ = from_syntax(
+                    self._resolve_type_node(annotation),
+                    units=units,
+                    records=set(declarations) | set(self.records),
+                    opaque=self.opaque,
+                    enums=declared_enums,
+                )
                 if typ == NONE:
                     raise BError("E_TYPE", f"Record field {field} cannot have type None")
                 fields.append((field, typ))
@@ -1561,10 +2030,14 @@ class Compiler:
         parsed = check_units(to_checks(parsed))
         for unit, provenance in sorted(BORROWED.items()):
             self.assumptions.append(f"unit {unit} from {provenance}: definition borrowed, not checked by B")
+        for statement in parsed:
+            if statement.kind == "import_b":
+                self._import_b_module(statement.parts[0], statement.parts[1])
         self._declare_records(parsed)
         self.additional_cases = additional_cases(parsed)
         declarations = {"next", "also", "example", "domain", "group", "know", "foreign_type"}
-        statements = tuple(self.statement(s) for s in parsed if s.kind not in declarations)
+        local_statements = tuple(self.statement(s) for s in parsed if s.kind not in declarations)
+        statements = tuple(self.imported_stmts) + local_statements
         detected = tuple(sorted(set().union(*(statement_effects(s) for s in statements))))
         if self.permitted_effects is not None:
             denied = set(detected) - set(self.permitted_effects)
@@ -1579,6 +2052,11 @@ class Compiler:
             units=units_ir,
             currencies=tuple(sorted(self.currencies)),
             probes=tuple(self.probes),
+            enums=tuple(self.enums.values()),
+            styles=tuple(self.styles.values()),
+            state_vars=tuple(self.state_vars.values()),
+            actions=tuple(self.actions.values()),
+            views=tuple(self.views.values()),
         )
         if any(s.kind == "example" for s in parsed):
             self._check_examples(program, parsed)
@@ -1616,7 +2094,7 @@ class Compiler:
         if targets:
             handoff = materialize(source)
             try:
-                revised = Compiler().compile(handoff.source, conditional_guarantees=conditional_guarantees)
+                revised = Compiler(base_dir=self.base_dir).compile(handoff.source, conditional_guarantees=conditional_guarantees)
             except BError as error:
                 raise BError(error.code, f"Pending handoff: {error.message}") from error
             validate_rewrite(result.ir, revised.ir, targets, self.additional_cases)
@@ -1631,9 +2109,10 @@ class Compiler:
         return result
 
 
-def compile_b(source: str, strict: bool = False, *, conditional_guarantees: bool = True) -> Compiled:
+def compile_b(source: str, strict: bool = False, *, conditional_guarantees: bool = True,
+              base_dir: Path | None = None) -> Compiled:
     try:
-        result = Compiler().compile(source, conditional_guarantees=conditional_guarantees)
+        result = Compiler(base_dir=base_dir).compile(source, conditional_guarantees=conditional_guarantees)
     except RecursionError as exc:
         raise BError("E_DEPTH", "Program exceeds the compiler's nesting capacity. "
                      "Split deeply nested expressions or long decision tables into smaller functions.") from exc

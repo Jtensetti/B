@@ -2,7 +2,7 @@
 
 **B is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 
-**Tools 0.35.0, default source edition 0.33.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
+**Tools 0.36.0, default source edition 0.33.** Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md).
 
 ## Execution and libraries
 
@@ -10,7 +10,7 @@ The standalone B compiler and engine is one executable. `bvm build app.bee -o ap
 
 The complete tools provide the frozen reference readers and foreign-library hosts. For a project that relies on native Python packages such as NumPy, use the hosted installation in that Python environment. `b qualify` records representative dependency calls and checks them on subsequent builds. In the registered upgrade suite B detected 24/24 faults, including 18 that required isolated library calls. [Method and comparison with Rust and Go](experiments/library-upgrades/RESULTS.md).
 
-`b check --strict` rejects known static warnings. `b run` uses the Python-hosted BIR backend. `b build --target js` generates standalone Node.js for a subset of B and compatible `js:` imports. Unsupported operations produce a backend diagnostic. Foreign code and native builds run with the caller's permissions. Checking a local project can invoke its toolchain.
+`b check --strict` rejects known static warnings. `b run` uses the Python-hosted BIR backend. `b build --target js` generates standalone Node.js for a subset of B and compatible `js:` imports. `b build --target web` lowers pure B logic, sum types (`enum`/`match`), reactive state, styles, views and SVG charts directly via BIR into a standalone HTML + CSS + JS bundle. Unsupported operations produce a backend diagnostic. Foreign code and native builds run with the caller's permissions. Checking a local project can invoke its toolchain.
 
 | Ecosystem | Import and coverage |
 | --- | --- |
@@ -29,8 +29,26 @@ Unit annotations check the values a program passes across a boundary. A library'
 | Saved program changes across three tasks, B 0.20.1 | B used 11,402 added-source tokens. TypeScript came second at 13,095. All six languages had zero remaining errors in 540 hidden checks each. [Study and replay](experiments/sibling-study/README.md) |
 | Model output across registered delivery and payroll tasks | B delivered zero wrong outputs in both. It used the most output tokens on delivery and the fewest on payroll. The registered third task does not yet have a complete comparable collection. [A/B totals](experiments/sibling/task-b/PREREGISTRATION.md) · [Third-task collection](experiments/sibling/task-c/COLLECTION.md) |
 | Seeded boundary faults | With locks and probes B detected 25/25 planted faults and accepted all five clean controls. In a separate test of upstream changes on submitted programs, B 0.32's standard check detected 6/24. [Lock study](experiments/false-friends/README.md) · [Upstream change results](experiments/sibling/border/RESULTS.md) |
+| Seeded visual & UI false friends (Study C) | Across 30 planted UI faults (WCAG 2.1 AA contrast, mixed layout units `px`/`rem`/`%`, negative bounds, non-exhaustive UI `enum`, broken event types, missing accessibility names) + 6 clean controls, B stopped **30/30 (100.0%)** with **0/6** false positives vs strict TypeScript + HTML + CSS **4/30 (13.3%)**. [Study C benchmark](experiments/web-false-friends/README.md) |
+| Interactive web apps across 6 lifecycle stages (Study D) | Across 3 interactive web apps × 6 stages × 3 independent solvers per stack (108 graded stages in headless Chromium, 255 hidden DOM/interaction/SVG/a11y/WCAG checks per stack), B delivered **0 remaining errors** (TS+HTML+CSS: **1**) and used **205,319** total lifecycle `o200k_base` tokens (**46.8%** of TS+HTML+CSS's **438,451**) under a `1,908`-token guide cap and zero raw HTML/CSS/JS strings. [Study D & replay](experiments/web-lifecycle-study/README.md) |
 
 These experiments cover particular tasks, libraries, compiler versions and comparison languages. Overall model cost, execution speed, fault detection and library coverage remain open research goals.
+
+## Visual, interactive web apps with static guarantees (0.36)
+
+B 0.36 compiles multi-module `.bee` programs — combining `enum` sum types with exhaustive `match`, typed units/currencies, `know` knowledge/decisions, reactive `state`/`action`, typed `style` blocks, declarative `view` trees and SVG charts — directly through BIR into a standalone web application (`b build --target web`), with zero raw inline HTML, CSS or JS strings:
+
+```sh
+b build examples/web/nordic_cloud_studio/app.bee --strict --target web -o examples/web/nordic_cloud_studio/dist/index.html
+```
+
+Before emitting a single byte of HTML/CSS/JS, B statically verifies:
+- **WCAG 2.1 AA contrast (`E_CONTRAST`)** across typed `hex(...)` / `rgb(...)` colors, including branch-correlated Light/Dark theme containers.
+- **Typed layout units (`E_LAYOUT_UNIT`, `E_LAYOUT_BOUNDS`)** so `px`, `rem`, `pct`, `vh`, `vw`, `ms` and `deg` never silently mix and negative padding/widths/radii are rejected at compile time.
+- **Exhaustive UI states (`E_EXHAUSTIVE`)** over `enum` values in `match` expressions.
+- **Accessibility & event safety (`E_A11Y`, `E_EVENT_TYPE`)** requiring accessible names on icon buttons/inputs/SVGs and statically checking `on_click` / `on_input` / `on_change` / `on_toggle` action signatures.
+
+See the multi-module showcase in [`examples/web/nordic_cloud_studio/`](examples/web/nordic_cloud_studio/app.bee) (`model.bee`, `theme.bee`, `app.bee`).
 
 ## Write decisions; B writes the rule and asks what is missing
 
@@ -334,14 +352,17 @@ This limitation matters more than adding new punctuation or another file extensi
 
 | Layer | Working today | Not yet provided |
 | --- | --- | --- |
-| B language | Own grammar, immutable names, typed functions (with optional return inference), nominal & structural records (`record { ... }`, `with`), dimensioned `unit`/`currency` types (`as`, `to`, `scalar`), conditions, ordered decision tables, heterogeneous `summarize` with `.field` access, ordered counts, list comprehensions, `|>`, `??`, `pure`, `requires`, `ensures`, `permit`, `adopt`, `probe`, `expect` | General loops, sum types/pattern matching, user generics |
-| BIR | Portable v1/v2 programs, v3 linked modules, checked signatures, effects and contracts. Standalone execution and hosted Python and JavaScript backends | Independent proof of wire-level types, source maps, native machine-code generation |
+| B language | Own grammar, immutable names, typed functions (with optional return inference), sum types (`enum`) with exhaustive `match`, multi-module `.bee` imports (`import "./mod.bee" as m`), nominal & structural records (`record { ... }`, `with`), dimensioned `unit`/`currency` types (`as`, `to`, `scalar`), declarative reactive web UI (`style`, `state`, `action`, `view`, SVG charts), conditions, ordered decision tables, heterogeneous `summarize` with `.field` access, ordered counts, list comprehensions, `|>`, `??`, `pure`, `requires`, `ensures`, `permit`, `adopt`, `probe`, `expect` | General loops, user generics |
+| BIR | Portable v1/v2 programs, v3 linked modules, checked signatures, effects and contracts. Standalone Go engine (`bvm`), hosted Python, Node.js (`--target js`), and standalone web (`--target web` HTML+CSS+JS) backends | Independent proof of wire-level types, source maps, native machine-code generation |
 | Sibling interop | Direct live bridges for **Python (`py:`)**, **.NET (`net:`)**, **Node/npm (`js:`)**, **Go (`go:`)**, and **Rust (`rs:`, `rust:`)**, and local C# projects (`cs:`). Behavioral dependency locks and consumer examples (`b lock`, `b qualify`) | Full typeshed / unrestricted external package discovery, async/promises, general object handles |
-| Correctness | Static types/units/currencies/false-friend checks, integer bounds, conditional guarantees, affine equalities, revision comparison, runtime contracts, behavioral drift locking, and conservative effect classification | General proof system, fine-grained external effects, sandboxing |
-| Measured studies | Preregistered [Study A (false friends)](experiments/false-friends/README.md) (`25/25 = 100%` vs max sibling `5/25`) and [Study B (54-run 6-language lifecycle)](experiments/sibling-study/README.md) (`0/540` errors; lowest `o200k_base` tokens on every lifecycle metric under `1,494`-token guide cap) | Human developer studies, cross-model ensembles, multi-file systems codebases |
+| Correctness | Static types/units/currencies/false-friend checks, visual UI guards (WCAG 2.1 AA contrast, typed layout units, bounds, a11y, event types, exhaustive `match`), integer bounds, conditional guarantees, affine equalities, revision comparison, runtime contracts, behavioral drift locking, and conservative effect classification | General proof system, fine-grained external effects, sandboxing |
+| Measured studies | Preregistered [Study A (false friends)](experiments/false-friends/README.md) (`25/25 = 100%` vs max sibling `5/25`), [Study B (54-run 6-language lifecycle)](experiments/sibling-study/README.md) (`0/540` errors; lowest `o200k_base` tokens), [Study C (visual UI false friends)](experiments/web-false-friends/README.md) (`30/30 = 100%`, `0/6` FP vs TS+HTML+CSS `4/30`), and [Study D (18-run web lifecycle)](experiments/web-lifecycle-study/README.md) (`0` vs `1` errors in Chromium; `205,319` vs `438,451` tokens) | Human developer studies, cross-model ensembles, multi-file systems codebases |
 
 ## Project references
 
+- [Study D: Interactive web lifecycle study (0.36)](experiments/web-lifecycle-study/README.md)
+- [Study C: Visual & UI false friends stopped before execution (0.36)](experiments/web-false-friends/README.md)
+- [Nordic Cloud & Carbon Studio showcase app (0.36)](examples/web/nordic_cloud_studio/app.bee)
 - [Study B: 6-language multi-ecosystem lifecycle study (0.20)](experiments/sibling-study/README.md)
 - [Study A: False friends stopped before execution (0.19–0.20)](experiments/false-friends/README.md)
 - [Contract questions about proposed edits (0.11)](docs/contract-questions.md)

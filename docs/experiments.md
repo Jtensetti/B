@@ -1,5 +1,13 @@
 # B experiments — reproducible evidence
 
+## B 0.36 interactive web lifecycle study (Study D, pre-registered)
+
+[Three interactive web applications](../experiments/web-lifecycle-study/README.md) (`W1_currency_quote_studio`, `W2_incident_ops_board`, `W3_sprint_capacity_planner`) × 6 lifecycle stages (empty file + 5 edits) × 3 independent solvers per stack (108 graded stages in headless Chromium, 255 hidden DOM/interaction/SVG/a11y/WCAG checks per stack). B delivered **0 remaining errors** (255/255) vs TypeScript + HTML + CSS **1 remaining error** (254/255), used **205,319** total lifecycle `o200k_base` tokens (**46.8%** of TS+HTML+CSS's **438,451**) under a `1,908`-token guide cap, and had **0 raw HTML/CSS/JS strings**. Deterministic `replay.py` verifies all 18 Stage 5 snapshots with 0 mismatches.
+
+## B 0.36 visual & interactive false friends (Study C, pre-registered)
+
+[Thirty planted UI faults + six clean controls](../experiments/web-false-friends/README.md) across six categories (`low_contrast`, `mixed_layout_units`, `invalid_layout_bounds`, `non_exhaustive_ui_enum`, `broken_event_binding`, `accessibility_fault`). Measured purely via real static checkers before execution: B (`b check --strict`) stopped **30/30 (100.0%)** with **0/6** false positives vs strict TypeScript (`tsc --strict --noEmit --noImplicitReturns --noFallthroughCasesInSwitch`) + HTML + CSS **4/30 (13.3%)**.
+
 ## B 0.29 the long run, Python calibration (pre-registered)
 
 [A build from an empty file and eight interacting changes](../experiments/longrun/PREREGISTRATION.md) to a subscription-invoicing program. Three typed-Python Haiku solvers delivered 0 wrong units in 1 908. The B stage was not run.

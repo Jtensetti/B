@@ -37,6 +37,10 @@ _BUILTIN_MAP = {
     "to_text": "_b_b_to_text",
     "to_float": "_b_b_to_float",
     "to_int": "_b_b_to_int",
+    "to_fixed": "_b_b_to_fixed",
+    "hex": "_b_b_hex",
+    "rgb": "_b_b_rgb",
+    "contrast_ratio": "_b_b_contrast_ratio",
     "stdin_text": "_b_b_stdin_text",
     "json_encode": "_b_b_json_encode",
     "str_contains": "_b_b_str_contains",
@@ -444,6 +448,48 @@ for _b_pos, _b_item in _b_enumerate(_b_source):
                                comparators=[self.expr(children[1])])
         if op in ("and", "or"):
             return ast.BoolOp(op=ast.And() if op == "and" else ast.Or(), values=[self.expr(x) for x in children])
+        if op == "enum_make":
+            return ast.Dict(
+                keys=[ast.Constant("__tag"), ast.Constant("__args")],
+                values=[ast.Constant(data["variant"]), ast.List(elts=[self.expr(c) for c in children], ctx=ast.Load())],
+            )
+        if op == "match":
+            self._tmp += 1
+            helper_name = f"_b_match_{self._tmp}"
+            scrut_expr = self.expr(children[0])
+            captured = sorted(self._locals)
+            params = [ast.arg(arg="_b_scrut")] + [ast.arg(arg=n) for n in captured]
+            fn_body: list[ast.stmt] = []
+            for arm_node, (vname, binders) in zip(children[1:], data["arms"]):
+                py_binders = [_python_name(b) for b in binders if b != "_"]
+                with self._bind(py_binders):
+                    arm_body: list[ast.stmt] = []
+                    for idx, b in enumerate(binders):
+                        if b != "_":
+                            arm_body.append(_assign(
+                                _python_name(b),
+                                ast.Subscript(
+                                    value=ast.Subscript(value=_load("_b_scrut"), slice=ast.Constant("__args"), ctx=ast.Load()),
+                                    slice=ast.Constant(idx), ctx=ast.Load(),
+                                ),
+                            ))
+                    arm_body.append(ast.Return(value=self.expr(arm_node)))
+                if vname is None:
+                    fn_body.extend(arm_body)
+                else:
+                    cond = ast.Compare(
+                        left=ast.Subscript(value=_load("_b_scrut"), slice=ast.Constant("__tag"), ctx=ast.Load()),
+                        ops=[ast.Eq()], comparators=[ast.Constant(vname)],
+                    )
+                    fn_body.append(ast.If(test=cond, body=arm_body, orelse=[]))
+            self._helpers.append(ast.FunctionDef(
+                name=helper_name,
+                args=ast.arguments(posonlyargs=[], args=params, vararg=None, kwonlyargs=[], kw_defaults=[], kwarg=None, defaults=[]),
+                body=fn_body, decorator_list=[], returns=None, type_comment=None,
+            ))
+            return ast.Call(func=_load(helper_name), args=[scrut_expr, *(_load(n) for n in captured)], keywords=[])
+        if op in ("ui_node", "svg_node", "action_ref", "action_bind"):
+            return ast.Constant(None)
         if op in ("not", "neg"):
             return ast.UnaryOp(op=ast.Not() if op == "not" else ast.USub(), operand=self.expr(children[0]))
         raise BError("E_INTERNAL", f"Unknown typed BIR operation: {op}")
@@ -459,7 +505,8 @@ for _b_pos, _b_item in _b_enumerate(_b_source):
             return ast.Assign(targets=[ast.Name(id=_python_name(s.name), ctx=ast.Store())], value=ast.Call(
                 func=ast.Name(id=adapter, ctx=ast.Load()),
                 args=[ast.Constant(s.target)], keywords=[]))
-        if s.op in ("foreign", "permit", "unit", "currency", "record", "probe", "expect"):
+        if s.op in ("foreign", "permit", "unit", "currency", "record", "probe", "expect",
+                    "enum", "style", "state", "action", "view", "import_b"):
             return ast.Pass()
         if s.op == "let":
             return ast.Assign(targets=[ast.Name(id=_python_name(s.name), ctx=ast.Store())], value=self.expr(s.expr))

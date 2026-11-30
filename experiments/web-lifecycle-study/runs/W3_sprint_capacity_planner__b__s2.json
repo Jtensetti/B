@@ -1,0 +1,424 @@
+{
+  "run_id": "W3_sprint_capacity_planner__b__s2",
+  "task_id": "W3_sprint_capacity_planner",
+  "lang": "b",
+  "solver_id": "s2",
+  "created_at": "2026-11-27T14:26:42Z",
+  "current_stage": 5,
+  "completed": true,
+  "guide_tokens": 1908,
+  "stages": {
+    "0": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2117,
+          "per_file_tokens": {
+            "solution.bee": 2117
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "initial_points_and_chart",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "filter_frontend",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 4,
+      "hidden_total": 4,
+      "final_build_ok": true,
+      "final_tokens": 2117,
+      "final_per_file_tokens": {
+        "solution.bee": 2117
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "initial_points_and_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "filter_frontend",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "inc_and_toggle_task",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "min_points_floor",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "filter_infra_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "1": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2429,
+          "per_file_tokens": {
+            "solution.bee": 2429
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "initial_load_on_track",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "over_capacity_on_add",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 2429,
+      "final_per_file_tokens": {
+        "solution.bee": 2429
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "initial_load_on_track",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "over_capacity_on_add",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "lower_capacity_input",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "2": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2626,
+          "per_file_tokens": {
+            "solution.bee": 2626
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "search_by_assignee",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "open_only_toggle",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 2626,
+      "final_per_file_tokens": {
+        "solution.bee": 2626
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "search_by_assignee",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "open_only_toggle",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "search_and_complete_hides_task",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "3": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2806,
+          "per_file_tokens": {
+            "solution.bee": 2806
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "assignee_linus_remaining",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "assignee_ada_split",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 2806,
+      "final_per_file_tokens": {
+        "solution.bee": 2806
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "assignee_linus_remaining",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "assignee_ada_split",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "grace_complete_zero_remaining",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "4": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2927,
+          "per_file_tokens": {
+            "solution.bee": 2927
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "default_buffer_effective_capacity",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "zero_buffer_on_track",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 2927,
+      "final_per_file_tokens": {
+        "solution.bee": 2927
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "default_buffer_effective_capacity",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "zero_buffer_on_track",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "custom_capacity_and_buffer",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "5": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": false,
+          "build_message": "B build: E_SYNTAX: Unexpected token Token('AND', 'and') at line 57, column 9.\nExpected one of: \n\t* _EXPECT_START\n\t* _RECORD_START\n\t* PERMIT\n\t* _CURRENCY_START\n\t* PRINT\n\t* LET\n\t* _ACTION_START\n\t* _NL\n\t* ALSO\n\t* FN\n\t* NEXT\n\t* _UNIT_START\n\t* _STYLE_START\n\t* _PROBE_START\n\t* ASSERT\n\t* _VIEW_START\n\t* _ENUM_START\n\t* USE\n\t* FOREIGN\n\t* _IMPORT_START\n\t* ADOPT\n\t* $END\n\t* _STATE_START\nPrevious tokens: [Token('_NL', '\\n')]",
+          "tokens": 4310,
+          "per_file_tokens": {
+            "solution.bee": 4310
+          },
+          "public_passed": 0,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "dark_mode_contrast",
+              "passed": false,
+              "error": "build failed"
+            },
+            {
+              "name": "complete_visible_and_reset",
+              "passed": false,
+              "error": "build failed"
+            }
+          ]
+        },
+        {
+          "round": 2,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 4306,
+          "per_file_tokens": {
+            "solution.bee": 4306
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "dark_mode_contrast",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "complete_visible_and_reset",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 4306,
+      "final_per_file_tokens": {
+        "solution.bee": 4306
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "dark_mode_contrast",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "complete_visible_and_reset",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "dark_mode_complete_contrast",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "complete_only_ada_tasks",
+          "passed": true,
+          "error": null
+        }
+      ]
+    }
+  },
+  "finished_at": "2026-11-27T15:11:43Z"
+}

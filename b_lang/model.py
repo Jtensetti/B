@@ -241,6 +241,40 @@ class ToModel(Transformer):
                                 previous is not None, optional(tolerance)))
     def print_stmt(self, xs): return Stmt("print", (xs[0],))
     def assert_stmt(self, xs): return Stmt("assert", (xs[0],))
+    def variant_named_field(self, xs): return (str(xs[0]), xs[1])
+    def variant_pos_field(self, xs): return (None, xs[0])
+    def variant_fields(self, xs): return tuple(x for x in xs if x is not None)
+    def enum_variant(self, xs):
+        vname = str(xs[0])
+        vfields = xs[1] if len(xs) > 1 and xs[1] is not None else ()
+        return (vname, vfields)
+    def enum_stmt(self, xs): return Stmt("enum", (str(xs[0]), tuple(xs[1:])))
+    def style_prop(self, xs): return (str(xs[0]), xs[1])
+    def style_stmt(self, xs):
+        name = str(xs[0])
+        parent = str(xs[1]) if xs[1] is not None else None
+        return Stmt("style", (name, parent, tuple(xs[2:])))
+    def state_field(self, xs): return (str(xs[0]), xs[1], xs[2])
+    def state_stmt(self, xs): return Stmt("state", (tuple(xs),))
+    def state_assign(self, xs): return (str(xs[0]), xs[1])
+    def action_stmt(self, xs):
+        name = str(xs[0])
+        params = xs[1] or []
+        return Stmt("action", (name, params, tuple(xs[2:])))
+    def view_stmt(self, xs):
+        name = str(xs[0])
+        params = xs[1] or []
+        return Stmt("view", (name, params, xs[2]))
+    def import_stmt(self, xs):
+        import json
+        return Stmt("import_b", (json.loads(str(xs[0])), str(xs[1])))
+    def match_binders(self, xs): return tuple(str(x) for x in xs if x is not None)
+    def match_pattern(self, xs):
+        pat = str(xs[0])
+        binders = xs[1] if len(xs) > 1 and xs[1] is not None else ()
+        return (pat, binders)
+    def match_arm(self, xs): return (xs[0], xs[1])
+    def match_expr(self, xs): return Expr("match", (xs[0], tuple(xs[1:])))
 
 _GRAMMAR = resources.files("b_lang").joinpath("syntax.lark").read_text()
 
@@ -249,20 +283,29 @@ _GRAMMAR = resources.files("b_lang").joinpath("syntax.lark").read_text()
 # extract a measurement. The tag binds tightly (e.g. `x + 2 as ticks`).
 _TAG_POSITIONS = ContextVar("b_unit_tag_positions", default=frozenset())
 _UNIT_DECL = re.compile(r"^[ \t]*(?:unit|currency)[ \t]+([^=\r\n]+)", re.M)
-_AS_TARGET = re.compile(r'"(?:\\.|[^"\\])*"|\bas[ \t]+([^\W\d]\w*)')
+_IMPORT_ALIAS = re.compile(r'^[ \t]*import[ \t]+"[^"]+"[ \t]+as[ \t]+([^\W\d]\w*)', re.M)
+_AS_TARGET = re.compile(r'"(?:\\.|[^"\\])*"|\bas[ \t]+([^\W\d]\w*(?:\.[^\W\d]\w*)?)')
 
 
 class _SourceParser(Lark):
     def parse(self, text, *args, **kwargs):
         declared = {name.strip() for names in _UNIT_DECL.findall(text) for name in names.split(",")}
-        from .types import BUILTIN_SEMANTIC_UNITS
+        imported_aliases = set(_IMPORT_ALIAS.findall(text))
+        from .types import BUILTIN_SEMANTIC_UNITS, BUILTIN_VISUAL_UNITS
         declared.update(BUILTIN_SEMANTIC_UNITS)
+        declared.update(BUILTIN_VISUAL_UNITS - {"ms"})
         tags = set()
         for match in _AS_TARGET.finditer(text):
-            if match[1] in declared:
-                line = text[text.rfind("\n", 0, match.start()) + 1:match.start()].lstrip()
-                if not re.match(r"(?:use|adopt)\s", line) and not re.match(r"[ \t]+per\b", text[match.end():]):
-                    tags.add(match.start())
+            target = match[1]
+            if not target:
+                continue
+            line = text[text.rfind("\n", 0, match.start()) + 1:match.start()].lstrip()
+            if re.match(r"(?:use|adopt|import)\s", line) or re.match(r"[ \t]+per\b", text[match.end():]):
+                continue
+            is_ms_scalar = (target == "ms" and re.search(r"(?:^|[\s(\[,:])-?\d+(?:\.\d+)?[ \t]*$", line) is not None)
+            is_imported_unit = ("." in target and target.split(".", 1)[0] in imported_aliases)
+            if target in declared or is_ms_scalar or is_imported_unit:
+                tags.add(match.start())
         token = _TAG_POSITIONS.set(tags)
         try:
             return super().parse(text, *args, **kwargs)

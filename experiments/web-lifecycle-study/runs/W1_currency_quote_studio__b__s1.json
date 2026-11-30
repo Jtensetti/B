@@ -1,0 +1,477 @@
+{
+  "run_id": "W1_currency_quote_studio__b__s1",
+  "task_id": "W1_currency_quote_studio",
+  "lang": "b",
+  "solver_id": "s1",
+  "created_at": "2026-11-27T14:26:34Z",
+  "current_stage": 5,
+  "completed": true,
+  "guide_tokens": 1908,
+  "stages": {
+    "0": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 1777,
+          "per_file_tokens": {
+            "solution.bee": 1777
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "initial_render_and_chart",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "filter_core",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 5,
+      "hidden_total": 5,
+      "final_build_ok": true,
+      "final_tokens": 1777,
+      "final_per_file_tokens": {
+        "solution.bee": 1777
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "initial_render_and_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "filter_core",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "qty_inc_dec",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "qty_min_floor",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "toggle_item",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "filter_addon_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "1": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": false,
+          "build_message": "B build: E_SYNTAX: Unexpected token Token('AND', 'and') at line 37, column 5.\nExpected one of: \n\t* USE\n\t* _VIEW_START\n\t* PERMIT\n\t* ADOPT\n\t* _IMPORT_START\n\t* ASSERT\n\t* NEXT\n\t* FOREIGN\n\t* _ACTION_START\n\t* _RECORD_START\n\t* ALSO\n\t* _CURRENCY_START\n\t* FN\n\t* $END\n\t* PRINT\n\t* _UNIT_START\n\t* _NL\n\t* LET\n\t* _ENUM_START\n\t* _STYLE_START\n\t* _STATE_START\n\t* _EXPECT_START\n\t* _PROBE_START\nPrevious tokens: [Token('_NL', '\\n')]",
+          "tokens": 1985,
+          "per_file_tokens": {
+            "solution.bee": 1985
+          },
+          "public_passed": 0,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "search_filter",
+              "passed": false,
+              "error": "build failed"
+            },
+            {
+              "name": "active_only_toggle",
+              "passed": false,
+              "error": "build failed"
+            }
+          ]
+        },
+        {
+          "round": 2,
+          "build_ok": false,
+          "build_message": "B build: E_A11Y: input requires named arguments: value, label, on_input",
+          "tokens": 1984,
+          "per_file_tokens": {
+            "solution.bee": 1984
+          },
+          "public_passed": 0,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "search_filter",
+              "passed": false,
+              "error": "build failed"
+            },
+            {
+              "name": "active_only_toggle",
+              "passed": false,
+              "error": "build failed"
+            }
+          ]
+        },
+        {
+          "round": 3,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 1992,
+          "per_file_tokens": {
+            "solution.bee": 1992
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "search_filter",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "active_only_toggle",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 4,
+      "hidden_total": 4,
+      "final_build_ok": true,
+      "final_tokens": 1992,
+      "final_per_file_tokens": {
+        "solution.bee": 1992
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "search_filter",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "active_only_toggle",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "combined_category_and_active",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "search_and_increment",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "empty_search_state",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "2": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2192,
+          "per_file_tokens": {
+            "solution.bee": 2192
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "converted_eur_initial",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "show_eur_and_toggle",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 3,
+      "hidden_total": 3,
+      "final_build_ok": true,
+      "final_tokens": 2192,
+      "final_per_file_tokens": {
+        "solution.bee": 2192
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "converted_eur_initial",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "show_eur_and_toggle",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "eur_follows_filter",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "eur_follows_qty",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "3": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2618,
+          "per_file_tokens": {
+            "solution.bee": 2618
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "budget_bar_and_status",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "annual_discount",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 3,
+      "hidden_total": 3,
+      "final_build_ok": true,
+      "final_tokens": 2618,
+      "final_per_file_tokens": {
+        "solution.bee": 2618
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "budget_bar_and_status",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "annual_discount",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "over_budget_recovered_by_annual",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "custom_budget_input",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "4": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 2910,
+          "per_file_tokens": {
+            "solution.bee": 2910
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "growth_tier",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "enterprise_tier",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 3,
+      "hidden_total": 3,
+      "final_build_ok": true,
+      "final_tokens": 2910,
+      "final_per_file_tokens": {
+        "solution.bee": 2910
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "growth_tier",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "enterprise_tier",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "enterprise_plus_annual",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "growth_plus_annual_toggle",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "5": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled B -> dist/index.html",
+          "tokens": 3959,
+          "per_file_tokens": {
+            "solution.bee": 3959
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "dark_mode_wcag",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "reset_restores_quote",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 3959,
+      "final_per_file_tokens": {
+        "solution.bee": 3959
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "dark_mode_wcag",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "reset_restores_quote",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "dark_mode_over_budget_contrast",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "reset_restores_filters_and_budget",
+          "passed": true,
+          "error": null
+        }
+      ]
+    }
+  },
+  "finished_at": "2026-11-27T14:35:22Z"
+}

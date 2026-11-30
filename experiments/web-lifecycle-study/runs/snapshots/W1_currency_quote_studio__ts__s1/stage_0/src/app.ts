@@ -1,0 +1,339 @@
+type Category = "Core" | "AddOn";
+type CategoryFilter = "All" | Category;
+
+interface QuoteItem {
+  id: string;
+  name: string;
+  category: Category;
+  qty: number;
+  unitPriceUsd: number;
+  active: boolean;
+}
+
+interface AppState {
+  items: QuoteItem[];
+  categoryFilter: CategoryFilter;
+}
+
+const INITIAL_ITEMS: QuoteItem[] = [
+  {
+    id: "analytics-pro",
+    name: "Analytics Pro",
+    category: "Core",
+    qty: 1,
+    unitPriceUsd: 400,
+    active: true,
+  },
+  {
+    id: "team-seats",
+    name: "Team Seats",
+    category: "Core",
+    qty: 3,
+    unitPriceUsd: 100,
+    active: true,
+  },
+  {
+    id: "audit-vault",
+    name: "Audit Vault",
+    category: "AddOn",
+    qty: 1,
+    unitPriceUsd: 250,
+    active: true,
+  },
+  {
+    id: "priority-sla",
+    name: "Priority SLA",
+    category: "AddOn",
+    qty: 1,
+    unitPriceUsd: 150,
+    active: false,
+  },
+];
+
+const CATEGORY_FILTERS: readonly CategoryFilter[] = ["All", "Core", "AddOn"];
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+const state: AppState = {
+  items: INITIAL_ITEMS.map((item) => ({ ...item })),
+  categoryFilter: "All",
+};
+
+function formatUsd(amount: number): string {
+  return `$${amount.toFixed(2)}`;
+}
+
+function getVisibleItems(): QuoteItem[] {
+  if (state.categoryFilter === "All") {
+    return state.items;
+  }
+  return state.items.filter((item) => item.category === state.categoryFilter);
+}
+
+function getItemContributionUsd(item: QuoteItem): number {
+  return item.active ? item.unitPriceUsd * item.qty : 0;
+}
+
+function createEl<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  textContent?: string
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) {
+    el.className = className;
+  }
+  if (textContent !== undefined) {
+    el.textContent = textContent;
+  }
+  return el;
+}
+
+function createSvgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    el.setAttribute(key, value);
+  }
+  return el;
+}
+
+function createMetric(label: string, value: string): HTMLDivElement {
+  const card = createEl("div", "metric-card");
+  card.setAttribute("data-metric-label", label);
+  const labelEl = createEl("span", "metric-label", label);
+  const valueEl = createEl("strong", "metric-value", value);
+  card.append(labelEl, valueEl);
+  return card;
+}
+
+function createChart(visibleItems: QuoteItem[]): SVGSVGElement {
+  const width = 680;
+  const height = 220;
+  const paddingLeft = 24;
+  const paddingRight = 24;
+  const paddingTop = 28;
+  const paddingBottom = 42;
+  const plotWidth = width - paddingLeft - paddingRight;
+  const plotHeight = height - paddingTop - paddingBottom;
+  const baselineY = paddingTop + plotHeight;
+
+  const svg = createSvgEl("svg", {
+    role: "img",
+    "aria-label": "Quote Breakdown",
+    viewBox: `0 0 ${width} ${height}`,
+    class: "quote-chart",
+  });
+
+  const axis = createSvgEl("line", {
+    x1: String(paddingLeft),
+    y1: String(baselineY),
+    x2: String(width - paddingRight),
+    y2: String(baselineY),
+    class: "chart-axis-line",
+  });
+  svg.appendChild(axis);
+
+  const count = visibleItems.length;
+  if (count === 0) {
+    return svg;
+  }
+
+  const contributions = visibleItems.map((item) => getItemContributionUsd(item));
+  const maxVal = Math.max(1, ...contributions);
+  const slotWidth = plotWidth / count;
+  const barWidth = Math.min(96, Math.max(28, slotWidth * 0.55));
+
+  visibleItems.forEach((item, index) => {
+    const value = contributions[index] ?? 0;
+    const barHeight = value > 0 ? Math.max(6, (value / maxVal) * plotHeight) : 0;
+    const x = paddingLeft + index * slotWidth + (slotWidth - barWidth) / 2;
+    const y = baselineY - barHeight;
+    const centerX = x + barWidth / 2;
+
+    const rect = createSvgEl("rect", {
+      x: x.toFixed(1),
+      y: y.toFixed(1),
+      width: barWidth.toFixed(1),
+      height: barHeight.toFixed(1),
+      rx: "4",
+      fill: item.active ? "var(--bar-active)" : "var(--bar-inactive)",
+      "data-bar-label": item.name,
+      "data-bar-value": value.toFixed(2),
+    });
+
+    const valueLabel = createSvgEl("text", {
+      x: centerX.toFixed(1),
+      y: (y - 8).toFixed(1),
+      "text-anchor": "middle",
+      class: "chart-value-label",
+    });
+    valueLabel.textContent = formatUsd(value);
+
+    const nameLabel = createSvgEl("text", {
+      x: centerX.toFixed(1),
+      y: String(baselineY + 22),
+      "text-anchor": "middle",
+      class: "chart-label",
+    });
+    nameLabel.textContent = item.name;
+
+    svg.append(rect, valueLabel, nameLabel);
+  });
+
+  return svg;
+}
+
+function createItemCard(item: QuoteItem): HTMLElement {
+  const card = createEl(
+    "article",
+    item.active ? "item-card" : "item-card item-card--inactive"
+  );
+
+  const top = createEl("div", "item-card-top");
+  const title = createEl("h3", "item-name", item.name);
+  const badges = createEl("div", "badge-row");
+  badges.append(
+    createEl("span", "badge badge-category", item.category),
+    createEl(
+      "span",
+      item.active ? "badge badge-active" : "badge badge-inactive",
+      item.active ? "Active" : "Inactive"
+    )
+  );
+  top.append(title, badges);
+
+  const details = createEl("div", "item-details");
+  const unitCell = createEl("div", "detail-cell");
+  unitCell.append(
+    createEl("span", "detail-label", "Unit / mo"),
+    createEl("span", "detail-value", formatUsd(item.unitPriceUsd))
+  );
+
+  const qtyCell = createEl("div", "detail-cell");
+  qtyCell.append(
+    createEl("span", "detail-label", "Qty"),
+    createEl("span", "detail-value", String(item.qty))
+  );
+
+  const subtotalCell = createEl("div", "detail-cell");
+  subtotalCell.append(
+    createEl("span", "detail-label", "Subtotal"),
+    createEl("span", "detail-value", formatUsd(getItemContributionUsd(item)))
+  );
+
+  details.append(unitCell, qtyCell, subtotalCell);
+
+  const actions = createEl("div", "item-actions");
+
+  const incBtn = createEl("button", "btn-secondary", `+ ${item.name}`);
+  incBtn.type = "button";
+  incBtn.addEventListener("click", () => {
+    item.qty += 1;
+    render();
+  });
+
+  const decBtn = createEl("button", "btn-secondary", `- ${item.name}`);
+  decBtn.type = "button";
+  decBtn.addEventListener("click", () => {
+    item.qty = Math.max(1, item.qty - 1);
+    render();
+  });
+
+  const toggleBtn = createEl(
+    "button",
+    item.active ? "btn-primary" : "btn-secondary",
+    `Toggle ${item.name}`
+  );
+  toggleBtn.type = "button";
+  toggleBtn.setAttribute("aria-pressed", String(item.active));
+  toggleBtn.addEventListener("click", () => {
+    item.active = !item.active;
+    render();
+  });
+
+  actions.append(incBtn, decBtn, toggleBtn);
+  card.append(top, details, actions);
+  return card;
+}
+
+function render(): void {
+  const root = document.getElementById("app");
+  if (!root) {
+    return;
+  }
+
+  const visibleItems = getVisibleItems();
+  const activeVisibleCount = visibleItems.filter((item) => item.active).length;
+  const monthlyUsd = visibleItems.reduce(
+    (sum, item) => sum + getItemContributionUsd(item),
+    0
+  );
+
+  const container = createEl("main", "studio-container");
+
+  const header = createEl("header", "studio-header");
+  const titleBlock = createEl("div");
+  titleBlock.append(
+    createEl("h1", undefined, "SaaS Quote Studio"),
+    createEl(
+      "p",
+      "studio-subtitle",
+      "Configure line items, quantities, and active subscriptions."
+    )
+  );
+  header.appendChild(titleBlock);
+
+  const metricsGrid = createEl("section", "metrics-grid");
+  metricsGrid.setAttribute("aria-label", "Quote Summary");
+  metricsGrid.append(
+    createMetric("Active Items", `${activeVisibleCount} / ${visibleItems.length}`),
+    createMetric("Monthly USD", formatUsd(monthlyUsd))
+  );
+
+  const chartPanel = createEl("section", "panel");
+  const chartHeader = createEl("div", "panel-header");
+  chartHeader.appendChild(createEl("h2", "panel-title", "Quote Breakdown"));
+  const chartWrapper = createEl("div", "chart-wrapper");
+  chartWrapper.appendChild(createChart(visibleItems));
+  chartPanel.append(chartHeader, chartWrapper);
+
+  const itemsPanel = createEl("section", "panel");
+  const itemsHeader = createEl("div", "panel-header");
+  itemsHeader.appendChild(createEl("h2", "panel-title", "Line Items"));
+
+  const filterGroup = createEl("div", "filter-group");
+  filterGroup.setAttribute("role", "group");
+  filterGroup.setAttribute("aria-label", "Category Filter");
+
+  for (const filter of CATEGORY_FILTERS) {
+    const isSelected = state.categoryFilter === filter;
+    const btn = createEl(
+      "button",
+      isSelected ? "btn-primary" : "btn-secondary",
+      filter
+    );
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(isSelected));
+    btn.addEventListener("click", () => {
+      state.categoryFilter = filter;
+      render();
+    });
+    filterGroup.appendChild(btn);
+  }
+
+  itemsHeader.appendChild(filterGroup);
+
+  const itemsGrid = createEl("div", "items-grid");
+  for (const item of visibleItems) {
+    itemsGrid.appendChild(createItemCard(item));
+  }
+
+  itemsPanel.append(itemsHeader, itemsGrid);
+  container.append(header, metricsGrid, chartPanel, itemsPanel);
+
+  root.replaceChildren(container);
+}
+
+render();

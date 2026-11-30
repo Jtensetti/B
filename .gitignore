@@ -13,3 +13,5 @@ rust/b-rust-host/target/
 node_modules/
 experiments/sibling-study/workspaces/
 experiments/sibling-study/tools/cargo_target/
+experiments/web-lifecycle-study/workspaces/
+experiments/web-lifecycle-study/runs/snapshots/*/*/bundle.html

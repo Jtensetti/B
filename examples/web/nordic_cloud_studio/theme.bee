@@ -1,0 +1,176 @@
+style PageLight {
+    bg: hex("#f1f5f9"),
+    color: hex("#0f172a"),
+    padding: 28 as px
+}
+
+style PageDark {
+    bg: hex("#0b1120"),
+    color: hex("#f8fafc"),
+    padding: 28 as px
+}
+
+style Container {
+    max_width: 1120 as px,
+    gap: 20 as px
+}
+
+style HeroLight {
+    bg: hex("#0f172a"),
+    color: hex("#f8fafc"),
+    padding: 24 as px,
+    radius: 16 as px,
+    shadow: "md"
+}
+
+style HeroDark {
+    bg: hex("#1e293b"),
+    color: hex("#f8fafc"),
+    padding: 24 as px,
+    radius: 16 as px,
+    border_color: hex("#334155"),
+    shadow: "md"
+}
+
+style SubtitleLight {
+    color: hex("#cbd5e1"),
+    size: 14 as px
+}
+
+style CardLight {
+    bg: hex("#ffffff"),
+    color: hex("#0f172a"),
+    padding: 18 as px,
+    radius: 14 as px,
+    border_color: hex("#cbd5e1"),
+    shadow: "sm"
+}
+
+style CardDark {
+    bg: hex("#162032"),
+    color: hex("#f8fafc"),
+    padding: 18 as px,
+    radius: 14 as px,
+    border_color: hex("#334155"),
+    shadow: "sm"
+}
+
+style KpiGrid {
+    columns: 4,
+    gap: 14 as px
+}
+
+style TwoColGrid {
+    columns: 2,
+    gap: 16 as px
+}
+
+style CardGrid {
+    columns: 3,
+    gap: 16 as px
+}
+
+style ToolbarRow {
+    gap: 12 as px,
+    justify: "between",
+    align: "center",
+    wrap: "wrap"
+}
+
+style BtnRow {
+    gap: 8 as px,
+    align: "center",
+    wrap: "wrap"
+}
+
+style BtnActive {
+    bg: hex("#1d4ed8"),
+    color: hex("#ffffff"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    border_color: hex("#1e40af"),
+    transition: 120 as ms
+}
+
+style BtnIdleLight {
+    bg: hex("#e2e8f0"),
+    color: hex("#0f172a"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    border_color: hex("#cbd5e1"),
+    transition: 120 as ms
+}
+
+style BtnIdleDark {
+    bg: hex("#334155"),
+    color: hex("#f8fafc"),
+    padding_x: 14 as px,
+    padding_y: 8 as px,
+    radius: 8 as px,
+    border_color: hex("#475569"),
+    transition: 120 as ms
+}
+
+style BtnDanger {
+    bg: hex("#b91c1c"),
+    color: hex("#ffffff"),
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 8 as px
+}
+
+style BtnSuccess {
+    bg: hex("#047857"),
+    color: hex("#ffffff"),
+    padding_x: 12 as px,
+    padding_y: 6 as px,
+    radius: 8 as px
+}
+
+style BadgeStockholm {
+    bg: hex("#dbeafe"),
+    color: hex("#1e3a8a"),
+    radius: 999 as px
+}
+
+style BadgeDublin {
+    bg: hex("#d1fae5"),
+    color: hex("#065f46"),
+    radius: 999 as px
+}
+
+style BadgeFrankfurt {
+    bg: hex("#fef3c7"),
+    color: hex("#92400e"),
+    radius: 999 as px
+}
+
+style BadgeHealthy {
+    bg: hex("#065f46"),
+    color: hex("#ffffff"),
+    radius: 999 as px
+}
+
+style BadgeAlert {
+    bg: hex("#991b1b"),
+    color: hex("#ffffff"),
+    radius: 999 as px
+}
+
+style BadgePaused {
+    bg: hex("#475569"),
+    color: hex("#ffffff"),
+    radius: 999 as px
+}
+
+style MutedLight {
+    color: hex("#475569"),
+    size: 13 as px
+}
+
+style MutedDark {
+    color: hex("#cbd5e1"),
+    size: 13 as px
+}

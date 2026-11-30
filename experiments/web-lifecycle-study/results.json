@@ -1,0 +1,125 @@
+{
+  "study": "Study D — Interactive Web Lifecycle (B 0.21 vs TypeScript + HTML + CSS)",
+  "completed_runs": 18,
+  "total_runs_found": 18,
+  "by_lang": {
+    "b": {
+      "runs": 9,
+      "stages": 54,
+      "builds_ok": 54,
+      "rounds_used": 70,
+      "public_passed": 108,
+      "public_total": 108,
+      "hidden_passed": 147,
+      "hidden_total": 147,
+      "total_passed": 255,
+      "total_checks": 255,
+      "remaining_errors": 0,
+      "pass_rate": 1.0,
+      "total_lifecycle_tokens": 205319,
+      "mean_lifecycle_tokens": 22813.2,
+      "total_final_tokens": 38129,
+      "mean_final_tokens": 4236.6,
+      "guide_tokens": 1908,
+      "purity_violations": 0,
+      "failed_checks": []
+    },
+    "ts": {
+      "runs": 9,
+      "stages": 54,
+      "builds_ok": 54,
+      "rounds_used": 62,
+      "public_passed": 108,
+      "public_total": 108,
+      "hidden_passed": 146,
+      "hidden_total": 147,
+      "total_passed": 254,
+      "total_checks": 255,
+      "remaining_errors": 1,
+      "pass_rate": 0.9961,
+      "total_lifecycle_tokens": 438451,
+      "mean_lifecycle_tokens": 48716.8,
+      "total_final_tokens": 76556,
+      "mean_final_tokens": 8506.2,
+      "guide_tokens": 445,
+      "purity_violations": 0,
+      "failed_checks": [
+        {
+          "run_id": "W2_incident_ops_board__ts__s1",
+          "stage": 2,
+          "kind": "hidden",
+          "check": "sla_with_filter",
+          "error": "Metric 'SLA Breaches': expected '0', got '4'"
+        }
+      ]
+    }
+  },
+  "by_task": {
+    "W1_currency_quote_studio": {
+      "b": {
+        "runs": 3,
+        "remaining_errors": 0,
+        "total_passed": 96,
+        "total_checks": 96,
+        "rounds_used": 23,
+        "total_lifecycle_tokens": 60558,
+        "mean_lifecycle_tokens": 20186.0,
+        "mean_final_tokens": 4177.3
+      },
+      "ts": {
+        "runs": 3,
+        "remaining_errors": 0,
+        "total_passed": 96,
+        "total_checks": 96,
+        "rounds_used": 21,
+        "total_lifecycle_tokens": 147410,
+        "mean_lifecycle_tokens": 49136.7,
+        "mean_final_tokens": 8448.0
+      }
+    },
+    "W2_incident_ops_board": {
+      "b": {
+        "runs": 3,
+        "remaining_errors": 0,
+        "total_passed": 81,
+        "total_checks": 81,
+        "rounds_used": 24,
+        "total_lifecycle_tokens": 77540,
+        "mean_lifecycle_tokens": 25846.7,
+        "mean_final_tokens": 4420.3
+      },
+      "ts": {
+        "runs": 3,
+        "remaining_errors": 1,
+        "total_passed": 80,
+        "total_checks": 81,
+        "rounds_used": 21,
+        "total_lifecycle_tokens": 152401,
+        "mean_lifecycle_tokens": 50800.3,
+        "mean_final_tokens": 8731.3
+      }
+    },
+    "W3_sprint_capacity_planner": {
+      "b": {
+        "runs": 3,
+        "remaining_errors": 0,
+        "total_passed": 78,
+        "total_checks": 78,
+        "rounds_used": 23,
+        "total_lifecycle_tokens": 67221,
+        "mean_lifecycle_tokens": 22407.0,
+        "mean_final_tokens": 4112.0
+      },
+      "ts": {
+        "runs": 3,
+        "remaining_errors": 0,
+        "total_passed": 78,
+        "total_checks": 78,
+        "rounds_used": 20,
+        "total_lifecycle_tokens": 138640,
+        "mean_lifecycle_tokens": 46213.3,
+        "mean_final_tokens": 8339.3
+      }
+    }
+  }
+}

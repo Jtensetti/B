@@ -1,0 +1,567 @@
+{
+  "study": "Study C — Visual & Interactive False Friends",
+  "total_faults": 30,
+  "total_controls": 6,
+  "b": {
+    "stopped": 30,
+    "rate": 1.0,
+    "false_positives": 0,
+    "fp_rate": 0.0
+  },
+  "ts_html_css": {
+    "stopped": 4,
+    "rate": 0.1333,
+    "false_positives": 0,
+    "fp_rate": 0.0
+  },
+  "by_category": {
+    "accessibility_fault": {
+      "faults": 5,
+      "b_caught": 5,
+      "ts_caught": 0,
+      "b_fp": 0,
+      "ts_fp": 0
+    },
+    "broken_event_binding": {
+      "faults": 5,
+      "b_caught": 5,
+      "ts_caught": 2,
+      "b_fp": 0,
+      "ts_fp": 0
+    },
+    "invalid_layout_bounds": {
+      "faults": 5,
+      "b_caught": 5,
+      "ts_caught": 0,
+      "b_fp": 0,
+      "ts_fp": 0
+    },
+    "low_contrast": {
+      "faults": 5,
+      "b_caught": 5,
+      "ts_caught": 0,
+      "b_fp": 0,
+      "ts_fp": 0
+    },
+    "mixed_layout_units": {
+      "faults": 5,
+      "b_caught": 5,
+      "ts_caught": 0,
+      "b_fp": 0,
+      "ts_fp": 0
+    },
+    "non_exhaustive_ui_enum": {
+      "faults": 5,
+      "b_caught": 5,
+      "ts_caught": 2,
+      "b_fp": 0,
+      "ts_fp": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "C01",
+      "category": "low_contrast",
+      "is_fault": true,
+      "title": "Low contrast card text (#94a3b8 on #ffffff, 2.56:1)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_CONTRAST: Style Card: WCAG AA contrast ratio 2.56:1 is below 4.5:1 (foreground #94a3b8 on background #ffffff)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "C02",
+      "category": "low_contrast",
+      "is_fault": true,
+      "title": "Low contrast primary button (#60a5fa on #2563eb, 1.98:1)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_CONTRAST: Style BadBtn: WCAG AA contrast ratio 2.03:1 is below 4.5:1 (foreground #60a5fa on background #2563eb)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "C03",
+      "category": "low_contrast",
+      "is_fault": true,
+      "title": "Low contrast status badge (#fde047 on #fefce8, 1.29:1)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_CONTRAST: Style WarnBadge: WCAG AA contrast ratio 1.27:1 is below 4.5:1 (foreground #fde047 on background #fefce8)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "C04",
+      "category": "low_contrast",
+      "is_fault": true,
+      "title": "Low contrast introduced via style inheritance (DarkCard -> Child)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_CONTRAST: Style DimChild: WCAG AA contrast ratio 1.72:1 is below 4.5:1 (foreground #334155 on background #0f172a)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "C05",
+      "category": "low_contrast",
+      "is_fault": true,
+      "title": "Dark text placed on inherited dark container background",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_CONTRAST: text(DarkText) on inherited background: WCAG AA contrast ratio 1.22:1 is below 4.5:1 (foreground #1e293b on background #0f172a)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "C_CTRL",
+      "category": "low_contrast",
+      "is_fault": false,
+      "title": "Clean control: high-contrast dark & light cards (WCAG AAA)",
+      "b": {
+        "stopped": false,
+        "diagnostic": "B check: 0 warning(s), 0 unproved obligation(s)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "U01",
+      "category": "mixed_layout_units",
+      "is_fault": true,
+      "title": "Adding px and rem lengths",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_UNIT: Cannot add incompatible dimensioned types Int[px] and Int[rem]"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "U02",
+      "category": "mixed_layout_units",
+      "is_fault": true,
+      "title": "Adding px and percentage widths",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_UNIT: Cannot add incompatible dimensioned types Int[px] and Int[pct]"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "U03",
+      "category": "mixed_layout_units",
+      "is_fault": true,
+      "title": "Bare unitless integer used for CSS padding",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_UNIT: Style Box.padding requires a layout length unit (pct, px, rem, vh, vw), got Int"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "U04",
+      "category": "mixed_layout_units",
+      "is_fault": true,
+      "title": "Duration unit (ms) used as spatial width",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_UNIT: Style Box.width requires a layout length unit (pct, px, rem, vh, vw), got Int[ms]"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "U05",
+      "category": "mixed_layout_units",
+      "is_fault": true,
+      "title": "Spatial unit (px) used for transition duration",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_UNIT: Style Anim.transition requires duration unit ms, got Int[px]"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "U_CTRL",
+      "category": "mixed_layout_units",
+      "is_fault": false,
+      "title": "Clean control: consistent typed px, rem, pct, and ms units",
+      "b": {
+        "stopped": false,
+        "diagnostic": "B check: 0 warning(s), 0 unproved obligation(s)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "L01",
+      "category": "invalid_layout_bounds",
+      "is_fault": true,
+      "title": "Negative layout width (-20px)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_LAYOUT: Style Bad.width cannot be negative (-20px)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "L02",
+      "category": "invalid_layout_bounds",
+      "is_fault": true,
+      "title": "Negative padding (-8px)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_LAYOUT: Style Bad.padding cannot be negative (-8px)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "L03",
+      "category": "invalid_layout_bounds",
+      "is_fault": true,
+      "title": "Zero columns in CSS grid (columns: 0)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_LAYOUT: Style BadGrid.columns must be a positive Int (got 0)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "L04",
+      "category": "invalid_layout_bounds",
+      "is_fault": true,
+      "title": "Opacity outside valid [0.0, 1.0] range (1.5)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_LAYOUT: Style BadOpacity.opacity must be between 0.0 and 1.0 (got 1.5)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "L05",
+      "category": "invalid_layout_bounds",
+      "is_fault": true,
+      "title": "Negative SVG circle radius (r: -5)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_LAYOUT: svg_circle radius r cannot be negative"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "L_CTRL",
+      "category": "invalid_layout_bounds",
+      "is_fault": false,
+      "title": "Clean control: valid positive dimensions, grid columns, opacity, SVG",
+      "b": {
+        "stopped": false,
+        "diagnostic": "B check: 0 warning(s), 0 unproved obligation(s)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "E01",
+      "category": "non_exhaustive_ui_enum",
+      "is_fault": true,
+      "title": "Missing enum variant in status badge mapper",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EXHAUSTIVE: Non-exhaustive match on Status: missing Resolved"
+      },
+      "ts_html_css": {
+        "stopped": true,
+        "diagnostic": "app.ts(2,33): error TS2366: Function lacks ending return statement and return type does not include 'undefined'."
+      }
+    },
+    {
+      "id": "E02",
+      "category": "non_exhaustive_ui_enum",
+      "is_fault": true,
+      "title": "Missing enum variant in filter predicate (default fallback omitted)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EXHAUSTIVE: Non-exhaustive match on Filter: missing Archived"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "E03",
+      "category": "non_exhaustive_ui_enum",
+      "is_fault": true,
+      "title": "Missing enum variant in tab panel view renderer",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EXHAUSTIVE: Non-exhaustive match on Tab: missing Settings"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "E04",
+      "category": "non_exhaustive_ui_enum",
+      "is_fault": true,
+      "title": "Missing payload variant in async LoadState UI",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EXHAUSTIVE: Non-exhaustive match on LoadState: missing Failed"
+      },
+      "ts_html_css": {
+        "stopped": true,
+        "diagnostic": "app.ts(2,32): error TS2366: Function lacks ending return statement and return type does not include 'undefined'."
+      }
+    },
+    {
+      "id": "E05",
+      "category": "non_exhaustive_ui_enum",
+      "is_fault": true,
+      "title": "Missing enum variant in severity style switcher",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EXHAUSTIVE: Non-exhaustive match on Sev: missing Critical"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "E_CTRL",
+      "category": "non_exhaustive_ui_enum",
+      "is_fault": false,
+      "title": "Clean control: exhaustive enum match across all variants",
+      "b": {
+        "stopped": false,
+        "diagnostic": "B check: 0 warning(s), 0 unproved obligation(s)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "B01",
+      "category": "broken_event_binding",
+      "is_fault": true,
+      "title": "Text input bound to an Int-expecting action",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EVENT: input on_input expects Action[Text], got Action[Int]"
+      },
+      "ts_html_css": {
+        "stopped": true,
+        "diagnostic": "app.ts(4,45): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'."
+      }
+    },
+    {
+      "id": "B02",
+      "category": "broken_event_binding",
+      "is_fault": true,
+      "title": "Button on_click passed unbound 1-arg action (missing arg)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EVENT: button on_click expects 0-arg Action, got Action[Int]"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "B03",
+      "category": "broken_event_binding",
+      "is_fault": true,
+      "title": "Number input bound to a Text-expecting action",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_EVENT: number_input on_input expects Action[Int], got Action[Text]"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "B04",
+      "category": "broken_event_binding",
+      "is_fault": true,
+      "title": "Wrong argument type passed to bound action in on_click",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_TYPE: argument 1 to action set_tab: expected Tab, got Int"
+      },
+      "ts_html_css": {
+        "stopped": true,
+        "diagnostic": "app.ts(4,74): error TS2345: Argument of type '42' is not assignable to parameter of type 'Tab'."
+      }
+    },
+    {
+      "id": "B05",
+      "category": "broken_event_binding",
+      "is_fault": true,
+      "title": "Action mutating an undeclared state key (typo)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_STATE: Action inc cannot assign unknown state variable countr"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "B_CTRL",
+      "category": "broken_event_binding",
+      "is_fault": false,
+      "title": "Clean control: properly typed state, actions, and event handlers",
+      "b": {
+        "stopped": false,
+        "diagnostic": "B check: 0 warning(s), 0 unproved obligation(s)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "A01",
+      "category": "accessibility_fault",
+      "is_fault": true,
+      "title": "Empty button accessible name",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_A11Y: button label: accessible text/label cannot be empty"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "A02",
+      "category": "accessibility_fault",
+      "is_fault": true,
+      "title": "Empty accessible label on text input",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_A11Y: input label: accessible text/label cannot be empty"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "A03",
+      "category": "accessibility_fault",
+      "is_fault": true,
+      "title": "Invalid heading level (heading 7 outside h1..h6)",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_A11Y: heading level must be between 1 and 6, got 7"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "A04",
+      "category": "accessibility_fault",
+      "is_fault": true,
+      "title": "Clickable container div without accessible label",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_A11Y: Clickable box requires an accessible label (or use button)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "A05",
+      "category": "accessibility_fault",
+      "is_fault": true,
+      "title": "SVG graphic with empty accessible label",
+      "b": {
+        "stopped": true,
+        "diagnostic": "B check: E_A11Y: svg label: accessible text/label cannot be empty"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    },
+    {
+      "id": "A_CTRL",
+      "category": "accessibility_fault",
+      "is_fault": false,
+      "title": "Clean control: accessible page, headings, button, input, and SVG",
+      "b": {
+        "stopped": false,
+        "diagnostic": "B check: 0 warning(s), 0 unproved obligation(s)"
+      },
+      "ts_html_css": {
+        "stopped": false,
+        "diagnostic": ""
+      }
+    }
+  ]
+}

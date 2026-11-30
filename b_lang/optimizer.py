@@ -54,7 +54,9 @@ def optimize(program: ProgramIR) -> Optimization:
             return replace(e, data={"past": past, "current": current, "mode": mode, **plan})
         if e.op in ("call", "attr", "name", "guard", "list", "dict", "builtin",
                     "builtin_from_json", "record_make", "record_field", "record_with",
-                    "let_expr", "list_comp"):
+                    "let_expr", "list_comp", "enum_make", "match", "ui_node", "svg_node",
+                    "action_ref", "action_bind", "each", "bind", "contains", "index",
+                    "core", "record", "field"):
             return e
         if e.op in ("and", "or") and all(x.op == "literal" and type(x.data) is bool for x in children):
             value = children[0].data and children[1].data if e.op == "and" else children[0].data or children[1].data
@@ -91,4 +93,7 @@ def optimize(program: ProgramIR) -> Optimization:
         return ExprIR("literal", e.typ, data=value)
 
     stmts = tuple(replace(s, expr=simplify(s.expr)) if s.expr is not None else s for s in program.statements)
-    return Optimization(replace(program, statements=stmts), folds)
+    state_vars = tuple(replace(sv, init=simplify(sv.init)) for sv in program.state_vars)
+    actions = tuple(replace(a, updates=tuple((n, simplify(u)) for n, u in a.updates)) for a in program.actions)
+    views = tuple(replace(v, body=simplify(v.body)) for v in program.views)
+    return Optimization(replace(program, statements=stmts, state_vars=state_vars, actions=actions, views=views), folds)

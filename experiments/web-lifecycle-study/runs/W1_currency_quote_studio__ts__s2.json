@@ -1,0 +1,480 @@
+{
+  "run_id": "W1_currency_quote_studio__ts__s2",
+  "task_id": "W1_currency_quote_studio",
+  "lang": "ts",
+  "solver_id": "s2",
+  "created_at": "2026-11-27T14:26:37Z",
+  "current_stage": 5,
+  "completed": true,
+  "guide_tokens": 445,
+  "stages": {
+    "0": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 5053,
+          "per_file_tokens": {
+            "index.html": 71,
+            "styles.css": 2314,
+            "app.ts": 2668
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "initial_render_and_chart",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "filter_core",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 5,
+      "hidden_total": 5,
+      "final_build_ok": true,
+      "final_tokens": 5053,
+      "final_per_file_tokens": {
+        "index.html": 71,
+        "styles.css": 2314,
+        "app.ts": 2668
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "initial_render_and_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "filter_core",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "qty_inc_dec",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "qty_min_floor",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "toggle_item",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "filter_addon_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "1": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 6290,
+          "per_file_tokens": {
+            "index.html": 71,
+            "styles.css": 2773,
+            "app.ts": 3446
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "search_filter",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "active_only_toggle",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 4,
+      "hidden_total": 4,
+      "final_build_ok": true,
+      "final_tokens": 6290,
+      "final_per_file_tokens": {
+        "index.html": 71,
+        "styles.css": 2773,
+        "app.ts": 3446
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "search_filter",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "active_only_toggle",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "combined_category_and_active",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "search_and_increment",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "empty_search_state",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "2": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 6690,
+          "per_file_tokens": {
+            "index.html": 71,
+            "styles.css": 2773,
+            "app.ts": 3846
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "converted_eur_initial",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "show_eur_and_toggle",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 3,
+      "hidden_total": 3,
+      "final_build_ok": true,
+      "final_tokens": 6690,
+      "final_per_file_tokens": {
+        "index.html": 71,
+        "styles.css": 2773,
+        "app.ts": 3846
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "converted_eur_initial",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "show_eur_and_toggle",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "eur_follows_filter",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "eur_follows_qty",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "3": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 8053,
+          "per_file_tokens": {
+            "index.html": 71,
+            "styles.css": 3211,
+            "app.ts": 4771
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "budget_bar_and_status",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "annual_discount",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 3,
+      "hidden_total": 3,
+      "final_build_ok": true,
+      "final_tokens": 8053,
+      "final_per_file_tokens": {
+        "index.html": 71,
+        "styles.css": 3211,
+        "app.ts": 4771
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "budget_bar_and_status",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "annual_discount",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "over_budget_recovered_by_annual",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "custom_budget_input",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "4": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 8474,
+          "per_file_tokens": {
+            "index.html": 71,
+            "styles.css": 3211,
+            "app.ts": 5192
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "growth_tier",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "enterprise_tier",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 3,
+      "hidden_total": 3,
+      "final_build_ok": true,
+      "final_tokens": 8474,
+      "final_per_file_tokens": {
+        "index.html": 71,
+        "styles.css": 3211,
+        "app.ts": 5192
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "growth_tier",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "enterprise_tier",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "enterprise_plus_annual",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "growth_plus_annual_toggle",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "5": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 8831,
+          "per_file_tokens": {
+            "index.html": 71,
+            "styles.css": 3243,
+            "app.ts": 5517
+          },
+          "public_passed": 1,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "dark_mode_wcag",
+              "passed": false,
+              "error": "WCAG AA contrast failure(s) in rendered DOM: [{'tag': 'BUTTON', 'text': 'Core', 'ratio': 1.18, 'required': 4.5, 'fg': 'rgb(248, 250, 252)', 'bg': 'rgb(226,232,240)'}, {'tag': 'BUTTON', 'text': 'AddOn', 'ratio': 1.18, 'required': 4.5, 'fg': 'rgb(248, 250, 252)'"
+            },
+            {
+              "name": "reset_restores_quote",
+              "passed": true,
+              "error": null
+            }
+          ]
+        },
+        {
+          "round": 2,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 8790,
+          "per_file_tokens": {
+            "index.html": 71,
+            "styles.css": 3202,
+            "app.ts": 5517
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "dark_mode_wcag",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "reset_restores_quote",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 8790,
+      "final_per_file_tokens": {
+        "index.html": 71,
+        "styles.css": 3202,
+        "app.ts": 5517
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "dark_mode_wcag",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "reset_restores_quote",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "dark_mode_over_budget_contrast",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "reset_restores_filters_and_budget",
+          "passed": true,
+          "error": null
+        }
+      ]
+    }
+  },
+  "finished_at": "2026-11-27T14:46:59Z"
+}

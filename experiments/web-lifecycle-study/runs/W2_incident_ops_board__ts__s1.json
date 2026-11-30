@@ -1,0 +1,455 @@
+{
+  "run_id": "W2_incident_ops_board__ts__s1",
+  "task_id": "W2_incident_ops_board",
+  "lang": "ts",
+  "solver_id": "s1",
+  "created_at": "2026-11-27T14:26:40Z",
+  "current_stage": 5,
+  "completed": true,
+  "guide_tokens": 445,
+  "stages": {
+    "0": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 5434,
+          "per_file_tokens": {
+            "index.html": 72,
+            "styles.css": 2424,
+            "app.ts": 2938
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "initial_metrics_and_chart",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "filter_open",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 4,
+      "hidden_total": 4,
+      "final_build_ok": true,
+      "final_tokens": 5434,
+      "final_per_file_tokens": {
+        "index.html": 72,
+        "styles.css": 2424,
+        "app.ts": 2938
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "initial_metrics_and_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "filter_open",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "advance_open_to_investigating",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "advance_to_resolved",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "reopen_resolved",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "1": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 6170,
+          "per_file_tokens": {
+            "index.html": 72,
+            "styles.css": 2667,
+            "app.ts": 3431
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "severity_select",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "search_incidents",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 3,
+      "hidden_total": 3,
+      "final_build_ok": true,
+      "final_tokens": 6170,
+      "final_per_file_tokens": {
+        "index.html": 72,
+        "styles.css": 2667,
+        "app.ts": 3431
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "severity_select",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "search_incidents",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "severity_plus_status",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "search_updates_chart",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "2": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 6712,
+          "per_file_tokens": {
+            "index.html": 72,
+            "styles.css": 2816,
+            "app.ts": 3824
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "default_sla_breaches",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "custom_sla_limit",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 1,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 6712,
+      "final_per_file_tokens": {
+        "index.html": 72,
+        "styles.css": 2816,
+        "app.ts": 3824
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "default_sla_breaches",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "custom_sla_limit",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "sla_with_filter",
+          "passed": false,
+          "error": "Metric 'SLA Breaches': expected '0', got '4'"
+        },
+        {
+          "name": "sla_badges_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "3": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 7112,
+          "per_file_tokens": {
+            "index.html": 72,
+            "styles.css": 2970,
+            "app.ts": 4070
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "escalate_high_to_critical",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "escalate_medium_to_high",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 7112,
+      "final_per_file_tokens": {
+        "index.html": 72,
+        "styles.css": 2970,
+        "app.ts": 4070
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "escalate_high_to_critical",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "escalate_medium_to_high",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "double_escalate_medium",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "resolve_clears_critical_open",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "4": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 8099,
+          "per_file_tokens": {
+            "index.html": 72,
+            "styles.css": 3402,
+            "app.ts": 4625
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "resolution_progress_bar",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "hide_resolved_toggle",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 8099,
+      "final_per_file_tokens": {
+        "index.html": 72,
+        "styles.css": 3402,
+        "app.ts": 4625
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "resolution_progress_bar",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "hide_resolved_toggle",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "resolve_updates_progress_and_hidden",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "a11y_and_contrast",
+          "passed": true,
+          "error": null
+        }
+      ]
+    },
+    "5": {
+      "rounds": [
+        {
+          "round": 1,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 8907,
+          "per_file_tokens": {
+            "index.html": 72,
+            "styles.css": 3585,
+            "app.ts": 5250
+          },
+          "public_passed": 1,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "night_shift_contrast",
+              "passed": false,
+              "error": "WCAG AA contrast failure(s) in rendered DOM: [{'tag': 'BUTTON', 'text': 'Resolve All Visible', 'ratio': 2.64, 'required': 4.5, 'fg': 'rgb(11, 17, 32)', 'bg': 'rgb(22,101,52)'}, {'tag': 'BUTTON', 'text': 'Reset Board', 'ratio': 1.18, 'required': 4.5, 'fg': 'rgb"
+            },
+            {
+              "name": "resolve_visible_and_reset",
+              "passed": true,
+              "error": null
+            }
+          ]
+        },
+        {
+          "round": 2,
+          "build_ok": true,
+          "build_message": "compiled TS+HTML+CSS -> dist/index.html",
+          "tokens": 8886,
+          "per_file_tokens": {
+            "index.html": 72,
+            "styles.css": 3564,
+            "app.ts": 5250
+          },
+          "public_passed": 2,
+          "public_total": 2,
+          "public_results": [
+            {
+              "name": "night_shift_contrast",
+              "passed": true,
+              "error": null
+            },
+            {
+              "name": "resolve_visible_and_reset",
+              "passed": true,
+              "error": null
+            }
+          ]
+        }
+      ],
+      "submitted": true,
+      "advanced": true,
+      "public_passed": 2,
+      "public_total": 2,
+      "hidden_passed": 2,
+      "hidden_total": 2,
+      "final_build_ok": true,
+      "final_tokens": 8886,
+      "final_per_file_tokens": {
+        "index.html": 72,
+        "styles.css": 3564,
+        "app.ts": 5250
+      },
+      "purity_violations": [],
+      "public_final_results": [
+        {
+          "name": "night_shift_contrast",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "resolve_visible_and_reset",
+          "passed": true,
+          "error": null
+        }
+      ],
+      "hidden_final_results": [
+        {
+          "name": "night_shift_escalate_contrast",
+          "passed": true,
+          "error": null
+        },
+        {
+          "name": "resolve_high_severity_only",
+          "passed": true,
+          "error": null
+        }
+      ]
+    }
+  },
+  "finished_at": "2026-11-27T15:03:50Z"
+}

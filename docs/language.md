@@ -264,3 +264,16 @@ Grammar: `adopt_stmt = "adopt", "py", ":", dotted_module_and_function, "as", loc
 A `js:` import can name an installed npm package or the supported `"node:path/posix"` module. Quote hyphenated and scoped names. [Foreign types and examples](interop.md).
 
 `b check FILE --joint REQUEST` tests a typed relation across pairs of native integer calls in the specified finite domain. Additional `--joint` files can be checked in the same invocation. [Requirements and failure output](joint-checks.md).
+
+
+## Sum types, multi-module `.bee` imports, and visual web apps (Tools 0.36.0)
+
+B 0.36 extends the language additively (preserving full BIR v2 compatibility and default `0.33` edition semantics) with algebraic sum types, local `.bee` module composition, and a statically checked visual/reactive web target (`b build FILE --target web -o index.html`):
+
+- **Sum types & exhaustive `match`:** `enum Status { Draft, Active(Int), Closed(Text) }` constructs tagged values (`Status.Active(3)`) and pattern-matches via `match s { Status.Draft => ..., Status.Active(n) => ..., Status.Closed(msg) => ... }`. Missing variants fail at compile time with `E_EXHAUSTIVE`, duplicate arms with `E_MATCH_DUPLICATE`, and wrong payload arity with `E_MATCH_ARITY`.
+- **Multi-module `.bee` imports:** `import "./model.bee" as model` imports pure functions, enums, records, units, currencies, styles, and views from relative `.bee` files with cycle detection (`E_IMPORT_CYCLE`).
+- **Typed colors, layout units & styles:** `hex("#0f172a")` and `rgb(15, 23, 42)` produce `Color` values; visual layout units (`px`, `rem`, `pct`, `vh`, `vw`, `ms`, `deg`) prevent silent mixing (`E_LAYOUT_UNIT`) and reject negative padding/widths/radii (`E_LAYOUT_BOUNDS`). `style Card extends Base { bg: ..., color: ..., padding: 16 as px, radius: 12 as px }` is statically verified for **WCAG 2.1 AA contrast** (`E_CONTRAST`, including branch-correlated Light/Dark theme containers).
+- **Reactive state, actions & declarative views:** `state { count: Int = 0 }`, `action inc() { count = count + 1 }`, and `view app() = page(...)` compile directly through BIR into a standalone HTML + CSS + JS bundle with typed event handlers (`on_click`, `on_input`, `on_change`, `on_toggle`, `E_EVENT_TYPE`), required accessibility labels (`E_A11Y`), and declarative SVG primitives & charts (`bar_chart`, `progress_bar`, `svg`, `svg_rect`, `svg_line`, `svg_circle`, `svg_text`).
+
+See the multi-module showcase in [`examples/web/nordic_cloud_studio/`](../examples/web/nordic_cloud_studio/app.bee), the language guide in [`experiments/web-lifecycle-study/B_WEB_GUIDE.md`](../experiments/web-lifecycle-study/B_WEB_GUIDE.md), and Studies C & D ([`web-false-friends`](../experiments/web-false-friends/README.md), [`web-lifecycle-study`](../experiments/web-lifecycle-study/README.md)).
+

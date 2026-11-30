@@ -28,7 +28,7 @@ def compile_file(path: Path, *, conditional_guarantees: bool = True, delta_path:
     if delta_path is not None:
         from .revisions import attach_delta
         source = attach_delta(source, read_source(delta_path))
-    return compile_b(source, conditional_guarantees=conditional_guarantees)
+    return compile_b(source, conditional_guarantees=conditional_guarantees, base_dir=path.resolve().parent)
 
 
 def show_revision(args) -> int:
@@ -106,9 +106,9 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--library-examples", action="store_true",
                            help="Run each example of an imported function on its own and report it")
         elif cmd == "build":
-            p.add_argument("--target", choices=("py", "js", "bir", "native"), default="py",
-                           help="Build Python, JavaScript, portable BIR, or a standalone executable")
-            p.add_argument("-o", "--output", type=Path, help="Output file")
+            p.add_argument("--target", choices=("py", "js", "bir", "native", "web"), default="py",
+                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable BIR, or a standalone executable")
+            p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
         elif cmd == "run":
             p.add_argument("--backend", choices=("py", "js", "native"), default="py", help="Execution backend")
     qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
@@ -480,7 +480,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "ir":
             print(json.dumps((result.optimized_ir if args.optimized else result.ir).to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
         elif args.command == "build":
-            if args.target == "js":
+            if args.target == "web":
+                from .lowering_web import WebLowerer
+                code = WebLowerer().lower_web(result.optimized_ir)
+            elif args.target == "js":
                 from .lowering_js import JavaScriptLowerer
                 code = JavaScriptLowerer().lower(result.optimized_ir)
             else:
@@ -488,6 +491,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.output is None:
                 print(code, end="")
             else:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
                 native.output_ok(args.file, args.output)
                 native.publish(code.encode(), args.output)
         elif args.command == "check" and args.library_examples and not rejection:
