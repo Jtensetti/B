@@ -462,10 +462,19 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		seen := map[string]bool{}
 		armMeta := make([]any, 0, len(rawArms))
 		armNodes := make([]*expr, 0, len(rawArms))
-		resType := ""
+		hasWildcard := false
 		for i, arm := range rawArms {
 			pat := arm[0].(string)
 			binders := arm[1].([]any)
+			if pat == "_" {
+				if len(binders) != 0 || i != len(rawArms)-1 {
+					fail("E_MATCH: wildcard must be the last arm and cannot bind variables")
+				}
+				hasWildcard = true
+				armMeta = append(armMeta, []any{nil, binders})
+				armNodes = append(armNodes, c.check(k[i+1], env, hint))
+				break
+			}
 			parts := strings.Split(pat, ".")
 			var ename, vname string
 			if len(parts) == 2 {
@@ -494,17 +503,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fail("E_MATCH_ARITY: %s.%s has %d field(s), got %d binder(s)", ed.Name, vname, len(vdef.Fields), len(binders))
 			}
 			local := env.local()
+			armChecker := *c
+			armChecker.locals = c.locals.local()
 			for j, b := range binders {
 				local[b.(string)] = vdef.Fields[j].Type
-			}
-			body := c.check(k[i+1], local, hint)
-			if resType == "" {
-				resType = body.Type
-			} else {
-				resType = unify(resType, body.Type)
+				armChecker.locals[b.(string)] = vdef.Fields[j].Type
 			}
 			armMeta = append(armMeta, []any{vname, binders})
-			armNodes = append(armNodes, body)
+			armNodes = append(armNodes, armChecker.check(k[i+1], local, hint))
 		}
 		var missing []string
 		for _, v := range ed.Variants {
@@ -512,8 +518,15 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				missing = append(missing, ed.Name+"."+v.Name)
 			}
 		}
-		if len(missing) > 0 {
+		if !hasWildcard && len(missing) > 0 {
 			fail("E_EXHAUSTIVE: non-exhaustive match on %s; missing: %s", ed.Name, strings.Join(missing, ", "))
+		}
+		if len(armNodes) == 0 {
+			fail("E_MATCH: expected a match arm")
+		}
+		resType := armNodes[0].Type
+		for _, n := range armNodes[1:] {
+			resType = unify(resType, n.Type)
 		}
 		ops := make([]*expr, 0, len(armNodes)+1)
 		ops = append(ops, scrut)

@@ -14,7 +14,10 @@ from pathlib import Path
 import pytest
 
 from b_lang import cli, discovery, jsmeta, native
+from b_lang.compiler import compile_b
 from b_lang.immortal import run_capsule, seal_program, upgrade_capsule
+from b_lang.lowering_js import JavaScriptLowerer
+from b_lang.types import BError
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -84,6 +87,62 @@ def test_bvm_multimodule_import_and_cycle_detection(tmp_path: Path) -> None:
     rc_cyc, _, err_cyc = _bvm_build_and_run(tmp_path, 'import "./cyc_a.bee" as a\nprint a.a\n', name="cyc_main")
     assert rc_cyc != 0
     assert "E_IMPORT_CYCLE" in err_cyc
+
+
+def test_pure_match_scope_in_hosted_source_and_portable_bir(tmp_path, capsys):
+    source = """enum Event { Count(Int), Stop }
+let n = [99]
+fn count(e: Event) -> Int pure = match e { Event.Count(n) => n, _ => 0 }
+print count(Event.Count(7))
+print count(Event.Stop)
+"""
+    compiled = compile_b(source)
+    exec(compiled.code, {})
+    assert capsys.readouterr().out == "7\n0\n"
+    bvm = native.engine()
+    path = tmp_path / "events.bee"
+    bir = path.with_suffix(".bir")
+    path.write_text(source)
+    bir.write_text(json.dumps(compiled.ir.to_dict()))
+    for program in (path, bir):
+        run = subprocess.run([bvm, "run", program], check=True, capture_output=True, text=True)
+        assert run.stdout == "7\n0\n"
+
+    for arms, error in [
+        ("Event.Count(n) => n, _ => len(n)", "E_EFFECT"),
+        ("_ => 0, Event.Count(n) => n", "E_MATCH"),
+        ("_(n) => 0", "E_MATCH"),
+    ]:
+        invalid = source.replace("Event.Count(n) => n, _ => 0", arms)
+        with pytest.raises(BError, match=error):
+            compile_b(invalid)
+        path.write_text(invalid)
+        check = subprocess.run([bvm, "check", path], capture_output=True, text=True)
+        assert check.returncode != 0 and error in check.stderr
+
+
+def test_decimal_text_conversion_across_backends(tmp_path, capsys):
+    bvm = native.engine()
+    path = tmp_path / "numbers.bee"
+    source = 'print to_int(" +07 ")\nprint to_float("-2.5e1") == -25.0\n'
+    compiled = compile_b(source)
+    exec(compiled.code, {})
+    assert capsys.readouterr().out == "7\nTrue\n"
+    path.write_text(source)
+    js = JavaScriptLowerer()
+    for args in ([bvm, "run", path], ["node", "-e", js.lower(compiled.ir)]):
+        run = subprocess.run(args, check=True, capture_output=True, text=True)
+        assert run.stdout == "7\nTrue\n"
+    for source in ('print to_int("3.5")', 'print to_int("1_0")', 'print to_float("")', 'print to_float("Infinity")'):
+        compiled = compile_b(source)
+        with pytest.raises((ValueError, RuntimeError)):
+            exec(compiled.code, {})
+        path.write_text(source)
+        for args in ([bvm, "run", path], ["node", "-e", js.lower(compiled.ir)]):
+            assert subprocess.run(args, capture_output=True).returncode != 0
+    wide = compile_b('print to_int("9007199254740993")')
+    run = subprocess.run(["node", "-e", js.lower(wide.ir)], capture_output=True, text=True)
+    assert run.returncode != 0 and "exact range" in run.stderr
 
 
 def test_exact_decimal_money_across_python_bvm_and_js(tmp_path: Path) -> None:

@@ -104,6 +104,8 @@ func checkProgram(p *program) {
 			require(s.Expression != nil, "missing statement expression")
 		case "import", "foreign", "expect":
 			fail("E_FOREIGN: %s requires a library host", s.Op)
+		case "style", "state", "action", "view":
+			fail("E_BACKEND: %s requires the web target (b build --target web)", s.Op)
 		default:
 			fail("E_BIR: unknown statement %q", s.Op)
 		}

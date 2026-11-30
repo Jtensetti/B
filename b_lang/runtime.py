@@ -300,6 +300,11 @@ def b_to_int(value: Any) -> int:
         raise BBoundaryError("Cannot convert Bool to Int")
     if type(value) is float and not math.isfinite(value):
         raise BBoundaryError("Non-finite Float cannot convert to Int")
+    if isinstance(value, str):
+        value = value.strip()
+        digits = value[1:] if value.startswith(("+", "-")) else value
+        if not (digits.isascii() and digits.isdecimal()):
+            raise BBoundaryError("Invalid Int text")
     return int(value)
 
 

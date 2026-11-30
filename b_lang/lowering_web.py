@@ -12,7 +12,7 @@ import keyword
 from typing import Any
 
 from .ir import ExprIR, ProgramIR, StyleDef
-from .lowering_js import _JS_RESERVED, JavaScriptLowerer, _js_name
+from .lowering_js import _JS_RESERVED, _JS_TEXT_NUMBERS, JavaScriptLowerer, _js_name
 from .types import BError
 
 
@@ -642,7 +642,7 @@ class WebLowerer(JavaScriptLowerer):
         self._style_names = {st.name for st in program.styles}
 
         css = _emit_style_css(program.styles)
-        js_lines = [_WEB_RUNTIME_JS]
+        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS]
 
         # Emit functions first (so state initializers and derived lets can call them)
         let_stmts = []

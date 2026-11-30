@@ -235,7 +235,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 		arms := d["arms"].([]any)
 		for i, rawArm := range arms {
 			arm := rawArm.([]any)
-			if arm[0].(string) == tag {
+			if arm[0] == nil || arm[0] == tag {
 				local := s.child()
 				binders := arm[1].([]any)
 				for j, b := range binders {

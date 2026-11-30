@@ -22,6 +22,24 @@ _JS_RESERVED = frozenset({
     "while", "with", "yield", "await", "arguments", "eval",
 })
 
+_JS_TEXT_NUMBERS = r"""
+function _b_parse_int(text) {
+  const s = text.trim();
+  if (!/^[+-]?[0-9]+$/.test(s)) throw new Error('Invalid Int text');
+  const value = Number(s);
+  if (!Number.isSafeInteger(value)) throw new Error('Int outside JavaScript exact range');
+  return value;
+}
+function _b_parse_float(text) {
+  const s = text.trim().replace(/(?<=[0-9])_(?=[0-9])/g, '');
+  if (!s || /[^0-9.eE+-]/.test(s))
+    throw new Error('Invalid decimal Float text');
+  const value = Number(s);
+  if (!Number.isFinite(value)) throw new Error('Non-finite Float');
+  return value;
+}
+"""
+
 _JS_RUNTIME = """\
 'use strict';
 const fs = require('node:fs');
@@ -320,6 +338,8 @@ class JavaScriptLowerer:
             return f"((({sv}, {pv}) => {{ const _i = {pv} < 0 ? {sv}.length + {pv} : {pv}; return _i >= 0 && _i < {sv}.length ? {sv}[_i] : null; }})({seq}, {pos}))"
         if op == "builtin":
             args = ", ".join(self.expr(c) for c in ch)
+            if data in ("to_int", "to_float") and ch[0].typ.name == "Text":
+                return f"_b_parse_{'int' if data == 'to_int' else 'float'}({args})"
             return f"_b_b_{data}({args})"
         if op == "core":
             args = [self.expr(c) for c in ch]
@@ -474,7 +494,7 @@ class JavaScriptLowerer:
 
     def lower(self, program: ProgramIR) -> str:
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
-        lines = [_JS_RUNTIME, f"const _b_records = new Map({json.dumps(records)});"]
+        lines = [_JS_RUNTIME, _JS_TEXT_NUMBERS, f"const _b_records = new Map({json.dumps(records)});"]
         for s in program.statements:
             if s.op in ("permit", "foreign", "unit", "currency", "record", "probe", "expect",
                         "enum", "style", "state", "action", "view", "import_b"):

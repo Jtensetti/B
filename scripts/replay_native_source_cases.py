@@ -13,7 +13,7 @@ from b_lang.native import engine
 from b_lang.types import BError
 
 ROOT = Path(__file__).resolve().parents[1]
-START = re.compile(r"^(?:fn|let|assert|print|record|know|domain|unit|currency|permit|also|next)\s")
+START = re.compile(r"^(?:fn|let|assert|print|record|enum|know|domain|unit|currency|permit|also|next|style|state|action|view)\s")
 HOST = re.compile(r"^\s*(?:use|adopt|foreign)\b", re.MULTILINE)
 
 
@@ -46,6 +46,7 @@ def main():
     binary = engine()
     programs = cases()
     accepted = 0
+    web_only = 0
     differences = []
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "case.bee"
@@ -56,7 +57,12 @@ def main():
             except BError:
                 compiled = None
             built = subprocess.run([binary, "check", path], capture_output=True, text=True, timeout=30)
-            if (built.returncode == 0) != (compiled is not None):
+            if compiled and any(s.op in {"style", "state", "action", "view"} for s in compiled.ir.statements):
+                if built.returncode != 0 and "E_BACKEND:" in built.stderr and "requires the web target" in built.stderr:
+                    web_only += 1
+                else:
+                    differences.append((location, "web target diagnostic", source, built.stderr))
+            elif (built.returncode == 0) != (compiled is not None):
                 differences.append((location, "acceptance", source, built.stderr))
             elif compiled is not None:
                 accepted += 1
@@ -64,7 +70,8 @@ def main():
                 expected = observed(compiled)
                 if (actual.returncode, actual.stdout) != expected:
                     differences.append((location, "execution", expected, actual.stdout, actual.stderr))
-    print(f"{len(programs)} distinct snippets, {accepted} accepted and executed, {len(differences)} differences")
+    print(f"{len(programs)} distinct snippets, {accepted} accepted and executed, "
+          f"{web_only} require the web target, {len(differences)} differences")
     for difference in differences:
         print(difference, file=sys.stderr)
     return int(bool(differences))

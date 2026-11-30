@@ -14,6 +14,15 @@ from b_lang.lowering_web import WebLowerer
 from b_lang.types import BError
 
 
+@pytest.fixture(scope="module")
+def chrome():
+    for name in ("google-chrome", "chromium", "chromium-browser"):
+        binary = shutil.which(name)
+        if binary:
+            return binary
+    pytest.skip("Install Chrome or Chromium to run browser tests")
+
+
 def _run_py(source: str, base_dir: Path | None = None) -> list[str]:
     compiled = compile_b(source, base_dir=base_dir)
     out: list[str] = []
@@ -334,10 +343,7 @@ view app() = page(title: "A", [box(on_click: inc, [text("Click")])])
 # 5. Real Headless Chromium E2E Test (b build --target web)
 # ---------------------------------------------------------------------------
 
-def test_end_to_end_web_app_in_chromium(tmp_path: Path):
-    chrome = Path("/usr/bin/google-chrome")
-    if not chrome.exists():
-        pytest.skip("Headless Chromium not installed")
+def test_end_to_end_web_app_in_chromium(tmp_path: Path, chrome):
     from playwright.sync_api import sync_playwright
 
     (tmp_path / "model.bee").write_text("""
@@ -567,10 +573,7 @@ def test_web_build_requires_app_view(tmp_path: Path):
     assert cli_main(["build", str(f), "--target", "web"]) == 1
 
 
-def test_select_and_custom_svg_in_chromium(tmp_path: Path):
-    chrome = Path("/usr/bin/google-chrome")
-    if not chrome.exists():
-        pytest.skip("Headless Chromium not installed")
+def test_select_and_custom_svg_in_chromium(tmp_path: Path, chrome):
     from playwright.sync_api import sync_playwright
 
     src = tmp_path / "svg_app.bee"
@@ -588,6 +591,7 @@ view app() = page(title: "Telemetry", [
     heading(1, "Telemetry"),
     select(label: "Mode", value: mode, options: ["Normal", "Alert"], on_change: set_mode),
     metric("Spikes", to_text(spikes)),
+    metric("Parsed reading", to_text(to_int(" +7 ") + to_float("2.5e0"))),
     metric("Active Mode", mode),
     svg(label: "Sparkline", width: 200 as px, height: 80 as px, [
         svg_line(x1: 10, y1: 60, x2: 190, y2: 20, stroke: hex("#2563eb"), stroke_width: 3),
@@ -603,6 +607,7 @@ view app() = page(title: "Telemetry", [
         page = browser.new_page()
         page.goto(out.as_uri())
         assert page.locator('[data-metric-label="Spikes"] .b-metric-value').inner_text() == "2"
+        assert page.locator('[data-metric-label="Parsed reading"] .b-metric-value').inner_text() == "9.5"
         assert page.locator('svg[aria-label="Sparkline"] circle').count() == 1
         assert page.locator('svg[aria-label="Sparkline"] text').text_content() == "Normal"
         page.get_by_label("Mode").select_option("Alert")
@@ -611,11 +616,8 @@ view app() = page(title: "Telemetry", [
         browser.close()
 
 
-def test_unified_033_examples_knowledge_and_web_in_chromium(tmp_path: Path):
+def test_unified_033_examples_knowledge_and_web_in_chromium(tmp_path: Path, chrome):
     """Verify B 0.33 features (know kalender, by examples, core words) compile and run live inside --target web."""
-    chrome = Path("/usr/bin/google-chrome")
-    if not chrome.exists():
-        pytest.skip("Headless Chromium not installed")
     from playwright.sync_api import sync_playwright
 
     src = tmp_path / "unified_app.bee"

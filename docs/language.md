@@ -88,6 +88,8 @@ Expressions also allow literals (`true`, `false`, `none`, numbers, strings), ref
 
 ### Transforming collections, records and core words
 
+`to_int(" +07 ")` reads a signed decimal integer and returns `7`. For decimal fractions or an exponent, use `to_float("-2.5e1")`, which returns `-25.0`. Empty text and non-finite results raise an error. When converting text to `Int` on Node or the web, the exact range is −(2⁵³ − 1) through 2⁵³ − 1.
+
 `[expr for x in xs where cond]` builds a list. `{key: value for k, v in d where cond}` builds a `Dict[Text, V]`. A list gives one name per item. A dictionary gives its key, or its key and value. `where` is optional. The names are local to the expression and may not shadow names in scope.
 
 `record Booking { child: Bool, day: Text, note: Option[Text] }` declares a structural record type, as in TypeScript. `{child = true, day = "sat"}` builds a record, and `b.day` reads a field. An `Option` field may be left out and then reads as `none`. At runtime a record is a dictionary, so JSON from Python or JavaScript enters through the usual border check. A missing required field stops the program there, and undeclared fields are not carried along. Records may refer to records declared later, but not to themselves.

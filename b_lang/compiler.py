@@ -629,18 +629,13 @@ class Compiler:
                 raise BError("E_ARITY", f"to_text expects 1 argument, got {len(raw_args)}")
             v = self.infer(raw_args[0], symbols)
             return self.val(TEXT, "builtin", v.node, data="to_text")
-        if name == "to_float":
+        if name in ("to_float", "to_int"):
             if len(raw_args) != 1:
-                raise BError("E_ARITY", f"to_float expects 1 argument, got {len(raw_args)}")
+                raise BError("E_ARITY", f"{name} expects 1 argument, got {len(raw_args)}")
             v = self.infer(raw_args[0], symbols)
-            self._check_type(v, FLOAT, "argument 1 to to_float")
-            return self.val(FLOAT, "builtin", v.node, data="to_float")
-        if name == "to_int":
-            if len(raw_args) != 1:
-                raise BError("E_ARITY", f"to_int expects 1 argument, got {len(raw_args)}")
-            v = self.infer(raw_args[0], symbols)
-            self._check_type(v, FLOAT, "argument 1 to to_int")
-            return self.val(INT, "builtin", v.node, data="to_int")
+            if v.type != TEXT:
+                self._check_type(v, FLOAT, f"argument 1 to {name}")
+            return self.val(FLOAT if name == "to_float" else INT, "builtin", v.node, data=name)
         if name == "to_fixed":
             if len(raw_args) != 2:
                 raise BError("E_ARITY", f"to_fixed expects 2 arguments, got {len(raw_args)}")
@@ -1407,6 +1402,11 @@ class Compiler:
         return node.node
 
     def _pure_captures(self, node: ExprIR, locals_: set[str]) -> None:
+        if node.op == "match":
+            self._pure_captures(node.operands[0], locals_)
+            for body, (_, binders) in zip(node.operands[1:], node.data["arms"]):
+                self._pure_captures(body, locals_.union(b for b in binders if b != "_"))
+            return
         if node.op == "let_expr":
             self._pure_captures(node.operands[0], locals_)
             self._pure_captures(node.operands[1], locals_ | {node.data})

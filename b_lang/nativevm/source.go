@@ -653,6 +653,8 @@ func (p *sourceParser) read() *program {
 		}
 		var s stmt
 		switch tok {
+		case "style", "state", "action", "view":
+			fail("E_BACKEND: %s requires the web target (b build --target web)", tok)
 		case "fn":
 			s = *p.function()
 		case "let":
