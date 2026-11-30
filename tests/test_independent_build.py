@@ -196,3 +196,15 @@ def test_frozen_core_words_and_physical_rules(engine, tmp_path):
                    'print exchange(10 USD, 9 SEK per USD) as SEK\n'
                    'print (-5 degC) as K\nprint (0.1 m + 0.2 m) as m\n')
     assert invoke(engine, "run", src) == invoke(*CLI, "run", src) == "90.0\n268.15\n0.3\n"
+
+
+@pytest.mark.parametrize("edition", ["0.25", "0.33-claude", "0.33"])
+def test_numeric_joins_match_each_published_reader(engine, tmp_path, edition):
+    src = tmp_path / "joins.bee"
+    src.write_text('print [1, 2.5]\nprint {"a": 1, "b": 2.5}\n'
+                   'print (if true then 1 else none) ?? 2.5\n'
+                   'print if true then [[1]] else [[2.5]]\n')
+    expected = invoke(*CLI, "run", src, "--edition", edition)
+    assert invoke(engine, "run", src, "--edition", edition) == expected
+    if edition == "0.33":
+        assert expected == "[1.0, 2.5]\n{'a': 1.0, 'b': 2.5}\n1.0\n[[1.0]]\n"

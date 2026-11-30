@@ -173,6 +173,33 @@ func guardAs(e *expr, t string) *expr {
 	}
 	return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
 }
+
+// Numeric joins changed across releases. Preserve the value representation
+// the selected compiler produced, including within nested collections.
+func numericWidening(actual, want string) bool {
+	if actual == want {
+		return false
+	}
+	a, as := descriptor(actual)
+	w, ws := descriptor(want)
+	if w == "Option" && len(ws) == 1 {
+		if a == "Option" {
+			actual = as[0]
+		}
+		return numericWidening(actual, ws[0])
+	}
+	if a == w && (a == "List" || a == "Dict") {
+		return numericWidening(as[len(as)-1], ws[len(ws)-1])
+	}
+	return a == "Int" && w == "Float" && slices.Equal(as, ws)
+}
+func (c *checker) widen(e *expr, want, join string) *expr {
+	if sourceProfiles[c.parser.edition]["widen_"+join] && numericWidening(e.Type, want) {
+		return &expr{Op: "guard", Type: want, Operands: []*expr{e}}
+	}
+	return e
+}
+
 func (c *checker) effect(name string) {
 	if c.activePure {
 		fail("E_EFFECT: %s in a pure function", name)
@@ -432,7 +459,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			return &expr{Op: "call", Type: "Any", Operands: append([]*expr{c.check(target, env, "")}, args...)}
 		}
-		return &expr{Op: "core", Type: c.word(name, args), Value: name, Operands: args}
+		t := c.word(name, args)
+		if name == "min" || name == "max" {
+			for i, v := range args {
+				args[i] = c.widen(v, t, "minmax")
+			}
+		}
+		return &expr{Op: "core", Type: t, Value: name, Operands: args}
 	case "bind":
 		local := env.local()
 		if c.funcs[e.Value.(string)] != nil {
@@ -454,8 +487,10 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[2] = c.check(k[2], narrowed(env, k[0], false), hint)
 		e.Type = unify(k[1].Type, k[2].Type)
 		for i := 1; i <= 2; i++ {
-			if k[i].Type != e.Type {
+			if k[i].Type == "Any" && e.Type != "Any" {
 				k[i] = guardAs(k[i], e.Type)
+			} else {
+				k[i] = c.widen(k[i], e.Type, "conditional")
 			}
 		}
 		return e
@@ -609,13 +644,25 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		e.Type = "Bool"
 	case "coalesce":
 		a := k[0].Type
-		if a == "None" {
-			e.Type = k[1].Type
-		} else if strings.HasPrefix(a, "Option[") {
-			e.Type = unify(itemType(a), k[1].Type)
-		} else {
-			e.Type = unify(a, k[1].Type)
+		if !strings.HasPrefix(a, "Option[") {
+			if a == "None" && !sourceProfiles[c.parser.edition]["widen_literal_none"] {
+				e.Type = k[1].Type
+				return e
+			}
+			unify(a, k[1].Type)
+			return k[0]
 		}
+		right := k[1].Type
+		switch {
+		case right == "None":
+			e.Type = a
+		case strings.HasPrefix(right, "Option["):
+			e.Type = option(unify(itemType(a), itemType(right)))
+		default:
+			e.Type = unify(itemType(a), right)
+		}
+		k[0] = c.widen(k[0], option(e.Type), "coalesce")
+		k[1] = c.widen(k[1], e.Type, "coalesce")
 	case "add", "sub", "mul", "div", "mod":
 		a, b := k[0].Type, k[1].Type
 		if op == "div" || op == "mod" {
@@ -623,7 +670,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fail("E_DIV_ZERO: guaranteed division by zero")
 			}
 		}
-		if op == "add" && a == b && (a == "Text" || strings.HasPrefix(a, "List[")) {
+		if op == "add" && strings.HasPrefix(a, "List[") && strings.HasPrefix(b, "List[") {
+			e.Type = unify(a, b)
+			for i, v := range k {
+				k[i] = c.widen(v, e.Type, "concat")
+			}
+			return e
+		}
+		if op == "add" && a == "Text" && b == "Text" {
 			e.Type = a
 			break
 		}
@@ -695,6 +749,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			t = unify(t, v.Type)
 		}
+		for i, v := range k {
+			k[i] = c.widen(v, t, "list")
+		}
 		e.Type = "List[" + t + "]"
 	case "dict":
 		t := "Any"
@@ -704,6 +761,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			} else {
 				t = unify(t, v.Type)
 			}
+		}
+		for i := 1; i < len(k); i += 2 {
+			k[i] = c.widen(k[i], t, "dict")
 		}
 		e.Type = "Dict[Text, " + t + "]"
 	case "subscript":

@@ -34,6 +34,24 @@ def available_words():
         except BError:
             continue
         words.append("word_" + name)
+    conversions = {
+        "list": ("[1, 2.5]", lambda x: type(x[0]) is float),
+        "dict": ('{"a": 1, "b": 2.5}', lambda x: type(x["a"]) is float),
+        "conditional": ("if true then 1 else 2.5", lambda x: type(x) is float),
+        "coalesce": ("(if true then 1 else none) ?? 2.5", lambda x: type(x) is float),
+        "concat": ("[1.5] + [2]", lambda x: type(x[-1]) is float),
+        "minmax": ("max(1, 0.5)", lambda x: type(x) is float),
+        "literal_none": ("none ?? 2", lambda x: x is None),
+    }
+    for name, (expr, matches) in conversions.items():
+        try:
+            result = compile_b(f"let value = {expr}")
+        except BError:
+            continue
+        ns = {}
+        exec(result.code, ns)
+        if matches(ns["value"]):
+            words.append("widen_" + name)
     return words
 
 
