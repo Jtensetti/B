@@ -1,0 +1,456 @@
+{
+  "b": [
+    {
+      "task": "task-a",
+      "solver": "b1",
+      "controls": {
+        "clean": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "comments": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "equivalent": {
+          "accepted": true,
+          "diagnostic": ""
+        }
+      },
+      "faults": {
+        "unit": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: rust:./libs/geo.road_km on [59.33,18.06,55.6,13.0]: expected 641.3813536637646, observed 641381.3536637645"
+        },
+        "currency": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: go:./libs/tariff.BasePrice on [1,2.5]: expected 65.25, observed 6.525"
+        },
+        "behavior": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: cs:./libs/Tax.Vat.Rate on [\"FI\"]: expected 0.255, observed 0.2"
+        },
+        "signature": {
+          "detected": true,
+          "method": "static",
+          "diagnostic": "B check: E_FOREIGN: tariff.Zone is known as (Text, Bool) -> Int; restate it as that signature with an Option result"
+        }
+      }
+    },
+    {
+      "task": "task-a",
+      "solver": "b2",
+      "controls": {
+        "clean": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "comments": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "equivalent": {
+          "accepted": true,
+          "diagnostic": ""
+        }
+      },
+      "faults": {
+        "unit": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: rust:./libs/geo.road_km on [59.33,18.06,55.6,13.0]: expected 641.3813536637646, observed 641381.3536637645"
+        },
+        "currency": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: go:./libs/tariff.BasePrice on [1,2.5]: expected 65.25, observed 6.525"
+        },
+        "behavior": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: cs:./libs/Tax.Vat.Rate on [\"FI\"]: expected 0.255, observed 0.2"
+        },
+        "signature": {
+          "detected": true,
+          "method": "static",
+          "diagnostic": "B check: E_FOREIGN: tariff.Zone is known as (Text, Bool) -> Int; restate it as that signature with an Option result"
+        }
+      }
+    },
+    {
+      "task": "task-a",
+      "solver": "b3",
+      "controls": {
+        "clean": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "comments": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "equivalent": {
+          "accepted": true,
+          "diagnostic": ""
+        }
+      },
+      "faults": {
+        "unit": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: rust:./libs/geo.road_km on [59.33,18.06,55.6,13.0]: expected 641.3813536637646, observed 641381.3536637645"
+        },
+        "currency": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: go:./libs/tariff.BasePrice on [1,2.5]: expected 65.25, observed 6.525"
+        },
+        "behavior": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: cs:./libs/Tax.Vat.Rate on [\"FI\"]: expected 0.255, observed 0.2"
+        },
+        "signature": {
+          "detected": true,
+          "method": "static",
+          "diagnostic": "B check: E_FOREIGN: tariff.Zone is known as (Text, Bool) -> Int; restate it as that signature with an Option result"
+        }
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "b1",
+      "controls": {
+        "clean": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "comments": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "equivalent": {
+          "accepted": true,
+          "diagnostic": ""
+        }
+      },
+      "faults": {
+        "unit": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: go:./libs/hours.Parse on [\"8:30\"]: expected 8.5, observed 510"
+        },
+        "currency": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: py:libs.payroll.withholding.withholding on [36000.0,32]: expected 10880, observed 1088"
+        },
+        "behavior": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: cs:./libs/Rules.Overtime.Multiplier on [\"Sat\"]: expected 1.5, observed 1"
+        },
+        "signature": {
+          "detected": true,
+          "method": "static",
+          "diagnostic": "B check: E_ARITY: rust:./libs/quarter.round_up expects 2 arguments, got 1"
+        }
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "b2",
+      "controls": {
+        "clean": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "comments": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "equivalent": {
+          "accepted": true,
+          "diagnostic": ""
+        }
+      },
+      "faults": {
+        "unit": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: go:./libs/hours.Parse on [\"8:30\"]: expected 8.5, observed 510"
+        },
+        "currency": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: py:libs.payroll.withholding.withholding on [36000.0,32]: expected 10880, observed 1088"
+        },
+        "behavior": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: cs:./libs/Rules.Overtime.Multiplier on [\"Sat\"]: expected 1.5, observed 1"
+        },
+        "signature": {
+          "detected": true,
+          "method": "static",
+          "diagnostic": "B check: E_FOREIGN: A binding already exists for rust:./libs/quarter.round_up"
+        }
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "b3",
+      "controls": {
+        "clean": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "comments": {
+          "accepted": true,
+          "diagnostic": ""
+        },
+        "equivalent": {
+          "accepted": true,
+          "diagnostic": ""
+        }
+      },
+      "faults": {
+        "unit": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: go:./libs/hours.Parse on [\"8:30\"]: expected 8.5, observed 510"
+        },
+        "currency": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: py:libs.payroll.withholding.withholding on [36000.0,32]: expected 10880, observed 1088"
+        },
+        "behavior": {
+          "detected": true,
+          "method": "behavior",
+          "diagnostic": "B check: E_API_BEHAVIOR: cs:./libs/Rules.Overtime.Multiplier on [\"Sat\"]: expected 1.5, observed 1"
+        },
+        "signature": {
+          "detected": true,
+          "method": "static",
+          "diagnostic": "B check: E_ARITY: rust:./libs/quarter.round_up expects 2 arguments, got 1"
+        }
+      }
+    }
+  ],
+  "archived_peers": [
+    {
+      "task": "task-a",
+      "solver": "go1",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "catch"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-a",
+      "solver": "go2",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "catch"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-a",
+      "solver": "go3",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "catch"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-a",
+      "solver": "rs1",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "miss"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-a",
+      "solver": "rs2",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "miss"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-a",
+      "solver": "rs3",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "miss"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "go1",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "miss"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "go2",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "miss"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "go3",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "miss"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "rs1",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "catch"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "rs2",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "miss"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    },
+    {
+      "task": "task-b",
+      "solver": "rs3",
+      "outcomes": {
+        "unit": "miss",
+        "currency": "miss",
+        "behavior": "miss",
+        "signature": "catch"
+      },
+      "controls": {
+        "clean": true,
+        "comment": true
+      }
+    }
+  ],
+  "native_provider_tests": [
+    {
+      "task": "task-a",
+      "language": "go",
+      "fault": "currency",
+      "symbol": "BasePrice",
+      "caught": true,
+      "clean": true
+    },
+    {
+      "task": "task-a",
+      "language": "go",
+      "fault": "signature",
+      "symbol": "Zone",
+      "caught": true,
+      "clean": true
+    },
+    {
+      "task": "task-a",
+      "language": "rust",
+      "fault": "unit",
+      "symbol": "road_km",
+      "caught": true,
+      "clean": true
+    },
+    {
+      "task": "task-b",
+      "language": "go",
+      "fault": "unit",
+      "symbol": "Parse",
+      "caught": true,
+      "clean": true
+    },
+    {
+      "task": "task-b",
+      "language": "rust",
+      "fault": "signature",
+      "symbol": "round_up",
+      "caught": true,
+      "clean": true
+    }
+  ]
+}

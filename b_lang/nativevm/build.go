@@ -1,0 +1,265 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+)
+
+type sourceProject struct {
+	Language      struct{ Edition string }
+	Libraries     map[string]string
+	Bindings      map[string]string
+	Compatibility struct{ Examples string }
+}
+
+func sortedModuleNames[T any](entries map[string]T) []string {
+	keys := make([]string, 0, len(entries))
+	for k := range entries {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+func projectFor(file string) (sourceProject, string) {
+	full, err := filepath.Abs(file)
+	if err != nil {
+		fail("E_IO: %v", err)
+	}
+	for dir := filepath.Dir(full); ; dir = filepath.Dir(dir) {
+		name := filepath.Join(dir, "b.toml")
+		if _, err := os.Stat(name); err == nil {
+			var p sourceProject
+			if _, err := toml.DecodeFile(name, &p); err != nil {
+				fail("E_EDITION: %v", err)
+			}
+			return p, dir
+		} else if !os.IsNotExist(err) {
+			fail("E_IO: %v", err)
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	return sourceProject{}, filepath.Dir(full)
+}
+func editionMinor(edition string) int {
+	_, rest, _ := strings.Cut(edition, ".")
+	minor, _, _ := strings.Cut(rest, ".")
+	minor, _, _ = strings.Cut(minor, "-")
+	v, _ := strconv.Atoi(minor)
+	return v
+}
+func writeProduct(path string, raw []byte) {
+	if path == "" {
+		if _, err := os.Stdout.Write(raw); err != nil {
+			fail("E_IO: %v", err)
+		}
+		return
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".b-build-*")
+	if err != nil {
+		fail("E_IO: %v", err)
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err = f.Write(raw); err != nil {
+		fail("E_IO: %v", err)
+	}
+	if err = f.Close(); err != nil {
+		fail("E_IO: %v", err)
+	}
+	if err = os.Rename(f.Name(), path); err != nil {
+		fail("E_IO: %v", err)
+	}
+}
+func protectInput(input, output string) {
+	if output == "" {
+		return
+	}
+	a, err := os.Stat(input)
+	b, other := os.Stat(output)
+	if err == nil && other == nil && os.SameFile(a, b) {
+		fail("E_OUTPUT: output would overwrite input %s", input)
+	}
+}
+func assignment(s string) (string, string) {
+	k, v, ok := strings.Cut(s, "=")
+	if !ok || k == "" || v == "" {
+		fail("E_USAGE: expected NAME=VALUE, got %q", s)
+	}
+	return k, v
+}
+func nativeBuild(exe *os.File, action string, args []string) int {
+	if len(args) == 0 {
+		fail("E_USAGE: %s requires an input file", action)
+	}
+	var file, edition, output, examples string
+	target := "native"
+	paths := map[string]string{}
+	links := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		key, val, inline := strings.Cut(arg, "=")
+		switch key {
+		case "-o", "--output", "--edition", "--target", "--library", "--bind", "--examples":
+			if !inline {
+				i++
+				if i >= len(args) {
+					fail("E_USAGE: %s needs a value", key)
+				}
+				val = args[i]
+			}
+			switch key {
+			case "-o", "--output":
+				output = val
+			case "--edition":
+				edition = val
+			case "--examples":
+				examples = val
+			case "--target":
+				target = val
+			case "--library":
+				k, v := assignment(val)
+				if !ident(k) || paths[k] != "" {
+					fail("E_USAGE: invalid or duplicate module %s", k)
+				}
+				paths[k] = v
+			case "--bind":
+				k, v := assignment(val)
+				if links[k] != "" {
+					fail("E_USAGE: duplicate binding %s", k)
+				}
+				links[k] = v
+			}
+		default:
+			if strings.HasPrefix(arg, "-") || file != "" {
+				fail("E_USAGE: unexpected argument %q", arg)
+			}
+			file = arg
+		}
+	}
+	if file == "" {
+		fail("E_USAGE: missing input")
+	}
+	if target != "bir" && target != "native" {
+		fail("E_USAGE: expected target bir or native")
+	}
+	manifest, root := projectFor(file)
+	if edition == "" {
+		edition = manifest.Language.Edition
+	}
+	if edition == "" {
+		edition = "0.33"
+	}
+	if strings.Count(edition, ".") == 2 {
+		edition = strings.TrimSuffix(edition, ".0")
+	}
+	if _, ok := sourceProfiles[edition]; !ok {
+		fail("E_EDITION: unknown source edition %s", edition)
+	}
+	for k, v := range manifest.Libraries {
+		if _, set := paths[k]; !set {
+			if !filepath.IsAbs(v) {
+				v = filepath.Join(root, v)
+			}
+			paths[k] = v
+		}
+	}
+	for k, v := range manifest.Bindings {
+		if _, set := links[k]; !set {
+			links[k] = v
+		}
+	}
+	libs := map[string]*program{}
+	for _, k := range sortedModuleNames(paths) {
+		if !ident(k) {
+			fail("E_LIBRARY: invalid module name %s", k)
+		}
+		libs[k] = loadProgram(readFile(paths[k]))
+	}
+	var p *program
+	if filepath.Ext(file) == ".bir" {
+		p = loadProgram(readFile(file))
+	} else {
+		var imports map[string]string
+		p, imports = compileSource(file, string(readFile(file)), edition, libs)
+		for k, v := range imports {
+			if _, set := links[k]; !set {
+				links[k] = v
+			}
+		}
+	}
+	attach(p, libs, links)
+	if examples == "" && manifest.Compatibility.Examples != "" {
+		examples = manifest.Compatibility.Examples
+		if !filepath.IsAbs(examples) {
+			examples = filepath.Join(root, examples)
+		}
+	}
+	if examples != "" {
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, readFile(examples)); err != nil {
+			fail("E_API_CONTRACT: %v", err)
+		}
+		cases := compact.Bytes()
+		if !slices.ContainsFunc(p.ConsumerExamples, func(old json.RawMessage) bool { return bytes.Equal(old, cases) }) {
+			p.ConsumerExamples = append(p.ConsumerExamples, cases)
+		}
+	}
+
+	for _, cases := range p.ConsumerExamples {
+		checkProviderCases(cases, p.Modules)
+	}
+	raw, err := json.Marshal(p)
+	if err != nil {
+		fail("E_BIR: %v", err)
+	}
+	raw = append(raw, '\n')
+	checked := loadProgram(raw)
+	if action == "check" {
+		return 0
+	}
+	if action == "run" {
+		execute(checked, os.Stdin, os.Stdout)
+		return 0
+	}
+	if target == "native" && output == "" {
+		output = strings.TrimSuffix(file, filepath.Ext(file))
+		if filepath.Ext(exe.Name()) == ".exe" {
+			output += ".exe"
+		}
+	}
+	protectInput(file, output)
+	protectInput(examples, output)
+	protectInput(exe.Name(), output)
+	for _, v := range paths {
+		protectInput(v, output)
+	}
+	if target == "native" {
+		if err := pack(exe, raw, output); err != nil {
+			fail("E_IO: %v", err)
+		}
+	} else {
+		writeProduct(output, raw)
+	}
+	return 0
+}
+func sourcePath(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".bee", ".b", ".b4", ".bsrc":
+		return true
+	}
+	return false
+}
+func nativeUsage() {
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
+}

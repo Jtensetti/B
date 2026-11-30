@@ -1,0 +1,758 @@
+// Native source reader. Parse into expressions first so comprehension binders
+// and function-local declarations are checked in their own lexical scopes.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"text/scanner"
+	"unicode"
+)
+
+type token struct {
+	text string
+	line int
+}
+type sourceParser struct {
+	currencies    map[string]bool
+	precedents    []precedent
+	tokens        []token
+	pos           int
+	file, edition string
+	permits       map[string]bool
+	units         map[string]sourceUnit
+	keeping       map[string][]string
+	guarded       map[string][][]*expr
+	pure          map[string]bool
+	domains       map[string][]any
+	groups        map[string]sourceGroup
+	facts         map[string][]sourceFact
+	acquired      map[string]bool
+	additions     map[string][][]*expr
+	pending       []sourcePending
+	tagged        map[string]bool
+}
+
+var decimalLiteral = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+
+func lex(source, file, edition string) []token {
+	var s scanner.Scanner
+	s.Init(strings.NewReader(source))
+	s.Filename = file
+	s.IsIdentRune = func(r rune, index int) bool {
+		return inRanges(r, casing.NameStart) || (index > 0 && inRanges(r, casing.NameContinue))
+	}
+	s.Mode = scanner.ScanIdents | scanner.ScanStrings
+	s.Whitespace = 1<<' ' | 1<<'\t' | 1<<'\r'
+	s.Error = func(s *scanner.Scanner, message string) { fail("E_SYNTAX: %s: %s", s.Pos(), message) }
+	var tokens []token
+	var delimiters []string
+	for {
+		r := s.Scan()
+		t := s.TokenText()
+		line := s.Position.Line
+		if r == scanner.Ident {
+			var prev rune
+			for _, c := range t {
+				if c > 127 && (!sourceProfiles[edition]["unicode_names"] || inRanges(c, casing.NonNormalized) || prev >= 0x1100 && prev <= 0x1112 && c >= 0x1161 && c <= 0x1175 || prev >= 0xAC00 && prev <= 0xD7A3 && (prev-0xAC00)%28 == 0 && c >= 0x11A8 && c <= 0x11C2) {
+					fail("E_SYNTAX: invalid name %s in %s at line %d", t, edition, line)
+				}
+				prev = c
+			}
+		}
+		if r == '#' && editionMinor(edition) < 14 {
+			for s.Peek() != scanner.EOF && s.Peek() != '\n' {
+				s.Next()
+			}
+			continue
+		}
+		if r == scanner.EOF {
+			return append(tokens, token{"<eof>", line})
+		}
+		if r >= '0' && r <= '9' {
+			for s.Peek() >= '0' && s.Peek() <= '9' {
+				t += string(s.Next())
+			}
+			if s.Peek() == '.' {
+				t += string(s.Next())
+				for s.Peek() >= '0' && s.Peek() <= '9' {
+					t += string(s.Next())
+				}
+			}
+			if !decimalLiteral.MatchString(t) {
+				fail("E_SYNTAX: %s:%d: invalid decimal %s", file, line, t)
+			}
+		} else if strings.Contains("-> == != <= >= ?? |> =>", t+string(s.Peek())) && strings.Contains("-=!<>?|", t) && s.Peek() != ' ' {
+			t += string(s.Next())
+		}
+		if t == "\n" && len(delimiters) > 0 && delimiters[len(delimiters)-1] != "{" {
+			continue
+		}
+		switch t {
+		case "(", "[", "{":
+			delimiters = append(delimiters, t)
+		case ")", "]", "}":
+			if len(delimiters) > 0 {
+				delimiters = delimiters[:len(delimiters)-1]
+			}
+		}
+		tokens = append(tokens, token{t, line})
+	}
+}
+func (p *sourceParser) peek() string { return p.tokens[p.pos].text }
+func (p *sourceParser) pop() string {
+	t := p.peek()
+	if t != "<eof>" {
+		p.pos++
+	}
+	return t
+}
+func (p *sourceParser) accept(t string) bool {
+	if p.peek() != t {
+		return false
+	}
+	p.pop()
+	return true
+}
+func (p *sourceParser) problem(format string, args ...any) {
+	fail("E_SOURCE: %s:%d: %s", p.file, p.tokens[p.pos].line, fmt.Sprintf(format, args...))
+}
+func (p *sourceParser) need(t string) {
+	if !p.accept(t) {
+		p.problem("expected %q, found %q", t, p.peek())
+	}
+}
+func (p *sourceParser) nl() {
+	for p.accept("\n") {
+	}
+}
+func ident(s string) bool {
+	for i, r := range s {
+		if !inRanges(r, casing.NameStart) && (i == 0 || !inRanges(r, casing.NameContinue)) {
+			return false
+		}
+	}
+	return s != ""
+}
+func (p *sourceParser) id() string {
+	if !ident(p.peek()) {
+		p.problem("expected a name, found %q", p.peek())
+	}
+	return p.pop()
+}
+func expression(op string, value any, kids ...*expr) *expr {
+	return &expr{Op: op, Value: value, Operands: kids}
+}
+func literal(v any) *expr { return expression("literal", v) }
+func (p *sourceParser) typ() string {
+	n := p.id()
+	if p.accept("[") {
+		args := []string{p.typ()}
+		for p.accept(",") {
+			args = append(args, p.typ())
+		}
+		p.need("]")
+		n += "[" + strings.Join(args, ", ") + "]"
+	}
+	return n
+}
+func (p *sourceParser) annotation() string {
+	if p.accept(":") {
+		return p.typ()
+	}
+	return ""
+}
+func (p *sourceParser) list(end string) []*expr {
+	var args []*expr
+	p.nl()
+	if p.accept(end) {
+		return args
+	}
+	for {
+		if end == ")" && ident(p.peek()) && p.tokens[p.pos+1].text == ":" {
+			p.feature("named_arg")
+			key := p.id()
+			p.need(":")
+			p.nl()
+			args = append(args, expression("named_arg", key, p.parse(0)))
+		} else {
+			args = append(args, p.parse(0))
+		}
+		p.nl()
+		if p.accept(end) {
+			return args
+		}
+		p.need(",")
+		p.nl()
+		if p.accept(end) {
+			return args
+		}
+	}
+}
+
+var precedence = map[string]int{"|>": 1, "??": 2, "or": 3, "and": 4, "==": 5, "!=": 5, "<": 5, ">": 5, "<=": 5, ">=": 5, "in": 5, "as": 6, "+": 7, "-": 7, "*": 8, "/": 8, "%": 8, "to": 9}
+var operators = map[string]string{"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod", "and": "and", "or": "or", "in": "contains", "??": "coalesce"}
+
+func (p *sourceParser) parse(min int) *expr { return p.binary(min, false) }
+func (p *sourceParser) binary(min int, noIn bool) *expr {
+	left := p.primary(noIn)
+	for {
+		op := p.peek()
+		level := precedence[op]
+		if level == 0 || level < min || (noIn && op == "in") {
+			return left
+		}
+		p.pop()
+		switch op {
+		case "as":
+			p.feature("convert", "unit_tag")
+		case "to":
+			p.feature("unit_convert")
+		case "??":
+			p.feature("coalesce")
+		case "|>":
+			p.feature("pipe")
+		case "in":
+			p.feature("membership")
+		}
+		p.nl()
+		if op == "as" || op == "to" {
+			u := p.id()
+			if p.accept("per") {
+				u += " per " + p.id()
+			}
+			left = expression(op, u, left)
+			continue
+		}
+		next := level + 1
+		if op == "??" {
+			next = level
+		}
+		right := p.binary(next, noIn)
+		if op == "|>" {
+			if right.Op != "invoke" {
+				right = expression("invoke", nil, right)
+			}
+			right.Operands = append([]*expr{right.Operands[0], left}, right.Operands[1:]...)
+			left = right
+			continue
+		}
+		if k, ok := operators[op]; ok {
+			left = expression(k, nil, left, right)
+		} else {
+			left = expression("cmp", op, left, right)
+		}
+	}
+}
+func (p *sourceParser) recordEntries(end string, eq bool) ([]string, []*expr) {
+	var keys []string
+	var vals []*expr
+	p.nl()
+	for !p.accept(end) {
+		k := p.id()
+		keys = append(keys, k)
+		var v *expr
+		if p.accept(":") || p.accept("=") {
+			p.nl()
+			v = p.parse(0)
+		} else {
+			if eq {
+				p.problem("expected field value")
+			}
+			v = expression("name", k)
+		}
+		vals = append(vals, v)
+		if p.peek() != end {
+			if !p.accept(",") && !p.accept(";") && p.peek() != "\n" {
+				p.problem("expected field separator")
+			}
+		}
+		p.nl()
+	}
+	return keys, vals
+}
+func (p *sourceParser) atom() *expr { return p.primary(false) }
+func (p *sourceParser) primary(noIn bool) *expr {
+	t := p.pop()
+	var e *expr
+	switch {
+	case t == "(":
+		p.nl()
+		e = p.parse(0)
+		p.nl()
+		p.need(")")
+	case t == "-" || t == "not":
+		op := "neg"
+		if t == "not" {
+			op = "not"
+		}
+		e = expression(op, nil, p.binary(10, false))
+	case t == "true" || t == "false":
+		e = literal(t == "true")
+	case t == "none":
+		e = literal(nil)
+	case strings.HasPrefix(t, "\""):
+		var v string
+		if err := json.Unmarshal([]byte(t), &v); err != nil {
+			p.problem("invalid string")
+		}
+		e = literal(v)
+	case decimalLiteral.MatchString(t):
+		e = literal(json.Number(t))
+		if _, ok := p.units[p.peek()]; ok {
+			p.feature("quantity")
+			u := p.pop()
+			if p.accept("per") {
+				u += " per " + p.id()
+			}
+			e = expression("quantity", u, e)
+		}
+	case t == "if":
+		p.feature("conditional")
+		p.nl()
+		c := p.parse(0)
+		p.nl()
+		p.need("then")
+		p.nl()
+		a := p.parse(0)
+		p.nl()
+		p.need("else")
+		p.nl()
+		e = expression("conditional", nil, c, a, p.binary(0, noIn))
+	case t == "let":
+		p.feature("let_expr")
+		key := p.id()
+		typ := p.annotation()
+		p.need("=")
+		p.nl()
+		v := p.binary(0, true)
+		p.nl()
+		p.need("in")
+		p.nl()
+		e = expression("bind", key, v, p.parse(0))
+		e.Type = typ
+	case t == "[":
+		p.nl()
+		if p.accept("]") {
+			e = expression("list", nil)
+			break
+		}
+		v := p.parse(0)
+		if p.accept("for") {
+			e = p.comprehension("list", nil, v, "]")
+			break
+		}
+		vs := []*expr{v}
+		p.nl()
+		for p.accept(",") {
+			p.nl()
+			if p.peek() == "]" {
+				break
+			}
+			vs = append(vs, p.parse(0))
+			p.nl()
+		}
+		p.need("]")
+		e = expression("list", nil, vs...)
+	case t == "{":
+		p.feature("dict_literal")
+		p.nl()
+		if p.accept("}") {
+			e = expression("dict", nil)
+			break
+		}
+		if ident(p.peek()) && p.tokens[p.pos+1].text == "=" {
+			keys, vs := p.recordEntries("}", true)
+			e = expression("record", keys, vs...)
+			break
+		}
+		k := p.parse(0)
+		p.need(":")
+		v := p.parse(0)
+		if p.accept("for") {
+			e = p.comprehension("dict", k, v, "}")
+			break
+		}
+		arr := []*expr{k, v}
+		p.nl()
+		for p.accept(",") {
+			p.nl()
+			if p.peek() == "}" {
+				break
+			}
+			k = p.parse(0)
+			p.need(":")
+			arr = append(arr, k, p.parse(0))
+			p.nl()
+		}
+		p.need("}")
+		e = expression("dict", nil, arr...)
+	case t == "record" && p.accept("{"):
+		p.feature("record_lit")
+		keys, vs := p.recordEntries("}", false)
+		e = expression("record", keys, vs...)
+	case t == "summarize" && ident(p.peek()) && p.tokens[p.pos+1].text == "in":
+		p.feature("summary")
+		e = p.summary()
+	case t == "cases" && ident(p.peek()) && p.peek() != "then" && p.peek() != "else" && p.tokens[p.pos+1].text == "{":
+		p.feature("case_table")
+		pivot := p.id()
+		p.need("{")
+		p.nl()
+		var cond, values []*expr
+		for !p.accept("else") {
+			op := p.pop()
+			if precedence[op] != 5 || op == "in" {
+				p.problem("invalid cases comparison %s", op)
+			}
+			v := p.atom()
+			p.need("=>")
+			p.nl()
+			cond = append(cond, expression("cmp", op, expression("name", pivot), v))
+			values = append(values, p.parse(0))
+			p.accept(";")
+			p.nl()
+		}
+		p.need("=>")
+		p.nl()
+		e = p.parse(0)
+		p.accept(";")
+		p.nl()
+		p.need("}")
+		for i := len(cond) - 1; i >= 0; i-- {
+			e = expression("conditional", nil, cond[i], values[i], e)
+		}
+	case t == "count" && (p.peek() == "adjacent" || p.peek() == "earlier"):
+		p.feature("history_count")
+		mode := p.pop()
+		before := p.id()
+		p.need(",")
+		p.nl()
+		now := p.id()
+		p.need("in")
+		p.nl()
+		source := p.parse(0)
+		p.nl()
+		p.need("where")
+		p.nl()
+		e = expression("history_count", map[string]any{"past": before, "current": now, "mode": mode}, source, p.parse(0))
+	case ident(t) && unicode.IsUpper([]rune(t)[0]) && p.accept("{"):
+		p.feature("named_record_literal")
+		keys, vs := p.recordEntries("}", true)
+		e = expression("record", keys, vs...)
+		e.Type = t
+	case ident(t):
+		e = expression("name", t)
+	default:
+		p.problem("unexpected expression token %q", t)
+	}
+	for {
+		switch {
+		case p.accept("("):
+			args := p.list(")")
+			e = expression("invoke", nil, append([]*expr{e}, args...)...)
+		case p.accept("."):
+			e = expression("attribute", p.id(), e)
+		case p.accept("["):
+			p.nl()
+			idx := p.parse(0)
+			p.nl()
+			p.need("]")
+			e = expression("subscript", nil, e, idx)
+		case p.accept("with"):
+			p.feature("record_with")
+			p.need("{")
+			keys, vs := p.recordEntries("}", false)
+			e = expression("record_with", keys, append([]*expr{e}, vs...)...)
+		default:
+			return e
+		}
+	}
+}
+func (p *sourceParser) comprehension(shape string, k, v *expr, end string) *expr {
+	if shape == "dict" {
+		p.feature("dict_each")
+	} else {
+		p.feature("list_each", "list_comp")
+	}
+	names := []string{p.id()}
+	if p.accept(",") {
+		names = append(names, p.id())
+	}
+	p.need("in")
+	source := p.parse(0)
+	args := []*expr{source}
+	if k != nil {
+		args = append(args, k)
+	}
+	args = append(args, v)
+	if p.accept("where") {
+		p.nl()
+		args = append(args, p.parse(0))
+	}
+	p.nl()
+	p.need(end)
+	return expression("each", map[string]any{"binders": names, "shape": shape}, args...)
+}
+
+func (p *sourceParser) function() *stmt {
+	f := stmt{Op: "fn", Name: p.id()}
+	p.need("(")
+	p.nl()
+	if !p.accept(")") {
+		for {
+			k := p.id()
+			p.need(":")
+			f.Parameters = append(f.Parameters, field{k, p.typ()})
+			p.nl()
+			if p.accept(")") {
+				break
+			}
+			p.need(",")
+			p.nl()
+			if p.accept(")") {
+				break
+			}
+		}
+	}
+	if p.accept("->") {
+		f.Type = p.typ()
+	}
+	p.pure[f.Name] = p.accept("pure")
+	if p.pure[f.Name] {
+		p.feature("fn_pure")
+	}
+	if p.accept("requires") {
+		p.feature("fn_requires")
+		f.Requires = p.parse(0)
+	}
+	if p.accept("ensures") {
+		p.feature("fn_ensures")
+		f.Ensures = p.parse(0)
+	}
+	if p.accept("by") {
+		p.feature("learned_stmt")
+		p.need("examples")
+		if f.Type == "" {
+			p.problem("a learned function needs a result type")
+		}
+		f.Expression = expression("learn", nil)
+		return &f
+	}
+	p.need("=")
+	p.nl()
+	var locals []*expr
+	for p.accept("let") {
+		key := p.id()
+		typ := p.annotation()
+		p.need("=")
+		p.nl()
+		v := p.binary(0, true)
+		local := expression("bind", key, v)
+		local.Type = typ
+		locals = append(locals, local)
+		if p.accept("in") {
+			p.feature("let_expr")
+		} else {
+			p.feature("local")
+			if p.peek() != "\n" {
+				p.problem("expected a local binding body")
+			}
+		}
+		p.nl()
+	}
+	f.Expression = p.parse(0)
+	for i := len(locals) - 1; i >= 0; i-- {
+		locals[i].Operands = append(locals[i].Operands, f.Expression)
+		f.Expression = locals[i]
+	}
+	return &f
+}
+func (p *sourceParser) read() *program {
+	pr := &program{Schema: "bir", Version: 2, Rules: 1, Edition: p.edition, Statements: []stmt{}}
+	if p.edition == "0.1" {
+		pr.Rules = 2
+	}
+	for {
+		p.nl()
+		if p.peek() == "<eof>" {
+			break
+		}
+		tok := p.pop()
+		switch tok {
+		case "know", "domain", "group", "next", "also", "example", "permit", "record", "currency":
+			p.feature(tok + "_stmt")
+		case "unit":
+			p.feature("unit_base_stmt")
+		}
+		var s stmt
+		switch tok {
+		case "fn":
+			s = *p.function()
+		case "let":
+			s.Op = "let"
+			s.Name = p.id()
+			s.Type = p.annotation()
+			p.need("=")
+			p.nl()
+			s.Expression = p.parse(0)
+		case "print", "assert", "probe":
+			if tok == "probe" {
+				p.feature("probe_stmt")
+			}
+			s.Op = tok
+			s.Expression = p.parse(0)
+		case "permit":
+			if p.permits != nil || len(pr.Statements) != 0 {
+				fail("E_EFFECT: permit must precede all declarations")
+			}
+			p.permits = map[string]bool{}
+			p.need("[")
+			if !p.accept("]") {
+				for {
+					n := p.id()
+					if p.permits[n] || (n != "console" && n != "foreign") {
+						fail("E_EFFECT: unknown or duplicate permission %s", n)
+					}
+					p.permits[n] = true
+					if p.accept("]") {
+						break
+					}
+					p.need(",")
+				}
+			}
+			s.Op = "permit"
+		case "record":
+			name := p.id()
+			p.need("{")
+			p.nl()
+			var fields []field
+			for !p.accept("}") {
+				k := p.id()
+				p.need(":")
+				fields = append(fields, field{k, p.typ()})
+				if p.peek() != "}" && p.peek() != "\n" && !p.accept(",") && !p.accept(";") {
+					p.problem("expected field separator")
+				}
+				p.nl()
+			}
+			pr.Records = append(pr.Records, record{Name: name, Fields: fields})
+			s.Op = "record"
+			s.Name = name
+		case "unit", "currency":
+			p.declareUnit(tok)
+			s.Op = tok
+		case "domain", "group":
+			name := p.id()
+			domain := name
+			if tok == "group" {
+				p.need("of")
+				domain = p.id()
+			}
+			p.need(":")
+			var vs []any
+			for {
+				vs = append(vs, p.factValue())
+				if !p.accept(",") {
+					break
+				}
+			}
+			if tok == "group" {
+				if _, ok := p.groups[name]; ok {
+					fail("E_DOMAIN: duplicate group %s", name)
+				}
+				known, ok := p.domains[domain]
+				if !ok {
+					fail("E_DOMAIN: unknown domain %s", domain)
+				}
+				validateMembers(name, vs, known)
+				p.groups[name] = sourceGroup{domain, vs}
+			} else {
+				if _, ok := p.domains[name]; ok {
+					fail("E_DOMAIN: duplicate %s", name)
+				}
+				validateMembers(name, vs, nil)
+				p.domains[name] = vs
+			}
+			s.Op = "permit"
+		case "know":
+			name := p.id()
+			if !p.acquired[name] {
+				text, ok := knowledge()[name]
+				if !ok {
+					p.problem("unknown knowledge package %s", name)
+				}
+				p.acquired[name] = true
+				child := *p
+				child.file = name + ".bee"
+				child.tokens = lex(text, child.file, child.edition)
+				child.pos = 0
+				part := child.read()
+				pr.Statements = append(pr.Statements, part.Statements...)
+				pr.Records = append(pr.Records, part.Records...)
+				p.pending = child.pending
+			}
+			s.Op = "permit"
+		case "example":
+			name := p.id()
+			p.need("(")
+			args := p.list(")")
+			p.need("==")
+			v := p.parse(0)
+			es := []*expr{expression("invoke", nil, append([]*expr{expression("name", name)}, args...)...), v}
+			if p.accept("within") {
+				fail("E_EXAMPLE: within applies to foreign examples")
+			}
+			var old *expr
+			if p.accept("was") {
+				old = p.atom()
+			}
+			p.addFact(name, args, v, old, len(es) == 3)
+			s = stmt{Op: "example_check", Target: name, Expression: expression("example", nil, es...)}
+		case "also":
+			name := p.id()
+			p.need("(")
+			args := p.list(")")
+			p.additions[name] = append(p.additions[name], args)
+			if p.accept("like") {
+				p.feature("also_like")
+				p.need("(")
+				p.precedents = append(p.precedents, precedent{name, args, p.list(")")})
+			}
+			if p.accept("keeping") {
+				seen := map[string]bool{}
+				for {
+					n := p.id()
+					if seen[n] {
+						p.problem("duplicate name in keeping")
+					}
+					seen[n] = true
+					p.keeping[name] = append(p.keeping[name], n)
+					if !p.accept(",") {
+						break
+					}
+				}
+			}
+			s.Op = "permit"
+		case "next":
+			name := p.id()
+			p.need("when")
+			cond := p.parse(0)
+			p.need("=>")
+			value := p.parse(0)
+			p.pending = append(p.pending, sourcePending{name, cond, value})
+			s.Op = "permit"
+		case "use", "foreign", "adopt":
+			p.problem("foreign libraries use the hosted toolchain")
+		default:
+			p.problem("unsupported source statement %q", tok)
+		}
+		pr.Statements = append(pr.Statements, s)
+		if p.peek() != "<eof>" && p.peek() != "\n" {
+			p.problem("unexpected %q after %s", p.peek(), tok)
+		}
+	}
+	return pr
+}

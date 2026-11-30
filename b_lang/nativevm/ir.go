@@ -6,33 +6,50 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/big"
 )
 
 type expr struct {
-	Op       string
-	Type     string
-	Value    any
-	Operands []*expr
-	Foreign  string
+	exact    *big.Rat // compile-time value of a folded physical quantity
+	Op       string   `json:"op"`
+	Type     string   `json:"type,omitempty"`
+	Value    any      `json:"value,omitempty"`
+	Operands []*expr  `json:"operands,omitempty"`
+	Foreign  string   `json:"foreign,omitempty"`
 }
-type field struct{ Name, Type string }
+type field struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
 type stmt struct {
-	Op, Name, Type, Target        string
-	Parameters                    []field
-	Expression, Requires, Ensures *expr
+	API        []string `json:"api_types,omitempty"`
+	Op         string   `json:"op"`
+	Name       string   `json:"name,omitempty"`
+	Type       string   `json:"type,omitempty"`
+	Target     string   `json:"target,omitempty"`
+	Parameters []field  `json:"parameters,omitempty"`
+	Expression *expr    `json:"expression,omitempty"`
+	Requires   *expr    `json:"requires,omitempty"`
+	Ensures    *expr    `json:"ensures,omitempty"`
 }
 type record struct {
-	Name   string
-	Fields []field
+	APIName string  `json:"api_name,omitempty"`
+	API     []field `json:"api_fields,omitempty"`
+	Name    string  `json:"name"`
+	Fields  []field `json:"fields"`
 }
 type program struct {
-	Schema     string
-	Version    int
-	Rules      int    `json:"execution_rules"`
-	Edition    string `json:"language_edition"`
-	Statements []stmt
-	Records    []record
-	Foreign    []json.RawMessage `json:"foreign_symbols"`
+	ConsumerExamples []json.RawMessage   `json:"consumer_examples,omitempty"`
+	Schema           string              `json:"schema"`
+	Version          int                 `json:"version"`
+	LegacyParameters bool                `json:"legacy_parameters,omitempty"`
+	Rules            int                 `json:"execution_rules,omitempty"`
+	Edition          string              `json:"language_edition,omitempty"`
+	Statements       []stmt              `json:"statements"`
+	Records          []record            `json:"records,omitempty"`
+	Foreign          []json.RawMessage   `json:"foreign_symbols,omitempty"`
+	Modules          map[string]*program `json:"modules,omitempty"`
+	Links            map[string]string   `json:"links,omitempty"`
 }
 type fault struct{ msg string }
 
@@ -53,7 +70,18 @@ func loadProgram(raw []byte) *program {
 	if d.Decode(new(any)) != io.EOF {
 		fail("E_BIR: unexpected data after program")
 	}
-	require(p.Schema == "bir" && (p.Version == 1 || p.Version == 2), "unsupported BIR format")
+	checkProgram(&p)
+	return &p
+}
+
+func checkProgram(p *program) {
+	require(p.Schema == "bir" && (p.Version == 1 || p.Version == 2 || p.Version == 3), "unsupported BIR format")
+	require(len(p.ConsumerExamples) == 0 || p.Version == 3, "consumer examples require linked BIR")
+	require(!p.LegacyParameters || p.Version == 3, "legacy parameter rules require linked BIR")
+	if p.Version == 3 || len(p.Modules) != 0 || len(p.Links) != 0 {
+		require(p.Version == 3, "linked modules require BIR 3")
+		checkLinks(p)
+	}
 	// 0 is the historical wire default; 1 freezes the modern value rules;
 	// 2 preserves the original validating-only Float guard of B 0.1.
 	require(p.Rules >= 0 && p.Rules <= 2, "unsupported execution rules")
@@ -76,7 +104,6 @@ func loadProgram(raw []byte) *program {
 			}
 		}
 	}
-	return &p
 }
 
 func validate(e *expr) {

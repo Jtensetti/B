@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 )
 
-const engineVersion = "1.0"
+const engineVersion = "1.1"
 const magic = "BIRAPP01"
 const footerSize = 8 + sha256.Size + len(magic)
 
@@ -117,7 +117,14 @@ func run() (status int) {
 	}
 	args := os.Args[1:]
 	if len(args) == 1 && args[0] == "--version" {
-		fmt.Println("bvm", engineVersion, "(BIR 1, 2)")
+		fmt.Println("bvm", engineVersion, "(BIR 1, 2, 3)")
+		return 0
+	}
+	if len(args) > 0 && (args[0] == "build" || (len(args) > 1 && (args[0] == "run" || args[0] == "check") && (sourcePath(args[1]) || len(args) > 2))) {
+		return nativeBuild(exe, args[0], args[1:])
+	}
+	if len(args) == 2 && args[0] == "serve" {
+		serve(loadProgram(readFile(args[1])), os.Stdin, os.Stdout)
 		return 0
 	}
 	if len(args) == 3 && args[0] == "pack" {
@@ -139,7 +146,7 @@ func run() (status int) {
 		}
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "usage: bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
+	nativeUsage()
 	return 2
 }
 func main() { os.Exit(run()) }

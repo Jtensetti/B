@@ -33,14 +33,18 @@ jobs:
         env:
           PYTHONUTF8: '1'
           BVM: ${{ github.workspace }}/${{ matrix.binary }}
-        run: python -m pytest -q tests/test_native_engine.py
+        run: python -m pytest -q tests/test_native_engine.py tests/test_independent_build.py
       - name: Check every historical reader against its original Git tree
         if: runner.os == 'Linux'
         env:
           BVM: ${{ github.workspace }}/bvm
         run: |
           python -m scripts.freeze_editions --check
+          python -m scripts.freeze_native_editions
+          python -m scripts.freeze_source_units
+          git diff --exit-code -- b_lang/nativevm/source-editions.json b_lang/nativevm/source-units.json
           python -m scripts.replay_native_history
+          python -m scripts.replay_native_source_cases
       - name: Build from the installed wheel outside the checkout
         if: runner.os == 'Linux'
         shell: bash
@@ -56,10 +60,28 @@ jobs:
         run: |
           mkdir empty
           b build tests/native_fixtures/scale.bee --edition 0.20.1 --target native -o empty/program
-          cp bvm tests/native_fixtures/v1.bir empty/
+          cp bvm tests/native_fixtures/{v1.bir,scale.bee} empty/
+          cp tests/native_fixtures/editions/library.bee empty/
+          mkdir -p "$RUNNER_TEMP/b-products"
           printf 'FROM scratch\nCOPY . /\n' | docker build -t bare-b -f - empty
           test "$(docker run --rm --network none --read-only bare-b /bvm /v1.bir)" = '42'
           test "$(docker run --rm --network none --read-only bare-b /program)" = '2.0'
+          docker run --rm --network none --read-only -v "$RUNNER_TEMP/b-products:/out" bare-b /bvm build /scale.bee --edition 0.20.1 -o /out/old
+          test "$(docker run --rm --network none --read-only -v "$RUNNER_TEMP/b-products:/out:ro" bare-b /out/old)" = '2.0'
+          docker run --rm --network none --read-only -v "$RUNNER_TEMP/b-products:/out" bare-b /bvm build /library.bee --target bir -o /out/rates.bir
+      - name: Package the standalone compiler and complete reference tools
+        shell: bash
+        env:
+          BVM: ${{ github.workspace }}/${{ matrix.binary }}
+          PYTHONUTF8: '1'
+        run: |
+          python -m pip install pyinstaller==6.22.3
+          python -m PyInstaller --noconfirm packaging/b-tools.spec
+          python packaging/check_distribution.py "${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: b-tools-${{ matrix.platform }}
+          path: dist/b-tools-*.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: bvm-${{ matrix.platform }}

@@ -1,0 +1,5 @@
+fn twice(n: Int) -> Int pure = n * 10
+fn price(n: Int) -> Int pure requires n >= 0 = n + n
+let size = len(stdin_text())
+print price(size)
+print twice(size)

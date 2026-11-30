@@ -5,13 +5,15 @@ B's compatibility requirement is that a program written for a published source e
 ## Build once
 
 ```sh
-b build examples/contracts.bee --target native -o answer
+bvm build examples/contracts.bee -o answer
 ./answer
 ```
 
 The executable contains the B engine, the checked BIR program and a checksum of the program. It needs no installed B, Python, Node, Go, network, source file or project manifest. On Windows use `-o answer.exe`. Keep a copy of the executable for each deployment platform. Code signing, operating system support and preservation of the file still matter. An external database, service or foreign library has its own lifecycle.
 
-The source compiler uses Python at build time. An explicit `BVM` selects an engine executable. Otherwise the compiler checks whether `bvm` on `PATH` understands this program. If a compatible engine is missing, the compiler can build it from its bundled sources using Go 1.22 or newer. The standalone engine uses the Go standard library and builds with `CGO_ENABLED=0`. Download the matching engine artifact from the [standalone engine builds](https://github.com/Jtensetti/B/actions/workflows/native-engine.yml), or build it locally in `b_lang/nativevm` with `CGO_ENABLED=0 go build -trimpath -o bvm .`. On Unix give a downloaded binary execute permission with `chmod +x bvm`.
+Download `bvm` for Linux, Windows or macOS from the [standalone builds](https://github.com/Jtensetti/B/actions/workflows/native-engine.yml). This executable includes a B parser, checker, BIR builder and interpreter. The source reader uses the recorded grammar features for the selected edition. Compiling and running an application requires only this executable. On Unix give the downloaded binary execute permission with `chmod +x bvm`. To build the compiler itself, run `CGO_ENABLED=0 go build -trimpath -o bvm .` in `b_lang/nativevm`. The TOML reader is vendored.
+
+The complete `b-tools` archive includes `bvm` and the reference command `b`. This second command bundles CPython and the exact historical compilers, including the full editing and proof commands. It works without a system Python installation. Install the hosted tools into the environment of any external Python packages your application uses. Each external ecosystem retains its own runtime requirements.
 
 ## Move the program between platforms
 
@@ -34,7 +36,7 @@ Archive `answer.bir` for execution by a compatible B engine on another operating
 edition = "0.20.1"
 ```
 
-An explicit `--edition` overrides the project manifest. Portable and native builds always use the frozen reader for the selected edition, including the default. The compiler writes the chosen edition into the BIR artifact. The same source file can have different historical meanings. B 0.20.1 accepts `unit km = 2 m`, while 0.33 requires the physical SI definition. The archive includes the separate 0.20.1 branch and the pre-merge 0.33 reader (`0.33-claude`). For 0.1 through 0.4, which predate BIR, the builder translates the checked compiler output into the permanent BIR instruction set. The historical readers are bundled with the installation and have recorded source commits and checksums.
+An explicit `--edition` overrides the project manifest. The reference command `b build` uses the frozen reader for the selected edition, including the default. The independent `bvm build` implements its source rules in Go. CI checks both source and original BIR against their historical implementations. The compiler writes the chosen edition into the BIR artifact. The same source file can have different historical meanings. B 0.20.1 accepts `unit km = 2 m`, while 0.33 requires the physical SI definition. The archive includes the separate 0.20.1 branch and the pre-merge 0.33 reader (`0.33-claude`). For 0.1 through 0.4, which predate BIR, the builder translates the checked compiler output into the permanent BIR instruction set. The historical readers are bundled with the installation and have recorded source commits and checksums.
 
 ## Rules for future changes
 
@@ -43,3 +45,36 @@ An explicit `--edition` overrides the project manifest. Portable and native buil
 - Run the unchanged historical source and wire fixtures with every engine update. Compare observable results, including errors, with the reference implementation. The integration tests include the historic custom kilometre, an early Float conversion and a modern standalone application.
 
 [Historical source catalog](../b_lang/editions/catalog.json) · [Reproduce the source readers](../scripts/freeze_editions.py) · [Compatibility tests](../tests/test_native_engine.py) · [Replay original programs across editions](../scripts/replay_native_history.py)
+
+## Upgrade a library in an unchanged client
+
+Build a library once under its own source edition. Put its portable BIR next to the client. The client may keep an older edition and the exact source bytes it had before a provider was installed.
+
+```sh
+bvm build tests/native_fixtures/editions/library.bee --edition 0.33 --target bir -o tariffs.bir
+```
+
+For the [archived-style client](../tests/native_fixtures/editions/client.bee), place this `b.toml` beside the client. Local paths resolve relative to the manifest.
+
+```toml
+[language]
+edition = "0.20.1"
+[libraries]
+rates = "tariffs.bir"
+[bindings]
+price = "rates.tariff"
+[compatibility]
+examples = "rates.json"
+```
+
+In `rates.json`, the consumer specifies what it needs.
+
+```json
+{"rates.tariff": [{"args": [0], "output": 0}, {"args": [4], "output": 8}]}
+```
+
+`bvm build client.bee -o invoice` validates the types on both sides and checks the consumer's examples before replacing the output. A private helper in the library keeps its own scope and edition. The executable contains the resolved library. A linked BIR archive also carries its consumer examples. To upgrade without source, use `bvm build invoice.bir --library rates=tariffs-v2.bir -o invoice`. The engine rechecks the archived contracts against the replacement before writing. A previously distributed executable keeps its original provider until its owner chooses to relink. New pure clients may call `rates.tariff(4)` directly using `bvm`. For an existing hosted client, `b run client.bee` can combine a manifest binding with its existing external imports.
+
+## Check an external provider upgrade
+
+`b qualify app.bee --cases calls.json` records the declared interfaces and outputs of the selected calls beside the program. For example, if the program calls Python's `math.sqrt`, the input file could contain `{"py:math.sqrt": [[0.0], [4.0], [9.0]]}`. The report identifies the operations used by the program that lack examples. Run qualification against a trusted known-good dependency. Calls must be suitable for repeatable execution with JSON inputs and outputs. After an upgrade, `b verify-api app.bee`, `b check app.bee`, `b build app.bee` and `b run app.bee` verify the default lock before proceeding. Verification imports and invokes dependency code. It leaves the application's top-level statements and standard input untouched. A result on an input outside the contract can still change. [Measured coverage and controls](../experiments/library-upgrades/RESULTS.md).

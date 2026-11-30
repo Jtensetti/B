@@ -80,3 +80,13 @@ The most relevant measured results are the [hidden-policy experiment](../experim
 - B cannot know what the owner means beyond the cases the program and the answers contain.
 - An adapter's signature is an assumption about a library, not a proof of its behavior, until an example checks it.
 - Fewer source lines do not by themselves mean fewer tokens or lower cost.
+
+## Release requirements for independent builds and libraries
+
+A published B program keeps the meaning defined by its edition. A future toolchain must be able to build its unchanged source and a future engine must be able to run its published BIR. Given the same inputs and dependencies, the defined results and effects must agree. A new language rule that changes existing behavior requires an explicit choice.
+
+- A B installation should build and run pure source offline on a machine with no Python, Node or Go installed. Test fresh source, historical source with nonempty input, and a self-contained executable. Record which implementations are required inside the compiler as well as on the user's machine.
+- An application and each B library keep their own edition. Test an unchanged older client with two releases of a dependency, including a newer language edition, a private helper and a breaking API or behavioral change. A failed build must leave the last good output intact.
+- On registered upgrades of libraries, the target is detection of at least 99% of faults before starting the candidate application, with all correct controls accepted. Report static checks separately from isolated calls to the dependency. A missing tool, rejected clean control or unrelated build failure does not count as a detection. Keep existing signed-off results and denominators. Report external library reach, full-session model tokens and performance separately.
+
+The release checks rebuild archived sources directly, run a mixed-edition consumer with real input, preserve NumPy interoperability and measure dependency upgrade detection. [Compatibility examples](compatibility.md) · [Registered B, Go and Rust results](../experiments/library-upgrades/RESULTS.md).

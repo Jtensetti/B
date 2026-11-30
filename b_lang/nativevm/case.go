@@ -12,8 +12,9 @@ import (
 //go:embed unicode.json
 var unicodeData []byte
 var casing struct {
-	Upper, Lower            map[string]string
-	Cased, Ignorable, Space [][2]int
+	Upper, Lower                           map[string]string
+	Cased, Ignorable, Space                [][2]int
+	NameStart, NameContinue, NonNormalized [][2]int
 }
 
 func init() {

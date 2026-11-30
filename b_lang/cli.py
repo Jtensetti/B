@@ -111,6 +111,13 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("-o", "--output", type=Path, help="Output file")
         elif cmd == "run":
             p.add_argument("--backend", choices=("py", "js", "native"), default="py", help="Execution backend")
+    qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
+    qualify_cmd.add_argument("file", type=Path)
+    qualify_cmd.add_argument("--cases", type=Path, required=True, help="JSON inputs by fully qualified dependency operation")
+    qualify_cmd.add_argument("-o", "--output", type=Path, help="Default: FILE.api-lock.json, verified on check, build and run")
+    verify_cmd = sub.add_parser("verify-api", help="Replay locked calls without executing the application")
+    verify_cmd.add_argument("file", type=Path)
+    verify_cmd.add_argument("--lock", type=Path)
     lock_cmd = sub.add_parser("lock", help="Create or verify a behavioral dependency lockfile")
     lock_cmd.add_argument("file", type=Path, help="B source file")
     lock_cmd.add_argument("--out", type=Path, metavar="LOCK.json", help="Lockfile path (default: FILE.lock.json)")
@@ -160,24 +167,12 @@ def main(argv: list[str] | None = None) -> int:
     ask_command.add_argument("--json", action="store_true")
     source_commands = ("check", "run", "build", "ir", "lock", "ask", "next", "view", "discover",
                        "revision", "impact", "clarify", "migrate-comments")
-    for command in source_commands:
+    for command in (*source_commands, "qualify", "verify-api"):
         sub.choices[command].add_argument("--edition", help="Source rule edition (also configurable in b.toml)")
     args = parser.parse_args(argv)
     if args.command == "editions":
         print("\n".join(editions.catalog()))
         return 0
-    if args.command in source_commands:
-        try:
-            source_file = getattr(args, "file", None) or getattr(args, "before", None)
-            # Some edit operations can print their input guide without a source file.
-            edition = editions.select(source_file, args.edition) if source_file is not None else editions.LIVE_EDITION
-            frozen_build = ((args.command == "build" and args.target in ("bir", "native")) or
-                            (args.command == "run" and args.backend == "native"))
-            if edition != editions.LIVE_EDITION or frozen_build:
-                return native.historical(args, source_file, edition, sys.argv[1:] if argv is None else argv)
-        except (BError, OSError, ValueError) as exc:
-            print(f"B {args.command}: {exc}", file=sys.stderr)
-            return 1
     program = getattr(args, "file", None)
     if isinstance(program, Path):
         # As Python does for a script: modules next to the program can be imported.
@@ -185,6 +180,62 @@ def main(argv: list[str] | None = None) -> int:
         if folder not in sys.path:
             sys.path.insert(0, folder)
         os.environ["B_PROGRAM_DIR"] = folder  # local go: and rust: packages are found from here
+    if isinstance(program, Path) and args.command in ("qualify", "verify-api", "check", "run", "build"):
+        from .qualification import for_edition, sidecar, write_lock
+        try:
+            lock = sidecar(program)
+            if args.command == "qualify":
+                dest = args.output or lock
+                native.output_ok(program, dest)
+                native.output_ok(args.cases, dest)
+                data = json.loads(args.cases.read_text(encoding="utf-8"))
+                result = for_edition(program, data, editions.select(program, args.edition))
+                write_lock(dest, result)
+                coverage = result["coverage"]
+                print(f"Recorded {coverage['qualified']} of {coverage['used']} used dependency operations in {dest}")
+                if coverage["without_examples"]:
+                    print("Without examples: " + ", ".join(coverage["without_examples"]))
+                return 0
+            if args.command == "verify-api" or lock.is_file():
+                if args.command == "verify-api" and args.lock:
+                    lock = args.lock
+                for_edition(program, json.loads(lock.read_text(encoding="utf-8")), editions.select(program, args.edition), verify=True)
+                if args.command == "verify-api":
+                    print("Dependency calls verified")
+                    return 0
+        except (BError, OSError, ValueError, RuntimeError, AttributeError) as exc:
+            print(f"B {args.command}: {exc}", file=sys.stderr)
+            return 1
+    if args.command in source_commands:
+        try:
+            source_file = getattr(args, "file", None) or getattr(args, "before", None)
+            # Some edit operations can print their input guide without a source file.
+            edition = editions.select(source_file, args.edition) if source_file is not None else editions.LIVE_EDITION
+            if args.command in ("check", "run", "build", "ir"):
+                from . import package_link
+                options = package_link.configuration(source_file)
+                if options:
+                    if args.command == "build" and args.target in ("py", "js"):
+                        original_flags = sys.argv[1:] if argv is None else argv
+                        if any(x == "--target" or x.startswith("--target=") for x in original_flags):
+                            raise BError("E_BACKEND", "Linked distribution targets are bir and native. Hosted applications use b run.")
+                        args.target = "native"
+                    if args.command == "run" and args.backend == "js":
+                        raise BError("E_BACKEND", "The JS backend cannot load BIR libraries")
+                    if args.command == "check" or (args.command == "run" and args.backend == "py"):
+                        flags = ["--strict"] if args.strict else []
+                        if args.delta:
+                            flags.extend(["--with", str(args.delta.resolve())])
+                        status = package_link.hosted(source_file, edition, options, flags, run=args.command=="run")
+                        if status or args.command == "run":
+                            return status
+            frozen_build = ((args.command == "build" and args.target in ("bir", "native")) or
+                            (args.command == "run" and args.backend == "native"))
+            if edition != editions.LIVE_EDITION or frozen_build or (args.command == "ir" and options):
+                return native.historical(args, source_file, edition, sys.argv[1:] if argv is None else argv)
+        except (BError, OSError, ValueError) as exc:
+            print(f"B {args.command}: {exc}", file=sys.stderr)
+            return 1
     if args.command == "ask":
         from . import ask_cli
         return ask_cli.run(args, read_source)
