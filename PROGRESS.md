@@ -7,3 +7,4 @@
 - Varv 6: - Varv 6: Läser in verifieringsskript och konfigurationsfiler för att extrahera den exakta listan på de 485+ testfallen för Criterion 0.
 - Varv 1: Varv 7: Analyserar verifieringslogik i scripts/verify_goal.py och testfallsdata i oracle.json för att mappa de 485+ fallen mot de 6 plattformarna.
 - Varv 4: Varv 4: Läser in PROTOCOL.md, scripts/verify_goal.py, oracle.json och registration.json för att definiera de 485+ fallen och de 6 plattformarna.
+- Varv 5: Varv 5: Initierar analys av kriterium 0 genom att läsa in PROTOCOL.md, scripts/verify_goal.py, oracle.json och registration.json för att identifiera de 485+ testfallen och de 6 plattformarna.
