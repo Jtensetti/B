@@ -1,0 +1,16 @@
+{
+  "inputs": {
+    "lark": "1.3.1",
+    "options": {
+      "parser": "lalr",
+      "maybe_placeholders": true
+    },
+    "grammar_sha256": "548fed82ccf70f7d42602cc772330e85addc9bc4f7052c066f3479e8c3616cc9",
+    "common_sha256": "155f711883e23ea1d133850b0313fa8c0a5745356c4b06ce7baf7b23db3b0cbb",
+    "always_accept": [
+      "_NL",
+      "AS"
+    ]
+  },
+  "sha256": "ba7f7e518bd656f23bfcc04aa5e3ac9b7b103c3b8ca1ec9b98f98e7d551651c8"
+}

@@ -7,7 +7,7 @@ from b_lang.host_sources import _PROJECTS
 repo = Path(SPECPATH).resolve().parent
 engine = Path(os.environ["BVM"]).resolve()
 data = (collect_data_files("lark") + collect_data_files("b_lang", includes=[
-    "syntax.lark", "*.json", "*.cjs", "editions/*.xz", "editions/catalog.json", "truths/*.bee", "nativevm/source-units.json"
+    "syntax.lark", "*.json", "*.cjs", "parser-table.xz", "editions/*.xz", "editions/catalog.json", "truths/*.bee", "nativevm/source-units.json"
 ]) + [(str(repo / "b_lang/edition_worker.py"), "b_lang"), (str(repo / "b_lang/linked_host.py"), "b_lang"), (str(repo / "b_lang/source_abi.py"), "b_lang")])
 data.append((str(repo / "b_lang/qualification.py"), "b_lang"))
 for host, (project, names) in _PROJECTS.items():

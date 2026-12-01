@@ -334,14 +334,24 @@ class _JoinLines:
             elif kind == "_NL" and stack and stack[-1] in ("LPAR", "LSQB"):
                 continue
             yield token
-_PARSER = _SourceParser(_GRAMMAR, parser="lalr", maybe_placeholders=True, postlex=_JoinLines())
+
+
+def _source_parser(positioned=False):
+    from .parser_tables import load_tables, PARSER_OPTIONS
+    postlex = _JoinLines()
+    parser = load_tables(_SourceParser, _GRAMMAR, postlex, positioned, resources.files("b_lang"))
+    if parser is not None:
+        return parser
+    return _SourceParser(_GRAMMAR, **PARSER_OPTIONS, propagate_positions=positioned, postlex=postlex)
+
+
+_PARSER = _source_parser()
 
 
 @cache
 def positioned_parser():
     """Only source-rewriting callers need token offsets."""
-    return _SourceParser(_GRAMMAR, parser="lalr", maybe_placeholders=True, propagate_positions=True,
-                postlex=_JoinLines())
+    return _source_parser(positioned=True)
 
 
 _CONTINUED = re.compile(r"\r?\n[ \t]*(?=then\b|else\b(?![ \t]*=>)|and\b|or\b|\|>|\?\?|\+|\*|/)")
