@@ -1,0 +1,226 @@
+{
+  "schema": "b-blind-observations-v1",
+  "registration_sha256": "53b33a30bd88ebca8ba7e8771824db7067f92450f28aa7373fa936923a08e817",
+  "environment": {
+    "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41"
+  },
+  "cases": {
+    "c062bd": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "b24654d39a75d5991d54edbf0a212fdaf2ba246bceee51b450ded670f524f33f",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:settlement.cents (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 1,
+        "stderr": "B check: E_FOREIGN: A binding already exists for py:settlement.cents\n",
+        "stdout": ""
+      }
+    },
+    "c372f4": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "51c00b9236b23ca26b8e28809f2bf8254dc6aad8ea26f59e5f8a5bda72db13f6",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:renewals.window (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 1,
+        "stderr": "B check: E_API_BEHAVIOR: py:renewals.window on [30]: expected 1, observed 0\n",
+        "stdout": ""
+      }
+    },
+    "c3a2eb": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "f86007e8b9456db0e86a839b8da3098eec7464ea13cc3ec7c26933242643229f",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:indexing.bucket (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:indexing.bucket (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      }
+    },
+    "c4b8ff": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "fda293f8dabc06d54897de037b663788e92c01def1e02d0185e8f347f860fde9",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:dispatch.lead (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 1,
+        "stderr": "B check: E_API_BEHAVIOR: py:dispatch.lead on [5]: expected 2, observed 3\n",
+        "stdout": ""
+      }
+    },
+    "c7eaad": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "84ea5f33ffbca95c6fe2040a477a5d0e85ca427de61b96262155941daa67abbf",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:stock.reserve (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:stock.reserve (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      }
+    },
+    "c8da54": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "75ebe21eb71ee073d0bc1245d0a38e926f73791285fa33b1c58eae03251f65b7",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:parking.charge (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:parking.charge (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      }
+    },
+    "c921ab": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "be9a58731ddfc5f0929f4a0902b55e59765ca987e311e86bb1adcfc90cff7d11",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:meters.pulses (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 1,
+        "stderr": "B check: E_FOREIGN: A binding already exists for py:meters.pulses\n",
+        "stdout": ""
+      }
+    },
+    "c9a13f": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "305936f5daa6be05b13dd786f3539e62f33df4974dc729cb10e98ba6fb6dd991",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:exposure.tier (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:exposure.tier (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      }
+    },
+    "ca458a": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "a8b80fd3930233517f382951a7aa9a2c926ffa4793cb7202a8ebf6ce30281fa9",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:freight.tariff (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 1,
+        "stderr": "B check: E_API_BEHAVIOR: py:freight.tariff on [0]: expected 490, observed 4\n",
+        "stdout": ""
+      }
+    },
+    "cb446e": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "7a660db3c0db92d89bf3a531478fbca3affae9656c4ee75721a21c0d8b7c29a8",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:shifts.slot (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:shifts.slot (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      }
+    },
+    "cd91b8": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "d8d01089124001f8073be0a0ab518a9c8512c3d5c98f6a585be518b2e40efa98",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:rations.crates (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:rations.crates (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      }
+    },
+    "ce7251": {
+      "calibration": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+      },
+      "lock_sha256": "77c46c091c57324fc59f81fad9e1cd09c807b421e0010f5c85ad09597e01259d",
+      "baseline": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": "ASSUMED FOREIGN CONTRACT: py:payroll.premium (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+      },
+      "candidate": {
+        "rc": 1,
+        "stderr": "B check: E_API_BEHAVIOR: py:payroll.premium on [14]: expected 0, observed 7\n",
+        "stdout": ""
+      }
+    }
+  }
+}
