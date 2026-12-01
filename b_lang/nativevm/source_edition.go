@@ -4,12 +4,13 @@ import (
 	_ "embed"
 	"encoding/json"
 	"strings"
+	"sync"
 )
 
 //go:embed source-editions.json
 var sourceEditionData []byte
 
-var sourceProfiles = func() map[string]map[string]bool {
+var sourceProfiles = sync.OnceValue(func() map[string]map[string]bool {
 	var data struct {
 		Editions map[string]int
 		Profiles []string
@@ -30,11 +31,11 @@ var sourceProfiles = func() map[string]map[string]bool {
 		editions[ed] = profiles[i]
 	}
 	return editions
-}()
+})
 
 func (p *sourceParser) feature(names ...string) {
 	for _, name := range names {
-		if sourceProfiles[p.edition][name] {
+		if sourceProfiles()[p.edition][name] {
 			return
 		}
 	}

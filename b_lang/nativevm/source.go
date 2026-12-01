@@ -46,7 +46,7 @@ func lex(source, file, edition string) []token {
 	s.Init(strings.NewReader(source))
 	s.Filename = file
 	s.IsIdentRune = func(r rune, index int) bool {
-		return inRanges(r, casing.NameStart) || (index > 0 && inRanges(r, casing.NameContinue))
+		return inRanges(r, casing().NameStart) || (index > 0 && inRanges(r, casing().NameContinue))
 	}
 	s.Mode = scanner.ScanIdents | scanner.ScanStrings
 	s.Whitespace = 1<<' ' | 1<<'\t' | 1<<'\r'
@@ -60,7 +60,7 @@ func lex(source, file, edition string) []token {
 		if r == scanner.Ident {
 			var prev rune
 			for _, c := range t {
-				if c > 127 && (!sourceProfiles[edition]["unicode_names"] || inRanges(c, casing.NonNormalized) || prev >= 0x1100 && prev <= 0x1112 && c >= 0x1161 && c <= 0x1175 || prev >= 0xAC00 && prev <= 0xD7A3 && (prev-0xAC00)%28 == 0 && c >= 0x11A8 && c <= 0x11C2) {
+				if c > 127 && (!sourceProfiles()[edition]["unicode_names"] || inRanges(c, casing().NonNormalized) || prev >= 0x1100 && prev <= 0x1112 && c >= 0x1161 && c <= 0x1175 || prev >= 0xAC00 && prev <= 0xD7A3 && (prev-0xAC00)%28 == 0 && c >= 0x11A8 && c <= 0x11C2) {
 					fail("E_SYNTAX: invalid name %s in %s at line %d", t, edition, line)
 				}
 				prev = c
@@ -149,7 +149,7 @@ func (p *sourceParser) nl() {
 }
 func ident(s string) bool {
 	for i, r := range s {
-		if !inRanges(r, casing.NameStart) && (i == 0 || !inRanges(r, casing.NameContinue)) {
+		if !inRanges(r, casing().NameStart) && (i == 0 || !inRanges(r, casing().NameContinue)) {
 			return false
 		}
 	}
@@ -785,7 +785,7 @@ func (p *sourceParser) read() *program {
 			p.importing[absPath] = true
 			child := sourceParser{
 				tokens: lex(string(rawBytes), absPath, p.edition),
-				file: absPath, edition: p.edition,
+				file:   absPath, edition: p.edition,
 				units: map[string]sourceUnit{}, currencies: map[string]bool{},
 				pure: map[string]bool{}, domains: map[string][]any{},
 				groups: map[string]sourceGroup{}, facts: map[string][]sourceFact{},

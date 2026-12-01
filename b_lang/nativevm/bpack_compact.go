@@ -1,5 +1,10 @@
-// BPB1 encodes just a pure, edition-marked BIR program. ZIP v1 covers
-// multiple files, hosted targets, explicit requirements and unmarked BIR.
+// The compact form encodes just a pure, edition-marked BIR program: the
+// 2-byte magic "B2", the little-endian CRC-32 (IEEE) of the compressed
+// payload, one raw DEFLATE stream. Six header bytes keep the format overhead
+// within 5% from a 120-byte payload. BPB1 (4-byte magic plus SHA-256) stays
+// readable. Neither checksum is a
+// signature; both detect damage. ZIP v1 covers multiple files, hosted
+// targets, explicit requirements and unmarked BIR.
 package main
 
 import (
@@ -7,21 +12,25 @@ import (
 	"bytes"
 	"compress/flate"
 	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash"
+	"hash/crc32"
 	"io"
 	"os"
 	"strings"
 )
 
-const compactMagic = "BPB1"
-const compactHeaderSize = len(compactMagic) + sha256.Size
+const compactMagic = "B2"
+const legacyCompactMagic = "BPB1"
+const compactHeaderSize = len(compactMagic) + crc32.Size
 const maxCompactBIR = 128 << 20
 
 func encodeCompact(raw []byte) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString(compactMagic)
-	var digest [sha256.Size]byte
+	var digest [crc32.Size]byte
 	out.Write(digest[:])
 	compressor, err := flate.NewWriter(&out, flate.DefaultCompression)
 	if err != nil {
@@ -33,8 +42,7 @@ func encodeCompact(raw []byte) ([]byte, error) {
 	if err = compressor.Close(); err != nil {
 		return nil, err
 	}
-	digest = sha256.Sum256(out.Bytes()[compactHeaderSize:])
-	copy(out.Bytes()[len(compactMagic):compactHeaderSize], digest[:])
+	binary.LittleEndian.PutUint32(out.Bytes()[len(compactMagic):compactHeaderSize], crc32.ChecksumIEEE(out.Bytes()[compactHeaderSize:]))
 	return out.Bytes(), nil
 }
 
@@ -46,23 +54,37 @@ func readCompact(filename string) (*program, *bundleManifest, error) {
 	}
 	defer f.Close()
 	reader := bufio.NewReader(f)
-	var magic [len(compactMagic)]byte
-	if _, err = io.ReadFull(reader, magic[:]); err != nil || string(magic[:]) != compactMagic {
+	head, err := reader.Peek(len(legacyCompactMagic))
+	if err != nil && len(head) < len(compactMagic) {
+		return nil, nil, nil
+	}
+	var check hash.Hash
+	switch {
+	case string(head[:len(compactMagic)]) == compactMagic:
+		check = crc32.NewIEEE()
+		reader.Discard(len(compactMagic))
+	case string(head) == legacyCompactMagic:
+		check = sha256.New()
+		reader.Discard(len(legacyCompactMagic))
+	default:
 		return nil, nil, nil
 	}
 	info, err := f.Stat()
 	if err != nil {
 		return nil, nil, err
 	}
-	if info.Size() > int64(2*maxCompactBIR+compactHeaderSize) {
+	if info.Size() > int64(2*maxCompactBIR+len(legacyCompactMagic)+sha256.Size) {
 		return nil, nil, errors.New("oversized compact bpack")
 	}
-	var digest [sha256.Size]byte
-	if _, err = io.ReadFull(reader, digest[:]); err != nil {
+	digest := make([]byte, check.Size())
+	if _, err = io.ReadFull(reader, digest); err != nil {
 		return nil, nil, err
 	}
-	hash := sha256.New()
-	stream := bufio.NewReader(io.TeeReader(reader, hash))
+	if check.Size() == crc32.Size {
+		// hash/crc32 Sum appends big-endian; the format stores little-endian.
+		digest[0], digest[1], digest[2], digest[3] = digest[3], digest[2], digest[1], digest[0]
+	}
+	stream := bufio.NewReader(io.TeeReader(reader, check))
 	inflater := flate.NewReader(stream)
 	defer inflater.Close()
 	raw, err := io.ReadAll(io.LimitReader(inflater, maxCompactBIR+1))
@@ -75,7 +97,7 @@ func readCompact(filename string) (*program, *bundleManifest, error) {
 	if _, err = stream.ReadByte(); err != io.EOF {
 		return nil, nil, errors.New("unexpected data after compact bpack")
 	}
-	if !bytes.Equal(digest[:], hash.Sum(nil)) {
+	if !bytes.Equal(digest, check.Sum(nil)) {
 		return nil, nil, errors.New("compact BIR checksum mismatch")
 	}
 	p := loadProgram(raw)

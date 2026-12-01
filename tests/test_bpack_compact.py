@@ -1,6 +1,7 @@
 """Both writers preserve the same compact wire contract; malformed capsules never start."""
 import hashlib
 import json
+import struct
 from pathlib import Path
 import subprocess
 import zlib
@@ -22,10 +23,11 @@ def test_compact_program_is_portable_and_independently_decodable(tmp_path, write
         subprocess.run([vm, "build", src, "--target", "bpack", "--edition", "0.33", "-o", output], check=True)
     src.unlink()
     data = output.read_bytes()
-    assert data[:4] == b"BPB1"
-    assert data[4:36] == hashlib.sha256(data[36:]).digest()
+    assert data[:2] == b"B2"
+    assert data[2:6] == struct.pack("<I", zlib.crc32(data[6:]))
+    assert (len(data) - 6) * 0.05 >= 6  # the header stays within the 5% format budget
     inflater = zlib.decompressobj(wbits=-15)
-    raw = inflater.decompress(data[36:]) + inflater.flush()
+    raw = inflater.decompress(data[6:]) + inflater.flush()
     assert inflater.eof and not inflater.unused_data
     manifest = json.loads(subprocess.check_output([vm, "inspect", output]))
     assert manifest["edition"] == json.loads(raw)["language_edition"] == "0.33"
@@ -36,18 +38,33 @@ def test_compact_program_is_portable_and_independently_decodable(tmp_path, write
     assert subprocess.check_output([vm, output], text=True) == "42\n"
 
     def repack(stream):
-        return b"BPB1" + hashlib.sha256(stream).digest() + stream
+        return b"B2" + struct.pack("<I", zlib.crc32(stream)) + stream
 
     unmarked = json.loads(raw)
     del unmarked["language_edition"]
     mutated = bytearray(data)
-    mutated[4] ^= 1
-    for invalid in [mutated, data[:-1], data + b"x", repack(data[36:] + b"x"),
+    mutated[2] ^= 1
+    for invalid in [mutated, data[:-1], data + b"x", repack(data[6:] + b"x"),
                     repack(zlib.compress(json.dumps(unmarked).encode(), wbits=-15))]:
         output.write_bytes(invalid)
         for action in ["run", "verify", "inspect"]:
             result = subprocess.run([vm, action, output], capture_output=True)
             assert result.returncode and not result.stdout
+
+
+def test_legacy_bpb1_capsule_still_runs(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "answer.bee"
+    src.write_text("print 6*7\n")
+    bpack.build(src, src.with_suffix(".bpack"), edition="0.33")
+    data = src.with_suffix(".bpack").read_bytes()
+    legacy = tmp_path / "legacy.bpack"
+    legacy.write_bytes(b"BPB1" + hashlib.sha256(data[6:]).digest() + data[6:])
+    assert subprocess.check_output([vm, "run", legacy], text=True) == "42\n"
+    damaged = bytearray(legacy.read_bytes())
+    damaged[5] ^= 1
+    legacy.write_bytes(damaged)
+    assert subprocess.run([vm, "run", legacy], capture_output=True).returncode
 
 
 def test_requirements_and_unmarked_bir_keep_the_zip_representation(tmp_path):

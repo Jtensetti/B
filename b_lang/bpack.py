@@ -85,7 +85,7 @@ def _native_image(stream, size):
         stream.seek(0)
 
 
-def _archive(stage, output, edition, target, requirements, storage="compact"):
+def _archive(stage, output, edition, target, requirements, storage="fast-start"):
     from .bpack_deflate import copy_blob
     restarts = {}
     records = []
@@ -206,7 +206,7 @@ def _seal_hosts(stage, imports, source):
 
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
-          strict=False, delta=None, storage="compact"):
+          strict=False, delta=None, storage="fast-start"):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")

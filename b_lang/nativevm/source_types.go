@@ -118,7 +118,7 @@ func (c *checker) resolve(t string) string {
 			t = prefix + rest
 		}
 	}
-	if x, ok := c.dimensions[t]; ok && sourceProfiles[c.parser.edition]["quantity"] {
+	if x, ok := c.dimensions[t]; ok && sourceProfiles()[c.parser.edition]["quantity"] {
 		return x
 	}
 	base, args := descriptor(t)
@@ -128,7 +128,7 @@ func (c *checker) resolve(t string) string {
 	if _, ok := c.enums[t]; ok {
 		return t
 	}
-	if dimension, ok := c.dimensions[base]; ok && len(args) == 1 && sourceProfiles[c.parser.edition]["quantity"] {
+	if dimension, ok := c.dimensions[base]; ok && len(args) == 1 && sourceProfiles()[c.parser.edition]["quantity"] {
 		if u, ok := c.parser.units[args[0]]; !ok || dimName(u.dim) != dimension {
 			fail("E_UNIT: %s is not a unit of %s", args[0], base)
 		}
@@ -136,12 +136,12 @@ func (c *checker) resolve(t string) string {
 	}
 	switch base {
 	case "Rate", "Kurs":
-		if len(args) == 2 && sourceProfiles[c.parser.edition]["quantity"] && c.parser.currencies[args[0]] && c.parser.currencies[args[1]] {
+		if len(args) == 2 && sourceProfiles()[c.parser.edition]["quantity"] && c.parser.currencies[args[0]] && c.parser.currencies[args[1]] {
 			return dimName(dimensions(dimension{args[0]: 1}, dimension{args[1]: 1}, -1))
 		}
 	case "Money", "Pengar":
 		if len(args) == 1 {
-			if u, ok := c.parser.units[args[0]]; ok && sourceProfiles[c.parser.edition]["quantity"] && c.parser.currencies[args[0]] {
+			if u, ok := c.parser.units[args[0]]; ok && sourceProfiles()[c.parser.edition]["quantity"] && c.parser.currencies[args[0]] {
 				return dimName(u.dim)
 			}
 		}
@@ -165,7 +165,7 @@ func (c *checker) resolve(t string) string {
 			return "Dict[Text, " + c.resolve(args[1]) + "]"
 		}
 	}
-	if c.parser.tagged[t] && sourceProfiles[c.parser.edition]["bare_unit_tag"] {
+	if c.parser.tagged[t] && sourceProfiles()[c.parser.edition]["bare_unit_tag"] {
 		return "Float[" + t + "]"
 	}
 	if _, ok := c.parser.units[t]; ok {
@@ -207,7 +207,7 @@ func numericWidening(actual, want string) bool {
 	return a == "Int" && w == "Float" && slices.Equal(as, ws)
 }
 func (c *checker) widen(e *expr, want, join string) *expr {
-	if sourceProfiles[c.parser.edition]["widen_"+join] && numericWidening(e.Type, want) {
+	if sourceProfiles()[c.parser.edition]["widen_"+join] && numericWidening(e.Type, want) {
 		return &expr{Op: "guard", Type: want, Operands: []*expr{e}}
 	}
 	return e
@@ -854,7 +854,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 	case "coalesce":
 		a := k[0].Type
 		if !strings.HasPrefix(a, "Option[") {
-			if a == "None" && !sourceProfiles[c.parser.edition]["widen_literal_none"] {
+			if a == "None" && !sourceProfiles()[c.parser.edition]["widen_literal_none"] {
 				e.Type = k[1].Type
 				return e
 			}
@@ -950,7 +950,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			e.Type = unify(a, b)
 		}
 		folded := foldQuantity(e)
-		if sourceProfiles[c.parser.edition]["decimal_money"] && folded.Op != "literal" && (op == "add" || op == "sub" || op == "mul") {
+		if sourceProfiles()[c.parser.edition]["decimal_money"] && folded.Op != "literal" && (op == "add" || op == "sub" || op == "mul") {
 			d := fromDimName(folded.Type)
 			if len(d) == 1 {
 				for code, exp := range d {
@@ -1094,7 +1094,7 @@ func compileSource(file, source, edition string, libs map[string]*program) (*pro
 	units, dims, currencies := sourceUnits()
 	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}}
 	p.tagged = map[string]bool{"codepoints": true, "utf16_units": true, "utf8_bytes": true}
-	for feature := range sourceProfiles[edition] {
+	for feature := range sourceProfiles()[edition] {
 		if name, ok := strings.CutPrefix(feature, "visual_tag_"); ok {
 			p.tagged[name] = true
 		}

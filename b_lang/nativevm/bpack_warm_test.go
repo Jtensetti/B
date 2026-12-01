@@ -1,0 +1,120 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func readLaunchRecord(t *testing.T, cache, archive string) *launchRecord {
+	t.Helper()
+	abs, _ := filepath.Abs(archive)
+	raw, err := os.ReadFile(launchRecordPath(cache, abs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := decodeLaunchRecord(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
+	if cacheStamp(mustStat(t, ".")) == (fileStamp{}) {
+		t.Skip("no file identity on this platform")
+	}
+	b, target := newTestBundle(t, "original", runtime.GOOS)
+	files, err := b.validateFiles(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := t.TempDir()
+	t.Setenv("BPACK_CACHE", cache)
+	root, err := b.materialize(target, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := filepath.Join(root, filepath.FromSlash(target.Entry))
+	rememberLaunch(b.zip.Name(), root, entry, []string{"x"}, files)
+	r := readLaunchRecord(t, cache, b.zip.Name())
+	if r.Root != root || r.Entry != entry || len(r.Args) != 1 || len(r.Paths) != 3 || !r.unchanged() {
+		t.Fatalf("unexpected record %+v", r)
+	}
+	if again, err := decodeLaunchRecord(append(mustEncode(t, r), 0)); err == nil || again != nil {
+		t.Fatal("trailing data accepted")
+	}
+
+	// An extra file changes its directory's identity.
+	extra := filepath.Join(root, "bin", "extra")
+	if err = os.WriteFile(extra, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r.unchanged() {
+		t.Fatal("added cached file not noticed")
+	}
+	os.Remove(extra)
+
+	// Rewriting the entry with its old size and time still changes its identity.
+	rememberLaunch(b.zip.Name(), root, entry, nil, files)
+	r = readLaunchRecord(t, cache, b.zip.Name())
+	info := mustStat(t, entry)
+	time.Sleep(10 * time.Millisecond)
+	os.Chmod(entry, 0700)
+	if err = os.WriteFile(entry, []byte("modified"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(entry, info.Mode())
+	os.Chtimes(entry, info.ModTime(), info.ModTime())
+	if r.unchanged() {
+		t.Fatal("rewritten cached file not noticed")
+	}
+	if _, err = b.materialize(target, files); err == nil {
+		t.Fatal("altered cached code accepted by the full path")
+	}
+}
+
+func TestLaunchRecordIgnoresAnotherArchiveAtTheSamePath(t *testing.T) {
+	b, target := newTestBundle(t, "original", runtime.GOOS)
+	files, _ := b.validateFiles(target)
+	cache := t.TempDir()
+	t.Setenv("BPACK_CACHE", cache)
+	root, err := b.materialize(target, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rememberLaunch(b.zip.Name(), root, filepath.Join(root, "bin", "start"), nil, files)
+	b.zip.Close()
+	time.Sleep(10 * time.Millisecond)
+	raw, _ := os.ReadFile(b.zip.Name())
+	replacement := b.zip.Name() + ".new"
+	if err = os.WriteFile(replacement, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(replacement, b.zip.Name()); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := warmLaunch(b.zip.Name(), nil); ok {
+		t.Fatal("record reused for a replaced archive")
+	}
+}
+
+func mustStat(t *testing.T, name string) os.FileInfo {
+	t.Helper()
+	info, err := os.Lstat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
+}
+
+func mustEncode(t *testing.T, r *launchRecord) []byte {
+	t.Helper()
+	raw, err := r.encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}

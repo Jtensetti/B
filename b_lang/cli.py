@@ -114,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
                            help="Include a dynamically loaded npm package in a bpack (repeatable)")
             p.add_argument("--storage", choices=("compact", "fast-start"),
-                           help="bpack storage profile (default: compact); fast-start stores large native binaries uncompressed")
+                           help="bpack storage profile (default: fast-start, which stores large native binaries uncompressed; compact deflates everything)")
             p.add_argument("--requires", action="append", default=[], metavar="REQUIREMENT",
                            help="Record an external service or hardware requirement in a bpack (repeatable)")
         elif cmd == "run":
@@ -283,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
                 output = args.output or program.with_suffix(".bpack")
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
-                      external_requirements=args.requires, storage=args.storage or "compact")
+                      external_requirements=args.requires, storage=args.storage or "fast-start")
                 print(f"Sealed {program} -> {output}")
                 return 0
             except (BError, OSError, ValueError, RuntimeError) as exc:

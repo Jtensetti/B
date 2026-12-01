@@ -145,6 +145,12 @@ func run() (status int) {
 			execute(p, os.Stdin, os.Stdout)
 			return 0
 		}
+		if code, ok, err := warmLaunch(bundleArgs[0], bundleArgs[1:]); ok {
+			if err != nil {
+				fail("E_BPACK: %v", err)
+			}
+			return code
+		}
 		code, err := runBundle(bundleArgs[0], bundleArgs[1:])
 		if err != nil {
 			fail("E_BPACK: %v", err)

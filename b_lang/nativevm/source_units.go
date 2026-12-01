@@ -122,7 +122,7 @@ func (p *sourceParser) declareUnit(kind string) {
 }
 func legacyUnits(edition string) bool {
 	// The 0.20.1 branch has freely declared tags and predates built-in SI quantities.
-	rules := sourceProfiles[edition]
+	rules := sourceProfiles()[edition]
 	return rules["unit_scale_stmt"] && !rules["quantity"]
 }
 func (p *sourceParser) measure(spec string) sourceUnit {
