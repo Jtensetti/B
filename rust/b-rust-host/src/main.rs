@@ -74,10 +74,13 @@ fn parse_json(s: &str) -> Result<JVal, String> {
                     _ => return Err("invalid escape".into()),
                 }
             } else {
-                let rest = std::str::from_utf8(&b[*i..]).map_err(|_| "bad utf8")?;
-                let ch = rest.chars().next().ok_or("eof")?;
-                out.push(ch);
-                *i += ch.len_utf8();
+                let start = *i;
+                while *i < b.len() && !matches!(b[*i], b'"' | b'\\') {
+                    *i += 1;
+                }
+                // Both delimiters are ASCII, so the complete span ends at a UTF-8 boundary.
+                let span = std::str::from_utf8(&b[start..*i]).map_err(|_| "bad utf8")?;
+                out.push_str(span);
             }
         }
         Err("unterminated string".into())
@@ -180,6 +183,21 @@ fn parse_json(s: &str) -> Result<JVal, String> {
         return Err("trailing characters".into());
     }
     Ok(val)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_json, JVal};
+
+    #[test]
+    fn decodes_literal_utf8_spans_next_to_json_escapes() {
+        let literal = "id=🦀/Å;note=🦀/A\u{030a};".repeat(4096);
+        let wire = format!(r#""{literal}\n\"\\\uD83E\uDD80{literal}""#);
+        let JVal::Str(decoded) = parse_json(&wire).unwrap() else { panic!("expected string") };
+        assert_eq!(decoded, format!("{literal}\n\"\\🦀{literal}"));
+        assert!(parse_json(r#""Å\z""#).is_err());
+        assert!(parse_json(r#""Å"#).is_err());
+    }
 }
 
 fn json_escape(s: &str) -> String {
