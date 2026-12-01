@@ -1,5 +1,8 @@
 # Large library workloads through B
 
+The [integrated release replay](integration/README.md) records all 42 timed
+invocations across seven workloads in Python, npm, .NET, Go and Rust.
+
 The hosted B CLI called NumPy, SciPy and pandas directly on inputs of one to
 four million elements or rows. All nine B invocations and all nine direct
 Python controls produced the expected results within their registered wall-time
