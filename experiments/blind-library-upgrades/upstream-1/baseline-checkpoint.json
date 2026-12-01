@@ -1,0 +1,55 @@
+{
+  "stage": "baseline screening checkpoint, before candidate access and enrollment",
+  "plan_revision": "d90540d08fdef210b411931ef8c2f70ced0585f5",
+  "engine_revision": "e747a18d4ae297c143acbddee664f4421118f034",
+  "frame_sha256": "c1343f443e371272d71ec609ab13c44bb587c8ed8a0714e90f8a31e96dec178a",
+  "source_acquisition": {
+    "prefix_through": 484,
+    "old_archives_sha256_verified": 484,
+    "unavailable": 0,
+    "ordered_verified_digests_sha256": "e97e908c4cc3f64ceef0b99a4605d80a9f4017329976303446416f8002e80e61"
+  },
+  "validated_baselines": [
+    {
+      "private_baseline_tree_sha256": "3e6f58b1883533580feb8227d971c7fa5c89bdc82c97c0a0ef5ec4c7c4b3a356",
+      "historical_assertion_count": 8,
+      "calibration_count": 4,
+      "direct_provider_exit": 0,
+      "b_qualify_exit": 0,
+      "b_check_strict_exit": 0,
+      "private_raw_observations_sha256": "2e5c1634724aade57adf157ac86c5c9720cf34735e9c7150767498df0e395f0f"
+    },
+    {
+      "private_baseline_tree_sha256": "434956d4d87add8d9ff5047562b0bce15939343fed65fce4321d448175e34967",
+      "historical_assertion_count": 2,
+      "calibration_count": 1,
+      "direct_provider_exit": 0,
+      "b_qualify_exit": 0,
+      "b_check_strict_exit": 0,
+      "private_raw_observations_sha256": "438d87d776956dfa29abf2b29cb0649483b0cfa99bd7c5dda68a2e6e367ea135"
+    },
+    {
+      "private_baseline_tree_sha256": "dec081b633e99c0d8b1c449a53186ae68b99673739fd7d601db0a799861d7867",
+      "historical_assertion_count": 19,
+      "calibration_count": 10,
+      "direct_provider_exit": 0,
+      "b_qualify_exit": 0,
+      "b_check_strict_exit": 0,
+      "private_raw_observations_sha256": "62c420f0f7f0b7708a6ea67382fd21fc398843fd8dd7259740625521e597d9da"
+    }
+  ],
+  "old_validation_environment": {
+    "system": "Linux x86_64",
+    "python": "3.12.14",
+    "go": "go1.24.5",
+    "lark": "1.3.1",
+    "fonttools": "4.61.1",
+    "network": "disabled in separate network namespace"
+  },
+  "sealed_cases": 0,
+  "candidate_checks": 0,
+  "candidate_sources_opened": 0,
+  "oracle_entries": 0,
+  "formal_run_started": false,
+  "counts_interpretation": "Only direct old providers and the clean B baseline have been checked. Neither the number of faults nor the number of correct controls is known. The checkpoint does not replace the completed, independently recorded baseline seal or registration."
+}

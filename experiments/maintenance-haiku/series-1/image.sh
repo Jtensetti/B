@@ -7,7 +7,7 @@ frozen=e747a18d4ae297c143acbddee664f4421118f034
 ctx=$(mktemp -d)
 trap 'rm -rf "$ctx"' EXIT
 mkdir "$ctx/code" "$ctx/seed"
-git -C "$repo" archive -o "$ctx/code.tar" "$frozen" b_lang b_examples dotnet pyproject.toml README.md
+git -C "$repo" archive -o "$ctx/code.tar" "$frozen" b_lang b_examples dotnet go/b-go-host rust/b-rust-host pyproject.toml README.md LICENSE
 tar -xf "$ctx/code.tar" -C "$ctx/code"
 rm "$ctx/code.tar"
 git -C "$repo" show "$frozen:experiments/sibling/environment/Dockerfile" > "$ctx/Dockerfile"

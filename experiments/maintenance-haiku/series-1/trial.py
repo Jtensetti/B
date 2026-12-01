@@ -402,7 +402,7 @@ def main():
     elif args.action == "lock":
         entries = {}
         for path in sorted(HERE.iterdir()):
-            if path.name in ("trial.py", "cases.py", "changes.json", "PROTOCOL.md", "image.sh",
+            if path.name in ("trial.py", "cases.py", "changes.json", "PROTOCOL.md", "image.sh", "gate.py",
                              "intake.py", "resolve.cjs", "provider.go.tmpl"):
                 entries[path.name] = digest(path.read_bytes())
         for name in (".github/workflows/maintenance-haiku.yml", "experiments/sibling/checks.py"):

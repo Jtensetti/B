@@ -3,20 +3,21 @@ import hashlib
 import json
 from pathlib import Path
 import zipfile
-
-from experiments.permanence.collect import PLATFORMS, platform_verdict
+from runpy import run_path
 
 
 STUDY = Path(__file__).resolve().parents[1] / 'experiments' / 'permanence'
 
 
 def test_permanence_archive_matches_published_verdicts():
+    collector = run_path(str(STUDY / 'collect.py'))
+    platforms = collector['PLATFORMS']
     artifacts = STUDY / 'artifacts'
     manifest = json.loads((artifacts / 'manifest.json').read_text())
     published = json.loads((STUDY / 'results.json').read_text())
     assert (manifest['run_id'], manifest['head_sha'], published['run_attempt']) == (
         published['run_id'], published['head_sha'], 1)
-    expected = {'historical-cases.zip', *(f'permanence-{p}.zip' for p in PLATFORMS)}
+    expected = {'historical-cases.zip', *(f'permanence-{p}.zip' for p in platforms)}
     assert {row['name'] for row in manifest['archives']} == expected
     for row in manifest['archives']:
         assert hashlib.sha256((artifacts / row['name']).read_bytes()).hexdigest() == row['sha256']
@@ -24,10 +25,10 @@ def test_permanence_archive_matches_published_verdicts():
         corpus = json.loads(archive.read('historical-cases.json'))
     cases = sum(map(len, corpus.values()))
     reproduced = []
-    for platform in PLATFORMS:
+    for platform in platforms:
         with zipfile.ZipFile(artifacts / f'permanence-{platform}.zip') as archive:
             files = {name: archive.read(name) for name in archive.namelist()}
-        verdict = platform_verdict(files, platform)
+        verdict = collector['platform_verdict'](files, platform)
         assert verdict['replay']['cases'] == cases
         assert verdict['replay']['editions'] == len(corpus)
         assert verdict['replay']['executed'] >= 485

@@ -34,36 +34,31 @@ jobs:
           set -eu
           python3 "$TRIAL/trial.py" lock > "$RUNNER_TEMP/lock"
           cmp "$TRIAL/candidate-lock.json" "$RUNNER_TEMP/lock"
-          reg="$TRIAL/registration.json"
-          if ! test -f "$reg"; then
-            echo "mode=prepare" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if test "$GITHUB_EVENT_NAME" != push || ! git diff --name-only --diff-filter=A HEAD^ HEAD | grep -Fxq "$reg"; then
-            echo "mode=closed" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          test "$(git log --format=%H --diff-filter=A -- "$reg" | wc -l)" -eq 1
-          test "$(git diff --name-only HEAD^ HEAD)" = "$reg"
-          test "$(git rev-parse HEAD^)" = "$(jq -er .prepared_commit "$reg")"
-          test "$(sha256sum "$TRIAL/candidate-lock.json" | cut -d' ' -f1)" = "$(jq -er .candidate_lock_sha256 "$reg")"
-          run_id=$(jq -er '.prepare_run_id | numbers' "$reg")
-          artifact=$(jq -er '.image_artifact_id | numbers' "$reg")
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$RUNNER_TEMP/prepare-run"
-          jq -e --arg sha "$(git rev-parse HEAD^)" '.conclusion=="success" and .head_branch=="main" and .head_sha==$sha and .path==".github/workflows/maintenance-haiku.yml"' "$RUNNER_TEMP/prepare-run"
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run_id" '.name=="maintenance-image" and .expired==false and .workflow_run.id==$run'
-          echo "run=$run_id" >> "$GITHUB_OUTPUT"
-          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
-          echo "image=$(jq -er '.image_id | select(test("^sha256:[0-9a-f]{64}$"))' "$reg")" >> "$GITHUB_OUTPUT"
-          echo "sha=$(jq -er '.image_tar_sha256 | select(test("^[0-9a-f]{64}$"))' "$reg")" >> "$GITHUB_OUTPUT"
-          echo "mode=measure" >> "$GITHUB_OUTPUT"
+          python3 "$TRIAL/gate.py"
       - name: Check provider metadata without running inference
+        id: availability
         if: steps.check.outputs.mode != 'closed'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           python3 "$TRIAL/trial.py" availability
-          if test '${{ steps.check.outputs.mode }}' = measure; then test -n "$ANTHROPIC_API_KEY"; fi
+          if test -n "$ANTHROPIC_API_KEY"; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          elif test '${{ steps.check.outputs.mode }}' = measure; then
+            exit 1
+          fi
+      - name: Record readiness without opening a session
+        if: steps.availability.outputs.available == 'true' && (steps.check.outputs.mode == 'ready' || steps.check.outputs.mode == 'registered')
+        run: |
+          jq -n --arg hash "$(sha256sum "$TRIAL/registration.json" | cut -d' ' -f1)" \
+                --arg model "$(jq -er .model "$TRIAL/registration.json")" \
+                '{registration_sha256:$hash,model:$model}' > "$RUNNER_TEMP/ready.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.availability.outputs.available == 'true' && (steps.check.outputs.mode == 'ready' || steps.check.outputs.mode == 'registered')
+        with:
+          name: maintenance-haiku-available
+          path: ${{ runner.temp }}/ready.json
+          if-no-files-found: error
   prepare:
     needs: gate
     if: needs.gate.outputs.mode == 'prepare'
@@ -86,10 +81,31 @@ jobs:
           sha256sum "$RUNNER_TEMP/image.tar.gz"
           docker image inspect maintenance-series-1 -f '{{.Id}}'
       - uses: actions/upload-artifact@v4
+        id: uploaded-image
         with:
           name: maintenance-image
           path: ${{ runner.temp }}/image.tar.gz
           compression-level: 0
+          if-no-files-found: error
+      - name: Archive the exact registration receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_ARTIFACT_ID: ${{ steps.uploaded-image.outputs.artifact-id }}
+        run: |
+          expiry=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$IMAGE_ARTIFACT_ID" --jq .expires_at)
+          jq -n --arg prepared "$GITHUB_SHA" --argjson run "$GITHUB_RUN_ID" \
+            --argjson artifact "$IMAGE_ARTIFACT_ID" --arg expires "$expiry" \
+            --arg lock "$(sha256sum "$TRIAL/candidate-lock.json" | cut -d' ' -f1)" \
+            --arg image "$(docker image inspect maintenance-series-1 -f '{{.Id}}')" \
+            --arg archive "$(sha256sum "$RUNNER_TEMP/image.tar.gz" | cut -d' ' -f1)" \
+            --arg model "$(jq -er .model "$TRIAL/candidate-lock.json")" \
+            '{prepared_commit:$prepared,prepare_run_id:$run,image_artifact_id:$artifact,image_expires_at:$expires,
+              candidate_lock_sha256:$lock,image_id:$image,image_tar_sha256:$archive,model:$model}' \
+            > "$RUNNER_TEMP/registration.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maintenance-image-receipt
+          path: ${{ runner.temp }}/registration.json
           if-no-files-found: error
   solve:
     needs: gate
