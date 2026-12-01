@@ -51,10 +51,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/offline-build"
           docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out" bpack-pure /bvm build /scale.bee --edition 0.20.1 --target bpack -o /out/scale.bpack
           test "$(docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out:ro" bpack-pure /bvm run /out/scale.bpack)" = '2.0'
-          test "$(docker run --rm --read-only --network none --tmpfs /cache -e BPACK_CACHE=/cache bpack-pure /bvm run /pure.bpack)" = '2.0'
+          test "$(docker run --rm --read-only --network none --tmpfs /cache:mode=0700 -e BPACK_CACHE=/cache bpack-pure /bvm run /pure.bpack)" = '2.0'
           printf 'FROM ubuntu:24.04\nCOPY bvm mixed.bpack /\n' | docker build -t bpack-mixed -f - delivery
           docker run --rm --read-only --network none bpack-mixed /bin/sh -ec 'for cmd in python python3 node npm; do if command -v "$cmd"; then exit 1; fi; done'
-          result=$(docker run --rm --read-only --network none --tmpfs /cache:exec --tmpfs /tmp:exec -e BPACK_CACHE=/cache bpack-mixed /bvm run /mixed.bpack)
+          result=$(docker run --rm --read-only --network none --tmpfs /cache:exec,mode=0700 --tmpfs /tmp:exec -e BPACK_CACHE=/cache bpack-mixed /bvm run /mixed.bpack)
           test "$result" = "$(printf '21\nTrue\nFalse')"
       - name: Replay the portable pure package under an ARM64 engine on x86-64
         if: matrix.os == 'ubuntu-24.04'

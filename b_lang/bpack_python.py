@@ -31,7 +31,7 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str]) -> tuple[
             # Preserve the edition's B runtime and use the relocatable Node transport
             # only for wire protocols implemented by the bundled worker.
             host = runtime / 'b_lang/node_host.cjs'
-            if not host.is_file() or host.read_bytes() != Path(__file__).with_name('node_host.cjs').read_bytes():
+            if not host.is_file() or host.read_text(encoding='utf-8') != Path(__file__).with_name('node_host.cjs').read_text(encoding='utf-8'):
                 raise BError('E_BPACK_HOST', f'No sealed Node transport for edition {edition}')
             shutil.copyfile(Path(__file__).with_name('jsruntime.py'), runtime / 'b_lang/jsruntime.py')
             code = ("import sys\nfrom pathlib import Path\nfrom b_lang import jsruntime\n"
@@ -40,7 +40,7 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str]) -> tuple[
         script.write_text(code, encoding='utf-8')
         # Hooks run in separate interpreters. Both hook discovery and modulegraph
         # must see the provider next to the B client and the selected B runtime.
-        paths = [str(runtime), str(source.resolve().parent)]
+        paths = [str(runtime), str(bir.resolve().parent), str(source.resolve().parent)]
         env = os.environ.copy()
         env['PYTHONPATH'] = os.pathsep.join(paths + ([env['PYTHONPATH']] if env.get('PYTHONPATH') else []))
         command = [sys.executable, '-m', 'PyInstaller', '--onedir', '--noupx', '--noconfirm',
@@ -56,9 +56,16 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str]) -> tuple[
         if result.returncode or missing:
             raise BError('E_BPACK_HOST', 'Could not freeze Python dependencies: ' +
                          ('\n'.join(missing) or result.stdout[-3000:]))
-        dist = build / 'dist/bhost'
+        dist = (build / 'dist/bhost').resolve()
+        # Keep relative framework and shared-object aliases until the archive writer
+        # validates, traverses and deduplicates them. Some packagers emit absolute
+        # links within the bundle; make these relative before relocating it.
         for path in dist.rglob('*'):
-            if path.is_symlink() and (not path.resolve().is_relative_to(dist) or not path.resolve().is_file()):
-                raise BError('E_BPACK_HOST', f'Unsupported Python bundle link: {path.relative_to(dist)}')
-        shutil.copytree(dist, stage / 'python')
+            if path.is_symlink() and path.readlink().is_absolute():
+                target = path.resolve(strict=True)
+                if not target.is_relative_to(dist):
+                    raise BError('E_BPACK_HOST', f'Python bundle link leaves payload: {path.relative_to(dist)}')
+                path.unlink()
+                path.symlink_to(os.path.relpath(target, path.parent), target_is_directory=target.is_dir())
+        shutil.move(dist, stage / 'python')
     return 'python/bhost' + ('.exe' if os.name == 'nt' else ''), []

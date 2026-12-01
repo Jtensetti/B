@@ -129,7 +129,12 @@ def main():
             runpy.run_path(str(Path(__file__).with_name("source_abi.py")))["attach"](artifact, source)
         artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
         if action == 'bpack':
-            artifact = {'bir': artifact, 'python': result.source}
+            code = result.source
+            if '--bindings' in flags:
+                names = json.loads(flags[flags.index('--bindings') + 1])
+                helper = runpy.run_path(str(Path(__file__).with_name('linked_host.py')))
+                code = helper['bound_source'](code, names)
+            artifact = {'bir': artifact, 'python': code}
         json.dump(artifact, sys.stdout, ensure_ascii=False, allow_nan=False)
     except (BError, ValueError, OSError, ImportError, AttributeError) as exc:
         print(exc, file=sys.stderr)

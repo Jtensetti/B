@@ -75,13 +75,7 @@ def hosted(file, edition, options, flags, *, run):
     if original.returncode:
         return original.returncode
     artifact = json.loads(original.stdout)
-    facade = {k: artifact[k] for k in ("schema", "version", "execution_rules", "language_edition", "records") if k in artifact}
-    facade["statements"] = [
-        {**{k: s[k] for k in ("op", "name", "type", "parameters", "api_types") if k in s},
-         "expression": {"op": "literal", "value": None}}
-        for s in artifact["statements"] if s["op"] == "fn"
-    ]
-    product = link(facade, options)
+    product = host_interfaces(artifact, options)
     if not run:
         return 0
     with tempfile.TemporaryDirectory(prefix="b-linked-host-") as tmp:
@@ -89,3 +83,13 @@ def hosted(file, edition, options, flags, *, run):
         path.write_text(json.dumps(product, ensure_ascii=False), encoding="utf-8")
         return editions.invoke(file, edition, "linked-run",
                                [str(path), native.engine(), json.dumps(list(product["links"])), *flags]).returncode
+
+
+def host_interfaces(artifact, options):
+    facade = {k: artifact[k] for k in ("schema", "version", "execution_rules", "language_edition", "records") if k in artifact}
+    facade["statements"] = [
+        {**{k: s[k] for k in ("op", "name", "type", "parameters", "api_types") if k in s},
+         "expression": {"op": "literal", "value": None}}
+        for s in artifact["statements"] if s["op"] == "fn"
+    ]
+    return link(facade, options)

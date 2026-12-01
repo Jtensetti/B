@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+from textwrap import indent
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from . import editions, native, package_link, qualification
@@ -110,6 +111,8 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         delta = Path(delta).resolve(strict=True)
         flags += ["--with", str(delta)]
         inputs.append(delta)
+    if cfg.get("bindings"):
+        flags += ["--bindings", json.dumps(list(cfg["bindings"]))]
     _check_outputs(output, None, inputs)
     if lock.is_file():
         qualification.for_edition(source, json.loads(lock.read_bytes()), edition, verify=True)
@@ -127,20 +130,32 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         if unsupported:
             raise BError("E_BPACK_HOST", "Unavailable snapshot hosts: " + ", ".join(unsupported))
         options, _ = _resolve_project_options(cfg, tmpdir=work)
-        if imports and options:
-            raise BError("E_BPACK_HOST", "Snapshotting a foreign host together with linked BIR providers is unsupported")
-        if options:
+        hosted = bool(imports or modules or node_modules)
+        code = compiled["python"]
+        if options and hosted:
+            interfaces = package_link.host_interfaces(ir, options)
+            (stage / "interfaces.bir").write_bytes(_json(interfaces))
+            engine = Path(native.engine())
+            _check_outputs(output, None, [engine])
+            binary = "bvm.exe" if os.name == "nt" else "bvm"
+            shutil.copy2(engine, stage / binary)
+            shutil.copyfile(Path(__file__).with_name("bpack_link.py"), work / "bpack_link.py")
+            code = ("import sys\nfrom pathlib import Path\nfrom bpack_link import library_calls\n"
+                    "_b_pack_root = Path(sys.executable).resolve().parent.parent\n"
+                    f"with library_calls(_b_pack_root / {binary!r}, _b_pack_root / 'interfaces.bir') as _b_link_call:\n"
+                    + indent(code, "    ") + "\n")
+        elif options:
             ir = package_link.link(ir, options)
         bir = work / "program.bir"
         bir.write_bytes(_json(ir) + b"\n")
         shutil.copyfile(bir, stage / bir.name)
         requirements = list(external_requirements)
-        if imports or modules or node_modules:
+        if hosted:
             from . import bpack_python
             os_name, arch = _platform()
             py = sorted({path for backend, path in imports if backend == "py"} | set(modules))
             js = sorted({path for backend, path in imports if backend == "js"} | set(node_modules))
-            bir.with_suffix(".py").write_text(compiled["python"], encoding="utf-8", newline="\n")
+            bir.with_suffix(".py").write_text(code, encoding="utf-8", newline="\n")
             entry, args = bpack_python.snapshot(source, bir, stage, py)
             if js:
                 from . import bpack_node

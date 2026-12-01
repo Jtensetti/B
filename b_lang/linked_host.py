@@ -1,11 +1,11 @@
 """Call separately checked B libraries from a frozen hosted compiler. Uses only the standard library."""
 import ast
-import json
-import subprocess
+from pathlib import Path
+from runpy import run_path
 
 
-def run(compiled, source_file, engine, facade, names):
-    module = ast.parse(compiled.source)
+def bound_source(source, names):
+    module = ast.parse(source)
     try:
         from b_lang.lowering import _python_name
     except ImportError:
@@ -30,22 +30,17 @@ def run(compiled, source_file, engine, facade, names):
         found.add(bindings[fn.name])
     if found != set(names):
         raise ValueError(f"E_API_SIGNATURE: missing host functions {sorted(set(names)-found)}")
-    with subprocess.Popen([engine, "serve", str(facade)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True, encoding="utf-8") as server:
-        def remote(name, *args):
-            server.stdin.write(json.dumps({"name": name, "args": args}, allow_nan=False) + "\n")
-            server.stdin.flush()
-            line = server.stdout.readline()
-            if not line:
-                raise RuntimeError(f"E_LIBRARY: B engine stopped during {name}")
-            response = json.loads(line)
-            if "error" in response:
-                raise RuntimeError(response["error"])
-            return response["value"]
+    return ast.unparse(ast.fix_missing_locations(module))
+
+
+def run(compiled, source_file, engine, facade, names):
+    code = bound_source(compiled.source, names)
+    # This file also runs with a historical reader that predates this helper.
+    library_calls = run_path(str(Path(__file__).with_name("bpack_link.py")))["library_calls"]
+    with library_calls(engine, facade) as remote:
         ns = {"__name__": "__main__", "__file__": str(source_file), "_b_link_call": remote}
         try:
-            exec(compile(ast.fix_missing_locations(module), str(source_file), "exec"), ns)
+            exec(compile(code, str(source_file), "exec"), ns)
         finally:
-            server.stdin.close()
             if "_b_js_session" in ns:
                 ns["_b_js_session"].close()
