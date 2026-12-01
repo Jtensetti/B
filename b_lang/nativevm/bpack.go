@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 )
 
@@ -33,18 +35,20 @@ type bundleTarget struct {
 }
 
 type bundleManifest struct {
-	Format               string         `json:"format"`
-	Version              int            `json:"version"`
-	Edition              string         `json:"edition"`
-	ExternalRequirements []string       `json:"external_requirements"`
-	Targets              []bundleTarget `json:"targets"`
+	Format               string             `json:"format"`
+	Version              int                `json:"version"`
+	Edition              string             `json:"edition"`
+	DeflateRestarts      map[string][]int64 `json:"deflate_restarts,omitempty"`
+	ExternalRequirements []string           `json:"external_requirements"`
+	Targets              []bundleTarget     `json:"targets"`
 }
 
 type bundle struct {
-	zip      *zip.ReadCloser
-	members  map[string]*zip.File
-	manifest bundleManifest
-	key      string
+	inflaters chan struct{}
+	zip       *os.File
+	members   map[string]*zip.File
+	manifest  bundleManifest
+	key       string
 }
 
 func validHash(h string) bool {
@@ -65,7 +69,7 @@ func localBundlePath(s string) bool {
 }
 
 func openBundle(filename string) (*bundle, error) {
-	r, err := zip.OpenReader(filename)
+	r, err := os.Open(filename)
 	if err != nil {
 		return nil, err
 	}
@@ -75,8 +79,16 @@ func openBundle(filename string) (*bundle, error) {
 			r.Close()
 		}
 	}()
-	b := &bundle{zip: r, members: map[string]*zip.File{}}
-	for _, f := range r.File {
+	b := &bundle{zip: r, members: map[string]*zip.File{}, inflaters: make(chan struct{}, min(runtime.GOMAXPROCS(0), 8))}
+	st, err := r.Stat()
+	if err != nil {
+		return nil, err
+	}
+	reader, err := zip.NewReader(r, st.Size())
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range reader.File {
 		if _, exists := b.members[f.Name]; exists {
 			return nil, fmt.Errorf("duplicate archive member %q", f.Name)
 		}
@@ -179,6 +191,21 @@ func (b *bundle) validateFiles(t *bundleTarget) (map[string]bundleFile, error) {
 }
 
 func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
+	if f, ok := dest.(*os.File); ok && len(b.manifest.DeflateRestarts[spec.SHA256]) > 0 {
+		if err := b.writeIndexed(f, spec); err == nil {
+			return nil
+		}
+		// The offsets are optional acceleration metadata. A stale index can
+		// still be read with the ordinary ZIP decoder and full verification.
+		if err := f.Truncate(0); err != nil {
+			return err
+		}
+		if _, err := f.Seek(0, 0); err != nil {
+			return err
+		}
+	}
+	b.inflaters <- struct{}{}
+	defer func() { <-b.inflaters }()
 	f, err := b.members["blobs/"+spec.SHA256].Open()
 	if err != nil {
 		return err
@@ -271,14 +298,113 @@ func (b *bundle) object(dir string, s bundleFile) (string, error) {
 	if err = f.Close(); err != nil {
 		return "", err
 	}
-	// Publish only complete, verified objects. Another writer can install the
-	// same digest concurrently, including on systems that cannot replace it.
+	// Keep the first published inode so simultaneous targets really share
+	// physical storage. Rename would replace the winner after other targets
+	// had already hard-linked it.
+	if err = os.Link(f.Name(), obj); err == nil {
+		return obj, nil
+	}
+	if ok, checkErr := fileDigestOK(obj, s); checkErr != nil {
+		return "", checkErr
+	} else if ok {
+		return obj, nil
+	}
+	// Repair a damaged object, or support a filesystem without hard links.
 	if err = os.Rename(f.Name(), obj); err != nil {
 		if ok, _ := fileDigestOK(obj, s); !ok {
 			return "", err
 		}
 	}
+
 	return obj, nil
+}
+
+// A fresh target often contains independent, compressed native libraries.
+// Start the largest objects first and materialize aliases from one verified
+// copy. No worker publishes a partial target.
+func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationRecord, error) {
+	groups := map[string][]bundleFile{}
+	for _, s := range files {
+		key := s.SHA256
+		if s.Executable {
+			key += ".x"
+		}
+		groups[key] = append(groups[key], s)
+	}
+	work := make([][]bundleFile, 0, len(groups))
+	for _, set := range groups {
+		work = append(work, set)
+	}
+	sort.Slice(work, func(i, j int) bool { return work[i][0].Size > work[j][0].Size })
+	workers := min(runtime.GOMAXPROCS(0), len(work), 8)
+	queue := make(chan []bundleFile, len(work))
+	for _, set := range work {
+		queue <- set
+	}
+	close(queue)
+	results := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			for set := range queue {
+				if err := b.placeFiles(stage, objects, set); err != nil {
+					results <- err
+					return
+				}
+			}
+			results <- nil
+		}()
+	}
+	var problem error
+	for i := 0; i < workers; i++ {
+		if err := <-results; err != nil && problem == nil {
+			problem = err
+		}
+	}
+	if problem != nil {
+		return nil, problem
+	}
+	stamps := validationRecord{}
+	for _, s := range files {
+		if info, err := os.Lstat(filepath.Join(stage, filepath.FromSlash(s.Path))); err == nil {
+			if stamp := cacheStamp(info); stamp != (fileStamp{}) {
+				stamps[s.Path] = stamp
+			}
+		}
+	}
+	return stamps, nil
+}
+
+func (b *bundle) placeFiles(stage, objects string, set []bundleFile) error {
+	obj, err := b.object(objects, set[0])
+	if err != nil {
+		return err
+	}
+	for _, s := range set {
+		target := filepath.Join(stage, filepath.FromSlash(s.Path))
+		if err = makeDirectory(filepath.Dir(target)); err != nil {
+			return err
+		}
+		if err = os.Link(obj, target); err == nil {
+			continue
+		}
+		// Filesystems without hard links can still run the package.
+		f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_RDWR, s.mode())
+		if err != nil {
+			return err
+		}
+		writeErr := b.writeBlob(f, s)
+		if writeErr == nil {
+			writeErr = f.Chmod(s.mode())
+		}
+		closeErr := f.Close()
+		if writeErr != nil {
+			return writeErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
 }
 
 func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (string, error) {
@@ -317,39 +443,9 @@ func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (stri
 			return "", err
 		}
 		defer os.RemoveAll(stage)
-		stamps := validationRecord{}
-		for _, s := range t.Files {
-			obj, err := b.object(objects, s)
-			if err != nil {
-				return "", err
-			}
-			target := filepath.Join(stage, filepath.FromSlash(s.Path))
-			if err = makeDirectory(filepath.Dir(target)); err != nil {
-				return "", err
-			}
-			if err = os.Link(obj, target); err != nil {
-				// Filesystems without hard links can still run the package.
-				f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, s.mode())
-				if err != nil {
-					return "", err
-				}
-				writeErr := b.writeBlob(f, s)
-				if writeErr == nil {
-					writeErr = f.Chmod(s.mode())
-				}
-				closeErr := f.Close()
-				if writeErr != nil {
-					return "", writeErr
-				}
-				if closeErr != nil {
-					return "", closeErr
-				}
-			}
-			if info, err := os.Lstat(target); err == nil {
-				if stamp := cacheStamp(info); stamp != (fileStamp{}) {
-					stamps[s.Path] = stamp
-				}
-			}
+		stamps, err := b.prepare(stage, objects, t.Files)
+		if err != nil {
+			return "", err
 		}
 		if err = os.Rename(stage, tree); err == nil {
 			rememberStamps(tree+".verified", stamps)
@@ -361,7 +457,10 @@ func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (stri
 	} else if err != nil {
 		return "", err
 	}
-	return tree, validateTree(tree, files)
+	if err := validateTree(tree, files); err != nil {
+		return "", fmt.Errorf("%w; remove the cached target %s to restore it from this .bpack", err, tree)
+	}
+	return tree, nil
 }
 
 // Validation records belong to the user's private cache. On filesystems that

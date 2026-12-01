@@ -123,11 +123,28 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) == 2 && args[0] == "prepare" {
+		if err := prepareBundle(args[1]); err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
 	bundleArgs := args
 	if len(args) > 0 && args[0] == "run" {
 		bundleArgs = args[1:]
 	}
 	if len(bundleArgs) > 0 && strings.EqualFold(filepath.Ext(bundleArgs[0]), ".bpack") {
+		p, _, err := readCompact(bundleArgs[0])
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		if p != nil {
+			if len(bundleArgs) != 1 {
+				fail("E_BPACK: BIR program arguments are unsupported")
+			}
+			execute(p, os.Stdin, os.Stdout)
+			return 0
+		}
 		code, err := runBundle(bundleArgs[0], bundleArgs[1:])
 		if err != nil {
 			fail("E_BPACK: %v", err)

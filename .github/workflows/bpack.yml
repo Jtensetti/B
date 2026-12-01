@@ -7,12 +7,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, binary: bvm, mixed: true}
-          - {os: ubuntu-24.04-arm, binary: bvm, mixed: true}
-          - {os: macos-15, binary: bvm, mixed: true}
-          - {os: macos-15-intel, binary: bvm, mixed: true}
-          - {os: windows-latest, binary: bvm.exe, mixed: true}
-          - {os: windows-11-arm, binary: bvm.exe, mixed: false}
+          - {os: ubuntu-24.04, binary: bvm}
+          - {os: ubuntu-24.04-arm, binary: bvm}
+          - {os: macos-15, binary: bvm}
+          - {os: macos-15-intel, binary: bvm}
+          - {os: windows-latest, binary: bvm.exe}
+          - {os: windows-11-arm, binary: bvm.exe}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -20,28 +20,30 @@ jobs:
         with:
           go-version: '1.24.x'
           cache: false
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          architecture: ${{ matrix.os == 'windows-11-arm' && 'x64' || (runner.arch == 'ARM64' && 'arm64' || 'x64') }}
-      - if: matrix.mixed
-        uses: actions/setup-node@v4
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+      - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - if: matrix.mixed
-        run: npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+      - run: npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
       - run: python -m pip install ".[bpack]"
       - name: Build native engine
         shell: bash
         working-directory: b_lang/nativevm
-        run: CGO_ENABLED=0 go build -trimpath -o "../../${{ matrix.binary }}" .
+        run: |
+          expected_arch=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+          test "$(go env GOARCH)" = "$expected_arch"
+          test "$(node -p 'process.arch')" = "${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}"
+          CGO_ENABLED=0 go build -trimpath -o "../../${{ matrix.binary }}" .
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
           PYTHONUTF8: '1'
-        run: >-
-          python packaging/bpack_smoke.py delivery --engine "./${{ matrix.binary }}"
-          ${{ !matrix.mixed && '--pure-only' || '' }}
+        run: python packaging/bpack_smoke.py delivery --engine "./${{ matrix.binary }}"
       - name: Verify the two packages with networking disabled and no system Python or Node
         if: runner.os == 'Linux'
         shell: bash
@@ -64,3 +66,5 @@ jobs:
           sudo apt-get install -y --no-install-recommends qemu-user
           (cd b_lang/nativevm && CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/bvm-arm64" .)
           test "$(BPACK_CACHE="$RUNNER_TEMP/arm-cache" qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/pure.bpack)" = '2.0'
+          if qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/mixed.bpack 2>"$RUNNER_TEMP/missing-target.log"; then exit 1; fi
+          grep -F 'no bpack target for linux/arm64' "$RUNNER_TEMP/missing-target.log"

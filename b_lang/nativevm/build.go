@@ -255,7 +255,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		if rules == "" {
 			rules = edition
 		}
-		raw, err = pureBundle(raw, rules)
+		raw, err = pureBundle(raw, rules, p.Edition != "")
 		if err != nil {
 			fail("E_BPACK: %v", err)
 		}

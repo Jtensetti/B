@@ -8,17 +8,22 @@ import (
 	"encoding/json"
 )
 
-func pureBundle(raw []byte, edition string) ([]byte, error) {
+func pureManifest(size int64, digest, edition string) bundleManifest {
 	const entry = "program.bir"
+	return bundleManifest{
+		Format: "bpack", Version: 1, Edition: edition, ExternalRequirements: []string{},
+		Targets: []bundleTarget{{OS: "any", Arch: "any", Entry: "@bir", Args: []string{entry},
+			Files: []bundleFile{{Path: entry, SHA256: digest, Size: size}}}},
+	}
+}
+
+func pureBundle(raw []byte, edition string, marked bool) ([]byte, error) {
+	if marked && len(raw) <= maxCompactBIR {
+		return encodeCompact(raw)
+	}
 	hash := sha256.Sum256(raw)
 	digest := hex.EncodeToString(hash[:])
-	manifest := bundleManifest{
-		Format: "bpack", Version: 1, Edition: edition, ExternalRequirements: []string{},
-		Targets: []bundleTarget{{
-			OS: "any", Arch: "any", Entry: "@bir", Args: []string{entry},
-			Files: []bundleFile{{Path: entry, SHA256: digest, Size: int64(len(raw))}},
-		}},
-	}
+	manifest := pureManifest(int64(len(raw)), digest, edition)
 	var out bytes.Buffer
 	archive := zip.NewWriter(&out)
 	header, err := archive.Create("bpack.json")

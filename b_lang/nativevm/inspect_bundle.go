@@ -9,6 +9,13 @@ import (
 )
 
 func inspectBundle(name string, verify bool) error {
+	_, manifest, err := readCompact(name)
+	if err != nil {
+		return err
+	}
+	if manifest != nil {
+		return printInspection(name, verify, 1, manifest)
+	}
 	b, err := openBundle(name)
 	if err != nil {
 		return err
@@ -34,11 +41,15 @@ func inspectBundle(name string, verify bool) error {
 			}
 		}
 	}
+	return printInspection(name, verify, len(seen), &b.manifest)
+}
+
+func printInspection(name string, verify bool, count int, manifest *bundleManifest) error {
 	if verify {
-		fmt.Printf("Verified %d distinct payloads in %s\n", len(seen), name)
+		fmt.Printf("Verified %d distinct payloads in %s\n", count, name)
 		return nil
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(b.manifest)
+	return encoder.Encode(manifest)
 }

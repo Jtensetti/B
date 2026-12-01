@@ -113,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
                            help="Include a dynamically imported Python module in a bpack (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
                            help="Include a dynamically loaded npm package in a bpack (repeatable)")
+            p.add_argument("--storage", choices=("compact", "fast-start"),
+                           help="bpack storage profile (default: compact); fast-start stores large native binaries uncompressed")
             p.add_argument("--requires", action="append", default=[], metavar="REQUIREMENT",
                            help="Record an external service or hardware requirement in a bpack (repeatable)")
         elif cmd == "run":
@@ -281,14 +283,14 @@ def main(argv: list[str] | None = None) -> int:
                 output = args.output or program.with_suffix(".bpack")
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
-                      external_requirements=args.requires)
+                      external_requirements=args.requires, storage=args.storage or "compact")
                 print(f"Sealed {program} -> {output}")
                 return 0
             except (BError, OSError, ValueError, RuntimeError) as exc:
                 print(f"B build: {exc}", file=sys.stderr)
                 return 1
-        if args.include_python or args.include_npm or args.requires:
-            parser.error("--include-python, --include-npm and --requires are bpack build options")
+        if args.include_python or args.include_npm or args.requires or args.storage:
+            parser.error("--include-python, --include-npm, --requires and --storage are bpack build options")
     if isinstance(program, Path) and args.command in ("qualify", "verify-api", "check", "run", "build"):
         from .qualification import for_edition, sidecar, write_lock
         try:

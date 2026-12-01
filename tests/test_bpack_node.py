@@ -1,13 +1,12 @@
 """Preserve npm resolution across installation loss, version drift and cache relocation."""
 import json
-from pathlib import Path
 import shutil
 import subprocess
 
 import pytest
 
-from b_lang import bpack_node, jsruntime
-from b_lang.runtime import BBoundaryError
+from b_lang import bpack_node
+from b_lang.bpack_node_launch import open_sealed_worker
 from b_lang.types import BError
 
 
@@ -42,16 +41,20 @@ def test_relocated_npm_graph_uses_its_own_node_and_dependencies(tmp_path, monkey
     monkeypatch.setenv("PATH", str(tmp_path / "no-node"))
     monkeypatch.setenv("NODE_OPTIONS", "--require=host-injection-that-does-not-exist")
     monkeypatch.setenv("NODE_PATH", str(tmp_path / "node_modules"))
-    monkeypatch.setattr(jsruntime, "_sealed_root", stage)
-    session = jsruntime.NodeSession(None, [("@fixture/math", name, [], "Int")
-                                          for name in ("value", "external")])
-    try:
-        archived = session.module("@fixture/math")
-        assert archived.value() == 7
-        with pytest.raises(BBoundaryError, match="outside sealed npm tree"):
-            archived.external()
-    finally:
-        session.close()
+    with open_sealed_worker(stage) as worker:
+        def request(message):
+            worker.stdin.write(json.dumps({"target": "@fixture/math", **message}) + "\n")
+            worker.stdin.flush()
+            return json.loads(worker.stdout.readline())
+
+        try:
+            assert request({"op": "load"}) == {"ok": True}
+            args = {"op": "call", "args": [], "result": ["Int"]}
+            assert request({**args, "member": "value"}) == {"ok": True, "value": 7}
+            reply = request({**args, "member": "external"})
+            assert not reply["ok"] and "outside sealed npm tree" in reply["error"]
+        finally:
+            worker.stdin.close()
 
 
 def test_missing_required_transitive_npm_dependency_is_diagnosed(tmp_path):

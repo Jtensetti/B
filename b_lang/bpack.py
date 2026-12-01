@@ -9,7 +9,7 @@ import stat
 import subprocess
 import tempfile
 from textwrap import indent
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 from . import editions, native, package_link, qualification
 from .immortal import _check_outputs, _resolve_project_options
@@ -47,7 +47,47 @@ def _member(name, size):
     return info
 
 
-def _archive(stage, output, edition, target, requirements):
+def _native_image(stream, size):
+    """Recognize large loadable images so data and relocatable object files stay compressed."""
+    if size < 1024 * 1024:
+        return False
+
+    def header_at(offset):
+        stream.seek(offset)
+        return stream.read(64)
+
+    def macho(header):
+        magic = header[:4]
+        if magic in (bytes.fromhex("feedface"), bytes.fromhex("feedfacf")):
+            order = "big"
+        elif magic in (bytes.fromhex("cefaedfe"), bytes.fromhex("cffaedfe")):
+            order = "little"
+        else:
+            return False
+        return int.from_bytes(header[12:16], order) in (2, 6, 8)  # executable, dylib, bundle
+
+    try:
+        h = header_at(0)
+        if h.startswith(b"\x7fELF") and h[4] in (1, 2) and h[5] in (1, 2):
+            return int.from_bytes(h[16:18], "little" if h[5] == 1 else "big") in (2, 3)
+        if h.startswith(b"MZ"):
+            pe = header_at(int.from_bytes(h[60:64], "little"))
+            return pe.startswith(b"PE\0\0") and bool(int.from_bytes(pe[22:24], "little") & 2)
+        fat_formats = {"cafebabe": ("big", 4), "cafebabf": ("big", 8),
+                       "bebafeca": ("little", 4), "bfbafeca": ("little", 8)}
+        fat = fat_formats.get(h[:4].hex())
+        if fat:
+            order, width = fat
+            offset = int.from_bytes(h[16:16 + width], order)
+            return offset < size and macho(header_at(offset))
+        return macho(h)
+    finally:
+        stream.seek(0)
+
+
+def _archive(stage, output, edition, target, requirements, storage="compact"):
+    from .bpack_deflate import copy_blob
+    restarts = {}
     records = []
     written = set()
     with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as tmp:
@@ -62,8 +102,12 @@ def _archive(stage, output, edition, target, requirements):
                     if digest not in written:
                         src.seek(0)
                         info = _member("blobs/" + digest, before.st_size)
+                        if storage == "fast-start" and _native_image(src, before.st_size):
+                            info.compress_type = ZIP_STORED
                         with archive.open(info, "w") as sink:
-                            shutil.copyfileobj(src, sink, 1024 * 1024)
+                            offsets = copy_blob(src, sink, before.st_size)
+                            if offsets:
+                                restarts[digest] = offsets
                         written.add(digest)
                     after = os.fstat(src.fileno())
                     if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
@@ -73,6 +117,8 @@ def _archive(stage, output, edition, target, requirements):
             manifest = {"format": "bpack", "version": 1, "edition": edition,
                         "targets": [{**target, "files": records}],
                         "external_requirements": sorted(set(requirements))}
+            if restarts:
+                manifest["deflate_restarts"] = restarts
             data = _json(manifest)
             archive.writestr(_member("bpack.json", len(data)), data)
         os.replace(pending, output)
@@ -92,8 +138,10 @@ def _platform():
 
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
-          strict=False, delta=None):
+          strict=False, delta=None, storage="compact"):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
+    if storage not in ("compact", "fast-start"):
+        raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
     source = Path(source).resolve(strict=True)
     output = Path(output).absolute() if output is not None else source.with_suffix(".bpack")
     if output.suffix.lower() != ".bpack":
@@ -167,6 +215,10 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
             check = subprocess.run([engine, "check", str(bir)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if check.returncode:
                 raise BError("E_BPACK", check.stderr.decode("utf-8", "replace").strip())
+            from . import bpack_compact
+            if (not requirements and ir.get("language_edition") == selected
+                    and bir.stat().st_size <= bpack_compact.MAX_BIR_BYTES):
+                return bpack_compact.publish(bir.read_bytes(), output, selected)
             os_name, arch, entry, args = "any", "any", "@bir", [bir.name]
         return _archive(stage, output, selected, {"os": os_name, "arch": arch, "entry": entry, "args": args},
-                        requirements)
+                        requirements, storage)

@@ -79,3 +79,41 @@ def test_mixed_hosted_link_checks_contract_and_embeds_provider(tmp_path, monkeyp
     monkeypatch.setenv("BPACK_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("PATH", str(tmp_path / "without-hosts"))
     assert subprocess.check_output([vm, "run", pack], text=True) == "14\n9.0\n"
+
+
+def test_fast_start_stores_large_host_images_and_preserves_every_byte(tmp_path):
+    import io
+    from zipfile import ZIP_DEFLATED, ZIP_STORED
+
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    # ELF64 header distinguishes a loadable shared object from a relocatable object.
+    image = bytearray(1 << 20)
+    image[:6] = b"\x7fELF\x02\x01"
+    image[16] = 3
+    (stage / "host").write_bytes(image)
+    (stage / "small-image").write_bytes(image[:100])
+    image[16] = 1
+    (stage / "linked-at-build.o").write_bytes(image)
+    # Check Windows DLL and Mach-O shared library recognition on every test OS.
+    pe = bytearray(1 << 20)
+    pe[:2] = b"MZ"
+    pe[60:64] = (96).to_bytes(4, "little")
+    pe[96:100] = b"PE\0\0"
+    pe[118] = 2
+    macho = bytearray(1 << 20)
+    macho[:4] = bytes.fromhex("cffaedfe")
+    macho[12] = 6
+    for data in (pe, macho):
+        stream = io.BytesIO(data)
+        assert bpack._native_image(stream, len(data))
+        assert stream.tell() == 0
+    pack = tmp_path / "fast.bpack"
+    target = {"os": "linux", "arch": "amd64", "entry": "host", "args": []}
+    bpack._archive(stage, pack, "0.37", target, [], "fast-start")
+    with ZipFile(pack) as z:
+        records = json.loads(z.read("bpack.json"))["targets"][0]["files"]
+        for rec in records:
+            name = "blobs/" + rec["sha256"]
+            assert z.read(name) == (stage / rec["path"]).read_bytes()
+            assert z.getinfo(name).compress_type == (ZIP_STORED if rec["path"] == "host" else ZIP_DEFLATED)

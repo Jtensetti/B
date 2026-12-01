@@ -2,28 +2,16 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
-import sys
 from threading import RLock
 import weakref
 
 from .runtime import BBoundaryError, guard
 from .types import FLOAT, Type, parse_descriptor
 
-# Assigned by the frozen B runner, never by the process environment.
-_sealed_root: Path | None = None
-
 MAX_SAFE_INT = 2**53 - 1
-
-
-def sealed_node_env():
-    env = os.environ.copy()
-    for k in ("NODE_OPTIONS", "NODE_PATH", "NODE_COMPILE_CACHE"):
-        env.pop(k, None)
-    return env
 
 
 def _checked_args(value):
@@ -75,31 +63,13 @@ class NodeSession:
         for target, member, params, result in signatures:
             self._signatures.setdefault(target, {})[member] = (params, parse_descriptor(result, allow_custom=True))
 
-        env = None
-        if _sealed_root is None:
-            executable = shutil.which("node")
-            if not executable:
-                raise BBoundaryError("Node.js is required to execute js: imports")
-            anchor = Path(source_file).resolve() if source_file else Path.cwd() / "__b_program__.bee"
-            host = Path(__file__).with_name("node_host.cjs")
-            command = [executable, str(host), str(anchor)]
-        else:
-            root = _sealed_root / "node"
-            metadata = json.loads((root / "snapshot.json").read_text(encoding="utf-8"))
-            bindir = root / "bin"
-            executable = bindir / ("node.exe" if os.name == "nt" else "node")
-            command = [str(executable), "--no-global-search-paths", "--require", str(root / "guard.cjs"),
-                       str(root / "host.cjs"), str(root / metadata["anchor"])]
-            env = sealed_node_env()
-            env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
-            # PyInstaller's private loader paths belong to the Python process.
-            if hasattr(sys, "_MEIPASS"):
-                if env.get("LD_LIBRARY_PATH_ORIG"):
-                    env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
-                else:
-                    env.pop("LD_LIBRARY_PATH", None)
-        self._proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      text=True, encoding="utf-8", bufsize=1, env=env)
+        executable = shutil.which("node")
+        if not executable:
+            raise BBoundaryError("Node.js is required to execute js: imports")
+        anchor = Path(source_file).resolve() if source_file else Path.cwd() / "__b_program__.bee"
+        host = Path(__file__).with_name("node_host.cjs")
+        self._proc = subprocess.Popen([executable, str(host), str(anchor)], stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
         self._lock = RLock()
         self._cleanup = weakref.finalize(self, _stop, self._proc)
 

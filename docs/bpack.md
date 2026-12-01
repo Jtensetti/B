@@ -1,0 +1,46 @@
+# Sealed B programs
+
+A `.bpack` carries a checked program and the local dependencies selected when it was sealed. Give the recipient the package and a matching standalone B engine. They can run it offline. Create a separate package when changing a provider so the owner can keep the earlier delivery and compare the results before switching.
+
+## Build and run
+
+For a pure B project, the standalone engine builds and runs the portable package, including on machines without Python, Node or Go:
+
+```sh
+bvm build app.bee --target bpack -o app.bpack
+bvm run app.bpack
+```
+
+For a B client that imports Python, npm or both, install the builder in the Python environment that contains the intended library versions. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
+
+```sh
+python -m pip install '.[bpack]'
+b build app.bee --target bpack -o app.bpack
+bvm inspect app.bpack
+bvm verify app.bpack
+bvm run app.bpack
+```
+
+`inspect` prints the edition, target, external requirements and file inventory. `verify` reads and checks the archived payloads without running the client. A checksum detects changes to bytes relative to the manifest. Distribute the hash of the complete package through a trusted channel when recipients need to establish who supplied it.
+
+Use `--include-python acme.plugins.csv` for a plugin selected dynamically. Use `--include-npm package-name` for an installed package loaded by name. Both flags are repeatable. Use `--requires "reachable rates service"` to record an external requirement. A package that accesses a live service, device or database still needs that resource to perform the operation. Testing on a fresh machine with representative inputs helps identify dependencies selected only at runtime.
+
+The hosted builder freezes the Python lowering with its edition's runtime. Python packages can carry extension libraries, data, and distribution metadata. npm snapshots include the Node executable, the bridge, the installed dependency tree needed by the selected packages and available project lockfiles. The snapshotter requires a standalone Node distribution with module resolution hooks. Linked npm package trees and native npm addons require additional packaging support. Pure BIR libraries with checked consumer examples can be sealed alongside the supported foreign hosts. The builder diagnoses other foreign hosts for which it has no snapshotter.
+
+## Platform and storage
+
+Pure BIR runs on a B engine that implements its execution rules. A hosted package records its operating system and CPU architecture and requires a compatible system ABI, including system libraries and a loader. Ship a separate hosted build for each target. The runner selects a matching native target. An explicitly supplied OS emulator can run a suitable engine and package. Architecture selection does not emulate missing hardware.
+
+The default storage profile deduplicates file contents and compresses the archive. For a hosted delivery, the first run creates a verified private cache. On filesystems with hard links, separate programs can share identical library files on disk. Set `BPACK_CACHE` to an absolute, user-controlled directory to choose its location. Its filesystem must permit execution. Removing this cache is safe after the applications have stopped. The next run recreates it offline from the package.
+
+The optional `--storage fast-start` build profile stores large native libraries and executables uncompressed. It trades a larger download for less work during initial extraction. Measure it with the application and filesystem used in deployment.
+
+To move first-start extraction into installation, run `bvm prepare app.bpack` once as the user who will run the program. This verifies and prepares the target without starting the application. Normal later starts check the cache and directly launch the archived executable. On Linux and macOS, the runner uses file identity and change times to avoid rereading previously verified bytes. On platforms without that check it rehashes cached files. The cache and its validation records must remain under the user's control.
+
+## Format and compatibility
+
+The portable compact representation begins with the four ASCII bytes `BPB1`, a 32-byte SHA-256 digest of the following compressed payload, and one raw DEFLATE stream containing the BIR. The BIR carries its edition. The runner checks the digest and BIR before execution and rejects extra bytes. The compact profile adds 36 bytes to the compressed payload. The current compact decoder accepts up to 128 MiB of inflated BIR. Larger pure programs use the general archive.
+
+The general archive uses ZIP with `bpack.json` and `blobs/<sha256>`. Version 1 declares its edition, external requirements, and targets with a relative executable entry or the built-in `@bir` entry. Each target file has a logical path, byte length, digest and executable flag. The same bytes can appear at several paths with one stored blob. For large compressed blobs, the optional manifest field `deflate_restarts` maps a blob digest to compressed byte offsets for independent 1 MiB blocks. The runner can decompress several blocks concurrently and verifies the entire file before use. A standard ZIP reader can also decode the full stream. The standalone reader supports both forms, including the original ZIP form for pure BIR.
+
+The [registered measurements and results](../experiments/bpack/README.md) compare each program to the same executable or BIR run outside its archive. They include empty-cache and warm-cache starts, elapsed time after startup, memory, format overhead and shared disk space. Emulation and native results are reported separately.

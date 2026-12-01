@@ -7,7 +7,7 @@ import stat
 import subprocess
 
 from . import jsmeta
-from .jsruntime import sealed_node_env
+from .bpack_node_launch import sealed_node_env
 from .types import BError
 
 
