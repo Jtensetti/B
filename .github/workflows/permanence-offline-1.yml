@@ -1,0 +1,66 @@
+name: Permanent meaning offline supplement 1
+on:
+  push:
+    branches: ['measure/permanence-offline-1']
+    paths: ['experiments/permanence/offline-1/START']
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    if: github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-amd64, arch: x64}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64}
+          - {os: windows-latest, platform: windows-amd64, arch: x64}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64}
+          - {os: macos-15, platform: macos-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Require this commit to add only the pin to its registered parent
+        run: |
+          marker=experiments/permanence/offline-1/START
+          test "$(git diff --name-status HEAD^ HEAD)" = "$(printf 'A\t%s' "$marker")"
+          test "$(git show "HEAD:$marker")" = "$(git rev-parse HEAD^)"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: ${{ runner.os == 'Windows' && 'x64' || matrix.arch }}
+      - name: Build native engine and environment control
+        env:
+          CGO_ENABLED: '0'
+          GOVCS: '*:off'
+          GOPROXY: 'off'
+          GOTOOLCHAIN: local
+        run: |
+          shell_temp=$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")
+          (cd b_lang/nativevm && go build -mod=vendor -trimpath -o "$shell_temp/b-study-engine" .)
+          go build -trimpath -o "$shell_temp/b-study-control" experiments/permanence/offline-1/control.go
+      - name: Measure once
+        run: |
+          python -I experiments/permanence/offline-1/measure.py --platform '${{ matrix.platform }}' \
+            --engine "$RUNNER_TEMP/b-study-engine" --control "$RUNNER_TEMP/b-study-control" \
+            --out "$RUNNER_TEMP/offline-1-${{ matrix.platform }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-1-${{ matrix.platform }}
+          path: ${{ runner.temp }}/offline-1-${{ matrix.platform }}.json
+          if-no-files-found: error

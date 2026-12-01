@@ -1,0 +1,20 @@
+{
+  "edition_catalog_sha256": "ed2d06e24d340810160bfd90604d0e1f1ff88756d33022802bd0937f38371742",
+  "files": {
+    "reading.b": "let reading: Float = 17\nprint reading\n",
+    "invoice.bee": "fn total(x: Money[SEK], y: Money[SEK]) -> Money[SEK] pure = x + y\nprint total(0.35 SEK, 0.1 SEK) as SEK\n",
+    "rates.bee": "fn amount(n: Int) -> Int pure = n * 11 + 3\n",
+    "receipt.bee": "print rates.amount(9)\n",
+    "wire.bir": "{\"schema\":\"bir\",\"version\":1,\"statements\":[{\"op\":\"print\",\"expression\":{\"op\":\"literal\",\"type\":\"Int\",\"value\":89143}}],\"foreign_symbols\":[],\"assumed_foreign_contracts\":[],\"behavior_proven\":false}"
+  },
+  "steps": [
+    ["old-source", "engine", ["build", "reading.b", "--edition", "0.1", "--target", "bir", "-o", "old.bir"], ""],
+    ["old-result", "engine", ["old.bir"], "17\n"],
+    ["decimal-source", "engine", ["build", "invoice.bee", "--edition", "0.37", "--target", "bir", "-o", "decimal.bir"], ""],
+    ["decimal-result", "engine", ["decimal.bir"], "0.45\n"],
+    ["unmarked-wire", "engine", ["wire.bir"], "89143\n"],
+    ["library", "engine", ["build", "rates.bee", "--edition", "0.33", "--target", "bir", "-o", "rates.bir"], ""],
+    ["build-native", "engine", ["build", "receipt.bee", "--edition", "0.37", "--library", "rates=rates.bir", "-o", "{product}"], ""],
+    ["run-native-after-deletion", "product", [], "102\n"]
+  ]
+}
