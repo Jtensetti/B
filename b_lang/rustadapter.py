@@ -83,7 +83,7 @@ def _build(folder: Path, cargo_toml: str, main_rs: str, binary: str) -> Path:
     if done.returncode:
         raise BError("E_IMPORT", f"Could not build the Rust host: {done.stderr[-1500:]}")
     exe.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(_CACHE / "target" / "release" / binary, exe)
+    shutil.copy2(_CACHE / "target" / "release" / (binary + (".exe" if os.name == "nt" else "")), exe)
     return exe
 
 
@@ -240,7 +240,7 @@ def host(path: str) -> Path:
     key = "host-" + digest.hexdigest()[:20]
     binary = key.replace("-", "_")
     toml = (f'[package]\nname = "{binary}"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\n'
-            f'{package} = {{ path = "{target}" }}\nserde_json = "1"\n')
+            f'{package} = {{ path = "{target.as_posix()}" }}\nserde_json = "1"\n')
     return _build(_CACHE / key, toml, main, binary)
 
 

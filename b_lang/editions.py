@@ -49,6 +49,19 @@ def select(file, explicit=None):
     return declared(file, explicit) or DEFAULT_EDITION
 
 
+# Repairs to host tools bundled with frozen readers. They change how a reader finds
+# a library on the host, never what a B program means. Each is matched exactly.
+_HOST_REPAIRS = {
+    # Windows absolute paths such as C:\\lib do not start with a slash.
+    'b_lang/gohost/describe.go': (b'if strings.HasPrefix(target, "/") {', b'if filepath.IsAbs(target) || strings.HasPrefix(target, "/") {'),
+    # Backslashes in a TOML string are escapes; Cargo reads forward slashes on Windows too.
+    'b_lang/rustadapter.py': (b'path = "{target}" }}', b'path = "{target.as_posix()}" }}'),
+    # Cargo names Windows executables NAME.exe.
+    'b_lang/rustadapter.py#exe': (b'shutil.copy2(_CACHE / "target" / "release" / binary, exe)',
+                                  b'shutil.copy2(_CACHE / "target" / "release" / (binary + (".exe" if os.name == "nt" else "")), exe)'),
+}
+
+
 @contextmanager
 def reader(edition):
     entries = catalog()
@@ -74,6 +87,10 @@ def reader(edition):
                 for start, stop, added in reversed(edits):
                     lines[start:stop] = [added]
                 files[path] = ''.join(lines).encode('utf-8')
+    for key, (old, new) in _HOST_REPAIRS.items():
+        path = key.split('#')[0]
+        if path in files and old in files[path]:
+            files[path] = files[path].replace(old, new)
     with TemporaryDirectory(prefix='b-edition-') as tmp:
         root = Path(tmp)
         for name, source in files.items():

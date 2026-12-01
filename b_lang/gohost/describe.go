@@ -30,7 +30,7 @@ func main() {
 	fset := token.NewFileSet()
 	var pkg *types.Package
 	var err error
-	if strings.HasPrefix(target, "/") {
+	if filepath.IsAbs(target) || strings.HasPrefix(target, "/") {
 		bp, e := build.ImportDir(target, 0)
 		if e != nil {
 			fail(e)
