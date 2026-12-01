@@ -1,0 +1,508 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+)
+
+type bundleFile struct {
+	Path       string `json:"path"`
+	SHA256     string `json:"sha256"`
+	Size       int64  `json:"size"`
+	Executable bool   `json:"executable"`
+}
+
+type bundleTarget struct {
+	OS    string       `json:"os"`
+	Arch  string       `json:"arch"`
+	Entry string       `json:"entry"`
+	Args  []string     `json:"args"`
+	Files []bundleFile `json:"files"`
+}
+
+type bundleManifest struct {
+	Format               string         `json:"format"`
+	Version              int            `json:"version"`
+	Edition              string         `json:"edition"`
+	ExternalRequirements []string       `json:"external_requirements"`
+	Targets              []bundleTarget `json:"targets"`
+}
+
+type bundle struct {
+	zip      *zip.ReadCloser
+	members  map[string]*zip.File
+	manifest bundleManifest
+	key      string
+}
+
+func validHash(h string) bool {
+	b, err := hex.DecodeString(h)
+	return err == nil && len(b) == sha256.Size && strings.ToLower(h) == h
+}
+
+func localBundlePath(s string) bool {
+	if !fs.ValidPath(s) || s == "." || strings.ContainsAny(s, "\\:\x00") || !filepath.IsLocal(filepath.FromSlash(s)) {
+		return false
+	}
+	for _, part := range strings.Split(s, "/") {
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return false
+		}
+	}
+	return true
+}
+
+func openBundle(filename string) (*bundle, error) {
+	r, err := zip.OpenReader(filename)
+	if err != nil {
+		return nil, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			r.Close()
+		}
+	}()
+	b := &bundle{zip: r, members: map[string]*zip.File{}}
+	for _, f := range r.File {
+		if _, exists := b.members[f.Name]; exists {
+			return nil, fmt.Errorf("duplicate archive member %q", f.Name)
+		}
+		if f.Name != "bpack.json" && !(strings.HasPrefix(f.Name, "blobs/") && validHash(strings.TrimPrefix(f.Name, "blobs/"))) {
+			return nil, fmt.Errorf("unexpected archive member %q", f.Name)
+		}
+		if !f.Mode().IsRegular() || (f.Method != zip.Store && f.Method != zip.Deflate) {
+			return nil, fmt.Errorf("unsupported ZIP member %q", f.Name)
+		}
+		b.members[f.Name] = f
+	}
+	header := b.members["bpack.json"]
+	if header == nil || header.UncompressedSize64 > 16<<20 {
+		return nil, errors.New("missing or oversized bpack.json")
+	}
+	f, err := header.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, (16<<20)+1))
+	if err != nil || len(raw) > 16<<20 {
+		return nil, errors.New("invalid bpack.json")
+	}
+	if err := json.Unmarshal(raw, &b.manifest); err != nil {
+		return nil, err
+	}
+	if b.manifest.Format != "bpack" || b.manifest.Version != 1 || b.manifest.Edition == "" {
+		return nil, errors.New("unsupported bpack format, version or missing source edition")
+	}
+	b.key = fmt.Sprintf("%x", sha256.Sum256(raw))
+	keep = true
+	return b, nil
+}
+
+func (b *bundle) selectTarget() (*bundleTarget, error) {
+	var best *bundleTarget
+	bestScore := -1
+	for i := range b.manifest.Targets {
+		t := &b.manifest.Targets[i]
+		native := t.OS == runtime.GOOS && t.Arch == runtime.GOARCH
+		portable := t.Entry == "@bir" && t.OS == "any" && t.Arch == "any"
+		if !native && !portable {
+			continue
+		}
+		score := 0
+		if native {
+			score = 1
+		}
+		if score == bestScore {
+			return nil, errors.New("ambiguous bpack target")
+		}
+		if score > bestScore {
+			best = t
+			bestScore = score
+		}
+	}
+	if best == nil {
+		return nil, fmt.Errorf("no bpack target for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	return best, nil
+}
+
+func (b *bundle) validateFiles(t *bundleTarget) (map[string]bundleFile, error) {
+	files := make(map[string]bundleFile, len(t.Files))
+	names := map[string]bool{}
+	for _, spec := range t.Files {
+		name := spec.Path
+		if t.OS == "windows" || t.OS == "darwin" {
+			name = strings.ToLower(name)
+		}
+		if !localBundlePath(spec.Path) || names[name] || !validHash(spec.SHA256) || spec.Size < 0 {
+			return nil, fmt.Errorf("invalid or duplicate file %q", spec.Path)
+		}
+		names[name] = true
+		h := b.members["blobs/"+spec.SHA256]
+		if h == nil || h.UncompressedSize64 != uint64(spec.Size) {
+			return nil, fmt.Errorf("absent or wrong-sized blob for %s", spec.Path)
+		}
+		files[spec.Path] = spec
+	}
+	for name := range names {
+		for d := path.Dir(name); d != "."; d = path.Dir(d) {
+			if names[d] {
+				return nil, fmt.Errorf("file used as directory: %s", d)
+			}
+		}
+	}
+	if t.Entry == "@bir" {
+		if len(t.Args) != 1 {
+			return nil, errors.New("@bir requires one archived BIR path")
+		}
+		if _, ok := files[t.Args[0]]; !ok {
+			return nil, errors.New("missing archived BIR entry")
+		}
+	} else if !files[t.Entry].Executable {
+		return nil, errors.New("entry must be a listed executable")
+	}
+	return files, nil
+}
+
+func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
+	f, err := b.members["blobs/"+spec.SHA256].Open()
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dest, hash), f)
+	if err != nil {
+		return err
+	}
+	if n != spec.Size || hex.EncodeToString(hash.Sum(nil)) != spec.SHA256 {
+		return fmt.Errorf("checksum mismatch: %s", spec.Path)
+	}
+	return nil
+}
+
+// Object modes are part of the cache key because hard links share permissions.
+func (s bundleFile) mode() os.FileMode {
+	if runtime.GOOS == "windows" {
+		return 0600 // Windows ACLs govern execution; allow ordinary cache removal.
+	}
+	if s.Executable {
+		return 0555
+	}
+	return 0444
+}
+
+func makeDirectory(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	st, err := os.Lstat(dir)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return fmt.Errorf("invalid cache directory %s", dir)
+	}
+	return nil
+}
+
+func fileDigestOK(file string, s bundleFile) (bool, error) {
+	st, err := os.Lstat(file)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !st.Mode().IsRegular() || st.Size() != s.Size {
+		return false, nil
+	}
+	if runtime.GOOS != "windows" && st.Mode().Perm() != s.mode() {
+		return false, nil
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err = io.Copy(h, f); err != nil {
+		return false, err
+	}
+	return hex.EncodeToString(h.Sum(nil)) == s.SHA256, nil
+}
+
+func (b *bundle) object(dir string, s bundleFile) (string, error) {
+	suffix := ""
+	if s.Executable {
+		suffix = ".x"
+	}
+	obj := filepath.Join(dir, s.SHA256+suffix)
+	ok, err := fileDigestOK(obj, s)
+	if err != nil || ok {
+		return obj, err
+	}
+	f, err := os.CreateTemp(dir, ".extract-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if err = b.writeBlob(f, s); err != nil {
+		return "", err
+	}
+	if err = f.Chmod(s.mode()); err != nil {
+		return "", err
+	}
+	if err = f.Close(); err != nil {
+		return "", err
+	}
+	// Publish only complete, verified objects. Another writer can install the
+	// same digest concurrently, including on systems that cannot replace it.
+	if err = os.Rename(f.Name(), obj); err != nil {
+		if ok, _ := fileDigestOK(obj, s); !ok {
+			return "", err
+		}
+	}
+	return obj, nil
+}
+
+func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (string, error) {
+	cache := os.Getenv("BPACK_CACHE")
+	if cache == "" {
+		d, err := os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
+		cache = filepath.Join(d, "b", "bpack")
+	}
+	cache, err := filepath.Abs(cache)
+	if err != nil {
+		return "", err
+	}
+	if err = makeDirectory(cache); err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(cache); err != nil {
+		return "", err
+	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0022 != 0 {
+		return "", errors.New("bpack cache is writable by other users")
+	}
+	objects := filepath.Join(cache, "objects")
+	if err = makeDirectory(objects); err != nil {
+		return "", err
+	}
+	trees := filepath.Join(cache, "targets")
+	if err = makeDirectory(trees); err != nil {
+		return "", err
+	}
+	tree := filepath.Join(trees, b.key+"-"+runtime.GOOS+"-"+runtime.GOARCH)
+	if _, err = os.Lstat(tree); os.IsNotExist(err) {
+		stage, err := os.MkdirTemp(trees, ".stage-*")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(stage)
+		stamps := validationRecord{}
+		for _, s := range t.Files {
+			obj, err := b.object(objects, s)
+			if err != nil {
+				return "", err
+			}
+			target := filepath.Join(stage, filepath.FromSlash(s.Path))
+			if err = makeDirectory(filepath.Dir(target)); err != nil {
+				return "", err
+			}
+			if err = os.Link(obj, target); err != nil {
+				// Filesystems without hard links can still run the package.
+				f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, s.mode())
+				if err != nil {
+					return "", err
+				}
+				writeErr := b.writeBlob(f, s)
+				if writeErr == nil {
+					writeErr = f.Chmod(s.mode())
+				}
+				closeErr := f.Close()
+				if writeErr != nil {
+					return "", writeErr
+				}
+				if closeErr != nil {
+					return "", closeErr
+				}
+			}
+			if info, err := os.Lstat(target); err == nil {
+				if stamp := cacheStamp(info); stamp != (fileStamp{}) {
+					stamps[s.Path] = stamp
+				}
+			}
+		}
+		if err = os.Rename(stage, tree); err == nil {
+			rememberStamps(tree+".verified", stamps)
+			return tree, nil
+		}
+		if _, statErr := os.Stat(tree); statErr != nil {
+			return "", err
+		}
+	} else if err != nil {
+		return "", err
+	}
+	return tree, validateTree(tree, files)
+}
+
+// Validation records belong to the user's private cache. On filesystems that
+// expose an inode change time, unchanged verified objects need not be reread.
+// Creation, chmod, writes and resetting mtime all change this fingerprint.
+type fileStamp [4]uint64
+type validationRecord map[string]fileStamp
+
+func rememberStamps(name string, stamps validationRecord) {
+	if len(stamps) == 0 {
+		return
+	}
+	f, err := os.CreateTemp(filepath.Dir(name), ".verified-*")
+	if err != nil {
+		return
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(stamps)
+	closeErr := f.Close()
+	if err == nil && closeErr == nil {
+		os.Rename(f.Name(), name)
+	}
+}
+
+func validateTree(root string, files map[string]bundleFile) error {
+	recordFile := root + ".verified"
+	record := validationRecord{}
+	if raw, err := os.ReadFile(recordFile); err == nil {
+		_ = json.Unmarshal(raw, &record)
+	}
+	if record == nil {
+		record = validationRecord{}
+	}
+	changed := false
+	directories := map[string]bool{".": true}
+	for name := range files {
+		for d := path.Dir(name); !directories[d]; d = path.Dir(d) {
+			directories[d] = true
+		}
+	}
+	seen := 0
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			if !directories[rel] {
+				return fmt.Errorf("unexpected cached directory %s", p)
+			}
+			return nil
+		}
+		s, ok := files[rel]
+		if !ok {
+			return fmt.Errorf("unexpected cached file %s", p)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		stamp := cacheStamp(info)
+		if stamp != (fileStamp{}) && record[s.Path] == stamp && info.Mode().IsRegular() && info.Size() == s.Size && info.Mode().Perm() == s.mode() {
+			seen++
+			return nil
+		}
+		ok, err = fileDigestOK(p, s)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("cached file failed verification: %s", p)
+		}
+		if stamp != (fileStamp{}) {
+			record[s.Path] = stamp
+			changed = true
+		}
+		seen++
+		return nil
+	})
+	if err == nil && seen != len(files) {
+		return errors.New("cached target is incomplete")
+	}
+	if err == nil && changed {
+		rememberStamps(recordFile, record)
+	}
+	return err
+}
+
+func runBundle(filename string, extra []string) (int, error) {
+	b, err := openBundle(filename)
+	if err != nil {
+		return 1, err
+	}
+	defer b.zip.Close()
+	t, err := b.selectTarget()
+	if err != nil {
+		return 1, err
+	}
+	files, err := b.validateFiles(t)
+	if err != nil {
+		return 1, err
+	}
+	if t.Entry == "@bir" {
+		if len(extra) > 0 {
+			return 1, errors.New("BIR program arguments are unsupported")
+		}
+		var buf bytes.Buffer
+		if err = b.writeBlob(&buf, files[t.Args[0]]); err != nil {
+			return 1, err
+		}
+		execute(loadProgram(buf.Bytes()), os.Stdin, os.Stdout)
+		return 0, nil
+	}
+	root, err := b.materialize(t, files)
+	if err != nil {
+		return 1, err
+	}
+	args := make([]string, 0, len(t.Args)+len(extra))
+	for _, arg := range t.Args {
+		if s, found := strings.CutPrefix(arg, "@file:"); found {
+			if _, ok := files[s]; !ok {
+				return 1, fmt.Errorf("missing argument file %s", s)
+			}
+			arg = filepath.Join(root, filepath.FromSlash(s))
+		}
+		args = append(args, arg)
+	}
+	entry := filepath.Join(root, filepath.FromSlash(t.Entry))
+	env := make([]string, 0, len(os.Environ())+3)
+	for _, item := range os.Environ() {
+		k, _, _ := strings.Cut(item, "=")
+		k = strings.ToUpper(k)
+		if strings.HasPrefix(k, "PYTHON") || strings.HasPrefix(k, "_PYI_") || strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "BPACK_ROOT" || k == "B_PROGRAM_DIR" {
+			continue
+		}
+		env = append(env, item)
+	}
+	env = append(env, "BPACK_ROOT="+root, "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1")
+	return launchBundleEntry(entry, append(args, extra...), env)
+}

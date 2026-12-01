@@ -150,8 +150,8 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	if file == "" {
 		fail("E_USAGE: missing input")
 	}
-	if target != "bir" && target != "native" {
-		fail("E_USAGE: expected target bir or native")
+	if target != "bir" && target != "native" && target != "bpack" {
+		fail("E_USAGE: expected target bir, native or bpack")
 	}
 	manifest, root := projectFor(file)
 	if edition == "" {
@@ -234,6 +234,9 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		execute(checked, os.Stdin, os.Stdout)
 		return 0
 	}
+	if target == "bpack" && output == "" {
+		output = strings.TrimSuffix(file, filepath.Ext(file)) + ".bpack"
+	}
 	if target == "native" && output == "" {
 		output = strings.TrimSuffix(file, filepath.Ext(file))
 		if filepath.Ext(exe.Name()) == ".exe" {
@@ -241,10 +244,21 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		}
 	}
 	protectInput(file, output)
+	protectInput(filepath.Join(root, "b.toml"), output)
 	protectInput(examples, output)
 	protectInput(exe.Name(), output)
 	for _, v := range paths {
 		protectInput(v, output)
+	}
+	if target == "bpack" {
+		rules := p.Edition
+		if rules == "" {
+			rules = edition
+		}
+		raw, err = pureBundle(raw, rules)
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
 	}
 	if target == "native" {
 		if err := pack(exe, raw, output); err != nil {
@@ -263,5 +277,5 @@ func sourcePath(path string) bool {
 	return false
 }
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.bpack | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
 }

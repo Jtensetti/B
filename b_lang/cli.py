@@ -106,9 +106,15 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--library-examples", action="store_true",
                            help="Run each example of an imported function on its own and report it")
         elif cmd == "build":
-            p.add_argument("--target", choices=("py", "js", "bir", "native", "web"), default="py",
-                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable BIR, or a standalone executable")
+            p.add_argument("--target", choices=("py", "js", "bir", "native", "web", "bpack"), default="py",
+                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable BIR, a standalone executable, or a sealed .bpack")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
+            p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
+                           help="Include a dynamically imported Python module in a bpack (repeatable)")
+            p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
+                           help="Include a dynamically loaded npm package in a bpack (repeatable)")
+            p.add_argument("--requires", action="append", default=[], metavar="REQUIREMENT",
+                           help="Record an external service or hardware requirement in a bpack (repeatable)")
         elif cmd == "run":
             p.add_argument("--backend", choices=("py", "js", "native"), default="py", help="Execution backend")
     qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
@@ -240,6 +246,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"B upgrade: {exc}", file=sys.stderr)
             return 1
     program = getattr(args, "file", None)
+    if args.command == "run" and program.suffix.lower() == ".bpack":
+        import subprocess
+        if args.edition or args.delta or args.backend != "py" or args.strict:
+            parser.error("a sealed bpack already specifies its edition, backend and compiled program")
+        try:
+            return subprocess.run([native.engine(), "run", str(program)]).returncode
+        except (BError, OSError) as exc:
+            print(f"B run: {exc}", file=sys.stderr)
+            return 1
     if args.command == "run" and isinstance(program, Path) and program.name.endswith(".bcapsule.json"):
         from .immortal import run_capsule
         try:
@@ -259,6 +274,21 @@ def main(argv: list[str] | None = None) -> int:
         if folder not in sys.path:
             sys.path.insert(0, folder)
         os.environ["B_PROGRAM_DIR"] = folder  # local go: and rust: packages are found from here
+    if args.command == "build":
+        if args.target == "bpack":
+            from .bpack import build
+            try:
+                output = args.output or program.with_suffix(".bpack")
+                build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
+                      modules=args.include_python, node_modules=args.include_npm,
+                      external_requirements=args.requires)
+                print(f"Sealed {program} -> {output}")
+                return 0
+            except (BError, OSError, ValueError, RuntimeError) as exc:
+                print(f"B build: {exc}", file=sys.stderr)
+                return 1
+        if args.include_python or args.include_npm or args.requires:
+            parser.error("--include-python, --include-npm and --requires are bpack build options")
     if isinstance(program, Path) and args.command in ("qualify", "verify-api", "check", "run", "build"):
         from .qualification import for_edition, sidecar, write_lock
         try:

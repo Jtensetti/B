@@ -81,7 +81,10 @@ def main():
     package_root, source_path, edition, action, *flags = sys.argv[1:]
     path = Path(source_path)
     sys.path.insert(0, package_root)
-    sys.path.append(str(path.parent))
+    if action == 'bpack':
+        sys.path.insert(1, str(path.parent))
+    else:
+        sys.path.append(str(path.parent))
     from b_lang.compiler import compile_b
     from b_lang.types import BError
     try:
@@ -122,9 +125,11 @@ def main():
             artifact = ir.to_dict()
         else:
             artifact = early_ir(result)
-        if action == 'link-ir':
+        if action in ('link-ir', 'bpack'):
             runpy.run_path(str(Path(__file__).with_name("source_abi.py")))["attach"](artifact, source)
         artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
+        if action == 'bpack':
+            artifact = {'bir': artifact, 'python': result.source}
         json.dump(artifact, sys.stdout, ensure_ascii=False, allow_nan=False)
     except (BError, ValueError, OSError, ImportError, AttributeError) as exc:
         print(exc, file=sys.stderr)

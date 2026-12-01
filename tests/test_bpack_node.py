@@ -1,0 +1,67 @@
+"""Preserve npm resolution across installation loss, version drift and cache relocation."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+from b_lang import bpack_node, jsruntime
+from b_lang.runtime import BBoundaryError
+from b_lang.types import BError
+
+
+def package(root, name, js, **fields):
+    path = root / "node_modules" / name
+    path.mkdir(parents=True)
+    (path / "index.cjs").write_text(js)
+    (path / "package.json").write_text(json.dumps({"name": name, "version": "1.0.0",
+                                                    "main": "index.cjs", **fields}))
+    return path
+
+
+def test_relocated_npm_graph_uses_its_own_node_and_dependencies(tmp_path, monkeypatch):
+    node = shutil.which("node")
+    if not node or subprocess.run([node, "-e", "process.exit(typeof require('node:module').registerHooks === 'function' ? 0 : 1)"]).returncode:
+        pytest.skip("Needs Node with synchronous resolution hooks")
+    project = tmp_path / "source"
+    top = package(project, "@fixture/math", """
+    exports.value = () => require('units').n + require('rates').n;
+    exports.external = () => require('unarchived').n;
+    """, dependencies={"units": "1", "rates": "1"}, optionalDependencies={"absent": "1"})
+    package(project, "rates", "exports.n = require('units').n;", peerDependencies={"units": "1"})
+    package(project, "units", "exports.n = 2;")
+    package(top, "units", "exports.n = 5;")
+    (project / "package-lock.json").write_text('{"lockfileVersion":3}')
+    stage = tmp_path / "delivery"
+    bpack_node.snapshot(project / "program.bee", stage, ["@fixture/math"])
+    assert (stage / "node/app/package-lock.json").read_bytes() == (project / "package-lock.json").read_bytes()
+    shutil.rmtree(project)
+    # A host package can sit in an ancestor of the relocated bundle.
+    package(tmp_path, "unarchived", "exports.n = 99;")
+    monkeypatch.setenv("PATH", str(tmp_path / "no-node"))
+    monkeypatch.setenv("NODE_OPTIONS", "--require=host-injection-that-does-not-exist")
+    monkeypatch.setenv("NODE_PATH", str(tmp_path / "node_modules"))
+    monkeypatch.setattr(jsruntime, "_sealed_root", stage)
+    session = jsruntime.NodeSession(None, [("@fixture/math", name, [], "Int")
+                                          for name in ("value", "external")])
+    try:
+        archived = session.module("@fixture/math")
+        assert archived.value() == 7
+        with pytest.raises(BBoundaryError, match="outside sealed npm tree"):
+            archived.external()
+    finally:
+        session.close()
+
+
+def test_missing_required_transitive_npm_dependency_is_diagnosed(tmp_path):
+    package(tmp_path, "rates", "exports.n = 1", dependencies={"missing": "1"})
+    with pytest.raises(BError, match="Missing installed npm dependency missing"):
+        bpack_node._packages(tmp_path, ["rates"])
+
+
+def test_sealing_rejects_nonportable_native_addon(tmp_path):
+    src = package(tmp_path, "native-addon", "exports.n = 1")
+    (src / "binding.node").write_bytes(b"native")
+    with pytest.raises(BError, match="native npm addon"):
+        bpack_node._copy_package(src, tmp_path / "out")
