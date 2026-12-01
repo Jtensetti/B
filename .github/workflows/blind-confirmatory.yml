@@ -1,0 +1,75 @@
+name: Blind confirmatory upgrade series 1
+on:
+  push:
+    branches: ['custody/blind-confirmatory-1']
+
+# Measures once: only on the push whose head commit adds the registration.
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Is this the registration commit?
+        id: gate
+        run: |
+          reg=experiments/blind-library-upgrades/confirmatory-1/registration.json
+          if git diff --name-only --diff-filter=A HEAD~1 HEAD | grep -qx "$reg"; then
+            echo "measure=true" >> "$GITHUB_OUTPUT"
+            echo "ENGINE=$(python3 -c "import json;print(json.load(open('$reg'))['engine'])")" >> "$GITHUB_ENV"
+          else
+            echo "measure=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.measure == 'true'
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.measure == 'true'
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@v5
+        if: steps.gate.outputs.measure == 'true'
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        if: steps.gate.outputs.measure == 'true'
+        with:
+          dotnet-version: '8.0.x'
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.gate.outputs.measure == 'true'
+      - name: Check out the registered engine separately
+        if: steps.gate.outputs.measure == 'true'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/engine" "$ENGINE"
+          python -m pip install "$RUNNER_TEMP/engine"
+      - name: Warm the host build caches with programs outside the corpus
+        if: steps.gate.outputs.measure == 'true'
+        working-directory: ${{ runner.temp }}/engine/experiments/bpack-series2/fixtures
+        run: |
+          for program in go rust dotnet; do
+            PYTHONPATH="$RUNNER_TEMP/engine" python -m b_lang.cli check "$program.bee"
+          done
+      - name: Measure once, without labels
+        if: steps.gate.outputs.measure == 'true'
+        working-directory: experiments/blind-library-upgrades
+        run: |
+          python evaluate.py measure confirmatory-1/registration.json confirmatory-1/cases \
+            --engine-root "$RUNNER_TEMP/engine" --out "$RUNNER_TEMP/observations.json"
+          sha256sum "$RUNNER_TEMP/observations.json"
+          { echo "python: $(python --version)"; echo "node: $(node --version)"; echo "go: $(go version)";
+            echo "cargo: $(cargo --version)"; echo "dotnet: $(dotnet --version)"; uname -a; } > "$RUNNER_TEMP/environment.txt"
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.measure == 'true'
+        with:
+          name: blind-confirmatory-1-observations
+          path: |
+            ${{ runner.temp }}/observations.json
+            ${{ runner.temp }}/environment.txt
+          if-no-files-found: error
