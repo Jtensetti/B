@@ -128,6 +128,32 @@ def test_native_checks_pure_examples_and_precedents(engine, tmp_path):
     assert "E_LIKE" in invoke(engine, "check", source, ok=False)
 
 
+def test_bare_currency_annotation_matches_the_frozen_module_abi(engine, tmp_path):
+    source = tmp_path / "fees.bee"
+    text = ("currency EUR, SEK\n"
+            "fn fee(x: EUR, active: Bool) -> EUR = if active then x * 2.0 else 0.0 as EUR\n"
+            "print scalar(fee(1.5 as EUR, true))\n")
+    source.write_text(text, encoding="utf-8")
+    for tool in ([engine], CLI):
+        built = invoke(*tool, "build", source, "--edition", "0.37", "--target", "bir", env={**os.environ, "BVM": engine})
+        fee = next(s for s in json.loads(built)["statements"] if s.get("name") == "fee")
+        assert fee["type"] == fee["parameters"][0]["type"] == "Float[EUR]"
+    assert invoke(engine, "run", source, "--edition", "0.37") == "3.0\n"
+    source.write_text(text.replace("else 0.0 as EUR", "else 0.0 as SEK"), encoding="utf-8")
+    for tool in ([engine], CLI):
+        invoke(*tool, "check", source, "--edition", "0.37", env={**os.environ, "BVM": engine}, ok=False)
+
+
+def test_builtin_tags_and_physical_conversions_in_the_same_edition(engine, tmp_path):
+    source = tmp_path / "units.bee"
+    source.write_text("fn width(x: px) -> px = x\n"
+                      "fn chars(x: codepoints) -> codepoints = x\n"
+                      "print scalar(width(2.0 as px))\nprint scalar(chars(3.0 as codepoints))\n"
+                      "print scalar(4.0 as ms)\nprint (1 s) as ms\n", encoding="utf-8")
+    for tool in ([engine], CLI):
+        assert invoke(*tool, "run", source, "--edition", "0.37") == "2.0\n3.0\n4.0\n1000.0\n"
+
+
 def test_quantity_crosses_checked_abi(engine, tmp_path):
     # Length and Duration have identical wire representations at runtime.
     client = tmp_path / "client.bee"
@@ -208,3 +234,17 @@ def test_numeric_joins_match_each_published_reader(engine, tmp_path, edition):
     assert invoke(engine, "run", src, "--edition", edition) == expected
     if edition == "0.33":
         assert expected == "[1.0, 2.5]\n{'a': 1.0, 'b': 2.5}\n1.0\n[[1.0]]\n"
+
+
+@pytest.mark.parametrize(("edition", "expected"), [
+    ("0.32", "0.30000000000000004"), ("0.33", "0.30000000000000004"), ("0.37", "0.3"),
+])
+def test_runtime_money_keeps_the_published_arithmetic(engine, tmp_path, edition, expected):
+    source = tmp_path / "fee.bee"
+    source.write_text("fn add_fee(x: Money[SEK], y: Money[SEK]) -> Money[SEK] pure = x + y\n"
+                      "print add_fee(0.1 SEK, 0.2 SEK) as SEK\n")
+    artifact = tmp_path / "fee.bir"
+    for compiler in ([engine], CLI):
+        invoke(*compiler, "build", source, "--edition", edition, "--target", "bir", "-o", artifact)
+        assert json.loads(artifact.read_bytes())["language_edition"] == edition
+        assert invoke(engine, artifact, env={**os.environ, "PATH": ""}) == expected + "\n"

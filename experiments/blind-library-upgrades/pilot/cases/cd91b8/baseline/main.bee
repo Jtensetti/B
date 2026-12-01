@@ -1,0 +1,3 @@
+use py:rations as provider
+foreign provider.crates(Int) -> Int
+print provider.crates(48)

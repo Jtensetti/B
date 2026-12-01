@@ -11,9 +11,11 @@ upstream library introduces a breaking API or behavioral change, B:
 """
 from __future__ import annotations
 
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -37,7 +39,7 @@ def compile_adapter_bir(
     out_bir: Path,
     *,
     upstream_alias: str = "upstream",
-    edition: str = "0.33",
+    edition: str = editions.LIVE_EDITION,
 ) -> Path:
     """Compile a pure-B compatibility adapter against a breaking upstream BIR module.
 
@@ -63,13 +65,12 @@ def compile_adapter_bir(
 
 
 def _resolve_project_options(
-    source_file: Path,
+    cfg: dict[str, Any],
     extra_libraries: dict[str, Path] | None = None,
     extra_adapters: dict[str, Path] | None = None,
     tmpdir: Path | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     """Build `bvm` link options from `b.toml` plus CLI overrides, compiling any `[adapters]`."""
-    cfg = package_link.manifest_data(source_file)
     libraries: dict[str, Path] = dict(cfg.get("libraries", {}))
     adapters: dict[str, Path] = dict(cfg.get("adapters", {}))
     bindings: dict[str, str] = dict(cfg.get("bindings", {}))
@@ -79,6 +80,9 @@ def _resolve_project_options(
         libraries.update(extra_libraries)
     if extra_adapters:
         adapters.update(extra_adapters)
+
+    for alias in adapters.keys() - libraries.keys():
+        raise BError("E_LIBRARY", f"Adapter supplied for unknown library {alias!r}")
 
     compiled_adapters: dict[str, str] = {}
     options: list[str] = []
@@ -119,18 +123,20 @@ def seal_program(
 
     Optionally also packs a standalone zero-dependency native executable (`native_out`).
     """
-    chosen_edition = editions.select(source_file, edition)
+    chosen_edition = editions.declared(source_file, edition) or editions.LIVE_EDITION
     bvm = native.engine()
     with tempfile.TemporaryDirectory(prefix="b-seal-") as td:
         tdir = Path(td)
+        cfg = package_link.manifest_data(source_file)
         options, meta = _resolve_project_options(
-            source_file,
+            cfg,
             extra_libraries=extra_libraries,
             extra_adapters=extra_adapters,
             tmpdir=tdir,
         )
         bir_out = tdir / "sealed.bir"
         cmd = [bvm, "build", str(source_file), "--edition", chosen_edition, "--target", "bir", "-o", str(bir_out), *options]
+        src_bytes = source_file.read_bytes()
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if res.returncode != 0:
             err = res.stderr.decode("utf-8", "replace").strip() or res.stdout.decode("utf-8", "replace").strip()
@@ -138,28 +144,27 @@ def seal_program(
         bir_bytes = bir_out.read_bytes()
         bir_obj = json.loads(bir_bytes.decode("utf-8"))
 
-        if native_out is not None:
-            native.output_ok(source_file, native_out)
-            pack_cmd = [bvm, "pack", str(bir_out), str(native_out)]
-            pres = subprocess.run(pack_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            if pres.returncode != 0:
-                err = pres.stderr.decode("utf-8", "replace").strip()
-                raise BError("E_SEAL", f"Failed to pack native executable: {err}")
-
-    src_bytes = source_file.read_bytes()
-    capsule: dict[str, Any] = {
-        "schema": "b-immortal-capsule",
-        "version": 1,
-        "client_file": source_file.name,
-        "client_edition": chosen_edition,
-        "client_sha256": sha256_bytes(src_bytes),
-        "bir_sha256": sha256_bytes(bir_bytes),
-        "client_source": src_bytes.decode("utf-8"),
-        "project": meta,
-        "bir": bir_obj,
-    }
-    encoded = (json.dumps(capsule, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
-    _atomic_write(out_capsule, encoded)
+        inputs = [source_file, Path(bvm)]
+        inputs.extend(Path(path) for path in (*meta["libraries"].values(), *meta["adapters"].values()))
+        if meta["examples"]:
+            inputs.append(Path(meta["examples"]))
+        if cfg.get("root"):
+            inputs.append(cfg["root"] / "b.toml")
+        _check_outputs(out_capsule, native_out, inputs)
+        if source_file.read_bytes() != src_bytes:
+            raise BError("E_CAPSULE_CHANGED", "Client source changed during compilation. Retry the build.")
+        capsule: dict[str, Any] = {
+            "schema": "b-immortal-capsule",
+            "version": 1,
+            "client_file": source_file.name,
+            "client_edition": chosen_edition,
+            "client_sha256": sha256_bytes(src_bytes),
+            "bir_sha256": sha256_bytes(bir_bytes),
+            "client_source": src_bytes.decode("utf-8"),
+            "project": meta,
+            "bir": bir_obj,
+        }
+        _publish(out_capsule, capsule, bir_out, bvm, native_out)
     return {
         "status": "sealed",
         "capsule": str(out_capsule),
@@ -232,11 +237,25 @@ def upgrade_capsule(
     native executable are left 100% untouched, and an exact diagnostic + adapter
     stub are returned.
     """
-    capsule = json.loads(capsule_path.read_text(encoding="utf-8"))
+    original = capsule_path.read_bytes()
+    capsule = json.loads(original)
     if capsule.get("schema") != "b-immortal-capsule" or capsule.get("version") != 1:
         raise BError("E_CAPSULE", f"Unsupported capsule format in {capsule_path}")
     bvm = native.engine()
     old_bir = capsule["bir"]
+    if library_alias not in old_bir.get("modules", {}):
+        return {
+            "status": "preserved", "upgraded": False, "library": library_alias,
+            "diagnostic": f"E_LIBRARY: no embedded library named {library_alias!r} in this capsule",
+        }
+    inputs = [candidate_bir, Path(bvm)]
+    if adapter_source is not None:
+        inputs.append(adapter_source)
+    _check_outputs(capsule_path, native_out, inputs)
+    if native_out is not None and native_out.is_file():
+        source_bytes = capsule["client_source"].encode("utf-8")
+        if native_out.stat().st_size == len(source_bytes) and native_out.read_bytes() == source_bytes:
+            raise BError("E_OUTPUT", f"Native output {native_out} contains the archived client source")
     with tempfile.TemporaryDirectory(prefix="b-upgrade-") as td:
         tdir = Path(td)
         old_bir_file = tdir / "old.bir"
@@ -280,26 +299,23 @@ def upgrade_capsule(
             }
 
         new_bir_bytes = new_bir_file.read_bytes()
-        if native_out is not None:
-            pres = subprocess.run([bvm, "pack", str(new_bir_file), str(native_out)],
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            if pres.returncode != 0:
-                diag = pres.stderr.decode("utf-8", "replace").strip()
-                return {
-                    "status": "preserved",
-                    "upgraded": False,
-                    "library": library_alias,
-                    "diagnostic": f"Pack failed: {diag}",
-                }
-
         capsule["bir"] = json.loads(new_bir_bytes.decode("utf-8"))
         capsule["bir_sha256"] = sha256_bytes(new_bir_bytes)
         proj = capsule.setdefault("project", {})
         proj.setdefault("libraries", {})[library_alias] = str(candidate_bir)
         if adapter_source is not None:
             proj.setdefault("adapters", {})[library_alias] = str(adapter_source)
-        encoded = (json.dumps(capsule, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
-        _atomic_write(capsule_path, encoded)
+        else:
+            proj.get("adapters", {}).pop(library_alias, None)
+        try:
+            _publish(capsule_path, capsule, new_bir_file, bvm, native_out, expected=original)
+        except (BError, OSError) as exc:
+            if isinstance(exc, OSError) and (not capsule_path.is_file() or capsule_path.read_bytes() != original):
+                raise BError("E_PUBLICATION", f"Could not confirm rollback of {capsule_path}: {exc}") from exc
+            return {
+                "status": "preserved", "upgraded": False, "library": library_alias,
+                "diagnostic": str(exc),
+            }
         return {
             "status": "upgraded",
             "upgraded": True,
@@ -311,13 +327,65 @@ def upgrade_capsule(
         }
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+def _check_outputs(capsule: Path, binary: Path | None, inputs: list[Path]) -> None:
+    outputs = [capsule] if binary is None else [capsule, binary]
+    protected = [*inputs, capsule.with_name(capsule.name + ".lock")]
+    for dest in outputs:
+        for path in protected:
+            if path.resolve() == dest.resolve() or (path.exists() and dest.exists() and path.samefile(dest)):
+                raise BError("E_OUTPUT", f"Output {dest} overlaps {path}")
+        if dest.exists() and not dest.is_file():
+            raise BError("E_OUTPUT", f"Expected a file at {dest}")
+        protected.append(dest)
+
+
+@contextmanager
+def _publication_lock(capsule: Path):
+    # This file's identity must survive os.replace(capsule) and queued writers.
+    lock_path = capsule.with_name(capsule.name + ".lock")
+    with lock_path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def _publish(path: Path, capsule: dict[str, Any], bir: Path, bvm: str, binary: Path | None,
+             *, expected: bytes | None = None) -> None:
+    """Stage both outputs before replacing either. Detect concurrent upgrades at commit."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        tmp = Path(f.name)
-        try:
-            f.write(data)
-            f.close()
-            os.replace(tmp, path)
-        finally:
-            tmp.unlink(missing_ok=True)
+    with ExitStack() as staging:
+        here = Path(staging.enter_context(tempfile.TemporaryDirectory(prefix=".b-seal-", dir=path.parent)))
+        staged = here / "capsule.json"
+        staged.write_text(json.dumps(capsule, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
+                          encoding="utf-8", newline="\n")
+        if binary is not None:
+            bindir = Path(staging.enter_context(tempfile.TemporaryDirectory(prefix=".b-pack-", dir=binary.parent)))
+            staged_binary = bindir / "program"
+            packed = subprocess.run([bvm, "pack", str(bir), str(staged_binary)], capture_output=True)
+            if packed.returncode:
+                raise BError("E_PACK", packed.stderr.decode("utf-8", "replace").strip())
+        with _publication_lock(path):
+            if expected is not None and (not path.exists() or path.read_bytes() != expected):
+                raise BError("E_CAPSULE_CHANGED", "Capsule changed during verification. Retry against its current revision.")
+            previous = here / "previous"
+            if path.exists():
+                shutil.copymode(path, staged)
+                if binary is not None:
+                    shutil.copy2(path, previous)
+            else:
+                staged.chmod(0o600)
+            os.replace(staged, path)
+            if binary is not None:
+                try:
+                    os.replace(staged_binary, binary)
+                except BaseException:
+                    if previous.exists():
+                        os.replace(previous, path)
+                    else:
+                        path.unlink()
+                    raise

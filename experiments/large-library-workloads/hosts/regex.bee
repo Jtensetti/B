@@ -1,0 +1,2 @@
+use net:System.Text.RegularExpressions.Regex as regex
+print regex.Replace(read_line(), "=[0-9]+;", "=#;")

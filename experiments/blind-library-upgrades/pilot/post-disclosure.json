@@ -1,0 +1,344 @@
+{
+  "study": "Unblinded development replay of pilot P1",
+  "frozen_input_manifest_sha256": "e9ff8f5caedf22b6916496feeec2e162056958b76a3c16a17f5ddfab7cc375cf",
+  "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]",
+  "implementation_files_sha256": {
+    "__init__.py": "e1ad0174309f00e14045f52ab57875023981c99dbe424675e63a747e747000ef",
+    "adoption.py": "03b66cc0cd5af155ce9a103c83fa355a29ce4ba260c8bdcdbb1b45873501a66d",
+    "affine.py": "fc173dffe7d387f3affa40fe1ddf98832a5e6ce8072d66941c4f1e74b101d9fa",
+    "also.py": "e8f5e2f8d054241e47b8a3e442d5352d62151560a37c6c112e1819dd48f596f4",
+    "ask.py": "0632c45506a4d6b499c117fab37e36cbcd30fe4835301708466ed63a384dad0d",
+    "ask_cli.py": "5b281a903004fd8c85363ec3539800389bf3fdd1418d705a3efddf82d48b989e",
+    "audit.py": "4453f3d7ff3719b6d708e41cf651a9e5c1b56bd2a0129cfca2efc25804a19deb",
+    "clarification.py": "8a9b7947f40a045b118be6309d6176d41a9617d3642bf061c76936a77c9a196c",
+    "clarify_cli.py": "0fe0ad004d4bfd28f4dacb2b7af7581dc9b9d3df9429be3af6ddff3fccc14875",
+    "cli.py": "27f21bcd466a23e26b75513a91ceb71a612450582da1fb06f8b3931d9c76a8ee",
+    "comment_migration.py": "d4b074696a9d9e5480ad36126b47f98c9b76126a9092b2a1a9e13dc630d8bb6a",
+    "compiler.py": "c3ece0f59d3fafb9b7d1b8080c5526c02a8e0800fd775a056b5523753d3b455c",
+    "composition.py": "4f43f68d756fd29160106faa5040af2a37529c96ba8ddcb82686c96602cd18b2",
+    "contracts.py": "479d741d7508b535b63a020212f693d980180191615bfc57807067d783723248",
+    "csadapter.py": "ff74978438de32b5fa0a3b415179408b8521d2b0422a7cd2dd328f3e1417e6c3",
+    "discovery.py": "1274b9f1205491241b09825d04553c832082732b88b645e395fd19d52a805e3b",
+    "discovery_contracts.py": "35fe51a83d1146617a5efeb9fc3433295558a4a18ecd52efbe28d4bd7dda580f",
+    "edit_clarification.py": "a9af5354e1d2bcce6e97c8c9397d24e57e2a47fb122d14b22d37f007115d4604",
+    "edition_worker.py": "fdc018ef805a4a66f8051adc7061f2fe1ded9e1be492482889d7d5bae077a43b",
+    "editions.py": "4443178dccc23beeaa4b74c798e817d58e929fc0f9c1bb18f9c39f5752290193",
+    "effects.py": "230f33610fae1f69811a8c061a15939a0ff37c3fe24b45d8e72f603b29a9f6f4",
+    "goadapter.py": "3d1e7e41c5c1631ada659cdc6691ed80e80db3c1cc32b1af34e843f7424c749a",
+    "gometa.py": "58de0985a253fed0a95a33d4288220a14bdc404eb68bd804d57530ca81595c7e",
+    "goruntime.py": "eb2fc8c711a0a250c9a466e1679c0f41aa0aa6284ff239f169292d13184d5a11",
+    "guidance.py": "f1e372644c445a9a338477b67412013028883f8594dbb1e0182ba1ef998aa9a7",
+    "handoff.py": "c0c380285030e5053daf2809c31e98ca5b71bb6715e0b7e53894eaff1e583beb",
+    "handoff_cli.py": "c93e2974b54d7727f9fa755cded9877935e33e77e9a1670ae1045fda14592e51",
+    "history.py": "80cef23734bf6e4006cf80a11f3586aae7fa4332b147afb61f47982e947f2e5e",
+    "host_sources.py": "6a5f2d8ca0bc956ef9659fa4a15736ba8fb92f43d6dea8a45a54bfed7caf4821",
+    "immortal.py": "e78df40ef503d1a790fb7dbe15ccecf250ff65ffce59793c3595e6b7bf2dc3aa",
+    "impact.py": "3982bd4fd444a08fb67a9158f5b0a34baaddc51c480d8008d4918ae276d73e87",
+    "inspection.py": "f28df02e6a510e21d937754684bf5f07f4fe8c53f452441120508ead0a73abfa",
+    "interop.py": "e4c60bf72462026de62db958320335a2b7935e58162646bbc5904b0f3a569f32",
+    "ir.py": "4fdaac10a4fcb9593166055fa8fb5d27de2adadf6223540903313c0113037472",
+    "joint.py": "4d265de1c37bb15f695385475f51df77e91de135bb6c2da2fe21450d5d57a627",
+    "joint_cli.py": "16efea5fcf71a51cccdc386c14eeafc351cb009957faaa049f28351dbf35385f",
+    "jsmeta.py": "c0f9e17b8e094ed79b99284aa632e12430c0a28799e53eb1beac76883e6950a2",
+    "jsruntime.py": "3267170adbbd94372a11b1305676fdaadcbcd34a1b9326ec65d7d5a0852aa2dc",
+    "learn.py": "c05b612ab90d4f24143593d9991ec90b2a7cba70f1f1f26307667ca9a5fd2131",
+    "library_examples.py": "8c69c37c22fca238ed8a84f5bc809bb348faf091cfeed87a522f44f6fd7b6243",
+    "linked_host.py": "c09ac32e845f35e125d04bcb958ae6756b4fbbdeab9364f2aad8dbbff536db13",
+    "lock.py": "679879e88826a428b17b490c94334d30d8e344fdb07daa615f0aa1acd40ad286",
+    "lowering.py": "eb897a4cd3933793035ca2f28c35f24d30e7c41e7894baba4b496e70245db507",
+    "lowering_js.py": "9dc7c9c4b20b348db123157cdccdbd413725860ae2f0b82d6e7ee9025fd60fce",
+    "lowering_web.py": "680d5d505fa488332d3ede58dcf8bcdc2e689cc55e1074990c95cff3ee867ace",
+    "model.py": "f4fd3874130c45ca900a2691a2045545ffd6795dcaac14cdaaa77ad87684f790",
+    "native.py": "b59b8e52f6f9f40fa40c7eb123fbeec1a4baa7e9f469ff00298a626cec0e5955",
+    "netmeta.py": "fb64465ba94384408ca8ec23cd7ee5191ef39fdeec95e7d3373245314d42838f",
+    "optimizer.py": "b59bea7d4ca01c11f757028ad674d1a028e83f76a094c28b32d644baa52632bd",
+    "package_link.py": "34d01c8fb7d70fd09df1df99a81ffa4bc3ceb4df35c843d29180ca3363f88a7a",
+    "parser_tables.py": "15fcba60825c8a472774321ff3036665def567738aa589587ff9a7f105bde4e2",
+    "precedent.py": "aec6e4d6dc6526c1853de66c43863df6c3fa95dbaa07a76735cad7c792fc6625",
+    "preservation.py": "b08ad99b450b7f4fccc4eff7dfa7b497a6b5cadcd24bc78e0fa41b5cd6210464",
+    "proposals.py": "ac4d258c4f011c2173a7fffa155fdb25c5819dab2ca733e324dbb6f7eeebdbac",
+    "qualification.py": "b11558147aa0a5c76b48eec5eb02184720994d49c7e220e71f6ecf60256ca53c",
+    "question_planner.py": "2dd23fb3abe0e0f726edd81a39696a69e30c0038291b3dba1bf27d1151423719",
+    "register_view.py": "816eba710766de80d0ba612a9d45517b4325e85c96afe6ec767b5183e4fed7fd",
+    "relations.py": "001f36392fcf1b66484ea5a525c8900ec97171a6261f9c494cd71a9aeee65d84",
+    "request_json.py": "c6e5fe377e2cc0d46540471cfd93166bb3ff69df1d61ea3199d04191ad386e61",
+    "revision_witness.py": "c0c13731708017d304064741e307b20ec2fda6688e907a6e4981a51af022cec7",
+    "revisions.py": "8431269bb354db0d74b545534635ac584b5611f762d58d023dae19a7b130ae08",
+    "rsmeta.py": "b8f07a7ebd2ff51293d8ca6de3d4ff7881bfbe8d48208d89ccf549590ebceee0",
+    "rsruntime.py": "aa1d87482701c7ef63ae9a45b9d249d0c623bad672e4ca1aee026e40c66584a9",
+    "runtime.py": "cdde7a2296ee6d2eb95804a63a0804f42e669def54c4e3352ec425b28c01968d",
+    "rustadapter.py": "6117757bfecf0aac2617de88870cc7feae00a16eab3ad5f95e376fac2bd37ced",
+    "shorthand.py": "286300a3b3863ddb3b69791a87974dbaf346ff2b2fc1d0783633277a1a9b112b",
+    "source_abi.py": "0eead54480147ecddbacd267c4a1d6526ef63a25ed3c22c7bea23372e405d5f5",
+    "types.py": "a035eb13e360405c2b3ea5b6896a03e8a02a0ea394384f7cabcf9452e6f71a66",
+    "units.py": "a42e48a636b77e310faf6e51cfabc6e188f155f4c9dd8dcb2468e8904287c07b",
+    "web_check.py": "852e71bafdd501002f3a768247b996f83112207f1dca752f0ef69bd9230bb6c1",
+    "web_types.py": "792f2f27827c8136db451e1a8c71c40eeacd1253b39c84407c7b58f97db6f188"
+  },
+  "cases": {
+    "c062bd": {
+      "kind": "control",
+      "outcome": "accepted",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "b24654d39a75d5991d54edbf0a212fdaf2ba246bceee51b450ded670f524f33f",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:settlement.cents (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:settlement.cents (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        }
+      }
+    },
+    "c372f4": {
+      "kind": "fault",
+      "outcome": "isolated",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "51c00b9236b23ca26b8e28809f2bf8254dc6aad8ea26f59e5f8a5bda72db13f6",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:renewals.window (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 1,
+          "stderr": "B check: E_API_BEHAVIOR: py:renewals.window on [30]: expected 1, observed 0\n",
+          "stdout": ""
+        }
+      }
+    },
+    "c3a2eb": {
+      "kind": "control",
+      "outcome": "accepted",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "f86007e8b9456db0e86a839b8da3098eec7464ea13cc3ec7c26933242643229f",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:indexing.bucket (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:indexing.bucket (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        }
+      }
+    },
+    "c4b8ff": {
+      "kind": "fault",
+      "outcome": "isolated",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "fda293f8dabc06d54897de037b663788e92c01def1e02d0185e8f347f860fde9",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:dispatch.lead (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 1,
+          "stderr": "B check: E_API_BEHAVIOR: py:dispatch.lead on [5]: expected 2, observed 3\n",
+          "stdout": ""
+        }
+      }
+    },
+    "c7eaad": {
+      "kind": "control",
+      "outcome": "accepted",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "84ea5f33ffbca95c6fe2040a477a5d0e85ca427de61b96262155941daa67abbf",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:stock.reserve (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:stock.reserve (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        }
+      }
+    },
+    "c8da54": {
+      "kind": "fault",
+      "outcome": "missed",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "75ebe21eb71ee073d0bc1245d0a38e926f73791285fa33b1c58eae03251f65b7",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:parking.charge (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:parking.charge (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        }
+      }
+    },
+    "c921ab": {
+      "kind": "fault",
+      "outcome": "static",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "be9a58731ddfc5f0929f4a0902b55e59765ca987e311e86bb1adcfc90cff7d11",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:meters.pulses (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 1,
+          "stderr": "B check: E_FOREIGN: py:meters.pulses is known as (Int, Int) -> Int; the client declares a different signature (Int) -> Int\n",
+          "stdout": ""
+        }
+      }
+    },
+    "c9a13f": {
+      "kind": "control",
+      "outcome": "accepted",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "305936f5daa6be05b13dd786f3539e62f33df4974dc729cb10e98ba6fb6dd991",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:exposure.tier (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:exposure.tier (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        }
+      }
+    },
+    "ca458a": {
+      "kind": "fault",
+      "outcome": "isolated",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "a8b80fd3930233517f382951a7aa9a2c926ffa4793cb7202a8ebf6ce30281fa9",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:freight.tariff (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 1,
+          "stderr": "B check: E_API_BEHAVIOR: py:freight.tariff on [0]: expected 490, observed 4\n",
+          "stdout": ""
+        }
+      }
+    },
+    "cb446e": {
+      "kind": "control",
+      "outcome": "accepted",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "7a660db3c0db92d89bf3a531478fbca3affae9656c4ee75721a21c0d8b7c29a8",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:shifts.slot (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:shifts.slot (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        }
+      }
+    },
+    "cd91b8": {
+      "kind": "control",
+      "outcome": "accepted",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "d8d01089124001f8073be0a0ab518a9c8512c3d5c98f6a585be518b2e40efa98",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:rations.crates (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:rations.crates (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        }
+      }
+    },
+    "ce7251": {
+      "kind": "fault",
+      "outcome": "isolated",
+      "trial": {
+        "calibration": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "Recorded 1 of 1 used dependency operations in main.bee.api-lock.json\n"
+        },
+        "lock_sha256": "77c46c091c57324fc59f81fad9e1cd09c807b421e0010f5c85ad09597e01259d",
+        "baseline": {
+          "rc": 0,
+          "stderr": "",
+          "stdout": "ASSUMED FOREIGN CONTRACT: py:payroll.premium (pyi): signature assumed, not behavior proved\nB check: 0 warning(s), 0 unproved obligation(s)\n"
+        },
+        "candidate": {
+          "rc": 1,
+          "stderr": "B check: E_API_BEHAVIOR: py:payroll.premium on [14]: expected 0, observed 7\n",
+          "stdout": ""
+        }
+      }
+    }
+  }
+}

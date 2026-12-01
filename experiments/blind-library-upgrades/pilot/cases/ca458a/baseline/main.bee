@@ -1,0 +1,3 @@
+use py:freight as provider
+foreign provider.tariff(Int) -> Int
+print provider.tariff(3001)

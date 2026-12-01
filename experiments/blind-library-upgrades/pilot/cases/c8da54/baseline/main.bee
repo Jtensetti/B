@@ -1,0 +1,3 @@
+use py:parking as provider
+foreign provider.charge(Int) -> Int
+print provider.charge(95)

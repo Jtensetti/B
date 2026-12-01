@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Immortal Backward Compatibility Benchmark for B Tools 0.37.0.
 
-Proves two measurable guarantees across 10 real-world breaking upstream library
-mutations and all 35 frozen B source editions (0.1 through 0.33):
+Checks two properties across ten seeded upstream library changes
+and every source edition in the shipped catalog:
   1. Zero-downtime preservation: sealing a client produces an offline capsule
      and native executable that keeps running unchanged even when upstream
      libraries break or disappear, and `b upgrade` rejects breaking v2 libraries
@@ -285,7 +285,7 @@ def run_all() -> dict[str, Any]:
                 "client_bytes_changed": 0 if client_hash_before == client_hash_after else -1,
             })
 
-        # Verify all 35 historical source editions seal & execute via bvm!
+        # Seal and execute an unchanged program from each archived edition.
         edition_results = []
         for ed in editions.catalog():
             ed_dir = root / f"ed_{ed.replace('.', '_')}"
@@ -313,16 +313,16 @@ def run_all() -> dict[str, Any]:
     md = [
         "# Immortal Backward Compatibility Suite (B Tools 0.37.0)",
         "",
-        "Proves offline eternal execution across all **35 frozen B editions (`0.1`–`0.33`)** and **10 breaking upstream library mutations** with zero edits to legacy client source.",
+        "This suite runs an unchanged program under every archived source edition, removes old providers and tests ten breaking library updates against archived consumer contracts.",
         "",
         "## Headline Summary",
         "",
         "| Check | Result |",
         "|---|---:|",
-        f"| Historical source editions sealed & executed offline (`bvm`) | **{summary['historical_editions_passed']} / {summary['historical_editions_total']}** (100.0%) |",
-        f"| Sealed capsules surviving deleted v1 library | **{summary['sealed_offline_passed']} / {summary['mutation_scenarios']}** (100.0%) |",
-        f"| Breaking v2 upgrades rejected with zero downtime (working binary preserved) | **{summary['breaking_upgrades_blocked_and_preserved']} / {summary['mutation_scenarios']}** (100.0%) |",
-        f"| Zero-client-edit (`0` bytes changed) upgrades via checked B adapters | **{summary['zero_client_edit_adapter_upgrades_passed']} / {summary['mutation_scenarios']}** (100.0%) |",
+        f"| Historical source editions sealed & executed offline (`bvm`) | **{summary['historical_editions_passed']} / {summary['historical_editions_total']}** |",
+        f"| Sealed capsules surviving deleted v1 library | **{summary['sealed_offline_passed']} / {summary['mutation_scenarios']}** |",
+        f"| Breaking v2 upgrades rejected with zero downtime (working binary preserved) | **{summary['breaking_upgrades_blocked_and_preserved']} / {summary['mutation_scenarios']}** |",
+        f"| Zero-client-edit (`0` bytes changed) upgrades via checked B adapters | **{summary['zero_client_edit_adapter_upgrades_passed']} / {summary['mutation_scenarios']}** |",
         "",
         "## Scenarios",
         "",

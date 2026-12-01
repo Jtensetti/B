@@ -1,0 +1,3 @@
+use py:meters as provider
+foreign provider.pulses(Int) -> Int
+print provider.pulses(30)

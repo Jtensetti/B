@@ -4,8 +4,8 @@
   "sealed_offline_passed": 10,
   "breaking_upgrades_blocked_and_preserved": 10,
   "zero_client_edit_adapter_upgrades_passed": 10,
-  "historical_editions_total": 35,
-  "historical_editions_passed": 35,
+  "historical_editions_total": 36,
+  "historical_editions_passed": 36,
   "scenarios": [
     {
       "id": "M01_fn_rename",
@@ -281,6 +281,11 @@
     },
     {
       "edition": "0.33",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "edition": "0.37",
       "ok": true,
       "error": ""
     }

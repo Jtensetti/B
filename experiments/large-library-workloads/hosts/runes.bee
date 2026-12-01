@@ -1,0 +1,2 @@
+use go:unicode.utf8 as utf8
+print utf8.RuneCountInString(read_line())

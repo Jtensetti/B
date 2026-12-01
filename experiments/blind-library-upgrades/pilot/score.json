@@ -1,0 +1,98 @@
+{
+  "registration_sha256": "53b33a30bd88ebca8ba7e8771824db7067f92450f28aa7373fa936923a08e817",
+  "observations_sha256": "4943f97a761460546c30a1d5a4eb9b71dec37571d2fb74826d9a55906439cb35",
+  "cohort": "pilot",
+  "faults": 6,
+  "distinct_fault_groups": 6,
+  "detected": 4,
+  "controls": 6,
+  "controls_accepted": 5,
+  "observed_sensitivity": 0.6666666666666666,
+  "conditional_lower_95": null,
+  "meets_numeric_gate": false,
+  "counts": {
+    "fault": {
+      "isolated": 4,
+      "missed": 1,
+      "unattributed": 1
+    },
+    "control": {
+      "accepted": 5,
+      "rejected": 1
+    }
+  },
+  "cases": {
+    "c062bd": {
+      "kind": "control",
+      "family": "compatible-extension",
+      "group": "settlement",
+      "outcome": "rejected"
+    },
+    "c372f4": {
+      "kind": "fault",
+      "family": "date-boundary",
+      "group": "renewals",
+      "outcome": "isolated"
+    },
+    "c3a2eb": {
+      "kind": "control",
+      "family": "equivalent-operator",
+      "group": "indexing",
+      "outcome": "accepted"
+    },
+    "c4b8ff": {
+      "kind": "fault",
+      "family": "tariff-table",
+      "group": "dispatch",
+      "outcome": "isolated"
+    },
+    "c7eaad": {
+      "kind": "control",
+      "family": "refactor-condition",
+      "group": "stock",
+      "outcome": "accepted"
+    },
+    "c8da54": {
+      "kind": "fault",
+      "family": "saturation",
+      "group": "parking",
+      "outcome": "missed"
+    },
+    "c921ab": {
+      "kind": "fault",
+      "family": "required-argument",
+      "group": "meters",
+      "outcome": "unattributed"
+    },
+    "c9a13f": {
+      "kind": "control",
+      "family": "refactor-clamp",
+      "group": "exposure",
+      "outcome": "accepted"
+    },
+    "ca458a": {
+      "kind": "fault",
+      "family": "currency-scale",
+      "group": "freight",
+      "outcome": "isolated"
+    },
+    "cb446e": {
+      "kind": "control",
+      "family": "equivalent-calculation",
+      "group": "shifts",
+      "outcome": "accepted"
+    },
+    "cd91b8": {
+      "kind": "control",
+      "family": "equivalent-calculation",
+      "group": "rations",
+      "outcome": "accepted"
+    },
+    "ce7251": {
+      "kind": "fault",
+      "family": "rounding",
+      "group": "payroll",
+      "outcome": "isolated"
+    }
+  }
+}

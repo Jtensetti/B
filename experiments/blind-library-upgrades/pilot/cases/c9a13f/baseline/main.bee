@@ -1,0 +1,3 @@
+use py:exposure as provider
+foreign provider.tier(Int) -> Int
+print provider.tier(80)

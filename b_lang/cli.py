@@ -132,7 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     audit_command.add_argument("target", help="py:module.name")
     audit_command.add_argument("--json", action="store_true")
     inspect = sub.add_parser('inspect', help='Inspect Python, Node.js, .NET, Go or Rust function signatures')
-    inspect.add_argument('target', help='py:module.name, js:package, net:Full.Type.Name, go:pkg or rs:mod')
+    inspect.add_argument('target', help='py:module, js:package, net:Type, go:pkg, rs:mod, '
+                                       'or go:./project, rust:./project, cs:./project')
+    inspect.add_argument('--symbol', metavar='NAME', help='Only show signatures for this exact public name')
     inspect.add_argument('--json', action='store_true', help='Machine-readable result')
     inspect.add_argument('--live', action='store_true', help='Read live host metadata instead of the checked-in snapshot')
     inspect.add_argument('--verify', action='store_true', help='Fail if the live host metadata differs from the snapshot')
@@ -266,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
                 native.output_ok(program, dest)
                 native.output_ok(args.cases, dest)
                 data = json.loads(args.cases.read_text(encoding="utf-8"))
-                result = for_edition(program, data, editions.select(program, args.edition))
+                result = for_edition(program, data, args.edition)
                 write_lock(dest, result)
                 coverage = result["coverage"]
                 print(f"Recorded {coverage['qualified']} of {coverage['used']} used dependency operations in {dest}")
@@ -276,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.command == "verify-api" or lock.is_file():
                 if args.command == "verify-api" and args.lock:
                     lock = args.lock
-                for_edition(program, json.loads(lock.read_text(encoding="utf-8")), editions.select(program, args.edition), verify=True)
+                for_edition(program, json.loads(lock.read_text(encoding="utf-8")), args.edition, verify=True)
                 if args.command == "verify-api":
                     print("Dependency calls verified")
                     return 0
@@ -287,7 +289,8 @@ def main(argv: list[str] | None = None) -> int:
         try:
             source_file = getattr(args, "file", None) or getattr(args, "before", None)
             # Some edit operations can print their input guide without a source file.
-            edition = editions.select(source_file, args.edition) if source_file is not None else editions.LIVE_EDITION
+            marked = editions.declared(source_file, args.edition) if source_file is not None else None
+            edition = marked or editions.DEFAULT_EDITION
             if args.command in ("check", "run", "build", "ir"):
                 from . import package_link
                 options = package_link.configuration(source_file)
@@ -308,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
                             return status
             frozen_build = ((args.command == "build" and args.target in ("bir", "native")) or
                             (args.command == "run" and args.backend == "native"))
-            if edition != editions.LIVE_EDITION or frozen_build or (args.command == "ir" and options):
+            if marked is not None or frozen_build or (args.command == "ir" and options):
                 return native.historical(args, source_file, edition, sys.argv[1:] if argv is None else argv)
         except (BError, OSError, ValueError) as exc:
             print(f"B {args.command}: {exc}", file=sys.stderr)
@@ -424,34 +427,23 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"B audit: {exc}", file=sys.stderr)
             return 1
     if args.command == 'inspect':
-        from .discovery import inspect_python
+        from .inspection import project_report, python_report
         from .netmeta import manifest, describe_live
         try:
+            backend, _, target_path = args.target.partition(':')
             if args.target.startswith('py:'):
                 if args.live or args.verify:
-                    raise BError('E_USAGE', '--live and --verify require a net: target')
-                name = args.target[3:]
-                found = inspect_python(name)
-                from .types import Overloads
-                signatures = []
-                for name, binding in sorted(found.signatures.items()):
-                    options = binding.options if isinstance(binding, Overloads) else (binding,)
-                    for idx, sig in enumerate(options, start=1):
-                        signatures.append(dict(name=name, parameters=[str(t) for t in sig.params],
-                                               result=str(sig.result), min_arity=sig.required,
-                                               overload=len(options) > 1, variant=idx))
-                result = {
-                    'target': args.target, 'origin': found.source, 'provenance': found.source_kind,
-                    'signatures': signatures, 'skipped': found.skipped,
-                    'behavior_proven': False,
-                }
-                if found.source_kind == 'unavailable':
-                    raise BError('E_IMPORT', f'Python module {name} is not installed')
+                    raise BError('E_USAGE', '--live and --verify apply to host metadata snapshots')
+                result = python_report(target_path)
             elif args.target.startswith('js:'):
                 from .jsmeta import describe
                 if args.live or args.verify:
-                    raise BError('E_USAGE', '--live and --verify require a net: target')
+                    raise BError('E_USAGE', '--live and --verify apply to host metadata snapshots')
                 result = describe(args.target[3:])
+            elif backend in ('go', 'rust', 'cs') and target_path.startswith(('./', '../', '/')):
+                if args.verify:
+                    raise BError('E_USAGE', 'Local projects have no checked-in metadata snapshot')
+                result = project_report(backend, target_path)
             elif args.target.startswith('net:'):
                 current = describe_live() if (args.live or args.verify) else manifest()
                 if args.verify and current != manifest():
@@ -494,11 +486,22 @@ def main(argv: list[str] | None = None) -> int:
                                          for m in current['modules'][name]],
                           'behavior_proven': False}
             else:
-                raise BError('E_IMPORT', 'Expected py:, js:, net:, go: or rs: prefix')
+                raise BError('E_IMPORT', 'Expected py:, js:, net:, go:, rs:, rust:./project or cs:./project')
+            if args.symbol is not None:
+                result['signatures'] = [row for row in result['signatures'] if row['name'] == args.symbol]
+                reason = result.get('skipped', {}).get(args.symbol)
+                if not result['signatures']:
+                    detail = f" ({reason})" if reason else ""
+                    raise BError('E_METADATA', f"No supported signature for {args.target}.{args.symbol}{detail}")
+                if 'skipped' in result:
+                    result['skipped'] = {}
             if args.json:
                 print(json.dumps(result, ensure_ascii=False))
             else:
-                print(f"{result['target']} ({result['provenance']})")
+                provenance = result['provenance']
+                if args.symbol:
+                    provenance = result['signatures'][0].get('provenance', provenance)
+                print(f"{result['target']} ({provenance})")
                 for row in result['signatures']:
                     print(f"  {row['name']}({', '.join(row['parameters'])}) -> {row['result']}")
             return 0

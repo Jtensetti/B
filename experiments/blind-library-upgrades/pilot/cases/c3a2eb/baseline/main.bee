@@ -1,0 +1,3 @@
+use py:indexing as provider
+foreign provider.bucket(Int) -> Int
+print provider.bucket(64)

@@ -1,0 +1,3 @@
+use py:settlement as provider
+foreign provider.cents(Int) -> Int
+print provider.cents(41)

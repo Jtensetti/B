@@ -1,0 +1,5 @@
+use py:numpy as np
+use py:scipy.ndimage as ndi
+let values = np.arange(4194304)
+let filtered = ndi.maximum_filter1d(values, 3)
+print np.sum(filtered)

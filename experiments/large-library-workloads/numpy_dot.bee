@@ -1,0 +1,4 @@
+use py:numpy as np
+let values = np.arange(4194304)
+let residues = np.remainder(values, 1024)
+print np.dot(residues, residues)

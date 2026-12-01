@@ -1,0 +1,8 @@
+use py:numpy as np
+use py:pandas as pd
+let frame = pd.read_csv("ledger.csv")
+let values = np.asarray(frame)
+let totals = np.sum(values, 0)
+print np.size(values, 0)
+print np.take(totals, 0)
+print np.take(totals, 1)

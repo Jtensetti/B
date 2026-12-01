@@ -1,0 +1,2 @@
+use rs:std.str as strings
+print strings.replace(read_line(), "🦀/Å", "OK")

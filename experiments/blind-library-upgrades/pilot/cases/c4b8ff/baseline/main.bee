@@ -1,0 +1,3 @@
+use py:dispatch as provider
+foreign provider.lead(Int) -> Int
+print provider.lead(9)

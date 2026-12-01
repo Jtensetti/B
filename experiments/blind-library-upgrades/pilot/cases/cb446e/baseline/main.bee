@@ -1,0 +1,3 @@
+use py:shifts as provider
+foreign provider.slot(Int) -> Int
+print provider.slot(1439)

@@ -158,7 +158,9 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		edition = manifest.Language.Edition
 	}
 	if edition == "" {
-		edition = "0.33"
+		// The standalone 0.37 frontend already used its own arithmetic for
+		// unmarked source. Record those rules explicitly in new artifacts.
+		edition = "0.37"
 	}
 	if strings.Count(edition, ".") == 2 {
 		edition = strings.TrimSuffix(edition, ".0")

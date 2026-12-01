@@ -1,0 +1,75 @@
+{
+  "protocol_sha256": "ea0f8296350350770f7dca397453bbd732ae6447ec26e61a0f2dd57a09cbec59",
+  "checkout_commit": "9c5f3981a0bf6dab133068284131a706b60ad637",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.14",
+  "max_seconds": 12,
+  "max_rss_kib": 524288,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "status": "passed",
+  "runs": [
+    {
+      "caller": "B",
+      "elapsed_seconds": 0.461392,
+      "sampled_tree_rss_kib": 125328,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    },
+    {
+      "caller": "direct",
+      "elapsed_seconds": 0.023977,
+      "sampled_tree_rss_kib": 11700,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    },
+    {
+      "caller": "direct",
+      "elapsed_seconds": 0.031628,
+      "sampled_tree_rss_kib": 11700,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    },
+    {
+      "caller": "B",
+      "elapsed_seconds": 0.31602,
+      "sampled_tree_rss_kib": 125328,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    },
+    {
+      "caller": "B",
+      "elapsed_seconds": 0.363638,
+      "sampled_tree_rss_kib": 126204,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    },
+    {
+      "caller": "direct",
+      "elapsed_seconds": 0.021101,
+      "sampled_tree_rss_kib": 9900,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    }
+  ],
+  "stdin_bytes": 6553601,
+  "stdin_sha256": "71ea5be741c4348995ae147ab6ebedf321dbab45b32b83307b2b9c630bea9583",
+  "expected_stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325"
+}

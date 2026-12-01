@@ -1,15 +1,15 @@
 # Immortal Backward Compatibility Suite (B Tools 0.37.0)
 
-Proves offline eternal execution across all **35 frozen B editions (`0.1`–`0.33`)** and **10 breaking upstream library mutations** with zero edits to legacy client source.
+This suite runs an unchanged program under every archived source edition, removes old providers and tests ten breaking library updates against archived consumer contracts.
 
 ## Headline Summary
 
 | Check | Result |
 |---|---:|
-| Historical source editions sealed & executed offline (`bvm`) | **35 / 35** (100.0%) |
-| Sealed capsules surviving deleted v1 library | **10 / 10** (100.0%) |
-| Breaking v2 upgrades rejected with zero downtime (working binary preserved) | **10 / 10** (100.0%) |
-| Zero-client-edit (`0` bytes changed) upgrades via checked B adapters | **10 / 10** (100.0%) |
+| Historical source editions sealed & executed offline (`bvm`) | **36 / 36** |
+| Sealed capsules surviving deleted v1 library | **10 / 10** |
+| Breaking v2 upgrades rejected with zero downtime (working binary preserved) | **10 / 10** |
+| Zero-client-edit (`0` bytes changed) upgrades via checked B adapters | **10 / 10** |
 
 ## Scenarios
 

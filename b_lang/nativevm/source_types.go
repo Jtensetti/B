@@ -165,6 +165,9 @@ func (c *checker) resolve(t string) string {
 			return "Dict[Text, " + c.resolve(args[1]) + "]"
 		}
 	}
+	if c.parser.tagged[t] && sourceProfiles[c.parser.edition]["bare_unit_tag"] {
+		return "Float[" + t + "]"
+	}
 	if _, ok := c.parser.units[t]; ok {
 		return dimName(c.parser.units[t].dim)
 	}
@@ -702,8 +705,6 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		return e
 	case "quantity", "as", "to":
 		v := c.check(k[0], env, "")
-		u := c.parser.measure(e.Value.(string))
-		t := dimName(u.dim)
 		spec := e.Value.(string)
 		if op == "as" && c.parser.tagged[spec] && !strings.Contains(v.Type, "^") {
 			if v.Type != "Int" && v.Type != "Float" {
@@ -712,6 +713,8 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			v.Type = v.Type + "[" + spec + "]"
 			return v
 		}
+		u := c.parser.measure(spec)
+		t := dimName(u.dim)
 		base, srcTag := descriptor(v.Type)
 		if op == "to" && len(srcTag) == 1 && c.parser.tagged[srcTag[0]] && c.parser.tagged[spec] {
 			old := c.parser.measure(srcTag[0])
@@ -947,7 +950,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			e.Type = unify(a, b)
 		}
 		folded := foldQuantity(e)
-		if folded.Op != "literal" && (op == "add" || op == "sub" || op == "mul") {
+		if sourceProfiles[c.parser.edition]["decimal_money"] && folded.Op != "literal" && (op == "add" || op == "sub" || op == "mul") {
 			d := fromDimName(folded.Type)
 			if len(d) == 1 {
 				for code, exp := range d {
@@ -1091,6 +1094,11 @@ func compileSource(file, source, edition string, libs map[string]*program) (*pro
 	units, dims, currencies := sourceUnits()
 	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}}
 	p.tagged = map[string]bool{"codepoints": true, "utf16_units": true, "utf8_bytes": true}
+	for feature := range sourceProfiles[edition] {
+		if name, ok := strings.CutPrefix(feature, "visual_tag_"); ok {
+			p.tagged[name] = true
+		}
+	}
 	p.domains = map[string][]any{}
 	p.groups = map[string]sourceGroup{}
 	p.facts = map[string][]sourceFact{}

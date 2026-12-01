@@ -1,6 +1,6 @@
 # B for models: everything needed to write a program
 
-Read this page instead of the full reference. B looks like a mix of Python and TypeScript. It is statically typed, and its expressions are pure unless they call another language. It runs with `b run file.bee`, and `b check --strict file.bee` reports problems without running.
+For pure B, use `bvm build file.bee --target bir -o file.bir` and `bvm run file.bir`. Both work offline with the standalone engine. For programs that borrow Python, npm, Go, Rust or C# libraries, use `b check --strict file.bee` and `b run file.bee` with the appropriate host installed. Strict checking diagnoses type and contract errors before starting the application. Qualifying a dependency may also run isolated calls.
 
 ## A complete program
 
@@ -94,7 +94,17 @@ let rate = tax.Vat.Rate("SE")
 
 A Go module is a directory with `go.mod`, a Rust crate a directory with `Cargo.toml` and `src/lib.rs`, and a C# project a directory with one `.csproj`, whose public static methods are called as `tax.Class.Method(...)`. A Go `error`, a Rust `Err` or a C# exception stops the program, unless the function is declared `-> Option[T] on error`, which gives `none` instead. A Python module in a subfolder is `use py:libs.calendar.workdays as cal`.
 
-`use py:` imports from Python's standard library, installed packages and files next to the program. `use js:` imports npm packages from `node_modules`. `foreign` declares a signature that B could not read.
+`use py:` imports from Python's standard library, installed packages and files next to the program. `use js:` imports npm packages from `node_modules`. From the project directory, ask the checker which signature it already knows before writing a declaration or porting the function:
+
+```sh
+b inspect js:semver --symbol maxSatisfying
+b inspect py:libs.calendar.workdays --symbol next_workday
+b inspect go:./libs/tariff --symbol Zone
+b inspect rust:./libs/geo --symbol road_km
+b inspect cs:./libs/Tax --symbol Vat.Rate
+```
+
+Omit `--symbol` to list supported functions. Add `--json` for optional argument counts, overloads where available and metadata provenance. Local project inspection uses the compiler's host tools, including building the C# project for reflection. A signature describes the call. Use a consumer example to record the expected result before changing a dependency.
 
 Objects of another language get a name and typed methods:
 

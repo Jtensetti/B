@@ -1,0 +1,3 @@
+use py:payroll as provider
+foreign provider.premium(Int) -> Int
+print provider.premium(30)

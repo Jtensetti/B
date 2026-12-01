@@ -1,0 +1,44 @@
+[
+  [
+    "c372f4",
+    30,
+    1,
+    0,
+    true
+  ],
+  [
+    "c4b8ff",
+    5,
+    2,
+    3,
+    true
+  ],
+  [
+    "c8da54",
+    151,
+    180,
+    195,
+    false
+  ],
+  [
+    "c921ab",
+    7,
+    28,
+    "missing positional argument 'scale'",
+    true
+  ],
+  [
+    "ca458a",
+    0,
+    490,
+    4,
+    true
+  ],
+  [
+    "ce7251",
+    14,
+    0,
+    7,
+    true
+  ]
+]

@@ -35,6 +35,9 @@ def worker(package, edition):
         if artifact.get('foreign_symbols') or any(s['op'] == 'import' for s in artifact['statements']):
             continue
         artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
+        if any(s['op'] in {'style', 'state', 'action', 'view'} for s in artifact['statements']):
+            cases.append(dict(name=name, source=source, bir=artifact, target='web'))
+            continue
         output = io.StringIO()
         previous = sys.stdin
         sys.stdin = io.StringIO('')
@@ -73,6 +76,7 @@ def replay(groups, vm):
         raise ValueError('Replay corpus does not cover the frozen edition catalog')
     vm = str(Path(vm).resolve(strict=True))
     errors = []
+    web_only = 0
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         # Only the test driver needs Python. The engine gets no toolchain on PATH.
@@ -91,6 +95,14 @@ def replay(groups, vm):
                 source.write_bytes(case['source'].encode('utf-8'))
                 archived.write_bytes(json.dumps(case['bir']).encode('ascii'))
                 built = run('build', source, '--edition', edition, '--target', 'bir', '-o', rebuilt)
+                if case.get('target') == 'web':
+                    for mode, result in [('source', built), ('historical BIR', run(archived))]:
+                        if not (result.returncode and b'E_BACKEND:' in result.stderr
+                                and b'requires the web target' in result.stderr):
+                            errors.append((edition, name, mode, 'expected web-target diagnostic',
+                                           result.returncode, result.stderr.decode('utf-8', errors='replace')))
+                    web_only += 1
+                    continue
                 artifacts = [('historical BIR', archived)]
                 if built.returncode:
                     errors.append((edition, name, 'build', built.stderr.decode('utf-8', errors='replace')))
@@ -105,7 +117,8 @@ def replay(groups, vm):
                 rebuilt.unlink(missing_ok=True)
             print(f'B {edition}: {len(cases)} historical programs', flush=True)
     combinations = sum(len(cases) for cases in groups.values())
-    print(f'{combinations} historical program/edition combinations, {len(errors)} differences')
+    print(f'{combinations - web_only} historical program/edition combinations executed, '
+          f'{web_only} require the web target, {len(errors)} differences')
     if errors:
         raise SystemExit(json.dumps(errors, ensure_ascii=True, indent=2))
 

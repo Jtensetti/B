@@ -1,0 +1,3 @@
+use py:renewals as provider
+foreign provider.window(Int) -> Int
+print provider.window(31)

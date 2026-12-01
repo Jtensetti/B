@@ -29,20 +29,24 @@ Archive `answer.bir` for execution by a compatible B engine on another operating
 
 ## Keep the source rules with the project
 
-`b editions` lists the offline source readers that ship with the tools. Unmarked source defaults to the merged B 0.33 rules. Projects from before editions were recorded can select their original rules once, outside the source, in `b.toml` in the project directory or a parent directory.
+`b editions` lists the offline source readers that ship with the tools. A project can record its source edition once in `b.toml` in its directory or a parent directory. Use `edition = "0.37"` for code targeting the unified 0.37 compiler at Git revision `9ae524f`. An explicit 0.33 selects the frozen 0.33 compiler, including its original Money arithmetic.
 
 ```toml
 [language]
 edition = "0.20.1"
 ```
 
-An explicit `--edition` overrides the project manifest. The reference command `b build` uses the frozen reader for the selected edition, including the default. The independent `bvm build` implements its source rules in Go. CI checks both source and original BIR against their historical implementations. The compiler writes the chosen edition into the BIR artifact. The same source file can have different historical meanings. B 0.20.1 accepts `unit km = 2 m`, while 0.33 requires the physical SI definition. The archive includes the separate 0.20.1 branch and the pre-merge 0.33 reader (`0.33-claude`). For 0.1 through 0.4, which predate BIR, the builder translates the checked compiler output into the permanent BIR instruction set. The historical readers are bundled with the installation and have recorded source commits and checksums.
+An explicit `--edition` overrides the project manifest. The reference BIR builder uses the frozen reader for the selected edition. The independent `bvm build` implements its source rules in Go. CI checks both source and original BIR against their historical implementations. The compiler writes the chosen edition into the BIR artifact. The same source file can have different historical meanings. B 0.20.1 accepts `unit km = 2 m`, while 0.33 requires the physical SI definition. The archive includes the separate 0.20.1 branch and the pre-merge 0.33 reader (`0.33-claude`). For 0.1 through 0.4, which predate BIR, the builder translates the checked compiler output into the permanent BIR instruction set. The historical readers are bundled with the installation and have recorded source commits and checksums.
 
 ## Rules for future changes
 
 - Preserve the default meaning of unmarked source. A change that alters an existing program's acceptance, observable output, contracts or effects belongs to an opt-in source edition. Retain the previous reader.
 - Keep existing BIR instructions and execution-rule profiles executable. Lower additive source features to existing instructions where possible. Introduce an explicit new execution profile or format when semantics must change. An engine that cannot interpret an operation must report that before executing the program.
 - Run the unchanged historical source and wire fixtures with every engine update. Compare observable results, including errors, with the reference implementation. The integration tests include the historic custom kilometre, an early Float conversion and a modern standalone application.
+
+Unmarked programs keep their previously deployed entry-point behavior. The historical `b build --target bir`, `b build --target native` and `b run --backend native` routes default to the frozen 0.33 reader. The unmarked hosted `b run` and direct `bvm build` in tools 0.37 already supported decimal Money arithmetic. For example, adding 0.1 and 0.2 SEK in a function prints `0.30000000000000004` with the original 0.33 numeric lowering and `0.3` with 0.37. New unmarked seals use the 0.37 native source profile. Original BIR artifacts retain their emitted instructions, including those issued by tools that stamped the same edition on different lowerings. Supply an explicit edition when rebuilding unmarked historical sources for another entry point.
+
+The 0.37 source snapshot contains the compiler, grammar, runtime helpers and bundled host/native sources from the pinned revision. Its own catalog is retained. The nested compressed archives for older editions are omitted, since they are already distributed alongside it and the worker has already selected the requested reader. Reproduce the snapshot using `python scripts/freeze_editions.py` and compare every reconstructed source file to its Git blob using `python scripts/freeze_editions.py --check`.
 
 [Historical source catalog](../b_lang/editions/catalog.json) · [Reproduce the source readers](../scripts/freeze_editions.py) · [Compatibility tests](../tests/test_native_engine.py) · [Replay original programs across editions](../scripts/replay_native_history.py)
 
@@ -104,9 +108,15 @@ rates = "rates_adapter.bee"
 b upgrade client.bcapsule.json --library rates=tariffs-v2.bir --adapter rates_adapter.bee --native client_bin
 ```
 
-B compiles the adapter against `tariffs-v2.bir` into a linked BIR v3 module, re-verifies every archived consumer contract against the adapted v2 library, and atomically swaps the capsule and executable — with **0 bytes modified in the legacy client** (verified across all 35 frozen historical editions `0.1–0.33` and 10 breaking v2 mutation families in [the immortal compatibility benchmark](../experiments/immortal-compat/README.md)).
+B compiles the adapter against `tariffs-v2.bir` into a linked BIR v3 module and rechecks the archived consumer contracts before publishing any output. The [compatibility benchmark](../experiments/immortal-compat/README.md) covers 36 historical editions and 10 breaking library changes with no edits to the client.
+
+The capsule is a single file replaced by one rename. With `--native`, B stages the executable too, replaces the capsule first, then replaces the executable. If the executable replacement fails, B restores the previous capsule. Writers coordinate using the adjacent `.lock` file and reject upgrades verified against an obsolete capsule revision. Keep the lock in place while writers are active. Distribute the capsule and its runner. The lock coordinates writers at the build location.
+
+Each path can be read independently during publication. A reader opening both paths between renames, or a process termination between them, can observe two different verified revisions. Rerunning the upgrade with the same `--native` destination brings both files to the requested revision. Use the single capsule output when readers must observe exactly one release identity.
 
 ## Check an external provider upgrade
 
 `b qualify app.bee --cases calls.json` records the declared interfaces and outputs of the selected calls beside the program. For example, if the program calls Python's `math.sqrt`, the input file could contain `{"py:math.sqrt": [[0.0], [4.0], [9.0]]}`. The report identifies the operations used by the program that lack examples. Run qualification against a trusted known-good dependency. Calls must be suitable for repeatable execution with JSON inputs and outputs. After an upgrade, `b verify-api app.bee`, `b check app.bee`, `b build app.bee` and `b run app.bee` verify the default lock before proceeding. Verification imports and invokes dependency code. It leaves the application's top-level statements and standard input untouched. A result on an input outside the contract can still change. [Measured coverage and controls](../experiments/library-upgrades/RESULTS.md).
 
+
+For a function with one integer argument, a client can request exhaustive examples over an inclusive interval. For example, `{"py:parking.charge":{"int_range":[0,180]}}` records 181 calls in the existing v1 lock format. Each interval may contain 1 to 10,000 integers. Every call runs against the trusted provider during qualification and again against the candidate during verification. The resulting evidence covers the specified interval and environmental conditions.

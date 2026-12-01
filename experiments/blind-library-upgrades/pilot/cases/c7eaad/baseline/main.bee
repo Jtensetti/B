@@ -1,0 +1,3 @@
+use py:stock as provider
+foreign provider.reserve(Int) -> Int
+print provider.reserve(300)

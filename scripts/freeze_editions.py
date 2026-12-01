@@ -1,5 +1,6 @@
 """Reproduce the offline source readers from immutable B repository commits."""
 import argparse
+import base64
 import difflib
 from functools import lru_cache
 import hashlib
@@ -47,6 +48,7 @@ REVISIONS = '''
 0.33-claude 872ccc448b405c44f24ffe94c9bca85a11b5fa0b
 0.20.1 8a7740e1a806a2e3247830a26b4c68afc8265410 0.18
 0.33 ec87a76090b9e010025112095519f406f236c2af 0.33-claude
+0.37 9ae524f26f168d80b62cfbd7f30f7f40062d291e 0.33
 '''
 
 
@@ -54,16 +56,43 @@ def git(*args):
     return subprocess.check_output(['git', *args], cwd=ROOT)
 
 
+def source_blobs(commit):
+    files = {}
+    raw = git('ls-tree', '-r', '-z', commit, 'b_lang', 'b_examples', 'go', 'rust', 'dotnet')
+    for entry in raw.split(b'\0'):
+        if not entry:
+            continue
+        header, name = entry.split(b'\t', 1)
+        files[name.decode()] = header.split()[2].decode()
+    catalog_blob = files.get('b_lang/editions/catalog.json')
+    if catalog_blob:
+        # Keep the original catalog. Omit only the nested payloads it actually
+        # names and verify that each omitted blob matches the pinned checksum.
+        for edition, entry in json.loads(blob(catalog_blob)).items():
+            name = f'b_lang/editions/{edition}.xz'
+            payload = git('cat-file', 'blob', files.pop(name))
+            if hashlib.sha256(payload).hexdigest() != entry['sha256']:
+                raise ValueError(f'{commit}: incorrect nested reader checksum for {name}')
+    return files
+
+
 @lru_cache(maxsize=None)
 def blob(sha):
-    return git('cat-file', 'blob', sha).decode('utf-8')
+    return git('cat-file', 'blob', sha)
 
 
 def delta(old, new):
+    try:
+        text = new.decode('utf-8')
+    except UnicodeDecodeError:
+        return {'base64': base64.b64encode(new).decode('ascii')}
     if old is None:
-        return blob(new)
-    before = blob(old).splitlines(keepends=True)
-    after = blob(new).splitlines(keepends=True)
+        return text
+    try:
+        before = old.decode('utf-8').splitlines(keepends=True)
+    except UnicodeDecodeError:
+        return text
+    after = text.splitlines(keepends=True)
     return [[i, j, ''.join(after[a:b])]
             for op, i, j, a, b in difflib.SequenceMatcher(None, before, after).get_opcodes()
             if op != 'equal']
@@ -77,13 +106,9 @@ def main():
         edition, rev, *base = line.split()
         parent = base[0] if base else previous
         commit = git('rev-parse', rev).decode().strip()
-        files = {}
-        for entry in git('ls-tree', '-r', '-z', commit, 'b_lang', 'b_examples', 'go', 'rust', 'dotnet').split(b'\0'):
-            if entry:
-                header, name = entry.split(b'\t')
-                files[name.decode()] = header.split()[2].decode()
+        files = source_blobs(commit)
         old = snapshots.get(parent, {})
-        changes = {path: delta(old.get(path), sha)
+        changes = {path: delta(blob(old[path]) if path in old else None, blob(sha))
                    for path, sha in files.items() if old.get(path) != sha}
         changes.update(dict.fromkeys(old.keys() - files.keys()))
         raw = json.dumps(changes, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
@@ -100,12 +125,7 @@ def verify():
     verified = 0
     for name, entry in catalog().items():
         with reader(name) as root:
-            expected = {}
-            raw = git('ls-tree', '-r', '-z', entry['commit'], 'b_lang', 'b_examples', 'go', 'rust', 'dotnet')
-            for row in raw.split(b'\0'):
-                if row:
-                    header, path = row.split(b'\t')
-                    expected[path.decode()] = header.split()[2].decode()
+            expected = source_blobs(entry['commit'])
             actual = {}
             for path in root.rglob('*'):
                 if path.is_file():

@@ -73,9 +73,13 @@ def test_standalone_distribution(vm, tmp_path):
     source.unlink()
     env = {**os.environ, 'PATH': str(tmp_path / 'no-hosts'), 'BVM': 'missing', 'PYTHONPATH': 'missing'}
     assert success(invoke([binary], input=sample, env=env, cwd=tmp_path)) == expected
-    data = bytearray(binary.read_bytes()); data[-49] ^= 1; binary.write_bytes(data)
+    damaged = binary.with_name('damaged-' + binary.name)
+    shutil.copy2(binary, damaged)
+    data = bytearray(damaged.read_bytes())
+    data[-49] ^= 1
+    damaged.write_bytes(data)
     # Signed macOS executables may be stopped by the OS before our integrity check.
-    assert invoke([binary], env=env).returncode != 0
+    assert invoke([damaged], env=env).returncode != 0
 
 
 def test_wire_features_and_errors(vm, tmp_path):

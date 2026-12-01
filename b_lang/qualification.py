@@ -1,4 +1,5 @@
 """Freeze caller-selected, deterministic dependency calls and replay them before application startup."""
+import inspect
 import json
 import os
 import tempfile
@@ -43,6 +44,22 @@ def _interface(symbol):
     return {k: v for k, v in symbol.to_dict().items() if k in ("signatures", "semantics")}
 
 
+def _preserves_interface(current, locked):
+    if current == locked:
+        return True
+    signatures = current["signatures"]
+    previous = locked.get("signatures")
+    if not isinstance(previous, list) or len(previous) != 1 or len(signatures) != 1:
+        return False  # A changed overload set may select a different implementation.
+    if {**locked, "signatures": signatures} != current:
+        return False  # Units, currency and other semantic facets must still agree.
+    old, new = previous[0], signatures[0]
+    return (isinstance(old, dict) and old.keys() == new.keys() and old["result"] == new["result"]
+            and isinstance(old["parameters"], list) and type(old["required"]) is int
+            and new["required"] <= old["required"] <= len(old["parameters"])
+            and new["parameters"][:len(old["parameters"])] == old["parameters"])
+
+
 def _check_shape(cases, verifying):
     if not isinstance(cases, dict) or not cases:
         raise BError("E_API_CONTRACT", "Specify at least one used dependency operation")
@@ -69,7 +86,8 @@ def qualify(file, config, *, verify=False):
             raise BError("E_API_CONTRACT", "Unsupported API lock")
         config = config.get("operations")
     _check_shape(config, verify)
-    ir = compile_b(file.read_text(encoding="utf-8")).ir
+    options = {"base_dir": file.resolve().parent} if "base_dir" in inspect.signature(compile_b).parameters else {}
+    ir = compile_b(file.read_text(encoding="utf-8"), **options).ir
     used = {p for s in ir.statements for e in (s.expr, s.requires, s.ensures) for p in _calls(e)}
     symbols = {s.path: s for s in ir.foreign_symbols}
     imports = [s for s in ir.statements if s.op == "import"]
@@ -77,7 +95,7 @@ def qualify(file, config, *, verify=False):
     for path in config:
         if path not in used or path not in symbols:
             raise BError("E_API_SIGNATURE", f"{path}: missing from the program's checked library calls")
-        if verify and _interface(symbols[path]) != config[path]["interface"]:
+        if verify and not _preserves_interface(_interface(symbols[path]), config[path]["interface"]):
             raise BError("E_API_SIGNATURE", f"{path}: the declared interface has changed")
         choices = [(s, f"{s.backend}:{s.target}.") for s in imports if path.startswith(f"{s.backend}:{s.target}.")]
         if not choices:
@@ -128,9 +146,13 @@ def qualify(file, config, *, verify=False):
 
 def for_edition(file, config, edition, *, verify=False):
     from . import editions
+    marked = editions.declared(file, edition)
+    edition = marked or editions.DEFAULT_EDITION
+    if not verify and isinstance(config, dict):
+        config = {path: expand_inputs(path, rows) for path, rows in config.items()}
     if verify and (not isinstance(config, dict) or config.get("edition") != edition):
         raise BError("E_API_CONTRACT", f"Expected a dependency lock for source edition {edition}")
-    if edition == editions.LIVE_EDITION:
+    if marked is None:
         report = qualify(file, config, verify=verify)
     else:
         with tempfile.TemporaryDirectory(prefix="b-api-input-") as folder:
@@ -142,3 +164,17 @@ def for_edition(file, config, edition, *, verify=False):
             raise BError("E_API_CONTRACT", f"Dependency check failed in the {edition} reader")
         report = json.loads(result.stdout)
     return {**report, "edition": edition}
+
+
+def expand_inputs(path, rows):
+    """Translate a client's inclusive single-argument domain into ordinary v1 examples."""
+    if not isinstance(rows, dict):
+        return rows
+    bounds = rows.get("int_range")
+    if (set(rows) != {"int_range"} or not isinstance(bounds, list) or len(bounds) != 2
+            or any(type(n) is not int for n in bounds)):
+        raise BError("E_API_CONTRACT", f"{path}: int_range expects two inclusive integer bounds")
+    low, high = bounds
+    if not 1 <= high - low + 1 <= 10000:
+        raise BError("E_API_CONTRACT", f"{path}: int_range must contain between 1 and 10000 values")
+    return [[n] for n in range(low, high + 1)]

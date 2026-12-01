@@ -1,0 +1,147 @@
+{
+  "cases": [
+    {
+      "id": "c062bd",
+      "kind": "control",
+      "group": "settlement",
+      "family": "compatible-extension"
+    },
+    {
+      "id": "c372f4",
+      "kind": "fault",
+      "group": "renewals",
+      "family": "date-boundary",
+      "diagnostics": [
+        {
+          "code": "E_API_BEHAVIOR",
+          "symbol": "py:renewals.window"
+        }
+      ]
+    },
+    {
+      "id": "c3a2eb",
+      "kind": "control",
+      "group": "indexing",
+      "family": "equivalent-operator"
+    },
+    {
+      "id": "c4b8ff",
+      "kind": "fault",
+      "group": "dispatch",
+      "family": "tariff-table",
+      "diagnostics": [
+        {
+          "code": "E_API_BEHAVIOR",
+          "symbol": "py:dispatch.lead"
+        }
+      ]
+    },
+    {
+      "id": "c7eaad",
+      "kind": "control",
+      "group": "stock",
+      "family": "refactor-condition"
+    },
+    {
+      "id": "c8da54",
+      "kind": "fault",
+      "group": "parking",
+      "family": "saturation",
+      "diagnostics": [
+        {
+          "code": "E_API_BEHAVIOR",
+          "symbol": "py:parking.charge"
+        }
+      ]
+    },
+    {
+      "id": "c921ab",
+      "kind": "fault",
+      "group": "meters",
+      "family": "required-argument",
+      "diagnostics": [
+        {
+          "code": "E_API_SIGNATURE",
+          "symbol": "py:meters.pulses"
+        },
+        {
+          "code": "E_API_SIGNATURE",
+          "symbol": "provider.pulses"
+        },
+        {
+          "code": "E_FOREIGN",
+          "symbol": "py:meters.pulses",
+          "detail": "is known as"
+        },
+        {
+          "code": "E_FOREIGN",
+          "symbol": "provider.pulses",
+          "detail": "is known as"
+        },
+        {
+          "code": "E_ARITY",
+          "symbol": "py:meters.pulses"
+        },
+        {
+          "code": "E_ARITY",
+          "symbol": "provider.pulses"
+        },
+        {
+          "code": "E_TYPE",
+          "symbol": "py:meters.pulses"
+        },
+        {
+          "code": "E_TYPE",
+          "symbol": "provider.pulses"
+        },
+        {
+          "code": "E_API_OBSERVATION",
+          "symbol": "py:meters.pulses",
+          "detail": "missing 1 required positional argument: 'scale'"
+        }
+      ]
+    },
+    {
+      "id": "c9a13f",
+      "kind": "control",
+      "group": "exposure",
+      "family": "refactor-clamp"
+    },
+    {
+      "id": "ca458a",
+      "kind": "fault",
+      "group": "freight",
+      "family": "currency-scale",
+      "diagnostics": [
+        {
+          "code": "E_API_BEHAVIOR",
+          "symbol": "py:freight.tariff"
+        }
+      ]
+    },
+    {
+      "id": "cb446e",
+      "kind": "control",
+      "group": "shifts",
+      "family": "equivalent-calculation"
+    },
+    {
+      "id": "cd91b8",
+      "kind": "control",
+      "group": "rations",
+      "family": "equivalent-calculation"
+    },
+    {
+      "id": "ce7251",
+      "kind": "fault",
+      "group": "payroll",
+      "family": "rounding",
+      "diagnostics": [
+        {
+          "code": "E_API_BEHAVIOR",
+          "symbol": "py:payroll.premium"
+        }
+      ]
+    }
+  ]
+}

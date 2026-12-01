@@ -1,0 +1,90 @@
+{
+  "protocol_sha256": "ea0f8296350350770f7dca397453bbd732ae6447ec26e61a0f2dd57a09cbec59",
+  "checkout_commit": "2711d7437d3ca2c81a5feeda428c9689b541fe4e",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.14",
+  "max_seconds": 12,
+  "max_rss_kib": 524288,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "status": "failed",
+  "runs": [
+    {
+      "caller": "B",
+      "elapsed_seconds": 12.008548,
+      "sampled_tree_rss_kib": 112368,
+      "exit": -9,
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_tail": "",
+      "failures": [
+        "timeout",
+        "exit",
+        "wall_time",
+        "output"
+      ]
+    },
+    {
+      "caller": "direct",
+      "elapsed_seconds": 0.021113,
+      "sampled_tree_rss_kib": 7348,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    },
+    {
+      "caller": "direct",
+      "elapsed_seconds": 0.031747,
+      "sampled_tree_rss_kib": 10880,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    },
+    {
+      "caller": "B",
+      "elapsed_seconds": 12.007726,
+      "sampled_tree_rss_kib": 112504,
+      "exit": -9,
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_tail": "",
+      "failures": [
+        "timeout",
+        "exit",
+        "wall_time",
+        "output"
+      ]
+    },
+    {
+      "caller": "B",
+      "elapsed_seconds": 12.008805,
+      "sampled_tree_rss_kib": 112364,
+      "exit": -9,
+      "stdout_bytes": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_tail": "",
+      "failures": [
+        "timeout",
+        "exit",
+        "wall_time",
+        "output"
+      ]
+    },
+    {
+      "caller": "direct",
+      "elapsed_seconds": 0.032161,
+      "sampled_tree_rss_kib": 12468,
+      "exit": 0,
+      "stdout_bytes": 5242881,
+      "stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325",
+      "stderr_tail": "",
+      "failures": []
+    }
+  ],
+  "stdin_bytes": 6553601,
+  "stdin_sha256": "71ea5be741c4348995ae147ab6ebedf321dbab45b32b83307b2b9c630bea9583",
+  "expected_stdout_sha256": "926caeef1e3a6123ebf10910701a1bc4ad98e5c7baf4da3b1be953ce606c7325"
+}

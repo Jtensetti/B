@@ -12,6 +12,7 @@ def available_words():
     # Use valid calls so a new built-in can never leak into an earlier edition
     # just because it is present in the current execution engine.
     from b_lang.compiler import compile_b
+    from b_lang import types
     from b_lang.types import BError
     probes = {
         "": "stdin_text read_line",
@@ -52,6 +53,28 @@ def available_words():
         exec(result.code, ns)
         if matches(ns["value"]):
             words.append("widen_" + name)
+    try:
+        tagged = compile_b("unit Widget\nfn preserve(x: Widget) -> Widget = x\nlet value = preserve(2.0 as Widget)")
+    except BError:
+        pass
+    else:
+        if any(s.get("name") == "preserve" and s.get("type") == "Float[Widget]"
+               for s in tagged.ir.to_dict()["statements"]):
+            words.append("bare_unit_tag")
+            words.extend("visual_tag_" + name for name in getattr(types, "BUILTIN_VISUAL_UNITS", ()))
+    # Literals can be folded exactly even by old readers. Function parameters
+    # exercise the arithmetic actually emitted for a runtime Money value.
+    money = ("fn add_fee(x: Money[SEK], y: Money[SEK]) -> Money[SEK] pure = x + y\n"
+             "let value = add_fee(0.1 SEK, 0.2 SEK) as SEK")
+    try:
+        result = compile_b(money)
+    except BError:
+        pass
+    else:
+        ns = {}
+        exec(result.code, ns)
+        if ns["value"] == 0.3:
+            words.append("decimal_money")
     return words
 
 

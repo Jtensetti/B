@@ -358,7 +358,7 @@ class Compiler:
         existing = self.registry.lookup(fullname)
         if existing:
             known = existing.binding
-            if (getattr(known, "params", None), getattr(known, "result", None)) != (inner.params, inner.result):
+            if not isinstance(known, Signature) or not known.supports_declaration(inner):
                 raise BError("E_FOREIGN", f"{path} is known as ({', '.join(map(str, getattr(known, 'params', ())))}) -> "
                              f"{getattr(known, 'result', '?')}; restate it as that signature with an Option result")
         else:
@@ -1794,12 +1794,15 @@ class Compiler:
             if existing:
                 # A unit annotation may restate a discovered signature in B's units. It
                 # can only restate it: B never overrides what the relative's metadata says.
-                same = (getattr(existing.binding, "params", None) == sig.params
-                        and getattr(existing.binding, "result", None) == sig.result)
-                if same and not facets:  # restating what B read from the relative changes nothing
+                known = existing.binding
+                if isinstance(known, Signature) and known.supports_declaration(sig) and not facets:
                     return StmtIR("foreign", target=fullname)
-                raise BError("E_FOREIGN", f"A binding already exists for {fullname}"
-                             + (" with a different signature" if kind == "foreign_units" else ""))
+                if facets:
+                    raise BError("E_FOREIGN", f"A binding already exists for {fullname} with a different signature or semantics")
+                choices = known.options if isinstance(known, Overloads) else (known,)
+                description = " or ".join(s.describe() for s in choices)
+                raise BError("E_FOREIGN", f"{fullname} is known as {description}; "
+                             f"the client declares a different signature {sig.describe()}")
             if fullname.startswith(("net:", "go:", "rs:", "cs:", "rust:")):
                 raise BError("E_FOREIGN", "Custom declarations require a host adapter; only registered bindings work")
             if any(t in (NONE, MODULE) for t in (*sig.params, sig.result)):

@@ -90,3 +90,13 @@ A published B program keeps the meaning defined by its edition. A future toolcha
 - On registered upgrades of libraries, the target is detection of at least 99% of faults before starting the candidate application, with all correct controls accepted. Report static checks separately from isolated calls to the dependency. A missing tool, rejected clean control or unrelated build failure does not count as a detection. Keep existing signed-off results and denominators. Report external library reach, full-session model tokens and performance separately.
 
 The release checks rebuild archived sources directly, run a mixed-edition consumer with real input, preserve NumPy interoperability and measure dependency upgrade detection. [Compatibility examples](compatibility.md) · [Registered B, Go and Rust results](../experiments/library-upgrades/RESULTS.md).
+
+### Conditions for a comparative claim
+
+B aims to preserve each published program's specified meaning on every platform to which the engine is ported. Each release must identify the OS and CPU combinations actually tested. For the same declared inputs, effects and host conditions, rebuild the unchanged source under its edition and separately run original BIR. Include a clean offline machine for pure code. An owner can keep a sealed provider or explicitly adopt a compatible provider or checked adapter. A rejected candidate must leave the working delivery usable.
+
+Claim a comparative advantage only when all three results hold together.
+
+1. In a preregistered independent sample of contract-breaking upgrades, detect at least 99% before client startup, accept every correct control and report the scope of the population estimate. The blind protocol specifies attribution, uncertainty and separate reporting of static and isolated checks. [Protocol and pilot](../experiments/blind-library-upgrades/pilot/README.md)
+2. Execute substantial workloads through real libraries within predetermined elapsed-time and peak-memory budgets. Publish the outcomes of direct calls to the same APIs with the same data. Track packages, operations, external hosts and platforms actually exercised. [Scientific library workloads](../experiments/large-library-workloads/README.md)
+3. On the same registered maintenance tasks, match or beat the best hidden correctness score and use fewer total model output tokens than each of typed Python, C#, TypeScript, Go and Rust. Include every solver response and correction. The historical registered seed-fault criterion above keeps its own denominator. [Sibling trial](../experiments/sibling/DESIGN.md)

@@ -1,4 +1,5 @@
 """Select source semantics independently of the installed tool and BIR wire version."""
+import base64
 from contextlib import contextmanager
 import hashlib
 import json
@@ -13,7 +14,8 @@ from .types import BError
 
 # Unmarked source published through B 0.33 keeps this edition on future tools.
 DEFAULT_EDITION = '0.33'
-LIVE_EDITION = '0.33'
+# Newly emitted artifacts from the contemporary hosted and native readers.
+LIVE_EDITION = '0.37'
 HERE = Path(__file__).resolve().parent
 READERS = HERE / 'editions'
 
@@ -22,7 +24,8 @@ def catalog():
     return json.loads((READERS / 'catalog.json').read_text(encoding='utf-8'))
 
 
-def select(file, explicit=None):
+def declared(file, explicit=None):
+    """Return the explicit or manifest edition, or None for unmarked programs."""
     edition = explicit
     if edition is None:
         for directory in file.resolve().parents:
@@ -34,12 +37,16 @@ def select(file, explicit=None):
                     raise BError('E_EDITION', f'{manifest}: {exc}') from exc
                 break
     if edition is None:
-        return DEFAULT_EDITION
+        return None
     if isinstance(edition, str) and edition.endswith('.0') and edition.count('.') == 2:
         edition = edition[:-2]
     if not isinstance(edition, str) or edition not in catalog():
         raise BError('E_EDITION', f'Unknown source edition {edition!r}. Use b editions to list the bundled readers.')
     return edition
+
+
+def select(file, explicit=None):
+    return declared(file, explicit) or DEFAULT_EDITION
 
 
 @contextmanager
@@ -59,18 +66,20 @@ def reader(edition):
             if edits is None:
                 del files[path]
             elif isinstance(edits, str):
-                files[path] = edits
+                files[path] = edits.encode('utf-8')
+            elif isinstance(edits, dict):
+                files[path] = base64.b64decode(edits['base64'], validate=True)
             else:
-                lines = files[path].splitlines(keepends=True)
+                lines = files[path].decode('utf-8').splitlines(keepends=True)
                 for start, stop, added in reversed(edits):
                     lines[start:stop] = [added]
-                files[path] = ''.join(lines)
+                files[path] = ''.join(lines).encode('utf-8')
     with TemporaryDirectory(prefix='b-edition-') as tmp:
         root = Path(tmp)
         for name, source in files.items():
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(source.encode('utf-8'))
+            path.write_bytes(source)
         yield root
 
 

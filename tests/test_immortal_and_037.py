@@ -6,14 +6,17 @@
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 
-from b_lang import cli, discovery, jsmeta, native
+from b_lang import cli, discovery, immortal, jsmeta, native
 from b_lang.compiler import compile_b
 from b_lang.immortal import run_capsule, seal_program, upgrade_capsule
 from b_lang.lowering_js import JavaScriptLowerer
@@ -244,7 +247,7 @@ def test_immortal_seal_rollback_and_adapter_upgrade(tmp_path: Path) -> None:
     )
     (tmp_path / "b.toml").write_text(
         '[language]\nedition = "0.1"\n[libraries]\nrates = "v1.bir"\n'
-        '[bindings]\nprice = "rates.tariff"\n[verification]\nexamples = "examples.json"\n',
+        '[bindings]\nprice = "rates.tariff"\n[compatibility]\nexamples = "examples.json"\n',
         encoding="utf-8",
     )
 
@@ -275,6 +278,120 @@ def test_immortal_seal_rollback_and_adapter_upgrade(tmp_path: Path) -> None:
     assert client.read_text(encoding="utf-8") == original_client
     rc3, out3, err3 = run_capsule(cap)
     assert rc3 == 0 and out3 == "14\n", err3
+
+
+@pytest.fixture
+def capsule_delivery(tmp_path):
+    bvm = native.engine()
+    client = tmp_path / "client.bee"
+    client.write_text("fn price(n: Int) -> Int = n\nprint price(7)\n")
+    for name, expr in [("prior", "n * 2"), ("new", "n + n"), ("wrong", "n * 200")]:
+        src = tmp_path / (name + ".bee")
+        src.write_text(f"fn tariff(n: Int) -> Int pure = {expr}\n")
+        subprocess.run([bvm, "build", src, "--target", "bir", "-o", src.with_suffix(".bir")], check=True)
+    (tmp_path / "checks.json").write_text(json.dumps({"rates.tariff": [{"args": [7], "output": 14}]}))
+    (tmp_path / "b.toml").write_text(
+        '[language]\nedition = "0.1"\n[libraries]\nrates = "prior.bir"\n'
+        '[bindings]\nprice = "rates.tariff"\n[compatibility]\nexamples = "checks.json"\n'
+    )
+    cap = tmp_path / "client.bcapsule.json"
+    binary = tmp_path / "client.exe"
+    assert cli.main(["seal", str(client), "-o", str(cap), "--native", str(binary)]) == 0
+    return cap, binary
+
+
+def test_capsule_cli_preserves_outputs_until_verified(capsule_delivery, tmp_path, monkeypatch, capsys):
+    cap, binary = capsule_delivery
+    old = cap.read_bytes(), binary.read_bytes()
+    candidate = tmp_path / "new.bir"
+
+    def upgrade(alias, provider, output):
+        return cli.main(["upgrade", str(cap), "--library", f"{alias}={provider}",
+                         "--native", str(output), "--json"])
+
+    for alias, provider, output, diagnostic in [
+        ("typo", candidate, binary, "E_LIBRARY"),
+        ("rates", tmp_path / "wrong.bir", binary, "expected 14, observed 1400"),
+        ("rates", candidate, cap, "E_OUTPUT"),
+        ("rates", candidate, candidate, "E_OUTPUT"),
+        ("rates", candidate, tmp_path / "client.bee", "E_OUTPUT"),
+    ]:
+        assert upgrade(alias, provider, output) == 1
+        response = capsys.readouterr()
+        assert diagnostic in response.out + response.err
+        assert (cap.read_bytes(), binary.read_bytes()) == old
+
+    replace = os.replace
+
+    def fail_native_replace(staged, destination):
+        if destination == binary:
+            raise OSError("native target busy")
+        replace(staged, destination)
+
+    with monkeypatch.context() as m:
+        m.setattr(immortal.os, "replace", fail_native_replace)
+        assert upgrade("rates", candidate, binary) == 1
+    assert "native target busy" in capsys.readouterr().out
+    assert (cap.read_bytes(), binary.read_bytes()) == old
+    assert run_capsule(cap)[:2] == (0, "14\n")
+    assert subprocess.check_output([binary], text=True) == "14\n"
+
+    assert upgrade("rates", candidate, binary) == 0
+    assert cap.read_bytes() != old[0] and binary.read_bytes() != old[1]
+    assert run_capsule(cap)[:2] == (0, "14\n")
+    assert subprocess.check_output([binary], text=True) == "14\n"
+
+
+def test_interrupted_native_publication_retries_without_client_edits(capsule_delivery, tmp_path):
+    cap, binary = capsule_delivery
+    old_binary = binary.read_bytes()
+    old_cap = cap.read_bytes()
+    client = tmp_path / "client.bee"
+    original_source = client.read_bytes()
+    # Terminate the process at the boundary between the two independent renames.
+    interrupt = """
+import os, sys
+from pathlib import Path
+from b_lang import cli
+replace = os.replace
+def publish(staged, destination):
+    if Path(destination) == Path(sys.argv[-1]):
+        os._exit(79)
+    replace(staged, destination)
+os.replace = publish
+sys.exit(cli.main(sys.argv[1:]))
+"""
+    cmd = ["upgrade", str(cap), "--library", f"rates={tmp_path / 'new.bir'}", "--native", str(binary)]
+    stopped = subprocess.run([sys.executable, "-c", interrupt, *cmd], cwd=ROOT, capture_output=True)
+    assert stopped.returncode == 79, stopped.stderr
+    assert cap.read_bytes() != old_cap and binary.read_bytes() == old_binary
+    assert run_capsule(cap)[:2] == (0, "14\n")
+    assert subprocess.check_output([binary], text=True) == "14\n"
+    assert cli.main(cmd) == 0
+    assert binary.read_bytes() != old_binary
+    assert subprocess.check_output([binary], text=True) == "14\n"
+    assert client.read_bytes() == original_source
+
+
+def test_competing_capsule_upgrades_revalidate_current_revision(capsule_delivery, tmp_path, monkeypatch):
+    cap, binary = capsule_delivery
+    candidate = tmp_path / "new.bir"
+    rendezvous = Barrier(2)
+    publish = immortal._publish
+
+    def simultaneous_commit(*args, **kwargs):
+        rendezvous.wait(timeout=30)
+        publish(*args, **kwargs)
+
+    with monkeypatch.context() as m:
+        m.setattr(immortal, "_publish", simultaneous_commit)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(upgrade_capsule, cap, "rates", candidate, native_out=binary) for _ in range(2)]
+            results = [job.result(timeout=60) for job in jobs]
+    assert sorted(result["status"] for result in results) == ["preserved", "upgraded"]
+    assert "E_CAPSULE_CHANGED" in next(r["diagnostic"] for r in results if not r["upgraded"])
+    assert upgrade_capsule(cap, "rates", candidate, native_out=binary)["upgraded"]
+    assert run_capsule(cap)[:2] == (0, "14\n")
 
 
 def test_python_reexport_and_npm_dts_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

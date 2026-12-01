@@ -1,0 +1,228 @@
+{
+  "protocol_sha256": "3c013ba0ab1e12b18ca22082e67423a366dd9acf982e3ff117f4653a1568db64",
+  "checkout_commit": "386f1ac087ae96472b1449f6857c65866d25e833",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.14",
+  "max_seconds": 12,
+  "max_rss_kib": 524288,
+  "workloads": {
+    "semver": {
+      "status": "passed",
+      "versions": {
+        "node": "v24.22.3",
+        "semver": "7.8.5"
+      },
+      "stdin_bytes": 1198080,
+      "stdin_sha256": "9142afde9370ae96f013a52bf9e7ce04df501d0f3d8f8f577db7df4bbbb3e0ec",
+      "expected_stdout_sha256": "be26fbb6030ae9985a7cf75a87a356b9e470a5d6b001979764b8d7f642e33b6a",
+      "runs": [
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.415559,
+          "sampled_tree_rss_kib": 140916,
+          "exit": 0,
+          "stdout_bytes": 10,
+          "stdout_sha256": "be26fbb6030ae9985a7cf75a87a356b9e470a5d6b001979764b8d7f642e33b6a",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.155128,
+          "sampled_tree_rss_kib": 67484,
+          "exit": 0,
+          "stdout_bytes": 10,
+          "stdout_sha256": "be26fbb6030ae9985a7cf75a87a356b9e470a5d6b001979764b8d7f642e33b6a",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.144679,
+          "sampled_tree_rss_kib": 66872,
+          "exit": 0,
+          "stdout_bytes": 10,
+          "stdout_sha256": "be26fbb6030ae9985a7cf75a87a356b9e470a5d6b001979764b8d7f642e33b6a",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.416008,
+          "sampled_tree_rss_kib": 140760,
+          "exit": 0,
+          "stdout_bytes": 10,
+          "stdout_sha256": "be26fbb6030ae9985a7cf75a87a356b9e470a5d6b001979764b8d7f642e33b6a",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.466589,
+          "sampled_tree_rss_kib": 140292,
+          "exit": 0,
+          "stdout_bytes": 10,
+          "stdout_sha256": "be26fbb6030ae9985a7cf75a87a356b9e470a5d6b001979764b8d7f642e33b6a",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.148047,
+          "sampled_tree_rss_kib": 66996,
+          "exit": 0,
+          "stdout_bytes": 10,
+          "stdout_sha256": "be26fbb6030ae9985a7cf75a87a356b9e470a5d6b001979764b8d7f642e33b6a",
+          "stderr_tail": "",
+          "failures": []
+        }
+      ]
+    },
+    "regex": {
+      "status": "passed",
+      "versions": {
+        "sdk": "10.0.404",
+        "runtimes": [
+          "Microsoft.AspNetCore.App 10.0.15 [/tmp/b-dec-tools/dotnet/shared/Microsoft.AspNetCore.App]",
+          "Microsoft.NETCore.App 10.0.15 [/tmp/b-dec-tools/dotnet/shared/Microsoft.NETCore.App]"
+        ]
+      },
+      "stdin_bytes": 4456449,
+      "stdin_sha256": "b834c94fd3b55e784181e56b4f180dea40539c1a4ed2ce510f578d6c8e82a788",
+      "expected_stdout_sha256": "f3a87a929af03532685a631179e0e6f08ea9f3bd311342f3e74d67b62fe36b61",
+      "runs": [
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.469543,
+          "sampled_tree_rss_kib": 164476,
+          "exit": 0,
+          "stdout_bytes": 3145729,
+          "stdout_sha256": "f3a87a929af03532685a631179e0e6f08ea9f3bd311342f3e74d67b62fe36b61",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.124104,
+          "sampled_tree_rss_kib": 82764,
+          "exit": 0,
+          "stdout_bytes": 3145729,
+          "stdout_sha256": "f3a87a929af03532685a631179e0e6f08ea9f3bd311342f3e74d67b62fe36b61",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.135097,
+          "sampled_tree_rss_kib": 81596,
+          "exit": 0,
+          "stdout_bytes": 3145729,
+          "stdout_sha256": "f3a87a929af03532685a631179e0e6f08ea9f3bd311342f3e74d67b62fe36b61",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.482139,
+          "sampled_tree_rss_kib": 164444,
+          "exit": 0,
+          "stdout_bytes": 3145729,
+          "stdout_sha256": "f3a87a929af03532685a631179e0e6f08ea9f3bd311342f3e74d67b62fe36b61",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.361692,
+          "sampled_tree_rss_kib": 164372,
+          "exit": 0,
+          "stdout_bytes": 3145729,
+          "stdout_sha256": "f3a87a929af03532685a631179e0e6f08ea9f3bd311342f3e74d67b62fe36b61",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.123918,
+          "sampled_tree_rss_kib": 82496,
+          "exit": 0,
+          "stdout_bytes": 3145729,
+          "stdout_sha256": "f3a87a929af03532685a631179e0e6f08ea9f3bd311342f3e74d67b62fe36b61",
+          "stderr_tail": "",
+          "failures": []
+        }
+      ]
+    },
+    "runes": {
+      "status": "passed",
+      "versions": {
+        "go": "go version go1.24.5 linux/amd64"
+      },
+      "stdin_bytes": 4718593,
+      "stdin_sha256": "f672cad023b16b8695bdf63f3ac168e8405eb184b2e644fb4fad023d30831504",
+      "expected_stdout_sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136",
+      "runs": [
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.418053,
+          "sampled_tree_rss_kib": 116912,
+          "exit": 0,
+          "stdout_bytes": 8,
+          "stdout_sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.062319,
+          "sampled_tree_rss_kib": 19664,
+          "exit": 0,
+          "stdout_bytes": 8,
+          "stdout_sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.041983,
+          "sampled_tree_rss_kib": 16560,
+          "exit": 0,
+          "stdout_bytes": 8,
+          "stdout_sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.445971,
+          "sampled_tree_rss_kib": 116720,
+          "exit": 0,
+          "stdout_bytes": 8,
+          "stdout_sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "B",
+          "elapsed_seconds": 0.454619,
+          "sampled_tree_rss_kib": 117104,
+          "exit": 0,
+          "stdout_bytes": 8,
+          "stdout_sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136",
+          "stderr_tail": "",
+          "failures": []
+        },
+        {
+          "caller": "direct",
+          "elapsed_seconds": 0.073562,
+          "sampled_tree_rss_kib": 16416,
+          "exit": 0,
+          "stdout_bytes": 8,
+          "stdout_sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136",
+          "stderr_tail": "",
+          "failures": []
+        }
+      ]
+    }
+  }
+}

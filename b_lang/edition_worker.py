@@ -1,7 +1,10 @@
 """Private build-time worker. Imports the selected frozen reader in a fresh interpreter."""
 import ast
+from contextlib import nullcontext
+import inspect
 import json
 from pathlib import Path
+import runpy
 import sys
 
 
@@ -83,11 +86,22 @@ def main():
     from b_lang.types import BError
     try:
         if action == 'cli':
+            if (Path(package_root) / 'b_lang' / 'editions.py').is_file():
+                # This historical CLI has its own dispatcher. Its compiler is
+                # already loaded; all nested actions must reuse this same reader.
+                from b_lang import editions as frozen
+                frozen.select = lambda *_: edition
+                frozen.LIVE_EDITION = edition
+                frozen.reader = lambda _: nullcontext(Path(package_root))
+                frozen.HERE = Path(__file__).resolve().parent
+                # Its CLI may also verify an API lock. Use the same qualification
+                # protocol as the outer dispatcher with the frozen compiler.
+                from b_lang import qualification as frozen_qualification
+                frozen_qualification.qualify = runpy.run_path(str(frozen.HERE / 'qualification.py'))['qualify']
             from b_lang.cli import main as previous_cli
             return previous_cli(flags)
         sys.stdout.reconfigure(encoding='utf-8', newline='\n')
         if action in ('qualified-calls', 'verified-calls'):
-            import runpy
             helper = runpy.run_path(str(Path(__file__).with_name("qualification.py")))
             inputs = json.loads(Path(flags[0]).read_text(encoding="utf-8"))
             report = helper["qualify"](path, inputs, verify=action == 'verified-calls')
@@ -97,9 +111,9 @@ def main():
         if '--with' in flags:
             from b_lang.revisions import attach_delta
             source = attach_delta(source, Path(flags[flags.index('--with') + 1]).read_text(encoding='utf-8'))
-        result = compile_b(source, strict='--strict' in flags)
+        options = {'base_dir': path.parent} if 'base_dir' in inspect.signature(compile_b).parameters else {}
+        result = compile_b(source, strict='--strict' in flags, **options)
         if action == 'linked-run':
-            import runpy
             bridge = runpy.run_path(str(Path(__file__).with_name("linked_host.py")))
             bridge["run"](result, path, flags[1], flags[0], json.loads(flags[2]))
             return 0
@@ -109,7 +123,6 @@ def main():
         else:
             artifact = early_ir(result)
         if action == 'link-ir':
-            import runpy
             runpy.run_path(str(Path(__file__).with_name("source_abi.py")))["attach"](artifact, source)
         artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
         json.dump(artifact, sys.stdout, ensure_ascii=False, allow_nan=False)

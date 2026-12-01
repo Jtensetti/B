@@ -237,6 +237,15 @@ class Signature:
     def required(self) -> int:
         return len(self.params) if self.min_arity is None else self.min_arity
 
+    def supports_declaration(self, declared: "Signature") -> bool:
+        return (self.result == declared.result and
+                self.required <= declared.required and
+                self.params[:len(declared.params)] == declared.params)
+
+    def describe(self) -> str:
+        params = [str(t) if i < self.required else f"{t} = …" for i, t in enumerate(self.params)]
+        return f"({', '.join(params)}) -> {self.result}"
+
 
 @dataclass(frozen=True)
 class Overloads:

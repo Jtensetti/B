@@ -99,7 +99,8 @@ func checkProgram(p *program) {
 	for i := range p.Statements {
 		s := &p.Statements[i]
 		switch s.Op {
-		case "unit", "currency", "record", "enum", "permit", "probe":
+		// A local import marker records provenance; its declarations are already inlined.
+		case "unit", "currency", "record", "enum", "permit", "probe", "import_b":
 		case "let", "print", "assert", "fn", "example_check":
 			require(s.Expression != nil, "missing statement expression")
 		case "import", "foreign", "expect":

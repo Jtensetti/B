@@ -1,0 +1,238 @@
+{
+  "protocol_sha256": "1748948867b6204c113fabc5f8b602d5058e0368d8a60cb78420b593614b3a18",
+  "checkout_commit": "ba68e775d4ae7cc7932f83a71273b5dcf42d40ba",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "python": "3.12.14",
+  "packages": {
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "pandas": "2.2.3"
+  },
+  "workloads": {
+    "numpy_dot": {
+      "status": "passed",
+      "budget_seconds": 5,
+      "budget_mib": 300,
+      "expected": [
+        1463868719104
+      ],
+      "runs": [
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.549025,
+          "peak_rss_kib": 126032,
+          "stdout": [
+            "1463868719104"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.085509,
+          "peak_rss_kib": 84908,
+          "stdout": [
+            "1463868719104"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.07927,
+          "peak_rss_kib": 84908,
+          "stdout": [
+            "1463868719104"
+          ],
+          "failures": []
+        },
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.537139,
+          "peak_rss_kib": 125704,
+          "stdout": [
+            "1463868719104"
+          ],
+          "failures": []
+        },
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.514538,
+          "peak_rss_kib": 129092,
+          "stdout": [
+            "1463868719104"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.079283,
+          "peak_rss_kib": 84908,
+          "stdout": [
+            "1463868719104"
+          ],
+          "failures": []
+        }
+      ]
+    },
+    "scipy_filter": {
+      "status": "passed",
+      "budget_seconds": 7,
+      "budget_mib": 450,
+      "expected": [
+        8796095119359
+      ],
+      "runs": [
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.677997,
+          "peak_rss_kib": 196504,
+          "stdout": [
+            "8796095119359"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.356983,
+          "peak_rss_kib": 176024,
+          "stdout": [
+            "8796095119359"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.295055,
+          "peak_rss_kib": 176048,
+          "stdout": [
+            "8796095119359"
+          ],
+          "failures": []
+        },
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.681998,
+          "peak_rss_kib": 196128,
+          "stdout": [
+            "8796095119359"
+          ],
+          "failures": []
+        },
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.541527,
+          "peak_rss_kib": 196128,
+          "stdout": [
+            "8796095119359"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.478762,
+          "peak_rss_kib": 176000,
+          "stdout": [
+            "8796095119359"
+          ],
+          "failures": []
+        }
+      ]
+    },
+    "pandas_csv": {
+      "status": "passed",
+      "budget_seconds": 8,
+      "budget_mib": 450,
+      "expected": [
+        1048576,
+        549755289600,
+        -524288
+      ],
+      "runs": [
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.886883,
+          "peak_rss_kib": 122432,
+          "stdout": [
+            "1048576",
+            "549755289600",
+            "-524288"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.302526,
+          "peak_rss_kib": 87640,
+          "stdout": [
+            "1048576",
+            "549755289600",
+            "-524288"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.300367,
+          "peak_rss_kib": 87648,
+          "stdout": [
+            "1048576",
+            "549755289600",
+            "-524288"
+          ],
+          "failures": []
+        },
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 1.983858,
+          "peak_rss_kib": 123388,
+          "stdout": [
+            "1048576",
+            "549755289600",
+            "-524288"
+          ],
+          "failures": []
+        },
+        {
+          "language": "B",
+          "exit": 0,
+          "elapsed_seconds": 2.034172,
+          "peak_rss_kib": 122024,
+          "stdout": [
+            "1048576",
+            "549755289600",
+            "-524288"
+          ],
+          "failures": []
+        },
+        {
+          "language": "Python",
+          "exit": 0,
+          "elapsed_seconds": 0.37009,
+          "peak_rss_kib": 87644,
+          "stdout": [
+            "1048576",
+            "549755289600",
+            "-524288"
+          ],
+          "failures": []
+        }
+      ]
+    }
+  }
+}

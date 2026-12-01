@@ -173,5 +173,10 @@
     "commit": "ec87a76090b9e010025112095519f406f236c2af",
     "parent": "0.33-claude",
     "sha256": "62eb6a2839ee483f164c12f2718297075c31006132da67c8cef88454af4fcac2"
+  },
+  "0.37": {
+    "commit": "9ae524f26f168d80b62cfbd7f30f7f40062d291e",
+    "parent": "0.33",
+    "sha256": "18f0ac65918d704af7cc3bd1e0a124694c2870d3b4beebf1f3300eb84e546772"
   }
 }
