@@ -1,0 +1,147 @@
+{
+  "run_id": 46611675750,
+  "head_sha": "4f18371bcb19c05ef6c96a8e858cc6382b2e8266",
+  "run_attempt": 1,
+  "condition1": true,
+  "condition4": true,
+  "platforms": [
+    {
+      "platform": "linux-amd64",
+      "replay": {
+        "editions": 36,
+        "cases": 486,
+        "executed": 485,
+        "web_only": 1,
+        "differences": 0
+      },
+      "swaps": {
+        "benchmark": "Immortal Backward Compatibility & Adapter Suite (B Tools 0.37.0)",
+        "mutation_scenarios": 10,
+        "sealed_offline_passed": 10,
+        "breaking_upgrades_blocked_and_preserved": 10,
+        "zero_client_edit_adapter_upgrades_passed": 10,
+        "historical_editions_total": 36,
+        "historical_editions_passed": 36
+      },
+      "swap_tests_passed": true,
+      "offline_passed": true,
+      "condition1": true,
+      "condition4": true
+    },
+    {
+      "platform": "linux-arm64",
+      "replay": {
+        "editions": 36,
+        "cases": 486,
+        "executed": 485,
+        "web_only": 1,
+        "differences": 0
+      },
+      "swaps": {
+        "benchmark": "Immortal Backward Compatibility & Adapter Suite (B Tools 0.37.0)",
+        "mutation_scenarios": 10,
+        "sealed_offline_passed": 10,
+        "breaking_upgrades_blocked_and_preserved": 10,
+        "zero_client_edit_adapter_upgrades_passed": 10,
+        "historical_editions_total": 36,
+        "historical_editions_passed": 36
+      },
+      "swap_tests_passed": true,
+      "offline_passed": true,
+      "condition1": true,
+      "condition4": true
+    },
+    {
+      "platform": "windows-amd64",
+      "replay": {
+        "editions": 36,
+        "cases": 486,
+        "executed": 485,
+        "web_only": 1,
+        "differences": 0
+      },
+      "swaps": {
+        "benchmark": "Immortal Backward Compatibility & Adapter Suite (B Tools 0.37.0)",
+        "mutation_scenarios": 10,
+        "sealed_offline_passed": 10,
+        "breaking_upgrades_blocked_and_preserved": 10,
+        "zero_client_edit_adapter_upgrades_passed": 10,
+        "historical_editions_total": 36,
+        "historical_editions_passed": 36
+      },
+      "swap_tests_passed": true,
+      "offline_passed": null,
+      "condition1": true,
+      "condition4": true
+    },
+    {
+      "platform": "windows-arm64",
+      "replay": {
+        "editions": 36,
+        "cases": 486,
+        "executed": 485,
+        "web_only": 1,
+        "differences": 0
+      },
+      "swaps": {
+        "benchmark": "Immortal Backward Compatibility & Adapter Suite (B Tools 0.37.0)",
+        "mutation_scenarios": 10,
+        "sealed_offline_passed": 10,
+        "breaking_upgrades_blocked_and_preserved": 10,
+        "zero_client_edit_adapter_upgrades_passed": 10,
+        "historical_editions_total": 36,
+        "historical_editions_passed": 36
+      },
+      "swap_tests_passed": true,
+      "offline_passed": null,
+      "condition1": true,
+      "condition4": true
+    },
+    {
+      "platform": "macos-amd64",
+      "replay": {
+        "editions": 36,
+        "cases": 486,
+        "executed": 485,
+        "web_only": 1,
+        "differences": 0
+      },
+      "swaps": {
+        "benchmark": "Immortal Backward Compatibility & Adapter Suite (B Tools 0.37.0)",
+        "mutation_scenarios": 10,
+        "sealed_offline_passed": 10,
+        "breaking_upgrades_blocked_and_preserved": 10,
+        "zero_client_edit_adapter_upgrades_passed": 10,
+        "historical_editions_total": 36,
+        "historical_editions_passed": 36
+      },
+      "swap_tests_passed": true,
+      "offline_passed": null,
+      "condition1": true,
+      "condition4": true
+    },
+    {
+      "platform": "macos-arm64",
+      "replay": {
+        "editions": 36,
+        "cases": 486,
+        "executed": 485,
+        "web_only": 1,
+        "differences": 0
+      },
+      "swaps": {
+        "benchmark": "Immortal Backward Compatibility & Adapter Suite (B Tools 0.37.0)",
+        "mutation_scenarios": 10,
+        "sealed_offline_passed": 10,
+        "breaking_upgrades_blocked_and_preserved": 10,
+        "zero_client_edit_adapter_upgrades_passed": 10,
+        "historical_editions_total": 36,
+        "historical_editions_passed": 36
+      },
+      "swap_tests_passed": true,
+      "offline_passed": null,
+      "condition1": true,
+      "condition4": true
+    }
+  ]
+}
