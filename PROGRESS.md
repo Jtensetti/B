@@ -3,3 +3,4 @@
 - Varv 1: Varv 1: Påbörjat arbete med kriterium 0 (Evig betydelse). Analyserar verifieringsskript och utgåvekataloger för att identifiera de 485+ testfallen.
 - Varv 2: Varv 2: Läser in verifieringsskript (scripts/verify_goal.py) och bevarandemoduler (b_lang/immortal.py, b_lang/preservation.py) för att förstå definitionen av de 485+ fallen i Criterion 0.
 - Varv 3: Varv 3: Identifierar behovet av att läsa de låsta konfigurationsfilerna (registration.json, oracle.json) och utgåvekatalogen för att kunna verifiera testfallen lokalt.
+- Varv 4: Varv 4: Läser in de centrala konfigurationsfilerna (PROTOCOL.md, scripts/verify_goal.py, oracle.json, registration.json) och bevarandemodulerna för att konkretisera verifieringsprocessen för de 485+ testfallen.
