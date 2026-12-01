@@ -6,7 +6,7 @@ import shutil
 import stat
 import subprocess
 
-from . import jsmeta
+from . import editions, jsmeta
 from .bpack_node_launch import sealed_node_env
 from .types import BError
 
@@ -100,7 +100,7 @@ def _raise_walk_error(err):
     raise err
 
 
-def snapshot(source: Path, stage: Path, targets: list[str]) -> None:
+def snapshot(source: Path, stage: Path, targets: list[str], *, edition: str | None = None) -> None:
     """Capture B's synchronous js: bridge, resolved graph, installed lock and Node."""
     executable, version = _node_executable()
     start = source.resolve().parent
@@ -127,11 +127,22 @@ def snapshot(source: Path, stage: Path, targets: list[str]) -> None:
         if parent != roots[-1]:
             app = app / "project"
             app.mkdir()
+    # Bpack stores files. A real anchor retains the resolution root even for
+    # a program importing only a Node builtin, where there is no node_modules.
+    anchor = app / "__b_program__.bee"
+    anchor.touch()
     bindir = dest / "bin"
     bindir.mkdir()
     shutil.copy2(executable, bindir / ("node.exe" if os.name == "nt" else "node"))
-    shutil.copy2(Path(__file__).with_name("node_host.cjs"), dest / "host.cjs")
+    if edition is None:
+        shutil.copy2(Path(__file__).with_name("node_host.cjs"), dest / "host.cjs")
+    else:
+        with editions.reader(edition) as runtime:
+            host = runtime / "b_lang/node_host.cjs"
+            if not host.is_file():
+                raise _error(f"Edition {edition} has no Node worker")
+            shutil.copy2(host, dest / "host.cjs")
     shutil.copy2(Path(__file__).with_name("bpack_node_guard.cjs"), dest / "guard.cjs")
-    metadata = {"version": version, "anchor": (app / "__b_program__.bee").relative_to(dest).as_posix(),
+    metadata = {"version": version, "anchor": anchor.relative_to(dest).as_posix(),
                 "packages": records}
     (dest / "snapshot.json").write_text(json.dumps(metadata, sort_keys=True) + "\n", encoding="utf-8")

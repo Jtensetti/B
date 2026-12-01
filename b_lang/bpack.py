@@ -207,7 +207,7 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
             entry, args = bpack_python.snapshot(source, bir, stage, py)
             if js:
                 from . import bpack_node
-                bpack_node.snapshot(source, stage, js)
+                bpack_node.snapshot(source, stage, js, edition=selected)
             requirements.append(f"A compatible {os_name}/{arch} system ABI")
         else:
             engine = native.engine(bir)

@@ -34,6 +34,11 @@ def main():
     delivery = args.delivery.resolve()
     delivery.mkdir(parents=True, exist_ok=False)
     engine = shutil.copy2(args.engine, delivery)
+    # Published files from the original measurement runs pin both formats.
+    for archive in ("zip-v1.bpack", "compact-v1.bpack"):
+        saved = ROOT / "tests/native_fixtures/bpack" / archive
+        subprocess.run([engine, "verify", saved], check=True)
+        check_output([engine, "run", saved], ["42"])
     env = {**os.environ, "BVM": str(engine)}
     cli = [sys.executable, "-m", "b_lang.cli"]
     with tempfile.TemporaryDirectory(prefix="bpack-build-") as folder:

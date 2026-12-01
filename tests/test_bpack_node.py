@@ -68,3 +68,16 @@ def test_sealing_rejects_nonportable_native_addon(tmp_path):
     (src / "binding.node").write_bytes(b"native")
     with pytest.raises(BError, match="native npm addon"):
         bpack_node._copy_package(src, tmp_path / "out")
+
+
+def test_builtin_only_snapshot_retains_the_anchor_without_npm_packages(tmp_path, monkeypatch):
+    # The archive recreates regular files and their parents. Empty directories
+    # are not records, so the guard needs this file even with zero npm packages.
+    from pathlib import Path
+    monkeypatch.setattr(bpack_node, "_node_executable", lambda: (Path(__file__), "test"))
+    stage = tmp_path / "stage"
+    bpack_node.snapshot(tmp_path / "app.bee", stage, ["node:path/posix"])
+    node = stage / "node"
+    metadata = json.loads((node / "snapshot.json").read_bytes())
+    assert metadata["packages"] == {}
+    assert (node / metadata["anchor"]).is_file()

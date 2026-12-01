@@ -402,7 +402,8 @@ def main():
         report["concurrent"] = {n: job.result() for n, job in jobs.items()}
     # Verify shared payloads by inode in both target views. A cache can contain
     # a single object name even when racing processes kept private copies.
-    target_paths = list((shared / "targets").iterdir())
+    save()
+    target_paths = [p for p in (shared / "targets").iterdir() if p.is_dir()]
     if len(target_paths) != 2:
         raise ValueError(f"expected two target views, found {len(target_paths)}")
     views = []
