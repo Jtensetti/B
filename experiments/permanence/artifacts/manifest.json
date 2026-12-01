@@ -1,0 +1,41 @@
+{
+  "run_id": 46611675750,
+  "head_sha": "4f18371bcb19c05ef6c96a8e858cc6382b2e8266",
+  "archives": [
+    {
+      "name": "historical-cases.zip",
+      "id": 15469125854,
+      "sha256": "d203a3e5e8152311abf76f70e34312b846dad182e5898489c907f9fe2db96119"
+    },
+    {
+      "name": "permanence-linux-amd64.zip",
+      "id": 15468177858,
+      "sha256": "986e1b7b18875d5dc2a0137d2ec895984d34ac3eb672b1cf23650a2ad57497c4"
+    },
+    {
+      "name": "permanence-linux-arm64.zip",
+      "id": 15468617732,
+      "sha256": "ec5eb0bc7cd82f2c5c8d6444d5cf88f77d3b3e0b15dfb7260abef67240de2374"
+    },
+    {
+      "name": "permanence-macos-amd64.zip",
+      "id": 15469192164,
+      "sha256": "5ed18202dba855755cdd335b8cd29e7934874f1a3c7cfec059e4f627d01050ad"
+    },
+    {
+      "name": "permanence-macos-arm64.zip",
+      "id": 15468303226,
+      "sha256": "1afcec3d6786228a234ca204b9e3ae6504040b9d16d1e7b1cfccddec5506768a"
+    },
+    {
+      "name": "permanence-windows-amd64.zip",
+      "id": 15468816639,
+      "sha256": "2a228494d6402e3c6778f3a286e1943b113e9b5a7a7e75eb26c7ae64d71aec25"
+    },
+    {
+      "name": "permanence-windows-arm64.zip",
+      "id": 15468287762,
+      "sha256": "d8645a5cf7de1f81aa42aee8b5d33082693de049d9de1a4d17393fbaf945ba5b"
+    }
+  ]
+}

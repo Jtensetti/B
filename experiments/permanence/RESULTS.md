@@ -2,7 +2,7 @@
 
 The measurement is [CI run 46611675750](https://github.com/Jtensetti/B/actions/runs/46611675750). It ran on commit `4f18371`, the commit right after the [registration](PREREGISTRATION.md) `21a41a4`, in its first attempt. No job was rerun. The collected observations are in [results.json](results.json), written by [collect.py](collect.py).
 
-**Condition 1 passes. Condition 4 passes.**
+**All ten owner-controlled swaps passed on all six platforms (condition 4).** The historical replay passed on all six. This registration tested offline builds on Linux x86-64 and ARM64. Its `condition1` field uses that Linux-only offline criterion. The four Windows and macOS offline results needed for the six-platform claim are open in this series.
 
 | Platform | Editions | Cases | Executed | Differences | Offline pure B | Swaps sealed / refused / adapted | Interrupted and concurrent swaps |
 | --- | ---: | ---: | ---: | ---: | --- | --- | --- |
@@ -21,3 +21,5 @@ The measurement is [CI run 46611675750](https://github.com/Jtensetti/B/actions/r
   - The upgrade through the checked adapter succeeded with 0 bytes changed in the client.
 
 The swaps and the corpus were known before registration. This study measures whether the engine keeps working on them across platforms, not whether B detects unknown faults. Detecting unknown faults is condition 5.
+
+The [original CI archives](artifacts/) preserve the historical case corpus and the six platforms' per-swap observations, rejection diagnostics, replay summaries and completion markers. The [manifest](artifacts/manifest.json) records the artifact IDs and SHA-256 digests returned by GitHub. All 60 swap records match the totals above. The interrupted two-file upgrade test checks that the new capsule and the prior native executable both still run after the process stops between the two renames.
