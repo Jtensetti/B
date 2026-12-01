@@ -40,23 +40,24 @@ def digest_file(path):
 def reconstruct(archive, direct, vm):
     """Independent control extraction, used only with this study's own trusted archives."""
     with archive.open("rb") as stream:
-        if stream.read(4) == b"BPB1":
-            expected = stream.read(32)
+        head = stream.read(4)
+        magic = b"BPB1" if head == b"BPB1" else head[:2]
+        if magic in (b"BPB1", b"B2"):
+            stream.seek(len(magic))
+            expected = stream.read(32 if magic == b"BPB1" else 4)
             compressed = stream.read()
             decoder = zlib.decompressobj(wbits=-15)
             raw = decoder.decompress(compressed) + decoder.flush()
-            if (
-                not decoder.eof
-                or decoder.unused_data
-                or hashlib.sha256(compressed).digest() != expected
-            ):
+            check = (hashlib.sha256(compressed).digest() if magic == b"BPB1"
+                     else zlib.crc32(compressed).to_bytes(4, "little"))
+            if not decoder.eof or decoder.unused_data or check != expected:
                 raise ValueError("invalid compact pure BIR payload")
             direct.mkdir()
             bir = direct / "program.bir"
             bir.write_bytes(raw)
             overhead = (archive.stat().st_size - len(compressed)) / len(compressed)
             return [str(vm), "run", str(bir)], {
-                "format": "BPB1",
+                "format": "BPB1" if magic == b"BPB1" else "B2",
                 "bytes": archive.stat().st_size,
                 "compressed_blob_bytes": len(compressed),
                 "sha256": digest_file(archive),

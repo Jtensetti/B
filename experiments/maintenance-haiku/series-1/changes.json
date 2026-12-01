@@ -1,0 +1,23 @@
+{
+  "dispatch": [
+    "A fragile order (optional boolean fragile, default false) adds 16 SEK to net before VAT and currency conversion. Free freight waives only the carrier base, as before.",
+    "Publish a units integer in every accepted quote equal to qty, default one.",
+    "The carrier has replaced the Go tariff library and dropped route NO. The import service now skips its withdrawn route. BasePrice now bills whole kilograms rounded up and adds a 12 SEK booking fee before the existing express multiplier. Use the replacement or adapt your owned port. Free-freight rules still apply.",
+    "A shop limit rejects orders whose qty exceeds 12. They go in unknown even if everything else matches.",
+    "Pickup orders (optional boolean pickup, default false) pay neither carrier base nor distance surcharge. The fragile fee and VAT still apply. Delivery is the order date, including nonworking days."
+  ],
+  "roster": [
+    "Every payslip now also reports shifts, the count of accepted in-month shifts for this employee.",
+    "A night shift (optional boolean night, default false) earns an extra quarter of its shift pay, including contracted and weekday/holiday multipliers, before gross rounding.",
+    "The Go clock provider now rejects hour components with leading zeroes, so the import service skips those readings. The Rust quarter dependency has also been replaced. Its existing round_up API now rounds up to six-minute blocks (one tenth hour) with the same one-second tolerance. Use the replacement or adapt your owned port.",
+    "Pension is now capped at 75 SEK per employee after the existing pension calculation.",
+    "In-month shifts with exactly zero worked time after subtracting their break are now rejected and earn no pay or shift count."
+  ],
+  "stock": [
+    "Items may have an integer reserve, default zero. Add it to the existing net need, before testing need > 0 and rounding up.",
+    "Ignore paused items (optional boolean paused, default false) before supplier lookup. They appear in neither orders nor unknown.",
+    "Purchasing has switched Go supplier tables and withdrawn Textil Partner. The import service skips offers from that supplier. Warehouse packaging has switched .NET libraries. Packs.RoundUp now orders in multiples of TWO packs (packSize times two), rounding upwards. Use the replacement or adapt your owned port.",
+    "Add supplier to each order containing the matched canonical supplier name.",
+    "Use the optional per-item minValue in SEK in place of the old fixed 500 SEK minimum order value. Its default is 500. Equality qualifies."
+  ]
+}

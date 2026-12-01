@@ -53,7 +53,7 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str]) -> tuple[
     uses_node = any(s['backend'] == 'js' for s in imports)
     code = bir.with_suffix('.py').read_text(encoding='utf-8')
     edition = artifact['language_edition']
-    with editions.reader(edition) as runtime, tempfile.TemporaryDirectory(prefix='bpack-python-') as tmp:
+    with editions.host_reader(edition) as runtime, tempfile.TemporaryDirectory(prefix='bpack-python-') as tmp:
         build = Path(tmp)
         if uses_node:
             _bind_archived_node(runtime, edition)
@@ -66,7 +66,12 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str]) -> tuple[
         env['PYTHONPATH'] = os.pathsep.join(paths + ([env['PYTHONPATH']] if env.get('PYTHONPATH') else []))
         spec = build / 'bpack.spec'
         shutil.copyfile(Path(__file__).with_name('bpack.spec'), spec)
-        config = {'paths': paths, 'project': str(source.resolve().parent), 'modules': names}
+        tables = []
+        for backend in sorted({s['backend'] for s in imports} & {'go', 'rs', 'net'}):
+            table = runtime / 'b_lang' / (backend + '-signatures.json')
+            if table.is_file():
+                tables.append(str(table))
+        config = {'paths': paths, 'project': str(source.resolve().parent), 'modules': names, 'tables': tables}
         (build / 'snapshot.json').write_text(json.dumps(config), encoding='utf-8')
         result = subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--log-level', 'WARN', str(spec)],
                                 cwd=build, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

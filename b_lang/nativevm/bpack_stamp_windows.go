@@ -1,0 +1,152 @@
+package main
+
+import (
+	"encoding/binary"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"syscall"
+	"unicode/utf16"
+	"unsafe"
+)
+
+// The attributes os.Lstat reports on Windows omit the change time, so a
+// rewritten file with restored timestamps would look unchanged. Full
+// validation therefore rehashes cached files on Windows, and the launch
+// record uses the change time and file ID from directory enumeration.
+func cacheStamp(info os.FileInfo) fileStamp { return fileStamp{} }
+
+var getFileInformationByHandleEx = syscall.NewLazyDLL("kernel32.dll").NewProc("GetFileInformationByHandleEx")
+
+const (
+	fileBasicInfo              = 0
+	fileIDBothDirectoryInfo    = 10
+	fileIDBothDirectoryRestart = 11
+	errorNoMoreFiles           = syscall.Errno(18)
+)
+
+func openForStamp(name string, directory bool) (syscall.Handle, error) {
+	p, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return 0, err
+	}
+	access := uint32(0x80) // FILE_READ_ATTRIBUTES
+	if directory {
+		access |= 0x1 // FILE_LIST_DIRECTORY
+	}
+	return syscall.CreateFile(p, access, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
+		nil, syscall.OPEN_EXISTING, syscall.FILE_FLAG_BACKUP_SEMANTICS|0x00200000 /* OPEN_REPARSE_POINT */, 0)
+}
+
+// directoryStamps lists a directory: entry name -> file ID, change time,
+// size and attributes.
+func directoryStamps(dir string) (map[string]fileStamp, error) {
+	h, err := openForStamp(dir, true)
+	if err != nil {
+		return nil, err
+	}
+	defer syscall.CloseHandle(h)
+	entries := map[string]fileStamp{}
+	buf := make([]byte, 64<<10)
+	class := uintptr(fileIDBothDirectoryRestart)
+	for {
+		r, _, callErr := getFileInformationByHandleEx.Call(uintptr(h), class, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		class = fileIDBothDirectoryInfo
+		if r == 0 {
+			if callErr == errorNoMoreFiles {
+				return entries, nil
+			}
+			return nil, callErr
+		}
+		for offset := 0; ; {
+			e := buf[offset:]
+			nameLength := int(binary.LittleEndian.Uint32(e[60:]))
+			units := make([]uint16, nameLength/2)
+			for i := range units {
+				units[i] = binary.LittleEndian.Uint16(e[104+2*i:])
+			}
+			name := string(utf16.Decode(units))
+			if name != "." && name != ".." {
+				entries[name] = fileStamp{
+					binary.LittleEndian.Uint64(e[96:]),         // FileId
+					binary.LittleEndian.Uint64(e[32:]),         // ChangeTime
+					binary.LittleEndian.Uint64(e[40:]),         // EndOfFile
+					uint64(binary.LittleEndian.Uint32(e[56:])), // FileAttributes
+				}
+			}
+			next := int(binary.LittleEndian.Uint32(e[0:]))
+			if next == 0 {
+				break
+			}
+			offset += next
+		}
+	}
+}
+
+// treeStamps returns the stamp of each slash path below root. It fails when a
+// path is missing or a listed directory holds anything else.
+func treeStamps(root string, paths []string) ([]fileStamp, error) {
+	children := map[string]map[string]bool{}
+	for _, p := range paths {
+		if p == "." {
+			continue
+		}
+		dir := path.Dir(p)
+		if children[dir] == nil {
+			children[dir] = map[string]bool{}
+		}
+		children[dir][path.Base(p)] = true
+	}
+	listed := map[string]fileStamp{}
+	for dir, names := range children {
+		entries, err := directoryStamps(filepath.Join(root, filepath.FromSlash(dir)))
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) != len(names) {
+			return nil, errors.New("cached directory changed")
+		}
+		for name, stamp := range entries {
+			if !names[name] {
+				return nil, errors.New("unexpected cached entry")
+			}
+			listed[path.Join(dir, name)] = stamp
+		}
+	}
+	stamps := make([]fileStamp, len(paths))
+	for i, p := range paths {
+		if p == "." {
+			stamps[i] = fileStamp{1} // the root exists: its children were listed
+			continue
+		}
+		stamps[i] = listed[p]
+	}
+	return stamps, nil
+}
+
+// archiveStamp identifies the package file by its change time, write time,
+// size and attributes.
+func archiveStamp(name string) (fileStamp, int64, error) {
+	h, err := openForStamp(name, false)
+	if err != nil {
+		return fileStamp{}, 0, err
+	}
+	defer syscall.CloseHandle(h)
+	var basic [40]byte // FILE_BASIC_INFO
+	r, _, callErr := getFileInformationByHandleEx.Call(uintptr(h), fileBasicInfo, uintptr(unsafe.Pointer(&basic[0])), uintptr(len(basic)))
+	if r == 0 {
+		return fileStamp{}, 0, callErr
+	}
+	var info syscall.ByHandleFileInformation
+	if err = syscall.GetFileInformationByHandle(h, &info); err != nil {
+		return fileStamp{}, 0, err
+	}
+	size := int64(info.FileSizeHigh)<<32 | int64(info.FileSizeLow)
+	return fileStamp{
+		uint64(info.VolumeSerialNumber)<<32 | uint64(info.FileIndexHigh),
+		uint64(info.FileIndexLow),
+		binary.LittleEndian.Uint64(basic[24:]), // ChangeTime
+		binary.LittleEndian.Uint64(basic[16:]), // LastWriteTime
+	}, size, nil
+}

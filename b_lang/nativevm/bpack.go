@@ -406,7 +406,8 @@ func (b *bundle) placeFiles(stage, objects string, set []bundleFile) error {
 	return nil
 }
 
-func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (string, error) {
+// bundleCache returns the user's private bpack cache, creating it when asked.
+func bundleCache(create bool) (string, error) {
 	cache := os.Getenv("BPACK_CACHE")
 	if cache == "" {
 		d, err := os.UserCacheDir()
@@ -419,13 +420,25 @@ func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (stri
 	if err != nil {
 		return "", err
 	}
-	if err = makeDirectory(cache); err != nil {
-		return "", err
+	if create {
+		if err = makeDirectory(cache); err != nil {
+			return "", err
+		}
 	}
-	if info, err := os.Stat(cache); err != nil {
+	if info, err := os.Lstat(cache); err != nil {
 		return "", err
+	} else if !info.IsDir() {
+		return "", fmt.Errorf("invalid cache directory %s", cache)
 	} else if runtime.GOOS != "windows" && info.Mode().Perm()&0022 != 0 {
 		return "", errors.New("bpack cache is writable by other users")
+	}
+	return cache, nil
+}
+
+func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (string, error) {
+	cache, err := bundleCache(true)
+	if err != nil {
+		return "", err
 	}
 	objects := filepath.Join(cache, "objects")
 	if err = makeDirectory(objects); err != nil {
@@ -525,7 +538,7 @@ func validateTree(root string, files map[string]bundleFile) error {
 			return err
 		}
 		stamp := cacheStamp(info)
-		if stamp != (fileStamp{}) && record[s.Path] == stamp && info.Mode().IsRegular() && info.Size() == s.Size && info.Mode().Perm() == s.mode() {
+		if stamp != (fileStamp{}) && record[s.Path] == stamp && info.Mode().IsRegular() && info.Size() == s.Size && (runtime.GOOS == "windows" || info.Mode().Perm() == s.mode()) {
 			seen++
 			return nil
 		}
@@ -592,6 +605,11 @@ func runBundle(filename string, extra []string) (int, error) {
 		args = append(args, arg)
 	}
 	entry := filepath.Join(root, filepath.FromSlash(t.Entry))
+	rememberLaunch(filename, root, entry, args, files)
+	return launchBundle(root, entry, append(args, extra...))
+}
+
+func launchBundle(root, entry string, args []string) (int, error) {
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {
 		k, _, _ := strings.Cut(item, "=")
@@ -602,5 +620,5 @@ func runBundle(filename string, extra []string) (int, error) {
 		env = append(env, item)
 	}
 	env = append(env, "BPACK_ROOT="+root, "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1")
-	return launchBundleEntry(entry, append(args, extra...), env)
+	return launchBundleEntry(entry, args, env)
 }

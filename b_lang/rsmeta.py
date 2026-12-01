@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from functools import lru_cache
@@ -40,7 +41,7 @@ def rs_semantics() -> dict[str, dict[str, str]]:
 
 def ensure_binary() -> Path:
     host_dir = host_directory("rs")
-    binary = host_dir / "target" / "release" / "b-rust-host"
+    binary = host_dir / "target" / "release" / ("b-rust-host.exe" if os.name == "nt" else "b-rust-host")
     source = host_dir / "src" / "main.rs"
     if not source.is_file():
         raise BError("E_METADATA", f"Rust host source not found: {source}")

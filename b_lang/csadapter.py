@@ -101,8 +101,10 @@ def describe(path: str) -> dict[str, CsFunction]:
     functions = {}
     for f in json.loads(done.stdout)["functions"]:
         name = f"{f['type']}.{f['name']}"
-        functions[name] = CsFunction(name, Signature(tuple(parse_descriptor(p) for p in f["params"]),
-                                                     parse_descriptor(f["result"])))
+        params = tuple(parse_descriptor(p) for p in f["params"])
+        required = f.get("required", len(params))
+        functions[name] = CsFunction(name, Signature(params, parse_descriptor(f["result"]),
+                                                     None if required == len(params) else required))
     _described[str(dll)] = functions
     return functions
 

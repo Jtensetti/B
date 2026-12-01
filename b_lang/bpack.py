@@ -85,7 +85,7 @@ def _native_image(stream, size):
         stream.seek(0)
 
 
-def _archive(stage, output, edition, target, requirements, storage="compact"):
+def _archive(stage, output, edition, target, requirements, storage="fast-start"):
     from .bpack_deflate import copy_blob
     restarts = {}
     records = []
@@ -137,76 +137,8 @@ def _platform():
     return os_name, arch
 
 
-_SEALED_HOSTS = ("go", "rust", "cs")
-_HOST_MODULES = {"go": "b_lang.goadapter", "rust": "b_lang.rustadapter", "cs": "b_lang.csadapter"}
-
-# Runs first in a packaged program that uses Go, Rust or C#. The frozen edition runtime is left untouched:
-# its adapters are pointed at the hosts sealed in the package instead of building with a local toolchain.
-_HOST_PRELUDE = """import json as _b_json, sys as _b_sys
-from pathlib import Path as _b_Path
-_b_hosts = _b_Path(_b_sys.executable).resolve().parent.parent / 'hosts'
-_b_sealed = _b_json.loads((_b_hosts / 'hosts.json').read_text(encoding='utf-8'))
-def _b_seal_hosts():
-    backends = {key.split(':', 1)[0] for key in _b_sealed}
-    if 'go' in backends:
-        from b_lang import goadapter
-        goadapter.host = lambda path: _b_hosts / _b_sealed['go:' + path][0]
-    if 'rust' in backends:
-        from b_lang import rustadapter
-        rustadapter.host = lambda path: _b_hosts / _b_sealed['rust:' + path][0]
-    if 'cs' in backends:
-        import subprocess, threading
-        from b_lang import csadapter
-        csadapter.assembly = lambda path: _b_hosts / _b_sealed['cs:' + path][1]
-        def _start(self, dll):
-            command = [str(_b_hosts / entry[0]) for key, entry in _b_sealed.items() if key.startswith('cs:')][:1]
-            self.proc = subprocess.Popen(command + [str(dll)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                         text=True, encoding='utf-8', bufsize=1)
-            self.lock = threading.Lock()
-        csadapter._CsProcess.__init__ = _start
-_b_seal_hosts()
-"""
-
-
-def _seal_hosts(stage, imports, source):
-    """Build the Go, Rust and C# hosts a program uses and copy them into the package with a manifest."""
-    wanted = sorted({(backend, path) for backend, path in imports if backend in _SEALED_HOSTS})
-    if not wanted:
-        return False
-    os.environ["B_PROGRAM_DIR"] = str(Path(source).resolve().parent)
-    hosts = stage / "hosts"
-    hosts.mkdir()
-    manifest = {}
-    for index, (backend, path) in enumerate(wanted):
-        target = hosts / f"{backend}-{index}"
-        target.mkdir()
-        if backend in ("go", "rust"):
-            from . import goadapter, rustadapter
-            exe = (goadapter if backend == "go" else rustadapter).host(path)
-            shutil.copy2(exe, target / exe.name)
-            manifest[f"{backend}:{path}"] = [f"{target.name}/{exe.name}"]
-        else:
-            from . import csadapter
-            dll = csadapter.assembly(path)
-            shutil.copytree(dll.parent, target / "lib")
-            if not (hosts / "cshost").exists():
-                os_name, arch = _platform()
-                rid = {"linux": "linux", "windows": "win", "darwin": "osx"}[os_name] + "-" + \
-                    {"amd64": "x64", "arm64": "arm64"}[arch]
-                published = subprocess.run(
-                    ["dotnet", "publish", str(csadapter._HOST_PROJECT), "-c", "Release", "-r", rid,
-                     "--self-contained", "true", "-o", str(hosts / "cshost"), "--nologo", "-v", "q"],
-                    capture_output=True, text=True, timeout=900)
-                if published.returncode:
-                    raise BError("E_BPACK_HOST", "Could not publish the C# host: " + published.stdout[-1500:])
-            host_exe = "B.CsHost.exe" if os.name == "nt" else "B.CsHost"
-            manifest[f"{backend}:{path}"] = [f"cshost/{host_exe}", f"{target.name}/lib/{dll.name}"]
-    (hosts / "hosts.json").write_text(json.dumps(manifest, indent=1, sort_keys=True), encoding="utf-8")
-    return True
-
-
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
-          strict=False, delta=None, storage="compact"):
+          strict=False, delta=None, storage="fast-start"):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
@@ -236,13 +168,13 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         work = Path(tmp).resolve()
         stage = work / "payload"
         stage.mkdir()
-        result = editions.invoke(source, selected, "bpack", flags, capture=True)
+        result = editions.invoke(source, selected, "bpack", [*flags, "--host-stage", str(stage)], capture=True)
         if result.returncode:
             raise BError("E_BPACK", f"The {selected} compiler rejected {source.name}")
         compiled = json.loads(result.stdout)
         ir = compiled["bir"]
         imports = [(s["backend"], s["target"]) for s in ir["statements"] if s["op"] == "import"]
-        unsupported = sorted({backend for backend, _ in imports} - {"py", "js", *_SEALED_HOSTS})
+        unsupported = sorted({backend for backend, _ in imports} - {"py", "js", "go", "rust", "cs", "rs", "net"})
         if unsupported:
             raise BError("E_BPACK_HOST", "Unavailable snapshot hosts: " + ", ".join(unsupported))
         options, _ = _resolve_project_options(cfg, tmpdir=work)
@@ -271,9 +203,9 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
             os_name, arch = _platform()
             py = sorted({path for backend, path in imports if backend == "py"} | set(modules))
             js = sorted({path for backend, path in imports if backend == "js"} | set(node_modules))
-            if _seal_hosts(stage, imports, source):
-                code = _HOST_PRELUDE + code
-                py = sorted(set(py) | {_HOST_MODULES[b] for b, _ in imports if b in _HOST_MODULES})
+            if (stage / "hosts" / "hosts.json").exists():
+                shutil.copyfile(Path(__file__).with_name("bpack_host_launch.py"), work / "bpack_host_launch.py")
+                code = "from bpack_host_launch import bind_hosts as _b_bind_hosts\n_b_bind_hosts()\n" + code
             bir.with_suffix(".py").write_text(code, encoding="utf-8", newline="\n")
             entry, args = bpack_python.snapshot(source, bir, stage, py)
             if js:

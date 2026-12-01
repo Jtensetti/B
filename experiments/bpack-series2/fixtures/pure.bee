@@ -1,0 +1,3 @@
+print "ready"
+let command = read_line()
+print sum([i % 97 for i in range(3000000)])

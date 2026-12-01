@@ -1,0 +1,193 @@
+name: Maintenance with Claude Haiku
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - experiments/maintenance-haiku/series-1/**
+      - .github/workflows/maintenance-haiku.yml
+permissions:
+  contents: read
+  actions: read
+env:
+  TRIAL: experiments/maintenance-haiku/series-1
+jobs:
+  gate:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    outputs:
+      mode: ${{ steps.check.outputs.mode }}
+      run: ${{ steps.check.outputs.run }}
+      artifact: ${{ steps.check.outputs.artifact }}
+      image: ${{ steps.check.outputs.image }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify fixed cases and registration history
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          python3 "$TRIAL/trial.py" lock > "$RUNNER_TEMP/lock"
+          cmp "$TRIAL/candidate-lock.json" "$RUNNER_TEMP/lock"
+          reg="$TRIAL/registration.json"
+          if ! test -f "$reg"; then
+            echo "mode=prepare" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if test "$GITHUB_EVENT_NAME" != push || ! git diff --name-only --diff-filter=A HEAD^ HEAD | grep -Fxq "$reg"; then
+            echo "mode=closed" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          test "$(git log --format=%H --diff-filter=A -- "$reg" | wc -l)" -eq 1
+          test "$(git diff --name-only HEAD^ HEAD)" = "$reg"
+          test "$(git rev-parse HEAD^)" = "$(jq -er .prepared_commit "$reg")"
+          test "$(sha256sum "$TRIAL/candidate-lock.json" | cut -d' ' -f1)" = "$(jq -er .candidate_lock_sha256 "$reg")"
+          run_id=$(jq -er '.prepare_run_id | numbers' "$reg")
+          artifact=$(jq -er '.image_artifact_id | numbers' "$reg")
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > "$RUNNER_TEMP/prepare-run"
+          jq -e --arg sha "$(git rev-parse HEAD^)" '.conclusion=="success" and .head_branch=="main" and .head_sha==$sha and .path==".github/workflows/maintenance-haiku.yml"' "$RUNNER_TEMP/prepare-run"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --argjson run "$run_id" '.name=="maintenance-image" and .expired==false and .workflow_run.id==$run'
+          echo "run=$run_id" >> "$GITHUB_OUTPUT"
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
+          echo "image=$(jq -er '.image_id | select(test("^sha256:[0-9a-f]{64}$"))' "$reg")" >> "$GITHUB_OUTPUT"
+          echo "sha=$(jq -er '.image_tar_sha256 | select(test("^[0-9a-f]{64}$"))' "$reg")" >> "$GITHUB_OUTPUT"
+          echo "mode=measure" >> "$GITHUB_OUTPUT"
+      - name: Check provider metadata without running inference
+        if: steps.check.outputs.mode != 'closed'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python3 "$TRIAL/trial.py" availability
+          if test '${{ steps.check.outputs.mode }}' = measure; then test -n "$ANTHROPIC_API_KEY"; fi
+  prepare:
+    needs: gate
+    if: needs.gate.outputs.mode == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          "$TRIAL/image.sh"
+          for task in dispatch roster stock; do
+            for lang in b py ts cs go rs; do
+              echo "Checking inherited $task/$lang"
+              python3 "$TRIAL/trial.py" preflight --image maintenance-series-1 --task "$task" --language "$lang"
+            done
+          done
+          docker save maintenance-series-1 | gzip -1 > "$RUNNER_TEMP/image.tar.gz"
+          sha256sum "$RUNNER_TEMP/image.tar.gz"
+          docker image inspect maintenance-series-1 -f '{{.Id}}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maintenance-image
+          path: ${{ runner.temp }}/image.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+  solve:
+    needs: gate
+    if: github.run_attempt == 1 && needs.gate.outputs.mode == 'measure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      max-parallel: 3
+      fail-fast: false
+      matrix:
+        task: [dispatch, roster, stock]
+        lang: [b, py, ts, cs, go, rs]
+        replica: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.gate.outputs.artifact }}
+          run-id: ${{ needs.gate.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/image
+          merge-multiple: true
+      - name: Verify and load the registered image
+        run: |
+          cd "$RUNNER_TEMP/image"
+          echo '${{ needs.gate.outputs.sha }}  image.tar.gz' | sha256sum -c
+          docker load -i image.tar.gz
+          test "$(docker image inspect maintenance-series-1 -f '{{.Id}}')" = '${{ needs.gate.outputs.image }}'
+      - name: One independent Haiku solver
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python3 "$TRIAL/trial.py" solve --task ${{ matrix.task }} --language ${{ matrix.lang }} --replica ${{ matrix.replica }} --image '${{ needs.gate.outputs.image }}' --out "$RUNNER_TEMP/${{ matrix.task }}-${{ matrix.lang }}-${{ matrix.replica }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: session-${{ matrix.task }}-${{ matrix.lang }}-${{ matrix.replica }}
+          path: ${{ runner.temp }}/${{ matrix.task }}-${{ matrix.lang }}-${{ matrix.replica }}/
+          if-no-files-found: warn
+  grade:
+    needs: [gate, solve]
+    if: github.run_attempt == 1 && needs.gate.outputs.mode == 'measure'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [dispatch, roster, stock]
+        lang: [b, py, ts, cs, go, rs]
+        replica: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.gate.outputs.artifact }}
+          run-id: ${{ needs.gate.outputs.run }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/image
+          merge-multiple: true
+      - run: |
+          cd "$RUNNER_TEMP/image"
+          echo '${{ needs.gate.outputs.sha }}  image.tar.gz' | sha256sum -c
+          docker load -i image.tar.gz
+          test "$(docker image inspect maintenance-series-1 -f '{{.Id}}')" = '${{ needs.gate.outputs.image }}'
+      - uses: actions/download-artifact@v4
+        with:
+          name: session-${{ matrix.task }}-${{ matrix.lang }}-${{ matrix.replica }}
+          path: ${{ runner.temp }}/grading/${{ matrix.task }}-${{ matrix.lang }}-${{ matrix.replica }}
+      - run: |
+          python3 "$TRIAL/trial.py" score --task ${{ matrix.task }} --language ${{ matrix.lang }} --replica ${{ matrix.replica }} --image '${{ needs.gate.outputs.image }}' --out "$RUNNER_TEMP/grading"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: score-${{ matrix.task }}-${{ matrix.lang }}-${{ matrix.replica }}
+          path: ${{ runner.temp }}/grading/*.json
+          if-no-files-found: error
+  publish-score:
+    needs: [gate, grade]
+    if: github.run_attempt == 1 && needs.gate.outputs.mode == 'measure'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: score-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/scores
+      - run: python3 "$TRIAL/trial.py" aggregate --out "$RUNNER_TEMP/scores"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maintenance-result
+          path: ${{ runner.temp }}/scores/results.json
+          if-no-files-found: error
+      - run: jq -e .passed "$RUNNER_TEMP/scores/results.json"

@@ -11,7 +11,7 @@ bvm build app.bee --target bpack -o app.bpack
 bvm run app.bpack
 ```
 
-For a B client that imports Python, npm or both, install the builder in the Python environment that contains the intended library versions. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
+For a B client with foreign imports, install the builder in the Python environment containing the intended library versions and install the toolchains needed by the selected providers. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
 
 ```sh
 python -m pip install '.[bpack]'
@@ -25,7 +25,7 @@ bvm run app.bpack
 
 Use `--include-python acme.plugins.csv` for a plugin selected dynamically. Use `--include-npm package-name` for an installed package loaded by name. Both flags are repeatable. Use `--requires "reachable rates service"` to record an external requirement. A package that accesses a live service, device or database still needs that resource to perform the operation. Testing on a fresh machine with representative inputs helps identify dependencies selected only at runtime.
 
-The hosted builder freezes the Python lowering with its edition's runtime. Python packages can carry extension libraries, data, and distribution metadata. npm snapshots include the Node executable, the bridge, the installed dependency tree needed by the selected packages and available project lockfiles. The snapshotter requires a standalone Node distribution with module resolution hooks. Linked npm package trees and native npm addons require additional packaging support. Pure BIR libraries with checked consumer examples can be sealed alongside the supported foreign hosts. The builder diagnoses other foreign hosts for which it has no snapshotter.
+The hosted builder freezes the Python lowering with its edition's runtime. Python packages can carry extension libraries, data, and distribution metadata. npm snapshots include the Node executable, the bridge, the installed dependency tree needed by the selected packages and available project lockfiles. The snapshotter requires a standalone Node distribution with module resolution hooks. Linked npm package trees and native npm addons require additional packaging support. The edition compiler captures Go and Rust workers for local providers and registered standard-library methods. For .NET it publishes the C# provider with dependencies and bundles the selected .NET runtime and the edition's host. Each worker uses the package-relative copy on the recipient's machine. Pure BIR libraries with checked consumer examples can be sealed alongside these hosts. The builder diagnoses other foreign hosts for which it has no snapshotter.
 
 ## Platform and storage
 
@@ -33,14 +33,26 @@ Pure BIR runs on a B engine that implements its execution rules. A hosted packag
 
 The default storage profile deduplicates file contents and compresses the archive. For a hosted delivery, the first run creates a verified private cache. On filesystems with hard links, separate programs can share identical library files on disk. Set `BPACK_CACHE` to an absolute, user-controlled directory to choose its location. Its filesystem must permit execution. Removing this cache is safe after the applications have stopped. The next run recreates it offline from the package.
 
-The optional `--storage fast-start` build profile stores large native libraries and executables uncompressed. It trades a larger download for less work during initial extraction. Measure it with the application and filesystem used in deployment.
+The default `fast-start` storage profile stores large native libraries and executables uncompressed. It trades a larger download for less work during initial extraction. `--storage compact` deflates every file for the smallest archive and a slower first start. Measure either with the application and filesystem used in deployment.
+
+After `bvm` has fully validated a cached target it writes a launch record to the private cache. It holds the archive's file identity and the identity of every cached file and directory: on Unix the device, inode and change time; on Windows the file ID, change time, size and attributes from a listing of each directory, which must contain nothing else. Full validation on Windows rehashes every cached file, because the attributes of an ordinary file lookup there omit the change time. A later start that finds all of them unchanged executes the entry without reading the archive again. Any difference, including an added or removed cached file, falls back to full validation.
 
 To move first-start extraction into installation, run `bvm prepare app.bpack` once as the user who will run the program. This verifies and prepares the target without starting the application. Normal later starts check the cache and directly launch the archived executable. On Linux and macOS, the runner uses file identity and change times to avoid rereading previously verified bytes. On platforms without that check it rehashes cached files. The cache and its validation records must remain under the user's control.
 
 ## Format and compatibility
 
-The portable compact representation begins with the four ASCII bytes `BPB1`, a 32-byte SHA-256 digest of the following compressed payload, and one raw DEFLATE stream containing the BIR. The BIR carries its edition. The runner checks the digest and BIR before execution and rejects extra bytes. The compact profile adds 36 bytes to the compressed payload. The current compact decoder accepts up to 128 MiB of inflated BIR. Larger pure programs use the general archive. The [frozen compact example](../tests/native_fixtures/bpack/compact-v1.bpack) prints `42`.
+The portable compact representation begins with the two ASCII bytes `B2`, the little-endian CRC-32 (IEEE) of the following compressed payload, and one raw DEFLATE stream containing the BIR. The BIR carries its edition. The runner checks the checksum and BIR before execution and rejects extra bytes. The compact profile adds 6 bytes to the compressed payload, so a payload of 120 bytes or more stays within a 5% format overhead. The checksum detects damage; it is not a signature, and neither was the SHA-256 of the earlier form. Runners still accept that earlier form, `BPB1`: the magic, a 32-byte SHA-256 digest of the payload, and the stream. The current compact decoder accepts up to 128 MiB of inflated BIR. Larger pure programs use the general archive. The [frozen compact example](../tests/native_fixtures/bpack/compact-v1.bpack) prints `42`.
 
 The general archive uses ZIP with `bpack.json` and `blobs/<sha256>`. Version 1 declares its edition, external requirements, and targets with a relative executable entry or the built-in `@bir` entry. Each target file has a logical path, byte length, digest and executable flag. The same bytes can appear at several paths with one stored blob. For large compressed blobs, the optional manifest field `deflate_restarts` maps a blob digest to compressed byte offsets for independent 1 MiB blocks. The runner can decompress several blocks concurrently and verifies the entire file before use. A standard ZIP reader can also decode the full stream. The standalone reader supports both forms, including the [original ZIP form for pure BIR](../tests/native_fixtures/bpack/zip-v1.bpack).
 
 The [registered measurements and results](../experiments/bpack/README.md) compare each program to the same executable or BIR run outside its archive. They include empty-cache and warm-cache starts, elapsed time after startup, memory, format overhead and shared disk space. Emulation and native results are reported separately.
+
+### Combine target-specific builds
+
+Given native builds of the same application and edition, run
+`bvm combine -o app.bpack linux-amd64.bpack windows-arm64.bpack …`
+with the actual input filenames. Give each recipient this one archive and the engine
+for their OS and architecture. The combiner retains each selected target's entry,
+compressed bytes and file digests, and stores shared blobs once. It rejects duplicate
+OS/architecture pairs. The owner chooses matching application builds. A compact pure
+BIR package already runs unchanged on every supported engine.

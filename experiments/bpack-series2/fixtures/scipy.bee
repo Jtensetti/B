@@ -1,0 +1,8 @@
+use py:series_ready as io
+use py:numpy as np
+use py:scipy.ndimage as ndi
+let warm = ndi.maximum_filter1d(np.arange(8), 3)
+let ready = io.ready("ready")
+let command = read_line()
+let values = np.remainder(np.arange(33554432), 9973)
+print np.sum(ndi.maximum_filter1d(values, 5))

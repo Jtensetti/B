@@ -1,0 +1,6 @@
+use py:series_ready as io
+use js:"fastest-levenshtein" as lev
+let warm = lev.distance("kitten", "sitting")
+let ready = io.ready("ready")
+let command = read_line()
+print sum([lev.distance(to_text(i), "4711") for i in range(20000)])

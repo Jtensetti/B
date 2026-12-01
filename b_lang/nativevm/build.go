@@ -222,7 +222,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	if strings.Count(edition, ".") == 2 {
 		edition = strings.TrimSuffix(edition, ".0")
 	}
-	if _, ok := sourceProfiles[edition]; !ok {
+	if _, ok := sourceProfiles()[edition]; !ok {
 		fail("E_EDITION: unknown source edition %s", edition)
 	}
 	for k, v := range manifest.Libraries {

@@ -1,0 +1,29 @@
+#!/bin/sh
+# Build the archived, ungraded starter environment without copying any tests or answers.
+set -eu
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+repo=$(git -C "$here" rev-parse --show-toplevel)
+frozen=e747a18d4ae297c143acbddee664f4421118f034
+ctx=$(mktemp -d)
+trap 'rm -rf "$ctx"' EXIT
+mkdir "$ctx/code" "$ctx/seed"
+git -C "$repo" archive -o "$ctx/code.tar" "$frozen" b_lang b_examples dotnet pyproject.toml README.md
+tar -xf "$ctx/code.tar" -C "$ctx/code"
+rm "$ctx/code.tar"
+git -C "$repo" show "$frozen:experiments/sibling/environment/Dockerfile" > "$ctx/Dockerfile"
+for name in package.json package-lock.json; do
+    git -C "$repo" show "$frozen:experiments/sibling/environment/$name" > "$ctx/$name"
+done
+for name in Cargo.toml Cargo.lock; do
+    git -C "$repo" show "$frozen:experiments/sibling/task-a/solutions/rs1/$name" > "$ctx/seed/$name"
+done
+mkdir -p "$ctx/seed/src" "$ctx/seed/libs/geo/src"
+echo 'fn main() {}' > "$ctx/seed/src/main.rs"
+for name in Cargo.toml src/lib.rs; do
+    git -C "$repo" show "$frozen:experiments/sibling/task-a/libs/geo/$name" > "$ctx/seed/libs/geo/$name"
+done
+cat >> "$ctx/Dockerfile" <<'EOF'
+COPY seed /tmp/rust-seed
+RUN cd /tmp/rust-seed && CARGO_HOME=/opt/cargo-cache cargo fetch --locked && rm -rf /tmp/rust-seed
+EOF
+docker build --label "org.opencontainers.image.revision=$frozen" -t maintenance-series-1 "$ctx"

@@ -49,6 +49,27 @@ def select(file, explicit=None):
     return declared(file, explicit) or DEFAULT_EDITION
 
 
+# Repairs to host tools bundled with frozen readers. They change how a reader finds
+# a library on the host, never what a B program means. Each is matched exactly.
+_HOST_REPAIRS = {
+    'b_lang/gometa.py#exe': (b'binary = host_dir / "b-go-host"', b'binary = host_dir / "b-go-host.exe"'),
+    'b_lang/rsmeta.py#exe': (b'/ "release" / "b-rust-host"', b'/ "release" / "b-rust-host.exe"'),
+    'b_lang/goadapter.py#local': (b'local = target.startswith("/")', b'local = Path(target).is_absolute()'),
+    'b_lang/goadapter.py#mod': (b'=> {target}\\n', b'=> {json.dumps(Path(target).as_posix(), ensure_ascii=False)}\\n'),
+    'b_lang/goadapter.py#describe': (b'exe = folder / "describe"', b'exe = folder / "describe.exe"'),
+    'b_lang/goadapter.py#exe': (b'exe = folder / "host"', b'exe = folder / "host.exe"'),
+    'b_lang/rustadapter.py#cachexe': (b'exe = _CACHE / "bin" / folder.name',
+                                      b'exe = _CACHE / "bin" / (folder.name + ".exe")'),
+    # Windows absolute paths such as C:\\lib do not start with a slash.
+    'b_lang/gohost/describe.go': (b'if strings.HasPrefix(target, "/") {', b'if filepath.IsAbs(target) || strings.HasPrefix(target, "/") {'),
+    # Backslashes in a TOML string are escapes; Cargo reads forward slashes on Windows too.
+    'b_lang/rustadapter.py': (b'path = "{target}" }}', b'path = "{target.as_posix()}" }}'),
+    # Cargo names Windows executables NAME.exe.
+    'b_lang/rustadapter.py#exe': (b'shutil.copy2(_CACHE / "target" / "release" / binary, exe)',
+                                  b'shutil.copy2(_CACHE / "target" / "release" / (binary + (".exe" if os.name == "nt" else "")), exe)'),
+}
+
+
 @contextmanager
 def reader(edition):
     entries = catalog()
@@ -83,8 +104,23 @@ def reader(edition):
         yield root
 
 
-def invoke(file, edition, action, flags, *, capture=False):
+@contextmanager
+def host_reader(edition):
+    """Stage platform-specific host tools in a disposable copy of a verified reader."""
     with reader(edition) as root:
+        for key, (old, new) in _HOST_REPAIRS.items():
+            if sys.platform != 'win32' and key != 'b_lang/goadapter.py#mod':
+                continue
+            path = root / key.split('#')[0]
+            if path.is_file():
+                source = path.read_bytes()
+                if old in source:
+                    path.write_bytes(source.replace(old, new))
+        yield root
+
+
+def invoke(file, edition, action, flags, *, capture=False):
+    with host_reader(edition) as root:
         if getattr(sys, 'frozen', False):
             command = [sys.executable, '--b-edition-worker']
         else:

@@ -68,7 +68,7 @@ def resolve(path: str) -> str:
 def _describe_tool() -> Path:
     source = (_HERE / "describe.go").read_bytes()
     folder = _CACHE / ("describe-" + hashlib.sha256(source).hexdigest()[:16])
-    exe = folder / "describe"
+    exe = folder / ("describe.exe" if os.name == "nt" else "describe")
     if not exe.is_file():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "main.go").write_bytes(source)
@@ -211,15 +211,15 @@ def host(path: str) -> Path:
     """Build (once) and return the host executable for a Go package."""
     target = resolve(path)
     functions = describe(path)
-    local = target.startswith("/")
+    local = Path(target).is_absolute()
     import_path = _module_name(target) if local else target
     main = _host_source(import_path, functions)
     gomod = "module bhost\n\ngo 1.22\n"
     if local:
-        gomod += f"\nrequire {import_path} v0.0.0\n\nreplace {import_path} => {target}\n"
+        gomod += f"\nrequire {import_path} v0.0.0\n\nreplace {import_path} => {json.dumps(Path(target).as_posix(), ensure_ascii=False)}\n"
     key = hashlib.sha256((main + gomod + (_source_digest(target) if local else "")).encode()).hexdigest()[:20]
     folder = _CACHE / f"host-{key}"
-    exe = folder / "host"
+    exe = folder / ("host.exe" if os.name == "nt" else "host")
     if not exe.is_file():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "main.go").write_text(main)

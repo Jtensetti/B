@@ -137,7 +137,7 @@ def snapshot(source: Path, stage: Path, targets: list[str], *, edition: str | No
     if edition is None:
         shutil.copy2(Path(__file__).with_name("node_host.cjs"), dest / "host.cjs")
     else:
-        with editions.reader(edition) as runtime:
+        with editions.host_reader(edition) as runtime:
             host = runtime / "b_lang/node_host.cjs"
             if not host.is_file():
                 raise _error(f"Edition {edition} has no Node worker")

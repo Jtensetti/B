@@ -1,0 +1,8 @@
+use py:series_ready as io
+use py:numpy as np
+let warm = np.dot(np.arange(8), np.arange(8))
+let ready = io.ready("ready")
+let command = read_line()
+let values = np.arange(67108864)
+let residues = np.remainder(values, 1024)
+print np.dot(residues, residues)

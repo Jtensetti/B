@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from functools import lru_cache
@@ -40,7 +41,7 @@ def go_semantics() -> dict[str, dict[str, str]]:
 
 def ensure_binary() -> Path:
     host_dir = host_directory("go")
-    binary = host_dir / "b-go-host"
+    binary = host_dir / ("b-go-host.exe" if os.name == "nt" else "b-go-host")
     source = host_dir / "main.go"
     if not source.is_file():
         raise BError("E_METADATA", f"Go host source not found: {source}")

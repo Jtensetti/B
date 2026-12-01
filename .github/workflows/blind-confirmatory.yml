@@ -1,0 +1,140 @@
+name: Blind dependency upgrade measurement
+on:
+  push:
+    branches: ['custody/blind-confirmatory-1', 'custody/blind-upstream-1']
+
+permissions:
+  contents: read
+
+jobs:
+  claim:
+    # Hosted reruns have the same run_id and a higher attempt number.
+    if: github.run_attempt == 1 && !github.event.deleted
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      engine: ${{ steps.claim.outputs.engine }}
+      series: ${{ steps.claim.outputs.series }}
+      python: ${{ steps.claim.outputs.python }}
+      node: ${{ steps.claim.outputs.node }}
+      go: ${{ steps.claim.outputs.go }}
+      rust: ${{ steps.claim.outputs.rust }}
+      dotnet: ${{ steps.claim.outputs.dotnet }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Claim the registered series once
+        id: claim
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            custody/blind-confirmatory-1) series=confirmatory-1 ;;
+            custody/blind-upstream-1) series=upstream-1 ;;
+            *) exit 1 ;;
+          esac
+          directory="experiments/blind-library-upgrades/$series"
+          reg="$directory/registration.json"
+          if ! git diff --name-only --diff-filter=A HEAD^ HEAD -- "$reg" | grep -Fxq "$reg"; then
+            exit 0
+          fi
+          engine=$(jq -er '.engine | select(test("^[a-f0-9]{40}$"))' "$reg")
+          if git cat-file -e "HEAD:$directory/oracle.json" 2>/dev/null ||
+             git cat-file -e "HEAD:$directory/witnesses.json" 2>/dev/null; then
+            echo "Oracle or witnesses were published before the observations" >&2
+            exit 1
+          fi
+          oracle_refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/heads/$GITHUB_REF_NAME-oracle" --jq '.[].ref')
+          if test -n "$oracle_refs"; then
+            echo "An oracle branch already exists before the measurement" >&2
+            exit 1
+          fi
+          if test "$series" = upstream-1; then
+            # The custodian commits exact toolchain versions and hashed Python
+            # dependencies in the same commit as the study registration.
+            test -f "$directory/requirements.lock"
+            jq -er '
+              ["python","node","go","rust","dotnet"][] as $k |
+              (.[$k] | strings | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))) as $v |
+              "\($k)=\($v)"' "$directory/versions.json" > "$RUNNER_TEMP/registered-versions"
+            test "$(wc -l < "$RUNNER_TEMP/registered-versions")" -eq 5
+            cat "$RUNNER_TEMP/registered-versions" >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' 'python=3.12' 'node=24' 'go=1.24.x' 'rust=stable' 'dotnet=8.0.x' >> "$GITHUB_OUTPUT"
+          fi
+          # Creating a Git ref is atomic. Re-pushing an old registration or racing a
+          # second push cannot create this marker twice. Keep it even after failure.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/studies/blind-$series-started" -f sha="$GITHUB_SHA"
+          echo "engine=$engine" >> "$GITHUB_OUTPUT"
+          echo "series=$series" >> "$GITHUB_OUTPUT"
+
+  measure:
+    needs: claim
+    if: github.run_attempt == 1 && needs.claim.outputs.engine != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      ENGINE: ${{ needs.claim.outputs.engine }}
+      SERIES: ${{ needs.claim.outputs.series }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ needs.claim.outputs.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.claim.outputs.node }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ needs.claim.outputs.go }}
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ needs.claim.outputs.dotnet }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ needs.claim.outputs.rust }}
+      - name: Check out the registered engine separately
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/engine" "$ENGINE"
+          if test "$SERIES" = upstream-1; then
+            python -m pip install --require-hashes -r "experiments/blind-library-upgrades/$SERIES/requirements.lock"
+            python -m pip install --no-build-isolation --no-deps "$RUNNER_TEMP/engine"
+          else
+            python -m pip install "$RUNNER_TEMP/engine"
+          fi
+      - name: Record measurement environment
+        run: |
+          { python --version; python -m pip freeze --all; node --version; go version;
+            rustc -Vv; cargo --version; dotnet --info; uname -a; lscpu;
+            cat /etc/os-release; } > "$RUNNER_TEMP/environment.txt"
+      - name: Warm the host build caches with programs outside the corpus
+        working-directory: ${{ runner.temp }}/engine/experiments/bpack-series2/fixtures
+        run: |
+          for program in go rust dotnet; do
+            PYTHONPATH="$RUNNER_TEMP/engine" python -m b_lang.cli check "$program.bee"
+          done
+      - name: Measure once, without labels
+        working-directory: experiments/blind-library-upgrades
+        run: |
+          python evaluate.py measure "$SERIES/registration.json" "$SERIES/cases" \
+            --engine-root "$RUNNER_TEMP/engine" --out "$RUNNER_TEMP/observations.json"
+          sha256sum "$RUNNER_TEMP/observations.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: blind-${{ needs.claim.outputs.series }}-observations
+          path: |
+            ${{ runner.temp }}/observations.json
+            ${{ runner.temp }}/environment.txt
+          if-no-files-found: error

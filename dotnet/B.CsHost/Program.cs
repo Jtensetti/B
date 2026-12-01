@@ -51,7 +51,9 @@ static class Program
                 var ps = m.GetParameters().Select(p => BType(p.ParameterType)).ToList();
                 var r = m.ReturnType == typeof(void) ? null : BType(m.ReturnType);
                 if (r == null || ps.Any(p => p == null) || m.GetParameters().Any(p => p.IsOut || p.ParameterType.IsByRef)) continue;
-                outList.Add(new JsonObject { ["type"] = type.Name, ["name"] = m.Name, ["params"] = new JsonArray(ps.Select(p => (JsonNode)p!).ToArray()), ["result"] = r });
+                // Trailing parameters with default values may be omitted by callers.
+                var required = m.GetParameters().Count(p => !p.HasDefaultValue);
+                outList.Add(new JsonObject { ["type"] = type.Name, ["name"] = m.Name, ["params"] = new JsonArray(ps.Select(p => (JsonNode)p!).ToArray()), ["result"] = r, ["required"] = required });
             }
             Console.WriteLine(new JsonObject { ["functions"] = outList }.ToJsonString());
             return 0;
@@ -70,8 +72,9 @@ static class Program
                 if (!table.TryGetValue(key, out var m)) throw new InvalidOperationException("unknown method " + key);
                 var ps = m.GetParameters();
                 var a = q["args"]!.AsArray();
-                if (a.Count != ps.Length) throw new ArgumentException($"{key} expects {ps.Length} arguments");
-                var values = ps.Select((p, i) => a[i] == null ? null : a[i]!.Deserialize(p.ParameterType, Json)).ToArray();
+                var required = ps.Count(p => !p.HasDefaultValue);
+                if (a.Count < required || a.Count > ps.Length) throw new ArgumentException($"{key} expects {ps.Length} arguments");
+                var values = ps.Select((p, i) => i >= a.Count ? p.DefaultValue : a[i] == null ? null : a[i]!.Deserialize(p.ParameterType, Json)).ToArray();
                 object? result;
                 try { result = m.Invoke(null, values); }
                 catch (TargetInvocationException e) when (e.InnerException != null) { throw e.InnerException; }

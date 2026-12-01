@@ -3,6 +3,7 @@ import ast
 from contextlib import nullcontext
 import inspect
 import json
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -82,6 +83,13 @@ def main():
     path = Path(source_path)
     sys.path.insert(0, package_root)
     if action == 'bpack':
+        os.environ['B_PROGRAM_DIR'] = str(path.parent)
+        if '--host-stage' in flags:
+            stage = Path(flags[flags.index('--host-stage') + 1])
+            # Both type-checking and sealing use these exact dependency builds.
+            os.environ['B_CACHE_DIR'] = str(stage.parent / 'host-build')
+            # The disposable reader may be inside an unrelated Git working tree.
+            os.environ['GOFLAGS'] = (os.environ.get('GOFLAGS', '') + ' -buildvcs=false').strip()
         sys.path.insert(1, str(path.parent))
     else:
         sys.path.append(str(path.parent))
@@ -129,6 +137,9 @@ def main():
             runpy.run_path(str(Path(__file__).with_name("source_abi.py")))["attach"](artifact, source)
         artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
         if action == 'bpack':
+            if '--host-stage' in flags:
+                helper = runpy.run_path(str(Path(__file__).with_name('bpack_host_build.py')))
+                helper['seal_hosts'](artifact, stage)
             code = result.source
             if '--bindings' in flags:
                 names = json.loads(flags[flags.index('--bindings') + 1])

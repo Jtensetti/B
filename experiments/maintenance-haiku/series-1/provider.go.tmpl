@@ -1,0 +1,35 @@
+// Select the first eligible provider-supplied reading; preserve an invalid final
+// reading for the original service's existing rejection policy.
+package main
+
+import (
+    "encoding/json"
+    "os"
+    provider "PROVIDER_MODULE"
+)
+
+func valid(value string) bool {
+    _, err := provider.PROVIDER_FUNCTION(value)
+    return err == nil
+}
+
+func main() {
+    var candidates [][]string
+    if err := json.NewDecoder(os.Stdin).Decode(&candidates); err != nil {
+        panic(err)
+    }
+    chosen := make([]string, 0, len(candidates))
+    for _, options := range candidates {
+        value := options[len(options)-1]
+        for _, option := range options {
+            if valid(option) {
+                value = option
+                break
+            }
+        }
+        chosen = append(chosen, value)
+    }
+    if err := json.NewEncoder(os.Stdout).Encode(chosen); err != nil {
+        panic(err)
+    }
+}

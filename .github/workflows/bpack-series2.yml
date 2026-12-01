@@ -1,0 +1,83 @@
+name: Sealed package series 2 development smoke
+on: workflow_dispatch
+
+# Historical development applications with known outputs, excluded from registration.
+jobs:
+  series:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, platform: linux-amd64, arch: x64, binary: bvm}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64, binary: bvm}
+          - {os: windows-latest, platform: windows-amd64, arch: x64, binary: bvm.exe}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64, binary: bvm.exe}
+          - {os: macos-15, platform: macos-arm64, arch: arm64, binary: bvm}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64, binary: bvm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Initialize smoke workspace
+        run: mkdir -p "$RUNNER_TEMP/series2/engine"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: actions/setup-python@v5
+        id: seal-python
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the libraries the programs use
+        run: |
+          npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
+          python -m pip install ".[bpack]" numpy scipy pandas
+      - name: Build the native engine
+        working-directory: b_lang/nativevm
+        run: |
+          test "$(go env GOARCH)" = "${{ matrix.arch == 'x64' && 'amd64' || 'arm64' }}"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/series2/engine/${{ matrix.binary }}" .
+      - name: Seal the nine packages
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python experiments/bpack-series2/series.py seal --engine "$RUNNER_TEMP/series2/engine/${{ matrix.binary }}" --out "$RUNNER_TEMP/series2/packages"
+      - uses: actions/setup-python@v5
+        id: harness
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Install the measuring tool in a different Python
+        run: '"${{ steps.harness.outputs.python-path }}" -m pip install "psutil>=6,<8"'
+      - name: Run development smoke
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          "${{ steps.harness.outputs.python-path }}" -I experiments/bpack-series2/series.py measure \
+            --engine "$RUNNER_TEMP/series2/engine/${{ matrix.binary }}" \
+            --packages "$RUNNER_TEMP/series2/packages" \
+            --workspace "$RUNNER_TEMP/series2/study" \
+            --out "$RUNNER_TEMP/series2/${{ matrix.platform }}.json" --smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: series2-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/series2/${{ matrix.platform }}.json
+            ${{ runner.temp }}/series2/packages/seal.json
+          if-no-files-found: warn

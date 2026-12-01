@@ -25,7 +25,7 @@ def package_data(roots):
 
 
 analysis = Analysis([str(build / 'bhost.py')], pathex=config['paths'],
-                    datas=package_data(roots), hiddenimports=names)
+                    datas=package_data(roots) + [(path, 'b_lang') for path in config['tables']], hiddenimports=names)
 
 # Installed libraries can ship PyInstaller hooks. A local library brought in
 # by a normal Python import can also rely on importlib.resources. Limit
