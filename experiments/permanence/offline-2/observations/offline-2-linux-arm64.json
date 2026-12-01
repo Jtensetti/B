@@ -1,0 +1,171 @@
+{
+  "run_id": "46634555519",
+  "head_sha": "3d123d3e935e219ec6276e05d265ee6b78457b96",
+  "attempt": 1,
+  "platform": "linux-arm64",
+  "controls": {
+    "unrestricted-connect": {
+      "status": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "unrestricted-spawn": {
+      "status": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "permanence-engine-connect": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "dial tcp4 140.82.112.3:443: connect: network is unreachable\n"
+    },
+    "permanence-engine-spawn": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "fork/exec /opt/hostedtoolcache/Python/3.12.16/arm64/bin/python3.12: no such file or directory\n"
+    },
+    "permanence-product-connect": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "dial tcp4 140.82.112.3:443: connect: network is unreachable\n"
+    },
+    "permanence-product-spawn": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "fork/exec /opt/hostedtoolcache/Python/3.12.16/arm64/bin/python3.12: no such file or directory\n"
+    }
+  },
+  "steps": [
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "historical-unit-source",
+      "image": "engine",
+      "args": [
+        "build",
+        "yard.bee",
+        "--edition",
+        "0.20.1",
+        "--target",
+        "bir",
+        "-o",
+        "yard.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "62.0\n",
+      "stderr": "",
+      "id": "historical-unit-result",
+      "image": "engine",
+      "args": [
+        "yard.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "ledger-source",
+      "image": "engine",
+      "args": [
+        "build",
+        "ledger.bee",
+        "--edition",
+        "0.37",
+        "--target",
+        "bir",
+        "-o",
+        "ledger.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "[-5,0,22]\n",
+      "stderr": "",
+      "id": "ledger-result",
+      "image": "engine",
+      "args": [
+        "ledger.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "-25\n",
+      "stderr": "",
+      "id": "unmarked-v2",
+      "image": "engine",
+      "args": [
+        "wire.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "build-library",
+      "image": "engine",
+      "args": [
+        "build",
+        "allowance.bee",
+        "--edition",
+        "0.33",
+        "--target",
+        "bir",
+        "-o",
+        "allowance.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "build-linked-app",
+      "image": "engine",
+      "args": [
+        "build",
+        "budget.bee",
+        "--edition",
+        "0.37",
+        "--library",
+        "account=allowance.bir",
+        "-o",
+        "permanence-product"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "3\n",
+      "stderr": "",
+      "id": "standalone-budget",
+      "image": "product",
+      "args": [],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "0\n",
+      "stderr": "",
+      "id": "standalone-over-budget",
+      "image": "product",
+      "args": [],
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "go_build": "/home/runner/work/_temp/b-study-engine: go1.24.13\n\tpath\tb-lang/bvm\n\tmod\tb-lang/bvm\tv0.0.0-20261201111437-3d123d3e935e\t\n\tdep\tgithub.com/BurntSushi/toml\tv1.4.0\t\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-trimpath=true\n\tbuild\tDefaultGODEBUG=asynctimerchan=1,gotestjsonbuildtext=1,gotypesalias=0,httpcookiemaxnum=0,httpservecontentkeepheaders=1,multipathtcp=0,randseednop=0,rsa1024min=0,tls3des=1,tlsmlkem=0,urlmaxqueryparams=0,winreadlinkvolume=0,winsymlink=0,x509keypairleaf=0,x509negativeserial=1,x509rsacrt=0,x509usepolicies=0\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOARCH=arm64\n\tbuild\tGOOS=linux\n\tbuild\tGOARM64=v8.0\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=3d123d3e935e219ec6276e05d265ee6b78457b96\n\tbuild\tvcs.time=2026-12-01T11:14:37Z\n\tbuild\tvcs.modified=false\n",
+  "system": "Linux-7.0.0-1020-azure-aarch64-with-glibc2.39",
+  "catalog_sha256": "ed2d06e24d340810160bfd90604d0e1f1ff88756d33022802bd0937f38371742",
+  "control_target": {
+    "connect": "140.82.112.3:443",
+    "spawn": "/opt/hostedtoolcache/Python/3.12.16/arm64/bin/python3.12"
+  }
+}

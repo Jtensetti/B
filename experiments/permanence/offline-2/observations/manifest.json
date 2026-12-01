@@ -1,0 +1,92 @@
+{
+  "run_id": 46634555519,
+  "run_attempt": 1,
+  "registration_sha": "78757593feb86d4bf883fa694e537d6c23b89858",
+  "measurement_sha": "3d123d3e935e219ec6276e05d265ee6b78457b96",
+  "artifacts": [
+    {
+      "platform": "linux-amd64",
+      "job_id": 142597526880,
+      "job_conclusion": "success",
+      "artifact_id": 15481791185,
+      "zip_sha256": "ea2eb3ac54acee2030daee251059a1b6fee7df6e40735ce0a88ac2f1e7e704d4",
+      "json_sha256": "fbe804a23b2749a03f7ea578350703df8e1558d3e6bec74b9bd26187f7cd1b2b",
+      "file": "offline-2-linux-amd64.json",
+      "passed": true,
+      "controls_passed": 6,
+      "controls_total": 6,
+      "steps_passed": 9,
+      "steps_total": 9
+    },
+    {
+      "platform": "linux-arm64",
+      "job_id": 142597526272,
+      "job_conclusion": "success",
+      "artifact_id": 15481328611,
+      "zip_sha256": "97c8090a8a04bb9d1c68a765eb36103b6f7a7ba895289c6f3c3afaae393c8adc",
+      "json_sha256": "6eb6c5eacfb4e47545b62b4772db1cda6c0c322093c0161fc8e35fb6fe95e08d",
+      "file": "offline-2-linux-arm64.json",
+      "passed": true,
+      "controls_passed": 6,
+      "controls_total": 6,
+      "steps_passed": 9,
+      "steps_total": 9
+    },
+    {
+      "platform": "windows-amd64",
+      "job_id": 142597526617,
+      "job_conclusion": "success",
+      "artifact_id": 15481073066,
+      "zip_sha256": "0087079517429ee506200422c4c47e84e16a79032c8bd68a1388e2db56436342",
+      "json_sha256": "73dec7dac5b44d4e28bc6dde5911d151f3b4cb138fbf97f6bb3aed8d676fdf6a",
+      "file": "offline-2-windows-amd64.json",
+      "passed": true,
+      "controls_passed": 6,
+      "controls_total": 6,
+      "steps_passed": 9,
+      "steps_total": 9
+    },
+    {
+      "platform": "windows-arm64",
+      "job_id": 142597526551,
+      "job_conclusion": "success",
+      "artifact_id": 15480653896,
+      "zip_sha256": "48e7895f7c5534b306c642306ef15c4dbeec0a2f3a6a0a5d530a22980b37de7f",
+      "json_sha256": "6095aa546075ea890b42c5068a88b97914840f4cf5ff50b3af68991a514295ad",
+      "file": "offline-2-windows-arm64.json",
+      "passed": true,
+      "controls_passed": 6,
+      "controls_total": 6,
+      "steps_passed": 9,
+      "steps_total": 9
+    },
+    {
+      "platform": "macos-amd64",
+      "job_id": 142597526646,
+      "job_conclusion": "success",
+      "artifact_id": 15481278953,
+      "zip_sha256": "5620844e820c0f1e7a05776d48a3ccb3adadd90bcc5dae9af711f10897190cf1",
+      "json_sha256": "ad1cef4c609dacfb3eb2b8bce17a00fa60e97272be133b45c5b333eb8ebf5f6d",
+      "file": "offline-2-macos-amd64.json",
+      "passed": true,
+      "controls_passed": 6,
+      "controls_total": 6,
+      "steps_passed": 9,
+      "steps_total": 9
+    },
+    {
+      "platform": "macos-arm64",
+      "job_id": 142597526648,
+      "job_conclusion": "success",
+      "artifact_id": 15482780739,
+      "zip_sha256": "7676ba0d699fbed41ee0c76a9ef6251fd011ddedcfc309617ff36b5323d229fd",
+      "json_sha256": "09ca7ccbe7a4818483dddc52da01bc6a4d52b3b36043f970e22f98731d4030c0",
+      "file": "offline-2-macos-arm64.json",
+      "passed": true,
+      "controls_passed": 6,
+      "controls_total": 6,
+      "steps_passed": 9,
+      "steps_total": 9
+    }
+  ]
+}
