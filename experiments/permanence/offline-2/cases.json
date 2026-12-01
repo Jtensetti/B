@@ -1,0 +1,21 @@
+{
+  "edition_catalog_sha256": "ed2d06e24d340810160bfd90604d0e1f1ff88756d33022802bd0937f38371742",
+  "files": {
+    "yard.bee": "unit m\nunit km = 2 m\nlet path = 31 as km\nlet metres = path to m\nprint scalar(metres)\n",
+    "ledger.bee": "record Entry { credit: Int, debit: Int }\nlet rows: List[Entry] = from_json(stdin_text())\nlet balances = [row.credit - row.debit for row in rows]\nprint json_encode(sorted(balances))\n",
+    "allowance.bee": "fn remaining(used: Int, budget: Int) -> Int pure = if used < budget then budget - used else 0\n",
+    "budget.bee": "let spent: Int = from_json(stdin_text())\nprint account.remaining(spent, 21)\n",
+    "wire.bir": "{\"schema\":\"bir\",\"version\":2,\"statements\":[{\"op\":\"print\",\"expression\":{\"op\":\"sub\",\"type\":\"Int\",\"operands\":[{\"op\":\"literal\",\"type\":\"Int\",\"value\":42},{\"op\":\"literal\",\"type\":\"Int\",\"value\":67}]}}],\"foreign_symbols\":[],\"assumed_foreign_contracts\":[],\"behavior_proven\":false}"
+  },
+  "steps": [
+    ["historical-unit-source", "engine", ["build", "yard.bee", "--edition", "0.20.1", "--target", "bir", "-o", "yard.bir"], "", ""],
+    ["historical-unit-result", "engine", ["yard.bir"], "", "62.0\n"],
+    ["ledger-source", "engine", ["build", "ledger.bee", "--edition", "0.37", "--target", "bir", "-o", "ledger.bir"], "", ""],
+    ["ledger-result", "engine", ["ledger.bir"], "[{\"credit\":7,\"debit\":12},{\"credit\":25,\"debit\":3},{\"credit\":9,\"debit\":9}]", "[-5,0,22]\n"],
+    ["unmarked-v2", "engine", ["wire.bir"], "", "-25\n"],
+    ["build-library", "engine", ["build", "allowance.bee", "--edition", "0.33", "--target", "bir", "-o", "allowance.bir"], "", ""],
+    ["build-linked-app", "engine", ["build", "budget.bee", "--edition", "0.37", "--library", "account=allowance.bir", "-o", "{product}"], "", ""],
+    ["standalone-budget", "product", [], "18", "3\n"],
+    ["standalone-over-budget", "product", [], "45", "0\n"]
+  ]
+}

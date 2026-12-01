@@ -1,0 +1,56 @@
+{
+  "run_id": 46631633455,
+  "run_attempt": 1,
+  "registration_sha": "927c72d6d60f2af1577f93f7a5b538e621d6fc36",
+  "measurement_sha": "91424833e7822eb9c2ce898a6d5907d102cd0896",
+  "artifacts": [
+    {
+      "platform": "linux-amd64",
+      "job_id": 142587393448,
+      "artifact_id": 15480195382,
+      "zip_sha256": "f31581fdab4353f3276686dc178588122be518d7a039632aa462da374f1dd4a8",
+      "json_sha256": "63a35662ee943b88be9cd381f5cfb653d660d16c7dccbd5500217aa9b79c0576",
+      "file": "offline-1-linux-amd64.json"
+    },
+    {
+      "platform": "linux-arm64",
+      "job_id": 142587392989,
+      "artifact_id": 15479239346,
+      "zip_sha256": "7046cd3e9252b0a71d5a9d8ea8c24e10e84832b5de4e9c2886dda9b867b65fc5",
+      "json_sha256": "94607f7b701a77fe62ddbcdbe985bb044ee262d5ef44b7f16a753d420c4ffdd7",
+      "file": "offline-1-linux-arm64.json"
+    },
+    {
+      "platform": "windows-amd64",
+      "job_id": 142587393587,
+      "artifact_id": 15480340394,
+      "zip_sha256": "d35851360c835ab5ad9fff3740e48876c36d96e10f7f17fcc613a1fe29aa2088",
+      "json_sha256": "e3e38d905b2a2cd510db01e0326a3fd09eaa79c564a231dd9afe627a3343da30",
+      "file": "offline-1-windows-amd64.json"
+    },
+    {
+      "platform": "windows-arm64",
+      "job_id": 142587393487,
+      "artifact_id": 15478253833,
+      "zip_sha256": "600fd7ffc7389da02b7cfde2e1780ab727209dd7a0b87342377db2251b6f9d32",
+      "json_sha256": "b5bbe8131ffef1a496329198b684c2e83963493aa2394e2d2966214ed5444c86",
+      "file": "offline-1-windows-arm64.json"
+    },
+    {
+      "platform": "macos-amd64",
+      "job_id": 142587393492,
+      "artifact_id": 15480181318,
+      "zip_sha256": "7f38d4fee2e3cdc86b2eefdbf94a929a4479dd9d7f14c40e4b3776c2099ee5a1",
+      "json_sha256": "7d7bcf7cb152677e67047fcb5f64c3b424b6f763974c13a613c9f9f4a44b7389",
+      "file": "offline-1-macos-amd64.json"
+    },
+    {
+      "platform": "macos-arm64",
+      "job_id": 142587393733,
+      "artifact_id": 15479712943,
+      "zip_sha256": "629f3aad837b7e61e13b98a8fdfa2bba94dbc247e6c2ed4577ed5aaf01acf17d",
+      "json_sha256": "0a25dd7ce67257be0dec7f3d0f8289d6a92a5f46e137268d74f454b39356bf35",
+      "file": "offline-1-macos-arm64.json"
+    }
+  ]
+}

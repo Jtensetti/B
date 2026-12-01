@@ -1,0 +1,162 @@
+{
+  "run_id": "46631633455",
+  "head_sha": "91424833e7822eb9c2ce898a6d5907d102cd0896",
+  "attempt": 1,
+  "platform": "macos-amd64",
+  "controls": {
+    "unrestricted-connect": {
+      "status": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "unrestricted-spawn": {
+      "status": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    "permanence-engine-connect": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "dial tcp4 20.64.190.225:443: connect: operation not permitted\n"
+    },
+    "permanence-engine-spawn": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "fork/exec /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12: operation not permitted\n"
+    },
+    "permanence-product-connect": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "dial tcp4 20.64.190.225:443: connect: operation not permitted\n"
+    },
+    "permanence-product-spawn": {
+      "status": 41,
+      "stdout": "",
+      "stderr": "fork/exec /Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12: operation not permitted\n"
+    }
+  },
+  "steps": [
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "old-source",
+      "image": "engine",
+      "args": [
+        "build",
+        "reading.b",
+        "--edition",
+        "0.1",
+        "--target",
+        "bir",
+        "-o",
+        "old.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "17\n",
+      "stderr": "",
+      "id": "old-result",
+      "image": "engine",
+      "args": [
+        "old.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "decimal-source",
+      "image": "engine",
+      "args": [
+        "build",
+        "invoice.bee",
+        "--edition",
+        "0.37",
+        "--target",
+        "bir",
+        "-o",
+        "decimal.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "0.45\n",
+      "stderr": "",
+      "id": "decimal-result",
+      "image": "engine",
+      "args": [
+        "decimal.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "89143\n",
+      "stderr": "",
+      "id": "unmarked-wire",
+      "image": "engine",
+      "args": [
+        "wire.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "library",
+      "image": "engine",
+      "args": [
+        "build",
+        "rates.bee",
+        "--edition",
+        "0.33",
+        "--target",
+        "bir",
+        "-o",
+        "rates.bir"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "",
+      "stderr": "",
+      "id": "build-native",
+      "image": "engine",
+      "args": [
+        "build",
+        "receipt.bee",
+        "--edition",
+        "0.37",
+        "--library",
+        "rates=rates.bir",
+        "-o",
+        "permanence-product"
+      ],
+      "passed": true
+    },
+    {
+      "status": 0,
+      "stdout": "102\n",
+      "stderr": "",
+      "id": "run-native-after-deletion",
+      "image": "product",
+      "args": [],
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "go_build": "/Users/runner/work/_temp/b-study-engine: go1.24.13\n\tpath\tb-lang/bvm\n\tmod\tb-lang/bvm\tv0.0.0-20261201105642-91424833e782\t\n\tdep\tgithub.com/BurntSushi/toml\tv1.4.0\t\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\t-trimpath=true\n\tbuild\tDefaultGODEBUG=asynctimerchan=1,gotestjsonbuildtext=1,gotypesalias=0,httpcookiemaxnum=0,httpservecontentkeepheaders=1,multipathtcp=0,randseednop=0,rsa1024min=0,tls3des=1,tlsmlkem=0,urlmaxqueryparams=0,winreadlinkvolume=0,winsymlink=0,x509keypairleaf=0,x509negativeserial=1,x509rsacrt=0,x509usepolicies=0\n\tbuild\tCGO_ENABLED=0\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=darwin\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=91424833e7822eb9c2ce898a6d5907d102cd0896\n\tbuild\tvcs.time=2026-12-01T10:56:42Z\n\tbuild\tvcs.modified=false\n",
+  "system": "macOS-15.7.9-x86_64-i386-64bit",
+  "catalog_sha256": "ed2d06e24d340810160bfd90604d0e1f1ff88756d33022802bd0937f38371742",
+  "control_target": {
+    "connect": "20.64.190.225:443",
+    "spawn": "/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12"
+  }
+}

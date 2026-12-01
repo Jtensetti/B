@@ -24,6 +24,8 @@ for name in Cargo.toml src/lib.rs; do
 done
 cat >> "$ctx/Dockerfile" <<'EOF'
 COPY seed /tmp/rust-seed
-RUN cd /tmp/rust-seed && CARGO_HOME=/opt/cargo-cache cargo fetch --locked && rm -rf /tmp/rust-seed
+RUN cd /tmp/rust-seed && CARGO_HOME=/opt/cargo-cache cargo fetch --locked \
+    && B_CACHE_DIR=/opt/seed-cache CARGO_HOME=/opt/cargo-cache python -c "from b_lang.rustadapter import _describe_tool; _describe_tool()" \
+    && rm -rf /tmp/rust-seed /opt/seed-cache/rust/target
 EOF
 docker build --label "org.opencontainers.image.revision=$frozen" -t maintenance-series-1 "$ctx"

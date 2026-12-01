@@ -17,6 +17,8 @@ Each condition is measured, not claimed. A trial that fails a condition is repor
 
 ## Permanent compatibility
 
+The [six-condition permanence goal and evidence](../experiments/permanence/GOAL.md) records the current release requirements and the outcome of each registered series.
+
 A published B program should keep working without source changes when its owner updates the tools. Source editions retain their historical rules. Distributable pure B executables carry their engine and program together. The compatibility tests exercise frozen sources, previously emitted BIR files and a packaged application. [Compatibility contract](compatibility.md)
 
 ## The sibling principle
