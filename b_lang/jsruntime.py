@@ -56,6 +56,10 @@ def _stop(proc):
     proc.stdout.close()
 
 
+
+class NodeError(BBoundaryError):
+    """The Node worker reported an exception from the library."""
+
 class NodeSession:
     def __init__(self, source_file, signatures):
         self._modules = weakref.WeakValueDictionary()
@@ -89,7 +93,7 @@ class NodeSession:
                 self.close()
                 raise BBoundaryError(f"Node bridge failed: {exc}") from exc
             if not reply["ok"]:
-                raise BBoundaryError("Node: " + reply["error"])
+                raise NodeError("Node: " + reply["error"])
             return reply.get("value")
 
     def module(self, name):
@@ -117,7 +121,8 @@ class _NodeModule:
         params, result = self._signatures[name]
 
         def invoke(*args):
-            if len(args) != len(params):
+            # The checker enforces required arguments; trailing optional ones may be omitted.
+            if len(args) > len(params):
                 raise BBoundaryError(f"Expected {len(params)} arguments for {self._name}.{name}")
             arguments = [guard(v, t) for v, t in zip(args, params)]
             _checked_args(arguments)

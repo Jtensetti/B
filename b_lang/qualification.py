@@ -60,6 +60,60 @@ def _preserves_interface(current, locked):
             and new["parameters"][:len(old["parameters"])] == old["parameters"])
 
 
+def _mentions(message, path):
+    import re
+    return re.search(r"(?<![\w.:/])" + re.escape(path) + r"(?![\w./])", message) is not None
+
+
+CALL_SECONDS = 30
+
+
+def _observe(fn, path, key):
+    """('output', canonical JSON) or ('error', kind, exception) for one call on a fresh copy of the input.
+
+    An error the library raises or returns is part of its recorded behavior. Its kind, not its
+    message, is compared: Python's exception class, or ForeignError/NodeError for other hosts.
+    A boundary failure, such as a result of the wrong type, is not."""
+    import threading
+    # Frozen readers run this file outside its package and may predate NodeError.
+    from b_lang.runtime import BBoundaryError
+    done = {}
+
+    def call():
+        try:
+            done["value"] = ("output", canonical(fn(*json.loads(key))))
+        except BaseException as exc:  # noqa: BLE001 - classified below
+            done["error"] = exc
+
+    worker = threading.Thread(target=call, daemon=True)
+    worker.start()
+    worker.join(CALL_SECONDS)
+    if worker.is_alive():
+        raise _Timeout("E_API_OBSERVATION", f"{path} on {key}: did not return within {CALL_SECONDS} s")
+    if "value" in done:
+        return done["value"]
+    exc = done["error"]
+    if isinstance(exc, BError):
+        raise exc
+    if isinstance(exc, BBoundaryError) and str(exc).startswith("Node: Missing named export"):
+        raise BError("E_API_SIGNATURE", f"{path}: the library no longer exports it") from exc
+    if type(exc).__name__ == "ForeignError":
+        return "error", "ForeignError", exc
+    if isinstance(exc, BBoundaryError) and str(exc).startswith("Node: "):
+        return "error", "NodeError", exc
+    if not isinstance(exc, (BBoundaryError, KeyboardInterrupt, SystemExit)):
+        return "error", type(exc).__name__, exc
+    raise BError("E_API_OBSERVATION", f"{path} on {key}: {exc}") from exc
+
+
+class _Timeout(BError):
+    pass
+
+
+def _show(outcome):
+    return f"error {outcome[1]}" if outcome[0] == "error" else outcome[1]
+
+
 def _check_shape(cases, verifying):
     if not isinstance(cases, dict) or not cases:
         raise BError("E_API_CONTRACT", "Specify at least one used dependency operation")
@@ -73,7 +127,8 @@ def _check_shape(cases, verifying):
         if not isinstance(rows, list) or not rows:
             raise BError("E_API_CONTRACT", f"{path}: expected at least one input")
         for row in rows:
-            if verifying and (not isinstance(row, dict) or "output" not in row):
+            if verifying and (not isinstance(row, dict) or ("output" in row) == ("error" in row)
+                              or not isinstance(row.get("error", ""), str)):
                 raise BError("E_API_CONTRACT", f"{path}: invalid locked call")
             args = row.get("args") if verifying else row
             if not isinstance(args, list):
@@ -87,7 +142,15 @@ def qualify(file, config, *, verify=False):
         config = config.get("operations")
     _check_shape(config, verify)
     options = {"base_dir": file.resolve().parent} if "base_dir" in inspect.signature(compile_b).parameters else {}
-    ir = compile_b(file.read_text(encoding="utf-8"), **options).ir
+    try:
+        ir = compile_b(file.read_text(encoding="utf-8"), **options).ir
+    except BError as exc:
+        # With a lock, a changed library interface is reported against the locked operation.
+        changed = [path for path in config if verify and exc.code in ("E_FOREIGN", "E_ARITY", "E_TYPE")
+                   and _mentions(exc.message, path)]
+        if changed:
+            raise BError("E_API_SIGNATURE", f"{changed[0]}: the library interface changed: {exc}") from exc
+        raise
     used = {p for s in ir.statements for e in (s.expr, s.requires, s.ensures) for p in _calls(e)}
     symbols = {s.path: s for s in ir.foreign_symbols}
     imports = [s for s in ir.statements if s.op == "import"]
@@ -112,7 +175,10 @@ def qualify(file, config, *, verify=False):
             alias, members = bindings[path]
             fn = ns[_python_name(alias)]
             for member in members:
-                fn = getattr(fn, member)
+                try:
+                    fn = getattr(fn, member)
+                except AttributeError as exc:
+                    raise BError("E_API_SIGNATURE", f"{path}: the library no longer defines {member}") from exc
             calls = []
             seen = set()
             for row in spec["calls"] if verify else spec:
@@ -121,21 +187,25 @@ def qualify(file, config, *, verify=False):
                 if key in seen:
                     raise BError("E_API_CONTRACT", f"{path}: duplicate input {key}")
                 seen.add(key)
-                # Copy at the boundary: a library may mutate the arguments it receives.
-                def observe():
-                    return canonical(fn(*json.loads(key)))
-                try:
-                    actual = observe()
-                    expected = canonical(row["output"]) if verify else observe()
-                except BError:
-                    raise
-                except (RuntimeError, TypeError, ValueError, OSError, ArithmeticError, LookupError) as exc:
-                    raise BError("E_API_OBSERVATION", f"{path} on {key}: {exc}") from exc
-                if actual != expected:
-                    code = "E_API_BEHAVIOR" if verify else "E_API_UNSTABLE"
-                    raise BError(code, f"{path} on {key}: expected {expected}, observed {actual}")
-                calls.append({"args": args, "output": json.loads(actual)})
+                actual = _observe(fn, path, key)
+                if verify:
+                    expected = ("error", row["error"]) if "error" in row else ("output", canonical(row["output"]))
+                else:
+                    expected = _observe(fn, path, key)
+                    if expected[:2] != actual[:2]:
+                        raise BError("E_API_UNSTABLE", f"{path} on {key}: expected {_show(expected)}, "
+                                                       f"observed {_show(actual)}")
+                if actual[:2] != expected[:2]:
+                    if expected[0] == "output" and actual[0] == "error":
+                        raise BError("E_API_OBSERVATION", f"{path} on {key}: {actual[2]}")
+                    raise BError("E_API_BEHAVIOR", f"{path} on {key}: expected {_show(expected)}, "
+                                                   f"observed {_show(actual)}")
+                calls.append({"args": args, "output": json.loads(actual[1])} if actual[0] == "output"
+                             else {"args": args, "error": actual[1]})
             results[path] = {"interface": _interface(symbols[path]), "calls": calls}
+    except _Timeout:
+        ns.pop("_b_js_session", None)  # a call is still running; the process exits without waiting for it
+        raise
     finally:
         if "_b_js_session" in ns:
             ns["_b_js_session"].close()
@@ -167,13 +237,25 @@ def for_edition(file, config, edition, *, verify=False):
 
 
 def expand_inputs(path, rows):
-    """Translate a client's inclusive single-argument domain into ordinary v1 examples."""
+    """Translate a client's declared input domain into ordinary v1 examples.
+
+    {"int_range": [low, high]} is every integer from low to high for a one-argument operation.
+    {"grid": [values for argument 1, values for argument 2, ...]} is every combination."""
     if not isinstance(rows, dict):
         return rows
+    if set(rows) == {"grid"}:
+        axes = rows["grid"]
+        if (not isinstance(axes, list) or not axes or any(not isinstance(a, list) or not a for a in axes)):
+            raise BError("E_API_CONTRACT", f"{path}: grid expects one non-empty list of values per argument")
+        import itertools
+        import math
+        if math.prod(len(a) for a in axes) > 10000:
+            raise BError("E_API_CONTRACT", f"{path}: grid must contain at most 10000 combinations")
+        return [list(c) for c in itertools.product(*axes)]
     bounds = rows.get("int_range")
     if (set(rows) != {"int_range"} or not isinstance(bounds, list) or len(bounds) != 2
             or any(type(n) is not int for n in bounds)):
-        raise BError("E_API_CONTRACT", f"{path}: int_range expects two inclusive integer bounds")
+        raise BError("E_API_CONTRACT", f"{path}: expected an int_range with two inclusive integer bounds or a grid")
     low, high = bounds
     if not 1 <= high - low + 1 <= 10000:
         raise BError("E_API_CONTRACT", f"{path}: int_range must contain between 1 and 10000 values")
