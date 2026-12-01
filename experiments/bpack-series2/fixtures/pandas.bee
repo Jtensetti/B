@@ -1,0 +1,8 @@
+use py:series_ready as io
+use py:numpy as np
+use py:pandas as pd
+let warm = pd.unique(np.arange(8))
+let ready = io.ready("ready")
+let command = read_line()
+let values = np.remainder(np.arange(33554432), 99991)
+print np.sum(pd.unique(values))

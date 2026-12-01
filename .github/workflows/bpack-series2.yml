@@ -1,0 +1,118 @@
+name: Sealed package series 2
+on: [push, workflow_dispatch]
+
+# Until experiments/bpack-series2/STATUS reads "registered", every run is a
+# correctness smoke run that records no timing, memory or size quantity.
+jobs:
+  series:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, platform: linux-amd64, arch: x64, binary: bvm}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64, binary: bvm}
+          - {os: windows-latest, platform: windows-amd64, arch: x64, binary: bvm.exe}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64, binary: bvm.exe}
+          - {os: macos-15, platform: macos-arm64, arch: arm64, binary: bvm}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64, binary: bvm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mode
+        run: |
+          status=$(tr -d '[:space:]' < experiments/bpack-series2/STATUS)
+          if [ "$status" = registered ]; then echo "SERIES_MODE=measure" >> "$GITHUB_ENV"; else echo "SERIES_MODE=smoke" >> "$GITHUB_ENV"; fi
+          mkdir -p "$RUNNER_TEMP/series2/engine"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: actions/setup-python@v5
+        id: seal-python
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install the libraries the programs use
+        run: |
+          npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
+          python -m pip install ".[bpack]" numpy scipy pandas
+      - name: Build the native engine
+        working-directory: b_lang/nativevm
+        run: |
+          test "$(go env GOARCH)" = "${{ matrix.arch == 'x64' && 'amd64' || 'arm64' }}"
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/series2/engine/${{ matrix.binary }}" .
+      - name: Seal the nine packages
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python experiments/bpack-series2/series.py seal --engine "$RUNNER_TEMP/series2/engine/${{ matrix.binary }}" --out "$RUNNER_TEMP/series2/packages"
+          {
+            echo "SEAL_PYTHON=$pythonLocation"
+            echo "SEAL_NODE=$(dirname "$(dirname "$(command -v node)")")"
+            echo "SEAL_GOROOT=$(go env GOROOT)"
+            echo "SEAL_CARGO=${CARGO_HOME:-$HOME/.cargo}"
+            echo "SEAL_RUSTUP=${RUSTUP_HOME:-$HOME/.rustup}"
+            echo "SEAL_DOTNET=$(dirname "$(command -v dotnet)")"
+          } >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        id: harness
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Install the measuring tool in a different Python
+        run: '"${{ steps.harness.outputs.python-path }}" -m pip install "psutil>=6,<8"'
+      - name: Remove the sealing Python, Node, Go, Rust and .NET
+        run: |
+          dotnet build-server shutdown || true
+          list="$RUNNER_TEMP/series2/removed.txt"
+          : > "$list"
+          gone() {
+            [ -e "$1" ] || return 0
+            mv "$1" "$1.removed-by-series2" 2>/dev/null || sudo mv "$1" "$1.removed-by-series2"
+            echo "$1" >> "$list"
+          }
+          for dir in "$SEAL_PYTHON" "$SEAL_NODE" "$SEAL_GOROOT" "$SEAL_CARGO" "$SEAL_RUSTUP" "$SEAL_DOTNET"; do gone "$dir"; done
+          # Preinstalled copies elsewhere on PATH go too.
+          for tool in python3.12 node npm go cargo rustc dotnet; do
+            for attempt in 1 2 3 4 5; do
+              found=$(command -v "$tool" || true)
+              [ -n "$found" ] || break
+              gone "$found"
+              hash -r
+            done
+          done
+          cat "$list"
+      - name: Measure
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          args=()
+          if [ "$SERIES_MODE" = smoke ]; then args+=(--smoke); fi
+          "${{ steps.harness.outputs.python-path }}" -I experiments/bpack-series2/series.py measure \
+            --engine "$RUNNER_TEMP/series2/engine/${{ matrix.binary }}" \
+            --packages "$RUNNER_TEMP/series2/packages" \
+            --workspace "$RUNNER_TEMP/series2/study" \
+            --removed "$RUNNER_TEMP/series2/removed.txt" \
+            --out "$RUNNER_TEMP/series2/${{ matrix.platform }}.json" "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: series2-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/series2/${{ matrix.platform }}.json
+            ${{ runner.temp }}/series2/packages/seal.json
+            ${{ runner.temp }}/series2/removed.txt
+          if-no-files-found: warn

@@ -1,0 +1,6 @@
+use py:series_ready as io
+use go:"./libs/spin" as spin
+let warm = spin.Spin(10)
+let ready = io.ready("ready")
+let command = read_line()
+print spin.Spin(1500000000)
