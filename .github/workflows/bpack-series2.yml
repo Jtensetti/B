@@ -1,8 +1,8 @@
 name: Sealed package series 2
 on: [push, workflow_dispatch]
 
-# Until experiments/bpack-series2/STATUS reads "registered", every run is a
-# correctness smoke run that records no timing, memory or size quantity.
+# Only the commit that changes experiments/bpack-series2/STATUS to "registered" measures;
+# every other run is a correctness smoke run that records no timing, memory or size quantity.
 jobs:
   series:
     strategy:
@@ -22,10 +22,18 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - name: Mode
         run: |
+          # Only the commit that registers the series measures it.
           status=$(tr -d '[:space:]' < experiments/bpack-series2/STATUS)
-          if [ "$status" = registered ]; then echo "SERIES_MODE=measure" >> "$GITHUB_ENV"; else echo "SERIES_MODE=smoke" >> "$GITHUB_ENV"; fi
+          if [ "$status" = registered ] && git diff --name-only HEAD~1 HEAD | grep -qx experiments/bpack-series2/STATUS; then
+            echo "SERIES_MODE=measure" >> "$GITHUB_ENV"
+          else
+            echo "SERIES_MODE=smoke" >> "$GITHUB_ENV"
+          fi
+          echo "mode: $(grep SERIES_MODE "$GITHUB_ENV")"
           mkdir -p "$RUNNER_TEMP/series2/engine"
       - uses: actions/setup-go@v5
         with:
