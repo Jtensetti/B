@@ -15,34 +15,39 @@ jobs:
           node-version: '24'
       - name: Install pinned SDK independently of repository code
         working-directory: ${{ runner.temp }}
-        run: npm install --no-audit --no-fund @github/copilot-sdk@1.0.34
+        run: npm install --no-audit --no-fund @github/copilot-sdk@1.0.34 @github/copilot@1.0.117
       - name: Inspect authentication and model catalogue without a session or prompt
         working-directory: ${{ runner.temp }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           node --input-type=module <<'JS'
-          import { CopilotClient } from "@github/copilot-sdk";
-          const client = new CopilotClient({gitHubToken: process.env.GITHUB_TOKEN, useLoggedInUser: false});
-          try {
-            await client.start();
-            const auth = await client.getAuthStatus();
-            console.log("authenticated=" + Boolean(auth.isAuthenticated));
-            const {models} = await client.rpc.models.list({});
-            const matches = models.filter(m => /haiku/i.test(m.id));
-            const clean = value => typeof value === "string" && /^[A-Za-z0-9._ +:\/-]{1,120}$/.test(value) ? value : null;
-            console.log("catalogue_size=" + models.length);
-            for (const m of matches) console.log("haiku_metadata=" + JSON.stringify({
-              id:clean(m.id), name:clean(m.name), version:clean(m.version), policy:clean(m.policy?.state),
-              pickable:typeof m.modelPickerEnabled === "boolean" ? m.modelPickerEnabled : null
-            }));
-          } catch (e) {
-            const msg = String(e);
-            const status = msg.match(/\b(401|403|404|429|5\d{2})\b/)?.[1] ?? "unknown";
-            const category = /authori|forbidden|credential|authenticat/i.test(msg) ? "authentication-or-authorization" : "metadata-request";
-            console.log("catalogue_error=" + JSON.stringify({category,status}));
-            process.exitCode = 1;
-          } finally {
-            await client.stop();
+          import { CopilotClient, RuntimeConnection } from "@github/copilot-sdk";
+          import { join } from "node:path";
+          const clean = value => typeof value === "string" && /^[A-Za-z0-9._ +:\/-]{1,120}$/.test(value) ? value : null;
+          for (const runtime of ["sdk", "cli"]) {
+            const options = runtime === "sdk" ? {gitHubToken:process.env.GITHUB_TOKEN, useLoggedInUser:false}
+                : {connection:RuntimeConnection.forStdio({path:join(process.cwd(),"node_modules/.bin/copilot")})};
+            const client = new CopilotClient(options);
+            try {
+              await client.start();
+              const auth = await client.getAuthStatus();
+              console.log(runtime + "_authenticated=" + Boolean(auth.isAuthenticated));
+              for (const mode of ["ambient", "explicit"]) {
+                const args = mode === "ambient" ? {} : {gitHubToken:process.env.GITHUB_TOKEN};
+                const {models} = await client.rpc.models.list(args);
+                console.log(runtime + "_" + mode + "_catalogue_size=" + models.length);
+                for (const m of models.filter(m=>/haiku/i.test(m.id))) console.log("haiku_metadata=" + JSON.stringify({
+                  runtime,mode,id:clean(m.id),name:clean(m.name),version:clean(m.version),policy:clean(m.policy?.state)
+                }));
+              }
+              const quota = await client.rpc.account.getQuota({gitHubToken:process.env.GITHUB_TOKEN});
+              console.log(runtime + "_quota_metadata_categories=" + Object.keys(quota.quotaSnapshots ?? {}).length);
+            } catch (e) {
+              const msg = String(e);
+              const status = msg.match(/\b(401|403|404|429|5\d{2})\b/)?.[1] ?? "unknown";
+              const category = /authori|forbidden|credential|authenticat/i.test(msg) ? "authentication-or-authorization" : "metadata-request";
+              console.log("catalogue_error=" + JSON.stringify({runtime,category,status}));
+            } finally { await client.stop(); }
           }
           JS
