@@ -1,5 +1,5 @@
 use py:series_ready as io
-use cs:"./libs/Spin" as spin
+use cs:"./libs/SpinNet" as spin
 let warm = spin.Work.Spin(10)
 let ready = io.ready("ready")
 let command = read_line()

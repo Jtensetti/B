@@ -1,5 +1,5 @@
 use py:series_ready as io
-use go:"./libs/spin" as spin
+use go:"./libs/spin_go" as spin
 let warm = spin.Spin(10)
 let ready = io.ready("ready")
 let command = read_line()
