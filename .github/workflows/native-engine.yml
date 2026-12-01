@@ -63,7 +63,9 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -o "${GITHUB_WORKSPACE}/${{ matrix.binary }}" .
       - name: Rebuild unchanged historical sources and execute the shared historical BIR corpus
         shell: bash
-        run: python -I scripts/replay_native_history.py --replay "$RUNNER_TEMP/b-history/historical-cases.json" --engine "./${{ matrix.binary }}"
+        run: |
+          mkdir -p "$RUNNER_TEMP/permanence"
+          python -I scripts/replay_native_history.py --replay "$RUNNER_TEMP/b-history/historical-cases.json" --engine "./${{ matrix.binary }}" --summary "$RUNNER_TEMP/permanence/replay.json"
       - run: python -m pip install . pytest
       - name: Check durable executables and historical rules
         shell: bash
@@ -76,6 +78,13 @@ jobs:
           tests/test_immortal_and_037.py::test_capsule_cli_preserves_outputs_until_verified
           tests/test_immortal_and_037.py::test_interrupted_native_publication_retries_without_client_edits
           tests/test_immortal_and_037.py::test_competing_capsule_upgrades_revalidate_current_revision
+          && echo ok > "$RUNNER_TEMP/permanence/swap-tests.ok"
+      - name: Ten registered breaking library swaps
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          BVM: ${{ github.workspace }}/${{ matrix.binary }}
+        run: python experiments/immortal-compat/run_benchmark.py --out "$RUNNER_TEMP/permanence/swaps.json"
       - name: Compare acceptance and execution of source snippets
         if: matrix.platform == 'linux-amd64'
         env:
@@ -105,6 +114,7 @@ jobs:
           docker run --rm --network none --read-only -v "$RUNNER_TEMP/b-products:/out" bare-b /bvm build /scale.bee --edition 0.20.1 -o /out/old
           test "$(docker run --rm --network none --read-only -v "$RUNNER_TEMP/b-products:/out:ro" bare-b /out/old)" = '2.0'
           docker run --rm --network none --read-only -v "$RUNNER_TEMP/b-products:/out" bare-b /bvm build /library.bee --target bir -o /out/rates.bir
+          echo ok > "$RUNNER_TEMP/permanence/offline.ok"
       - name: Package the standalone compiler and complete reference tools
         if: matrix.reference
         shell: bash
@@ -120,6 +130,12 @@ jobs:
         with:
           name: b-tools-${{ matrix.platform }}
           path: dist/b-tools-*.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: permanence-${{ matrix.platform }}
+          path: ${{ runner.temp }}/permanence
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: bvm-${{ matrix.platform }}

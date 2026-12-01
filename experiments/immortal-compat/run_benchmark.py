@@ -15,6 +15,7 @@ and every source edition in the shipped catalog:
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -197,7 +198,7 @@ def _build_lib(bvm: str, src: Path, out: Path, edition: str = "0.33") -> None:
         raise RuntimeError(f"Failed to compile lib {src}: {res.stderr}\n{res.stdout}")
 
 
-def run_all() -> dict[str, Any]:
+def run_all(observations: Path | None = None) -> dict[str, Any]:
     bvm = native.engine()
     results = []
 
@@ -237,7 +238,7 @@ def run_all() -> dict[str, Any]:
             )
 
             capsule = sdir / "app.bcapsule.json"
-            exe = sdir / "app_exe"
+            exe = sdir / ("app_exe.exe" if os.name == "nt" else "app_exe")
             seal_program(client_src, capsule, native_out=exe)
 
             # Verify sealed capsule & native executable run even after v1 library is deleted
@@ -308,6 +309,10 @@ def run_all() -> dict[str, Any]:
         "scenarios": results,
         "editions": edition_results,
     }
+    if observations is not None:
+        # A platform measurement: write only the observations, never the published study files.
+        Path(observations).write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        return summary
     (STUDY_DIR / "results.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     md = [
@@ -341,7 +346,10 @@ def run_all() -> dict[str, Any]:
 
 
 if __name__ == "__main__":
-    s = run_all()
+    import argparse
+    parser = argparse.ArgumentParser(description="Immortal compatibility benchmark")
+    parser.add_argument("--out", type=Path, help="write this platform's observations here instead of the study files")
+    s = run_all(parser.parse_args().out)
     print(f"Editions sealed & run:   {s['historical_editions_passed']}/{s['historical_editions_total']}")
     print(f"Offline survival:        {s['sealed_offline_passed']}/{s['mutation_scenarios']}")
     print(f"Breaking v2 preserved:   {s['breaking_upgrades_blocked_and_preserved']}/{s['mutation_scenarios']}")

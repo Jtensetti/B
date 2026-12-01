@@ -71,7 +71,7 @@ def collect():
     return groups
 
 
-def replay(groups, vm):
+def replay(groups, vm, summary=None):
     if groups.keys() != json.loads(CATALOG.read_bytes()).keys():
         raise ValueError('Replay corpus does not cover the frozen edition catalog')
     vm = str(Path(vm).resolve(strict=True))
@@ -119,6 +119,10 @@ def replay(groups, vm):
     combinations = sum(len(cases) for cases in groups.values())
     print(f'{combinations - web_only} historical program/edition combinations executed, '
           f'{web_only} require the web target, {len(errors)} differences')
+    if summary is not None:
+        summary.write_text(json.dumps({'editions': len(groups), 'cases': combinations,
+                                       'executed': combinations - web_only, 'web_only': web_only,
+                                       'differences': len(errors)}) + '\n', encoding='utf-8')
     if errors:
         raise SystemExit(json.dumps(errors, ensure_ascii=True, indent=2))
 
@@ -129,6 +133,7 @@ def main():
     mode.add_argument('--export', type=Path, help='write expected outputs, original sources and historical BIR')
     mode.add_argument('--replay', type=Path, help='use a previously exported corpus without executing reference code')
     parser.add_argument('--engine', type=Path, help='standalone executable for this OS and CPU')
+    parser.add_argument('--summary', type=Path, help='write case, edition and difference counts as JSON')
     args = parser.parse_args()
     groups = json.loads(args.replay.read_bytes()) if args.replay else collect()
     if args.export:
@@ -138,7 +143,7 @@ def main():
     if args.engine is None:
         from b_lang.native import engine
         args.engine = engine()
-    replay(groups, args.engine)
+    replay(groups, args.engine, args.summary)
 
 
 if __name__ == '__main__':
