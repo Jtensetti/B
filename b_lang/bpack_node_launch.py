@@ -1,4 +1,5 @@
 """Start the archived Node worker with its own executable and package search root."""
+import atexit
 import json
 import os
 from pathlib import Path
@@ -28,5 +29,19 @@ def open_sealed_worker(root: Path):
             env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
         else:
             env.pop("LD_LIBRARY_PATH", None)
-    return subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            text=True, encoding="utf-8", bufsize=1, env=env)
+    worker = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True, encoding="utf-8", bufsize=1, env=env)
+    atexit.register(_finish, worker)
+    return worker
+
+
+def _finish(worker):
+    """Close the worker's input and wait, so its executable is not in use after the program ends."""
+    try:
+        worker.stdin.close()
+    except OSError:
+        pass
+    try:
+        worker.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        worker.kill()

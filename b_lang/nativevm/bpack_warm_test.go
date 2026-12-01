@@ -23,8 +23,8 @@ func readLaunchRecord(t *testing.T, cache, archive string) *launchRecord {
 }
 
 func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
-	if cacheStamp(mustStat(t, ".")) == (fileStamp{}) {
-		t.Skip("no file identity on this platform")
+	if _, _, err := archiveStamp("bpack_warm_test.go"); err != nil {
+		t.Skipf("no file identity on this platform: %v", err)
 	}
 	b, target := newTestBundle(t, "original", runtime.GOOS)
 	files, err := b.validateFiles(target)

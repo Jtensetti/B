@@ -10,9 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"sort"
-	"sync"
 )
 
 // A launch record lets a warm start skip the ZIP directory, the manifest and
@@ -103,27 +101,16 @@ func decodeLaunchRecord(raw []byte) (*launchRecord, error) {
 
 // unchanged reports whether every recorded path still has its stamp.
 func (r *launchRecord) unchanged() bool {
-	workers := min(runtime.GOMAXPROCS(0), 8, 1+len(r.Paths)/64)
-	var mu sync.Mutex
-	ok := true
-	var wg sync.WaitGroup
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func(w int) {
-			defer wg.Done()
-			for i := w; i < len(r.Paths); i += workers {
-				st, err := os.Lstat(filepath.Join(r.Root, filepath.FromSlash(r.Paths[i])))
-				if err != nil || cacheStamp(st) != r.Stamps[i] {
-					mu.Lock()
-					ok = false
-					mu.Unlock()
-					return
-				}
-			}
-		}(w)
+	stamps, err := treeStamps(r.Root, r.Paths)
+	if err != nil || len(stamps) != len(r.Stamps) {
+		return false
 	}
-	wg.Wait()
-	return ok
+	for i := range stamps {
+		if stamps[i] != r.Stamps[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func launchRecordPath(cache, archive string) string {
@@ -139,8 +126,8 @@ func rememberLaunch(archive, root, entry string, args []string, files map[string
 	if err != nil {
 		return
 	}
-	info, err := os.Stat(archive)
-	if err != nil || cacheStamp(info) == (fileStamp{}) {
+	archived, size, err := archiveStamp(archive)
+	if err != nil {
 		return
 	}
 	names := map[string]bool{".": true}
@@ -150,21 +137,13 @@ func rememberLaunch(archive, root, entry string, args []string, files map[string
 			names[d] = true
 		}
 	}
-	record := launchRecord{Archive: cacheStamp(info), Size: info.Size(), Root: root, Entry: entry, Args: args}
+	record := launchRecord{Archive: archived, Size: size, Root: root, Entry: entry, Args: args}
 	for name := range names {
 		record.Paths = append(record.Paths, name)
 	}
 	sort.Strings(record.Paths)
-	for _, name := range record.Paths {
-		st, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil {
-			return
-		}
-		stamp := cacheStamp(st)
-		if stamp == (fileStamp{}) {
-			return
-		}
-		record.Stamps = append(record.Stamps, stamp)
+	if record.Stamps, err = treeStamps(root, record.Paths); err != nil {
+		return
 	}
 	dir := filepath.Join(cache, "launch")
 	if makeDirectory(dir) != nil {
@@ -196,7 +175,7 @@ func warmLaunch(archive string, extra []string) (int, bool, error) {
 	if err != nil {
 		return 0, false, nil
 	}
-	info, err := os.Stat(archive)
+	archived, size, err := archiveStamp(archive)
 	if err != nil {
 		return 0, false, nil
 	}
@@ -205,8 +184,8 @@ func warmLaunch(archive string, extra []string) (int, bool, error) {
 		return 0, false, nil
 	}
 	record, err := decodeLaunchRecord(raw)
-	if err != nil || record.Archive == (fileStamp{}) || record.Archive != cacheStamp(info) ||
-		record.Size != info.Size() || !record.unchanged() {
+	if err != nil || record.Archive == (fileStamp{}) || record.Archive != archived ||
+		record.Size != size || !record.unchanged() {
 		return 0, false, nil
 	}
 	code, err := launchBundle(record.Root, record.Entry, append(append([]string{}, record.Args...), extra...))

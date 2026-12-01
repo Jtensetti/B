@@ -142,8 +142,29 @@ _HOST_MODULES = {"go": "b_lang.goadapter", "rust": "b_lang.rustadapter", "cs": "
 
 # Runs first in a packaged program that uses Go, Rust or C#. The frozen edition runtime is left untouched:
 # its adapters are pointed at the hosts sealed in the package instead of building with a local toolchain.
-_HOST_PRELUDE = """import json as _b_json, sys as _b_sys
+_HOST_PRELUDE = """import atexit as _b_atexit, json as _b_json, subprocess as _b_subprocess, sys as _b_sys
 from pathlib import Path as _b_Path
+# Hosts exit when their input closes. Wait for them, so the package's files are
+# no longer in use (Windows) when the launcher returns.
+_b_children = []
+class _b_Popen(_b_subprocess.Popen):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        _b_children.append(self)
+_b_subprocess.Popen = _b_Popen
+@_b_atexit.register
+def _b_finish_hosts():
+    for child in _b_children:
+        try:
+            if child.stdin:
+                child.stdin.close()
+        except OSError:
+            pass
+    for child in _b_children:
+        try:
+            child.wait(timeout=10)
+        except Exception:
+            child.kill()
 _b_hosts = _b_Path(_b_sys.executable).resolve().parent.parent / 'hosts'
 _b_sealed = _b_json.loads((_b_hosts / 'hosts.json').read_text(encoding='utf-8'))
 def _b_seal_hosts():
