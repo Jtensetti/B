@@ -1,0 +1,1034 @@
+{
+  "revision": "5c38274191e5e43cd92a6e263e8b9a1be4600bd5",
+  "engine_sha256": "4082be55939bf237ebbc8494f6b569d92c944550b20226bc159ff108367786cf",
+  "protocol_sha256": "93fade0b65dd14730116ae6f64c469856edee125ea0f76e996d26eb2bdf7bc05",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "cpu": "AMD EPYC 9V74 80-Core Processor",
+  "python": "3.12.14 (main, Aug 25 2026, 14:00:49) [Clang 22.1.3 ]",
+  "workloads": {
+    "calc": {
+      "archive": {
+        "bytes": 840,
+        "compressed_blob_bytes": 301,
+        "sha256": "8df496c6a31d82c7d5aa47a62fec3a1ca1acfc71d1e17cc589fe7a15a919a342",
+        "overhead_fraction": 1.7906976744186047,
+        "format_budget_pass": false
+      },
+      "runs": [
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 1,
+          "startup_ms": 3.539589,
+          "total_ms": 4.638607,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4468
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 1,
+          "startup_ms": 3.023992,
+          "total_ms": 4.125984,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4680
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 2,
+          "startup_ms": 3.043771,
+          "total_ms": 4.161177,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4684
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 2,
+          "startup_ms": 5.438109,
+          "total_ms": 6.550967,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4724
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 3,
+          "startup_ms": 4.960884,
+          "total_ms": 6.055986,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4280
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 3,
+          "startup_ms": 4.487269,
+          "total_ms": 5.577294,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4384
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 4,
+          "startup_ms": 4.694311,
+          "total_ms": 5.791586,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4448
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 4,
+          "startup_ms": 6.850895,
+          "total_ms": 7.942492,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4340
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 5,
+          "startup_ms": 4.426738,
+          "total_ms": 5.530954,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4480
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 5,
+          "startup_ms": 8.331673,
+          "total_ms": 9.426555,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4652
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 1,
+          "startup_ms": 3.329002,
+          "total_ms": 4.450124,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4628
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 1,
+          "startup_ms": 6.763843,
+          "total_ms": 7.864814,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4380
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 2,
+          "startup_ms": 6.914511,
+          "total_ms": 8.010935,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 5116
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 2,
+          "startup_ms": 3.065835,
+          "total_ms": 4.157412,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4604
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 3,
+          "startup_ms": 3.264885,
+          "total_ms": 4.356281,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4560
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 3,
+          "startup_ms": 3.348701,
+          "total_ms": 4.465797,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4432
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 4,
+          "startup_ms": 3.971181,
+          "total_ms": 5.061165,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4168
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 4,
+          "startup_ms": 2.865933,
+          "total_ms": 3.958752,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4752
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 5,
+          "startup_ms": 5.14479,
+          "total_ms": 6.236097,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4756
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 5,
+          "startup_ms": 3.443666,
+          "total_ms": 4.537786,
+          "output": "42",
+          "correct": true,
+          "peak_rss_kib": 4656
+        }
+      ],
+      "warmup_correct": true,
+      "comparisons": {
+        "first": {
+          "startup_ms": {
+            "direct": 4.960884,
+            "pack": 4.487269,
+            "ceiling": 104.960884,
+            "passed": true
+          },
+          "total_ms": {
+            "direct": 6.055986,
+            "pack": 5.577294
+          },
+          "peak_rss_kib": {
+            "direct": 4468,
+            "pack": 4652,
+            "ceiling": 14708,
+            "passed": true
+          }
+        },
+        "warm": {
+          "startup_ms": {
+            "direct": 3.264885,
+            "pack": 3.971181,
+            "ceiling": 13.264885,
+            "passed": true
+          },
+          "total_ms": {
+            "direct": 4.356281,
+            "pack": 5.061165
+          },
+          "peak_rss_kib": {
+            "direct": 4628,
+            "pack": 4432,
+            "ceiling": 14868,
+            "passed": true
+          }
+        }
+      },
+      "offline": {
+        "ok": true,
+        "exit": 0,
+        "stdout": [
+          "42"
+        ],
+        "diagnostic": ""
+      },
+      "warm_cache_and_archive": {
+        "unique_bytes": 840,
+        "allocated_bytes": 4096,
+        "additional_hardlinks": 0
+      }
+    },
+    "numpy_dot": {
+      "archive": {
+        "bytes": 30689609,
+        "compressed_blob_bytes": 30625699,
+        "sha256": "87fea5af52ffcd4f5f0613e97182aa8748c60706e2baa0963344d51b4b2699c5",
+        "overhead_fraction": 0.0020868095124947188,
+        "format_budget_pass": true
+      },
+      "runs": [
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 1,
+          "startup_ms": 151.82454,
+          "total_ms": 167.224722,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101488
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 1,
+          "startup_ms": 782.388281,
+          "total_ms": 814.52305,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101448
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 2,
+          "startup_ms": 707.863427,
+          "total_ms": 723.312757,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101472
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 2,
+          "startup_ms": 128.413928,
+          "total_ms": 143.879607,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101440
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 3,
+          "startup_ms": 111.531961,
+          "total_ms": 126.995488,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101472
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 3,
+          "startup_ms": 627.358202,
+          "total_ms": 642.754556,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101480
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 4,
+          "startup_ms": 653.402014,
+          "total_ms": 668.729164,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101472
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 4,
+          "startup_ms": 111.012478,
+          "total_ms": 142.478944,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101492
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 5,
+          "startup_ms": 181.010527,
+          "total_ms": 196.640034,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101476
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 5,
+          "startup_ms": 742.740226,
+          "total_ms": 774.205721,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101420
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 1,
+          "startup_ms": 114.146496,
+          "total_ms": 129.577092,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101472
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 1,
+          "startup_ms": 135.284782,
+          "total_ms": 150.660165,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101484
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 2,
+          "startup_ms": 120.995207,
+          "total_ms": 152.489705,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101480
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 2,
+          "startup_ms": 114.256713,
+          "total_ms": 145.773495,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101488
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 3,
+          "startup_ms": 110.532133,
+          "total_ms": 125.91653,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101492
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 3,
+          "startup_ms": 120.901535,
+          "total_ms": 152.379469,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101424
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 4,
+          "startup_ms": 121.007541,
+          "total_ms": 136.391537,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101452
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 4,
+          "startup_ms": 116.96042,
+          "total_ms": 148.490633,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101476
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 5,
+          "startup_ms": 126.407587,
+          "total_ms": 158.099673,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101480
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 5,
+          "startup_ms": 134.124141,
+          "total_ms": 165.62611,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101484
+        }
+      ],
+      "warmup_correct": true,
+      "comparisons": {
+        "first": {
+          "startup_ms": {
+            "direct": 128.413928,
+            "pack": 707.863427,
+            "ceiling": 228.413928,
+            "passed": false
+          },
+          "total_ms": {
+            "direct": 143.879607,
+            "pack": 723.312757
+          },
+          "peak_rss_kib": {
+            "direct": 101476,
+            "pack": 101472,
+            "ceiling": 111716,
+            "passed": true
+          }
+        },
+        "warm": {
+          "startup_ms": {
+            "direct": 114.256713,
+            "pack": 121.007541,
+            "ceiling": 124.256713,
+            "passed": true
+          },
+          "total_ms": {
+            "direct": 145.773495,
+            "pack": 152.379469
+          },
+          "peak_rss_kib": {
+            "direct": 101480,
+            "pack": 101480,
+            "ceiling": 111720,
+            "passed": true
+          }
+        }
+      },
+      "offline": {
+        "ok": true,
+        "exit": 0,
+        "stdout": [
+          "1463868719104"
+        ],
+        "diagnostic": ""
+      },
+      "warm_cache_and_archive": {
+        "unique_bytes": 119643921,
+        "allocated_bytes": 120246272,
+        "additional_hardlinks": 244
+      }
+    },
+    "dynamic": {
+      "archive": {
+        "bytes": 11997484,
+        "compressed_blob_bytes": 11995785,
+        "sha256": "bbf2ee491bf02cf730fdf0404c83e20f58ec389bbf62d5e7d0df7933674d1306",
+        "overhead_fraction": 0.00014163308195336944,
+        "format_budget_pass": true
+      },
+      "runs": [
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 1,
+          "startup_ms": 62.569273,
+          "normal_rss_kib": 20940,
+          "steady_ms": 2058.666036,
+          "total_ms": 2186.879851,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20960
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 1,
+          "startup_ms": 334.376543,
+          "normal_rss_kib": 20976,
+          "steady_ms": 2042.105736,
+          "total_ms": 2442.129069,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20992
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 2,
+          "startup_ms": 383.152595,
+          "normal_rss_kib": 20980,
+          "steady_ms": 1971.02436,
+          "total_ms": 2420.209817,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21052
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 2,
+          "startup_ms": 71.957717,
+          "normal_rss_kib": 20944,
+          "steady_ms": 2180.983097,
+          "total_ms": 2335.278726,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20964
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 3,
+          "startup_ms": 46.776933,
+          "normal_rss_kib": 20948,
+          "steady_ms": 2028.333755,
+          "total_ms": 2158.295995,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21032
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 3,
+          "startup_ms": 331.496907,
+          "normal_rss_kib": 20976,
+          "steady_ms": 2002.391259,
+          "total_ms": 2415.814448,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20992
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 4,
+          "startup_ms": 244.861513,
+          "normal_rss_kib": 20976,
+          "steady_ms": 2069.733575,
+          "total_ms": 2380.176716,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20992
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 4,
+          "startup_ms": 58.869845,
+          "normal_rss_kib": 20944,
+          "steady_ms": 1975.913667,
+          "total_ms": 2100.471028,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20964
+        },
+        {
+          "mode": "first",
+          "caller": "direct",
+          "pair": 5,
+          "startup_ms": 51.553942,
+          "normal_rss_kib": 20944,
+          "steady_ms": 1974.990214,
+          "total_ms": 2142.02701,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20964
+        },
+        {
+          "mode": "first",
+          "caller": "pack",
+          "pair": 5,
+          "startup_ms": 315.146184,
+          "normal_rss_kib": 20976,
+          "steady_ms": 1998.076727,
+          "total_ms": 2379.061264,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21056
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 1,
+          "startup_ms": 58.162524,
+          "normal_rss_kib": 20948,
+          "steady_ms": 2011.078803,
+          "total_ms": 2151.090091,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20968
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 1,
+          "startup_ms": 58.429202,
+          "normal_rss_kib": 20976,
+          "steady_ms": 1990.087545,
+          "total_ms": 2114.151015,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20992
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 2,
+          "startup_ms": 51.806885,
+          "normal_rss_kib": 20976,
+          "steady_ms": 1962.574414,
+          "total_ms": 2080.295401,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20992
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 2,
+          "startup_ms": 48.175011,
+          "normal_rss_kib": 20944,
+          "steady_ms": 1990.127328,
+          "total_ms": 2104.132067,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21028
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 3,
+          "startup_ms": 45.948013,
+          "normal_rss_kib": 20948,
+          "steady_ms": 1960.676272,
+          "total_ms": 2072.457103,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20968
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 3,
+          "startup_ms": 53.988931,
+          "normal_rss_kib": 20976,
+          "steady_ms": 2125.774491,
+          "total_ms": 2245.640829,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21056
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 4,
+          "startup_ms": 54.50602,
+          "normal_rss_kib": 20972,
+          "steady_ms": 2029.605537,
+          "total_ms": 2165.790196,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21108
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 4,
+          "startup_ms": 47.817992,
+          "normal_rss_kib": 20940,
+          "steady_ms": 1991.23176,
+          "total_ms": 2104.768914,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20960
+        },
+        {
+          "mode": "warm",
+          "caller": "direct",
+          "pair": 5,
+          "startup_ms": 45.159661,
+          "normal_rss_kib": 20948,
+          "steady_ms": 1990.166687,
+          "total_ms": 2117.076746,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20968
+        },
+        {
+          "mode": "warm",
+          "caller": "pack",
+          "pair": 5,
+          "startup_ms": 53.094203,
+          "normal_rss_kib": 20976,
+          "steady_ms": 1962.77908,
+          "total_ms": 2097.628149,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20992
+        }
+      ],
+      "warmup_correct": true,
+      "comparisons": {
+        "first": {
+          "startup_ms": {
+            "direct": 58.869845,
+            "pack": 331.496907,
+            "ceiling": 158.869845,
+            "passed": false
+          },
+          "total_ms": {
+            "direct": 2158.295995,
+            "pack": 2415.814448
+          },
+          "peak_rss_kib": {
+            "direct": 20964,
+            "pack": 20992,
+            "ceiling": 31204,
+            "passed": true
+          },
+          "steady_ms": {
+            "direct": 2028.333755,
+            "pack": 2002.391259,
+            "ceiling": 2048.61709255,
+            "passed": true
+          },
+          "normal_rss_kib": {
+            "direct": 20944,
+            "pack": 20976,
+            "ceiling": 31184,
+            "passed": true
+          }
+        },
+        "warm": {
+          "startup_ms": {
+            "direct": 47.817992,
+            "pack": 53.988931,
+            "ceiling": 57.817992,
+            "passed": true
+          },
+          "total_ms": {
+            "direct": 2104.768914,
+            "pack": 2114.151015
+          },
+          "peak_rss_kib": {
+            "direct": 20968,
+            "pack": 20992,
+            "ceiling": 31208,
+            "passed": true
+          },
+          "steady_ms": {
+            "direct": 1990.166687,
+            "pack": 1990.087545,
+            "ceiling": 2010.06835387,
+            "passed": true
+          },
+          "normal_rss_kib": {
+            "direct": 20948,
+            "pack": 20976,
+            "ceiling": 31188,
+            "passed": true
+          }
+        }
+      },
+      "offline": {
+        "ok": true,
+        "exit": 0,
+        "stdout": [
+          "bpack-ready",
+          "1919991032"
+        ],
+        "diagnostic": ""
+      },
+      "warm_cache_and_archive": {
+        "unique_bytes": 47266240,
+        "allocated_bytes": 47288320,
+        "additional_hardlinks": 5
+      }
+    }
+  },
+  "concurrent": {
+    "numpy_dot": {
+      "startup_ms": 694.003261,
+      "total_ms": 709.38115,
+      "output": "1463868719104",
+      "correct": true,
+      "peak_rss_kib": 101476
+    },
+    "dynamic": {
+      "startup_ms": 281.305623,
+      "normal_rss_kib": 20968,
+      "steady_ms": 2040.234189,
+      "total_ms": 2403.251978,
+      "output": "1919991032",
+      "correct": true,
+      "peak_rss_kib": 20988
+    }
+  },
+  "sharing": {
+    "shared_cache": {
+      "unique_bytes": 124223227,
+      "allocated_bytes": 124841984,
+      "additional_hardlinks": 248
+    },
+    "separate_caches": {
+      "unique_bytes": 124223068,
+      "allocated_bytes": 124841984,
+      "additional_hardlinks": 249
+    },
+    "multi_path_large_files": {
+      "ee2039cf13a45e1e89f04d0cea9585657d93ffaa425594e1935161013fdf4e12": [
+        [
+          "objects/ee2039cf13a45e1e89f04d0cea9585657d93ffaa425594e1935161013fdf4e12.x",
+          263234
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/libscipy_openblas64_-fdde5778.so",
+          263234
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/numpy.libs/libscipy_openblas64_-fdde5778.so",
+          263234
+        ]
+      ],
+      "ba96467ae494babaf7c3458b09cc03c4200c2e10010860d80e452ffb8b01c8cd": [
+        [
+          "objects/ba96467ae494babaf7c3458b09cc03c4200c2e10010860d80e452ffb8b01c8cd.x",
+          263255
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/numpy/_core/_multiarray_umath.cpython-312-x86_64-linux-gnu.so",
+          263255
+        ]
+      ],
+      "7c1e17ba934bc3050bffda184e4ec051847ae200a938aa388d7efe50045a4e03": [
+        [
+          "objects/7c1e17ba934bc3050bffda184e4ec051847ae200a938aa388d7efe50045a4e03",
+          263214
+        ],
+        [
+          "targets/09844611d733254d776b789780bed98a91fa7a52f8b3261223364ff499a85e65-linux-amd64/python/_internal/base_library.zip",
+          263214
+        ]
+      ],
+      "237455971802b7aeedee24bc79d5fdb8b5536423a26c27e6adb990063bc1b3c9": [
+        [
+          "objects/237455971802b7aeedee24bc79d5fdb8b5536423a26c27e6adb990063bc1b3c9.x",
+          263494
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/bhost",
+          263494
+        ]
+      ],
+      "957a099a4521c1f7669306fb6f79ca63fa4b9a0b4c463f7cac833a65a5c5c0cb": [
+        [
+          "objects/957a099a4521c1f7669306fb6f79ca63fa4b9a0b4c463f7cac833a65a5c5c0cb.x",
+          263492
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/yaml/_yaml.cpython-312-x86_64-linux-gnu.so",
+          263492
+        ]
+      ],
+      "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00": [
+        [
+          "objects/972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00.x",
+          263235
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/libstdc++.so.6",
+          263235
+        ]
+      ],
+      "038c7afa2c0e3eb5bbab4e92adae98df412b98fb6d026432a8f3e1183eb70611": [
+        [
+          "objects/038c7afa2c0e3eb5bbab4e92adae98df412b98fb6d026432a8f3e1183eb70611.x",
+          263231
+        ],
+        [
+          "targets/09844611d733254d776b789780bed98a91fa7a52f8b3261223364ff499a85e65-linux-amd64/python/bhost",
+          263231
+        ]
+      ],
+      "e9dd7822c9caa0176836b17aa081be58b911d9938473c916dd1ba7345646aa77": [
+        [
+          "objects/e9dd7822c9caa0176836b17aa081be58b911d9938473c916dd1ba7345646aa77",
+          263217
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/base_library.zip",
+          263217
+        ]
+      ],
+      "7e177a680eabb11fcb7d3867f7a1b9c4b93a9bd5b18129ce1af51ec07977b024": [
+        [
+          "objects/7e177a680eabb11fcb7d3867f7a1b9c4b93a9bd5b18129ce1af51ec07977b024.x",
+          263230
+        ],
+        [
+          "targets/09844611d733254d776b789780bed98a91fa7a52f8b3261223364ff499a85e65-linux-amd64/python/_internal/libpython3.12.so.1.0",
+          263222
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/libpython3.12.so.1.0",
+          263230
+        ]
+      ],
+      "c6090048eccc763522c12ef016f81da6b627cb3a044f55cf0479a839c41c0980": [
+        [
+          "objects/c6090048eccc763522c12ef016f81da6b627cb3a044f55cf0479a839c41c0980.x",
+          263229
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/libgfortran-040039e1-0352e75f.so.5.0.0",
+          263229
+        ],
+        [
+          "targets/cb3c2635b43dc34863bc18de5d3e0b16a1cb4c939fa45e7ef7cf742ec42ec40b-linux-amd64/python/_internal/numpy.libs/libgfortran-040039e1-0352e75f.so.5.0.0",
+          263229
+        ]
+      ]
+    }
+  },
+  "emulated_pure": {
+    "pack": {
+      "startup_ms": 141.975616,
+      "total_ms": 145.174931,
+      "output": "42",
+      "correct": true,
+      "peak_rss_kib": 23860
+    },
+    "direct": {
+      "startup_ms": 126.946742,
+      "total_ms": 130.144165,
+      "output": "42",
+      "correct": true,
+      "peak_rss_kib": 23800
+    }
+  },
+  "foreign_platform": {
+    "numpy_dot": {
+      "exit": 1,
+      "stderr": "E_BPACK: no bpack target for linux/arm64\n"
+    },
+    "dynamic": {
+      "exit": 1,
+      "stderr": "E_BPACK: no bpack target for linux/arm64\n"
+    }
+  }
+}

@@ -1,0 +1,77 @@
+name: B package preservation
+on: [push, pull_request]
+
+jobs:
+  relocate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, binary: bvm}
+          - {os: ubuntu-24.04-arm, binary: bvm}
+          - {os: macos-15, binary: bvm}
+          - {os: macos-15-intel, binary: bvm}
+          - {os: windows-latest, binary: bvm.exe}
+          - {os: windows-11-arm, binary: bvm.exe}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+      - run: npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
+      - run: python -m pip install ".[bpack]"
+      - name: Build native engine
+        shell: bash
+        working-directory: b_lang/nativevm
+        run: |
+          expected_arch=${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+          test "$(go env GOARCH)" = "$expected_arch"
+          test "$(node -p 'process.arch')" = "${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}"
+          CGO_ENABLED=0 go build -trimpath -o "../../${{ matrix.binary }}" .
+      - name: Seal, delete project and run with conflicting local providers
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: python packaging/bpack_smoke.py delivery --engine "./${{ matrix.binary }}"
+      - name: Verify the two packages with networking disabled and no system Python or Node
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cp tests/native_fixtures/scale.bee delivery/scale.bee
+          printf 'FROM scratch\nCOPY bvm pure.bpack scale.bee /\n' | docker build -t bpack-pure -f - delivery
+          mkdir -p "$RUNNER_TEMP/offline-build"
+          docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out" bpack-pure /bvm build /scale.bee --edition 0.20.1 --target bpack -o /out/scale.bpack
+          test "$(docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out:ro" bpack-pure /bvm run /out/scale.bpack)" = '2.0'
+          test "$(docker run --rm --read-only --network none --tmpfs /cache:mode=0700 -e BPACK_CACHE=/cache bpack-pure /bvm run /pure.bpack)" = '2.0'
+          printf 'FROM ubuntu:24.04\nCOPY bvm mixed.bpack /\n' | docker build -t bpack-mixed -f - delivery
+          docker run --rm --read-only --network none bpack-mixed /bin/sh -ec 'for cmd in python python3 node npm; do if command -v "$cmd"; then exit 1; fi; done'
+          result=$(docker run --rm --read-only --network none --tmpfs /cache:exec,mode=0700 --tmpfs /tmp:exec -e BPACK_CACHE=/cache bpack-mixed /bvm run /mixed.bpack)
+          test "$result" = "$(printf '21\nTrue\nFalse')"
+      - name: Check packaged dependency data, upgrades, storage and corruption
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          BVM: ${{ github.workspace }}/bvm
+        run: |
+          python -m pip install 'pytest>=8,<10'
+          python -m pytest -q tests/test_bpack_python.py tests/test_bpack_writer.py tests/test_bpack_node.py tests/test_bpack_compact.py tests/test_bpack_deflate.py
+      - name: Replay the portable pure package under an ARM64 engine on x86-64
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-user
+          (cd b_lang/nativevm && CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/bvm-arm64" .)
+          test "$(BPACK_CACHE="$RUNNER_TEMP/arm-cache" qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/pure.bpack)" = '2.0'
+          if qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/mixed.bpack 2>"$RUNNER_TEMP/missing-target.log"; then exit 1; fi
+          grep -F 'no bpack target for linux/arm64' "$RUNNER_TEMP/missing-target.log"

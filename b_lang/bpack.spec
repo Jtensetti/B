@@ -1,0 +1,43 @@
+# PyInstaller evaluates this file in a subprocess when a hosted delivery is sealed.
+import json
+from importlib.metadata import packages_distributions
+from pathlib import Path
+
+from PyInstaller.building.utils import format_binaries_and_datas
+from PyInstaller.utils.hooks import collect_data_files, copy_metadata
+
+build = Path(SPECPATH)
+config = json.loads((build / 'snapshot.json').read_text(encoding='utf-8'))
+project = Path(config['project'])
+names = config['modules']
+roots = {name.split('.')[0] for name in names}
+providers = packages_distributions()
+
+
+def package_data(roots):
+    entries = []
+    for package in sorted(roots):
+        entries.extend(collect_data_files(package))
+    distributions = {dist for package in roots for dist in providers.get(package, ())}
+    for dist in sorted(distributions):
+        entries.extend(copy_metadata(dist, recursive=True))
+    return entries
+
+
+analysis = Analysis([str(build / 'bhost.py')], pathex=config['paths'],
+                    datas=package_data(roots), hiddenimports=names)
+
+# Installed libraries can ship PyInstaller hooks. A local library brought in
+# by a normal Python import can also rely on importlib.resources. Limit
+# automatic collection to packages actually reached in this client's project.
+local = set()
+for module, origin, kind in analysis.pure:
+    top = module.split('.')[0]
+    folder = project / top
+    if origin and folder.is_dir() and Path(origin).resolve().is_relative_to(folder):
+        local.add(top)
+extra = [(dst, src, 'DATA') for dst, src in sorted(format_binaries_and_datas(package_data(local - roots)))]
+
+pyz = PYZ(analysis.pure)
+exe = EXE(pyz, analysis.scripts, [], exclude_binaries=True, name='bhost', console=True, upx=False)
+bundle = COLLECT(exe, analysis.binaries, analysis.datas, extra, name='bhost', upx=False)

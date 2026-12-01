@@ -1,0 +1,163 @@
+{
+  "revision": "58814d2e1fe812340e2732dbea453168d8525203",
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "engine_sha256": "218619b8cf4b2a34457c2667d6efc6b938f000f0eca8482a5f09fb75ca04357d",
+  "experiments": [
+    {
+      "case": "dynamic",
+      "input_sha256": "bbf2ee491bf02cf730fdf0404c83e20f58ec389bbf62d5e7d0df7933674d1306",
+      "packages": {
+        "compact": {
+          "size": 12008917,
+          "sha256": "a2ace4a8d79fe57e58b2adc9978deec7ccb1c8833bfe4d30954feae4d91d30c3",
+          "median_first_ms": 148.934096
+        },
+        "fast-start": {
+          "size": 34340048,
+          "sha256": "1364b0a6d80e10125c2c3c21921ca241f2211ee2be759c6cfb2d3745a80ee6b4",
+          "median_first_ms": 128.035405
+        }
+      },
+      "runs": [
+        {
+          "startup_ms": 202.321294,
+          "normal_rss_kib": 20840,
+          "steady_ms": 2173.937767,
+          "total_ms": 2442.025115,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20860,
+          "trial": 0,
+          "mode": "compact"
+        },
+        {
+          "startup_ms": 155.946351,
+          "normal_rss_kib": 21040,
+          "steady_ms": 2147.581828,
+          "total_ms": 2361.012437,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21060,
+          "trial": 0,
+          "mode": "fast-start"
+        },
+        {
+          "startup_ms": 102.43874,
+          "normal_rss_kib": 20892,
+          "steady_ms": 2219.153438,
+          "total_ms": 2403.300198,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20976,
+          "trial": 1,
+          "mode": "fast-start"
+        },
+        {
+          "startup_ms": 139.705348,
+          "normal_rss_kib": 20948,
+          "steady_ms": 2077.278182,
+          "total_ms": 2282.627963,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21088,
+          "trial": 1,
+          "mode": "compact"
+        },
+        {
+          "startup_ms": 148.934096,
+          "normal_rss_kib": 21104,
+          "steady_ms": 2083.682289,
+          "total_ms": 2298.532302,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21188,
+          "trial": 2,
+          "mode": "compact"
+        },
+        {
+          "startup_ms": 128.035405,
+          "normal_rss_kib": 20944,
+          "steady_ms": 2109.348618,
+          "total_ms": 2319.491235,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21028,
+          "trial": 2,
+          "mode": "fast-start"
+        }
+      ]
+    },
+    {
+      "case": "numpy_dot",
+      "input_sha256": "87fea5af52ffcd4f5f0613e97182aa8748c60706e2baa0963344d51b4b2699c5",
+      "packages": {
+        "compact": {
+          "size": 30741593,
+          "sha256": "9cc643f78e56627b6c219ce9a3079a686a01bfa6455f611fbabe38882a1f8438",
+          "median_first_ms": 239.370209
+        },
+        "fast-start": {
+          "size": 83754799,
+          "sha256": "46f34780d6395f807f79f4d8397e4fdbadb4f2f974174beb263c998e19c80516",
+          "median_first_ms": 191.484541
+        }
+      },
+      "runs": [
+        {
+          "startup_ms": 490.809726,
+          "total_ms": 506.18191,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101688,
+          "trial": 0,
+          "mode": "compact"
+        },
+        {
+          "startup_ms": 287.691867,
+          "total_ms": 303.097061,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101812,
+          "trial": 0,
+          "mode": "fast-start"
+        },
+        {
+          "startup_ms": 159.391519,
+          "total_ms": 174.759236,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101412,
+          "trial": 1,
+          "mode": "fast-start"
+        },
+        {
+          "startup_ms": 235.267723,
+          "total_ms": 250.659496,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101180,
+          "trial": 1,
+          "mode": "compact"
+        },
+        {
+          "startup_ms": 239.370209,
+          "total_ms": 254.749629,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101492,
+          "trial": 2,
+          "mode": "compact"
+        },
+        {
+          "startup_ms": 191.484541,
+          "total_ms": 206.864486,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101440,
+          "trial": 2,
+          "mode": "fast-start"
+        }
+      ]
+    }
+  ]
+}

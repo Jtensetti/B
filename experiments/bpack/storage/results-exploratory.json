@@ -1,0 +1,143 @@
+{
+  "engine_sha256": "af3f73c8e4019162652b59e14c93784f98fe4c298b849d35581ec584955eaf39",
+  "experiments": [
+    {
+      "case": "dynamic",
+      "deflate_bytes": 11997484,
+      "elf_stored_bytes": 34340048,
+      "deflate_sha256": "bbf2ee491bf02cf730fdf0404c83e20f58ec389bbf62d5e7d0df7933674d1306",
+      "elf_stored_sha256": "1364b0a6d80e10125c2c3c21921ca241f2211ee2be759c6cfb2d3745a80ee6b4",
+      "runs": [
+        {
+          "startup_ms": 273.695206,
+          "normal_rss_kib": 20976,
+          "steady_ms": 1959.646358,
+          "total_ms": 2299.136842,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20996,
+          "mode": "deflate",
+          "trial": 0
+        },
+        {
+          "startup_ms": 181.348523,
+          "normal_rss_kib": 21104,
+          "steady_ms": 2073.30383,
+          "total_ms": 2320.299507,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21188,
+          "mode": "elf_stored",
+          "trial": 0
+        },
+        {
+          "startup_ms": 193.29304,
+          "normal_rss_kib": 20916,
+          "steady_ms": 1915.624614,
+          "total_ms": 2174.6147,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21000,
+          "mode": "elf_stored",
+          "trial": 1
+        },
+        {
+          "startup_ms": 267.649485,
+          "normal_rss_kib": 20780,
+          "steady_ms": 2066.246201,
+          "total_ms": 2399.554845,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 20928,
+          "mode": "deflate",
+          "trial": 1
+        },
+        {
+          "startup_ms": 230.949113,
+          "normal_rss_kib": 21104,
+          "steady_ms": 2049.00034,
+          "total_ms": 2345.592498,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21188,
+          "mode": "deflate",
+          "trial": 2
+        },
+        {
+          "startup_ms": 89.405689,
+          "normal_rss_kib": 20984,
+          "steady_ms": 2090.84282,
+          "total_ms": 2245.830362,
+          "output": "1919991032",
+          "correct": true,
+          "peak_rss_kib": 21060,
+          "mode": "elf_stored",
+          "trial": 2
+        }
+      ]
+    },
+    {
+      "case": "numpy_dot",
+      "deflate_bytes": 30689609,
+      "elf_stored_bytes": 86649500,
+      "deflate_sha256": "87fea5af52ffcd4f5f0613e97182aa8748c60706e2baa0963344d51b4b2699c5",
+      "elf_stored_sha256": "62765817e7d250e6a3deeaa7978c9cf0b8c73fe722094fa80993911c8238ef6a",
+      "runs": [
+        {
+          "startup_ms": 452.885651,
+          "total_ms": 468.270637,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101256,
+          "mode": "deflate",
+          "trial": 0
+        },
+        {
+          "startup_ms": 220.866545,
+          "total_ms": 236.189657,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101404,
+          "mode": "elf_stored",
+          "trial": 0
+        },
+        {
+          "startup_ms": 154.146233,
+          "total_ms": 169.576697,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101268,
+          "mode": "elf_stored",
+          "trial": 1
+        },
+        {
+          "startup_ms": 310.309188,
+          "total_ms": 325.709457,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101456,
+          "mode": "deflate",
+          "trial": 1
+        },
+        {
+          "startup_ms": 312.396286,
+          "total_ms": 343.905232,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101256,
+          "mode": "deflate",
+          "trial": 2
+        },
+        {
+          "startup_ms": 156.970143,
+          "total_ms": 188.575895,
+          "output": "1463868719104",
+          "correct": true,
+          "peak_rss_kib": 101520,
+          "mode": "elf_stored",
+          "trial": 2
+        }
+      ]
+    }
+  ]
+}

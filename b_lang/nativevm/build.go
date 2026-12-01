@@ -14,10 +14,14 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+const currentSourceEdition = "0.37"
+
 type sourceProject struct {
 	Language      struct{ Edition string }
 	Libraries     map[string]string
 	Bindings      map[string]string
+	Adapters      toml.Primitive
+	adapterPaths  map[string]string
 	Compatibility struct{ Examples string }
 }
 
@@ -29,7 +33,7 @@ func sortedModuleNames[T any](entries map[string]T) []string {
 	sort.Strings(keys)
 	return keys
 }
-func projectFor(file string) (sourceProject, string) {
+func projectFor(file string, loadAdapters bool) (sourceProject, string) {
 	full, err := filepath.Abs(file)
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -38,8 +42,14 @@ func projectFor(file string) (sourceProject, string) {
 		name := filepath.Join(dir, "b.toml")
 		if _, err := os.Stat(name); err == nil {
 			var p sourceProject
-			if _, err := toml.DecodeFile(name, &p); err != nil {
+			meta, err := toml.DecodeFile(name, &p)
+			if err != nil {
 				fail("E_EDITION: %v", err)
+			}
+			if loadAdapters && meta.IsDefined("adapters") {
+				if err := meta.PrimitiveDecode(p.Adapters, &p.adapterPaths); err != nil {
+					fail("E_LIBRARY: %v", err)
+				}
 			}
 			return p, dir
 		} else if !os.IsNotExist(err) {
@@ -98,6 +108,46 @@ func assignment(s string) (string, string) {
 	}
 	return k, v
 }
+
+// Only the hosted compiler can replay v1 locks against foreign providers.
+func refuseForeignLock(file string) {
+	lock := file + ".api-lock.json"
+	if _, err := os.Lstat(lock); err == nil {
+		fail("E_API_CONTRACT: %s requires the host verifier; seal with b build --target bpack", lock)
+	} else if !os.IsNotExist(err) {
+		fail("E_IO: %v", err)
+	}
+}
+
+// An adapter is compiled as a new self-contained B module under the current
+// edition. Its only dependency is the provider under the private name upstream.
+// The client retains its own original edition, bindings and consumer examples.
+func applyPackageAdapters(adapters map[string]string, libs map[string]*program, root, output string) {
+	if len(adapters) == 0 {
+		return
+	}
+	isolated, err := os.MkdirTemp("", "b-adapter-src-*")
+	if err != nil {
+		fail("E_IO: %v", err)
+	}
+	defer os.RemoveAll(isolated)
+	for _, alias := range sortedModuleNames(adapters) {
+		if libs[alias] == nil {
+			fail("E_LIBRARY: adapter supplied for unknown library %s", alias)
+		}
+		file := adapters[alias]
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(root, file)
+		}
+		refuseForeignLock(file)
+		protectInput(file, output)
+		upstream := map[string]*program{"upstream": libs[alias]}
+		p, bindings := compileSource(filepath.Join(isolated, filepath.Base(file)), string(readFile(file)), currentSourceEdition, upstream)
+		attach(p, upstream, bindings)
+		libs[alias] = p
+	}
+}
+
 func nativeBuild(exe *os.File, action string, args []string) int {
 	if len(args) == 0 {
 		fail("E_USAGE: %s requires an input file", action)
@@ -150,17 +200,24 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	if file == "" {
 		fail("E_USAGE: missing input")
 	}
-	if target != "bir" && target != "native" {
-		fail("E_USAGE: expected target bir or native")
+	if target != "bir" && target != "native" && target != "bpack" {
+		fail("E_USAGE: expected target bir, native or bpack")
 	}
-	manifest, root := projectFor(file)
+	sealed := action == "build" && target == "bpack"
+	if sealed {
+		refuseForeignLock(file)
+		if output == "" {
+			output = strings.TrimSuffix(file, filepath.Ext(file)) + ".bpack"
+		}
+	}
+	manifest, root := projectFor(file, sealed)
 	if edition == "" {
 		edition = manifest.Language.Edition
 	}
 	if edition == "" {
 		// The standalone 0.37 frontend already used its own arithmetic for
 		// unmarked source. Record those rules explicitly in new artifacts.
-		edition = "0.37"
+		edition = currentSourceEdition
 	}
 	if strings.Count(edition, ".") == 2 {
 		edition = strings.TrimSuffix(edition, ".0")
@@ -187,6 +244,9 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 			fail("E_LIBRARY: invalid module name %s", k)
 		}
 		libs[k] = loadProgram(readFile(paths[k]))
+	}
+	if sealed {
+		applyPackageAdapters(manifest.adapterPaths, libs, root, output)
 	}
 	var p *program
 	if filepath.Ext(file) == ".bir" {
@@ -241,10 +301,21 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		}
 	}
 	protectInput(file, output)
+	protectInput(filepath.Join(root, "b.toml"), output)
 	protectInput(examples, output)
 	protectInput(exe.Name(), output)
 	for _, v := range paths {
 		protectInput(v, output)
+	}
+	if target == "bpack" {
+		rules := p.Edition
+		if rules == "" {
+			rules = edition
+		}
+		raw, err = pureBundle(raw, rules, p.Edition != "")
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
 	}
 	if target == "native" {
 		if err := pack(exe, raw, output); err != nil {
@@ -263,5 +334,5 @@ func sourcePath(path string) bool {
 	return false
 }
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.bpack | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
 }
