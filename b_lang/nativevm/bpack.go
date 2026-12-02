@@ -453,21 +453,12 @@ func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (stri
 	}
 	tree := filepath.Join(trees, b.key+"-"+runtime.GOOS+"-"+runtime.GOARCH)
 	if _, err = os.Lstat(tree); os.IsNotExist(err) {
-		stage, err := os.MkdirTemp(trees, ".stage-*")
+		created, err := b.publishMissingTarget(tree, objects, t.Files)
 		if err != nil {
 			return "", err
 		}
-		defer os.RemoveAll(stage)
-		stamps, err := b.prepare(stage, objects, t.Files)
-		if err != nil {
-			return "", err
-		}
-		if err = os.Rename(stage, tree); err == nil {
-			rememberStamps(tree+".verified", stamps)
+		if created {
 			return tree, nil
-		}
-		if _, statErr := os.Stat(tree); statErr != nil {
-			return "", err
 		}
 	} else if err != nil {
 		return "", err
@@ -476,6 +467,50 @@ func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (stri
 		return "", fmt.Errorf("%w; remove the cached target %s to restore it from this .bpack", err, tree)
 	}
 	return tree, nil
+}
+
+// Keep the lock inode in the private cache. Closing its handle, including on
+// process termination, releases the OS lock without unlink/recreation races.
+func lockBundleTarget(tree string) (*os.File, error) {
+	file, err := os.OpenFile(tree+".lock", os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = lockTargetFile(file); err != nil {
+		file.Close()
+		return nil, &os.PathError{Op: "lock target", Path: file.Name(), Err: err}
+	}
+	return file, nil
+}
+
+func (b *bundle) publishMissingTarget(tree, objects string, files []bundleFile) (bool, error) {
+	lock, err := lockBundleTarget(tree)
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	// Another process may have published while we waited. The caller still
+	// validates that tree. Only this process's freshly verified tree can skip it.
+	if _, err := os.Lstat(tree); !os.IsNotExist(err) {
+		return false, err
+	}
+	stage, err := os.MkdirTemp(filepath.Dir(tree), ".stage-*")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(stage)
+	stamps, err := b.prepare(stage, objects, files)
+	if err != nil {
+		return false, err
+	}
+	if err := publishTargetDirectory(stage, tree); err != nil {
+		if _, statErr := os.Lstat(tree); statErr == nil {
+			return false, nil
+		}
+		return false, err
+	}
+	rememberStamps(tree+".verified", stamps)
+	return true, nil
 }
 
 // Validation records belong to the user's private cache. On filesystems that
