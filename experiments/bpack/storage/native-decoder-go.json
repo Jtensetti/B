@@ -1,0 +1,463 @@
+{
+  "study": "isolated development only, Linux x86-64, four logical processors, cold materialization",
+  "binaries": {
+    "bvm-single": "d0f7e18830e34cdc6e99ce62e6938218e92c67135e611c48e5abd1fcb437255c",
+    "bvm-kp": "1bf4877953d2faa20684f32a2c84f25cb92ae74c185d24277fc5ce9bfc67451f"
+  },
+  "archives": {
+    "development": "d43cb15aff16332633fd10ae4ad55fa0b387b6ea8e89f81341e08f4644484836",
+    "node-original": "a8a6b8679062f9f41b9554772a84d52fc0140bb6925caf6034d9dc8c819a3ae2",
+    "variant-fifteen-512k": "662464dea2061d15f8b60107d68de314572189ddfd05ea7995d1571cf5b2cd1e",
+    "node-bounded": "0221f00207d43a4587cdf8b785596574b9acea539402a9afcc44b78564ac1a3f"
+  },
+  "observations": [
+    {
+      "pair": 1,
+      "archive": "development",
+      "binary": "bvm-single",
+      "ms": 340.17,
+      "rss": 19476,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "development",
+      "binary": "bvm-kp",
+      "ms": 136.36,
+      "rss": 23404,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "node-original",
+      "binary": "bvm-single",
+      "ms": 734.31,
+      "rss": 7956,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "node-original",
+      "binary": "bvm-kp",
+      "ms": 372.77,
+      "rss": 9196,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-single",
+      "ms": 194.67,
+      "rss": 12692,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-kp",
+      "ms": 88.31,
+      "rss": 14060,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "node-bounded",
+      "binary": "bvm-single",
+      "ms": 794.48,
+      "rss": 6292,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "node-bounded",
+      "binary": "bvm-kp",
+      "ms": 352.01,
+      "rss": 6636,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "development",
+      "binary": "bvm-kp",
+      "ms": 99.72,
+      "rss": 23404,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "development",
+      "binary": "bvm-single",
+      "ms": 209.0,
+      "rss": 19604,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "node-original",
+      "binary": "bvm-kp",
+      "ms": 357.56,
+      "rss": 9196,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "node-original",
+      "binary": "bvm-single",
+      "ms": 1088.06,
+      "rss": 7956,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-kp",
+      "ms": 111.5,
+      "rss": 14572,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-single",
+      "ms": 207.92,
+      "rss": 12692,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "node-bounded",
+      "binary": "bvm-kp",
+      "ms": 297.3,
+      "rss": 6636,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "node-bounded",
+      "binary": "bvm-single",
+      "ms": 695.16,
+      "rss": 6420,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "development",
+      "binary": "bvm-single",
+      "ms": 252.17,
+      "rss": 19604,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "development",
+      "binary": "bvm-kp",
+      "ms": 120.87,
+      "rss": 23404,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "node-original",
+      "binary": "bvm-single",
+      "ms": 853.71,
+      "rss": 7828,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "node-original",
+      "binary": "bvm-kp",
+      "ms": 360.85,
+      "rss": 9068,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-single",
+      "ms": 185.38,
+      "rss": 12948,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-kp",
+      "ms": 100.47,
+      "rss": 14188,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "node-bounded",
+      "binary": "bvm-single",
+      "ms": 694.4,
+      "rss": 6036,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "node-bounded",
+      "binary": "bvm-kp",
+      "ms": 372.93,
+      "rss": 6636,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "development",
+      "binary": "bvm-kp",
+      "ms": 114.86,
+      "rss": 23660,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "development",
+      "binary": "bvm-single",
+      "ms": 199.71,
+      "rss": 19604,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "node-original",
+      "binary": "bvm-kp",
+      "ms": 389.2,
+      "rss": 9196,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "node-original",
+      "binary": "bvm-single",
+      "ms": 766.51,
+      "rss": 7828,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-kp",
+      "ms": 201.79,
+      "rss": 14444,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-single",
+      "ms": 194.31,
+      "rss": 12308,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "node-bounded",
+      "binary": "bvm-kp",
+      "ms": 368.23,
+      "rss": 6508,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "node-bounded",
+      "binary": "bvm-single",
+      "ms": 685.94,
+      "rss": 6292,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "development",
+      "binary": "bvm-single",
+      "ms": 189.47,
+      "rss": 19476,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "development",
+      "binary": "bvm-kp",
+      "ms": 110.38,
+      "rss": 23404,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "node-original",
+      "binary": "bvm-single",
+      "ms": 832.26,
+      "rss": 7828,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "node-original",
+      "binary": "bvm-kp",
+      "ms": 368.21,
+      "rss": 9324,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-single",
+      "ms": 184.17,
+      "rss": 12436,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-kp",
+      "ms": 95.34,
+      "rss": 14572,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "node-bounded",
+      "binary": "bvm-single",
+      "ms": 678.42,
+      "rss": 6420,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "node-bounded",
+      "binary": "bvm-kp",
+      "ms": 453.74,
+      "rss": 6636,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "development",
+      "binary": "bvm-kp",
+      "ms": 114.01,
+      "rss": 23532,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "development",
+      "binary": "bvm-single",
+      "ms": 231.04,
+      "rss": 19476,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "node-original",
+      "binary": "bvm-kp",
+      "ms": 430.73,
+      "rss": 9324,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "node-original",
+      "binary": "bvm-single",
+      "ms": 749.33,
+      "rss": 7828,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-kp",
+      "ms": 100.78,
+      "rss": 14444,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-single",
+      "ms": 232.32,
+      "rss": 12564,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "node-bounded",
+      "binary": "bvm-kp",
+      "ms": 345.25,
+      "rss": 6764,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "node-bounded",
+      "binary": "bvm-single",
+      "ms": 648.48,
+      "rss": 6292,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "development",
+      "binary": "bvm-single",
+      "ms": 258.51,
+      "rss": 19732,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "development",
+      "binary": "bvm-kp",
+      "ms": 112.0,
+      "rss": 23020,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "node-original",
+      "binary": "bvm-single",
+      "ms": 906.59,
+      "rss": 7956,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "node-original",
+      "binary": "bvm-kp",
+      "ms": 419.45,
+      "rss": 9196,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-single",
+      "ms": 195.77,
+      "rss": 13076,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "variant-fifteen-512k",
+      "binary": "bvm-kp",
+      "ms": 104.33,
+      "rss": 14700,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "node-bounded",
+      "binary": "bvm-single",
+      "ms": 710.56,
+      "rss": 6164,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "node-bounded",
+      "binary": "bvm-kp",
+      "ms": 397.35,
+      "rss": 6636,
+      "exit": 0
+    }
+  ]
+}

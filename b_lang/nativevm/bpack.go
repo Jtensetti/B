@@ -224,22 +224,35 @@ func (b *bundle) takeBuffer() []byte {
 }
 
 func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
-	if f, ok := dest.(*os.File); ok && len(b.manifest.DeflateRestarts[spec.SHA256]) > 0 {
-		if err := b.writeIndexed(f, spec); err == nil {
+	member := b.members["blobs/"+spec.SHA256]
+	if file, ok := dest.(*os.File); ok {
+		used := false
+		var err error
+		if len(b.manifest.DeflateRestarts[spec.SHA256]) > 0 {
+			used, err = true, b.writeIndexed(file, spec)
+		} else if nativeZstdAvailable && member.Method == zipZstd && spec.Size >= 128<<10 &&
+			member.Flags & ^uint16(0x800) == 0 {
+			// Only ordinary seekable, unencrypted members. The ZIP reader
+			// remains responsible for entries with a trailing data descriptor.
+			used, err = true, b.writeNativeZstd(file, spec, member)
+		}
+		if used && err == nil {
 			return nil
 		}
-		// The offsets are optional acceleration metadata. A stale index can
-		// still be read with the ordinary ZIP decoder and full verification.
-		if err := f.Truncate(0); err != nil {
-			return err
-		}
-		if _, err := f.Seek(0, 0); err != nil {
-			return err
+		if used {
+			// Rewind only this unpublished staging file. The ordinary reader
+			// verifies the complete original bytes under the existing rules.
+			if err := file.Truncate(0); err != nil {
+				return err
+			}
+			if _, err := file.Seek(0, 0); err != nil {
+				return err
+			}
 		}
 	}
 	buf := b.takeBuffer()
 	defer func() { b.inflaters <- buf }()
-	f, err := b.members["blobs/"+spec.SHA256].Open()
+	f, err := member.Open()
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,85 @@
+name: Statically linked package decoder
+on:
+  push:
+    paths:
+      - 'b_lang/nativevm/bpack*.go'
+      - 'scripts/build_static_zstd.py'
+      - '.github/workflows/bpack-static-zstd.yml'
+  pull_request:
+    paths:
+      - 'b_lang/nativevm/bpack*.go'
+      - 'scripts/build_static_zstd.py'
+      - '.github/workflows/bpack-static-zstd.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-amd64, arch: x64, binary: bvm}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64, binary: bvm}
+          - {os: windows-latest, platform: windows-amd64, arch: x64, binary: bvm.exe}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64, binary: bvm.exe}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64, binary: bvm}
+          - {os: macos-15, platform: macos-arm64, arch: arm64, binary: bvm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: facebook/zstd
+          ref: f8745da6ff1ad1e7bab384bd1f9d742439278e99
+          path: upstream-zstd
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: ${{ matrix.arch }}
+      - name: Install native Windows C toolchain
+        if: runner.os == 'Windows'
+        run: |
+          cat > "$RUNNER_TEMP/zig-requirements.txt" <<'REQUIREMENTS'
+          ziglang==0.14.1 --hash=sha256:e4f7e089a44d5ce34181853a90cdb8456e63c6640f5d44b844a117055326c375 --hash=sha256:f9e13d3e3778a850acf20115b0193a9ae0569c5ca2f71c8e690c4110746b6993
+          REQUIREMENTS
+          python -m pip install --no-deps --require-hashes -r "$RUNNER_TEMP/zig-requirements.txt"
+      - name: Build and verify static decoder and portable fallback
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BINARY: ${{ matrix.binary }}
+        run: |
+          test "$(git -C upstream-zstd rev-parse HEAD)" = f8745da6ff1ad1e7bab384bd1f9d742439278e99
+          test "$(go env GOARCH)" = "${PLATFORM##*-}"
+          args=()
+          if [[ "$RUNNER_OS" == 'Windows' ]]; then
+            zig=$(python -c 'import ziglang; from pathlib import Path; print(Path(ziglang.__file__).with_name("zig.exe"))')
+            args=(--zig "$zig")
+          fi
+          mkdir -p "$RUNNER_TEMP/engine"
+          python scripts/build_static_zstd.py --test "${args[@]}" upstream-zstd "$RUNNER_TEMP/engine/$BINARY"
+          cp upstream-zstd/LICENSE "$RUNNER_TEMP/engine/LICENSE-zstd"
+      - name: Read and combine standard archives with the accelerated engine
+        env:
+          BVM: ${{ runner.temp }}/engine/${{ matrix.binary }}
+        run: |
+          python -m pip install . pytest
+          python -m pytest -q tests/test_bpack_deflate.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bvm-static-zstd-${{ matrix.platform }}
+          path: ${{ runner.temp }}/engine/
+          if-no-files-found: error

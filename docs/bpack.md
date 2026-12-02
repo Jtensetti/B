@@ -42,6 +42,14 @@ The decoder is included in the executable and works offline.
 
 `--storage zstd-small-window` uses one standard Zstandard frame per file with a maximum decoding window of 512 KiB. CPython 3.14+ can seal this profile. Existing standalone engines with method-93 support can read it. This profile spends more time compressing at build time. On a 122 MiB Node executable the single-platform package shrank from 42,664,135 to 39,987,758 bytes and sealing took 12.39 seconds versus 0.85 seconds. See the [complete engineering measurements](../experiments/bpack/storage/zstd-window-size.md).
 
+The optional static decoder build embeds upstream Zstandard in `bvm`. It can accelerate first-time extraction of Zstandard members of at least 128 KiB. The engine verifies the ZIP checksum, uncompressed length and content SHA-256 before publishing a file. If acceleration cannot read a member, the engine discards the partial staged output and uses its portable decoder. Recipients use the ordinary `bvm run app.bpack` command.
+
+To build this variant from a local Zstandard 1.5.7 source tree, run the following command at the B repository root. The build machine needs Go, a C compiler and Python. On Windows, add `--zig /path/to/zig.exe` to select the MinGW target. The build and tests use local sources. The resulting executable carries its decoder. Include the Zstandard source distribution's `LICENSE` alongside a redistributed binary. [Build workflow and native artifacts](https://github.com/Jtensetti/B/actions/workflows/bpack-static-zstd.yml) · [Prototype measurements](../experiments/bpack/storage/native-decoder.md)
+
+```sh
+python scripts/build_static_zstd.py --test /path/to/zstd-1.5.7 ./bvm
+```
+
 After `bvm` has fully validated a cached target it writes a launch record to the private cache. It holds the archive's file identity and the identity of every cached file and directory: on Unix the device, inode and change time; on Windows the file ID, change time, size and attributes from a listing of each directory, which must contain nothing else. Full validation on Windows rehashes every cached file, because the attributes of an ordinary file lookup there omit the change time. A later start that finds all of them unchanged executes the entry without reading the archive again. Any difference, including an added or removed cached file, falls back to full validation.
 
 To move first-start extraction into installation, run `bvm prepare app.bpack` once as the user who will run the program. This verifies and prepares the target without starting the application. Normal later starts check the cache and directly launch the archived executable. On Linux and macOS, the runner uses file identity and change times to avoid rereading previously verified bytes. On platforms without that check it rehashes cached files. The cache and its validation records must remain under the user's control.

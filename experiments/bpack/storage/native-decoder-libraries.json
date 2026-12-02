@@ -1,0 +1,404 @@
+{
+  "study": "Linux x86-64 engineering calibration only, four logical processors, seven cold preparations per workload per binary, rotating order. All raw rows retained.",
+  "binaries": {
+    "bvm-single": "d0f7e18830e34cdc6e99ce62e6938218e92c67135e611c48e5abd1fcb437255c",
+    "bvm-kp": "1bf4877953d2faa20684f32a2c84f25cb92ae74c185d24277fc5ce9bfc67451f",
+    "bvm-static-zstd": "470551993e4e3f760f0c9c0e011ef19c18fe2b1498268d2914da7995e6959e85"
+  },
+  "inputs": {
+    "sqlite": {
+      "original_bytes": 1571096,
+      "original_sha256": "317d80bf5d592f98a71e14d2330591d6a339f631f37c5977835af748a1f26715",
+      "archive_bytes": 778756,
+      "archive_sha256": "e4dd91ef9ffbf361a4eb3afc39f49ad95a704fa6950aa88129bbbd695a11fa8e"
+    },
+    "llvm": {
+      "original_bytes": 124311400,
+      "original_sha256": "c9dce5a1f95cfbf16f9f873eddaf00caf894d039ba48d4318b4de96b7696f893",
+      "archive_bytes": 31519332,
+      "archive_sha256": "50fe3ed41c6d467ff86962151145eb9a22d2e9a45500b83c7da5b7331c0e769d"
+    }
+  },
+  "observations": [
+    {
+      "pair": 1,
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "ms": 15.06,
+      "rss": 6016,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "ms": 9.23,
+      "rss": 6636,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "ms": 7.57,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "ms": 557.25,
+      "rss": 6144,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "ms": 468.79,
+      "rss": 7020,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "ms": 235.39,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "ms": 24.22,
+      "rss": 6144,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "ms": 7.9,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "ms": 11.47,
+      "rss": 6508,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "ms": 623.27,
+      "rss": 6400,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "ms": 260.14,
+      "rss": 6260,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "ms": 372.52,
+      "rss": 6892,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "ms": 12.29,
+      "rss": 6260,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "ms": 16.45,
+      "rss": 6144,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "ms": 12.17,
+      "rss": 6508,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "ms": 287.58,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "ms": 966.5,
+      "rss": 6400,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "ms": 308.88,
+      "rss": 6892,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "ms": 7.61,
+      "rss": 6132,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "ms": 19.36,
+      "rss": 6508,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "ms": 18.12,
+      "rss": 6144,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "ms": 243.03,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "ms": 293.45,
+      "rss": 6892,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "ms": 863.23,
+      "rss": 6272,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "ms": 10.57,
+      "rss": 6508,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "ms": 6.7,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "ms": 15.29,
+      "rss": 6144,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "ms": 307.99,
+      "rss": 7020,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "ms": 234.7,
+      "rss": 6388,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "ms": 591.77,
+      "rss": 6272,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "ms": 11.23,
+      "rss": 6508,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "ms": 12.53,
+      "rss": 6144,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "ms": 6.55,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "ms": 321.41,
+      "rss": 7020,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "ms": 780.43,
+      "rss": 6400,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "ms": 299.03,
+      "rss": 6388,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "ms": 13.72,
+      "rss": 6016,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "ms": 9.52,
+      "rss": 6380,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "ms": 6.94,
+      "rss": 6404,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "ms": 625.68,
+      "rss": 6144,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "ms": 362.48,
+      "rss": 6764,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "ms": 226.49,
+      "rss": 6532,
+      "exit": 0
+    }
+  ],
+  "client_checks": [
+    {
+      "archive": "sqlite",
+      "binary": "bvm-single",
+      "output": "42",
+      "status": 0,
+      "diagnostic": ""
+    },
+    {
+      "archive": "sqlite",
+      "binary": "bvm-kp",
+      "output": "42",
+      "status": 0,
+      "diagnostic": ""
+    },
+    {
+      "archive": "sqlite",
+      "binary": "bvm-static-zstd",
+      "output": "42",
+      "status": 0,
+      "diagnostic": ""
+    },
+    {
+      "archive": "llvm",
+      "binary": "bvm-single",
+      "output": "32",
+      "status": 0,
+      "diagnostic": ""
+    },
+    {
+      "archive": "llvm",
+      "binary": "bvm-kp",
+      "output": "32",
+      "status": 0,
+      "diagnostic": ""
+    },
+    {
+      "archive": "llvm",
+      "binary": "bvm-static-zstd",
+      "output": "32",
+      "status": 0,
+      "diagnostic": ""
+    }
+  ]
+}
