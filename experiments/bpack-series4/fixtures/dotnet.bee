@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use cs:"./libs/CalendarLedger" as billing
+let initialized = billing.Calendar.CoveredDays(8)
+let announced = signal.ready("dotnet-ready")
+let command = read_line()
+print billing.Calendar.CoveredDays(31000119)

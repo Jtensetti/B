@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use rust:"./libs/coprime" as schedules
+let initialized = schedules.interleavings(8)
+let announced = signal.ready("rust-ready")
+let command = read_line()
+print schedules.interleavings(18700113)

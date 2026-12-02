@@ -1,0 +1,7 @@
+use py:signal_ready as signal
+use py:numpy as np
+let initialized = np.bincount(np.arange(4))
+let announced = signal.ready("numpy-ready")
+let command = read_line()
+let buckets = np.bincount(np.remainder(np.arange(8300017), 149))
+print np.sum(np.multiply(buckets, buckets))

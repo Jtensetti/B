@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use py:ledger_groups as ledger
+let initialized = ledger.exposure(80)
+let announced = signal.ready("pandas-ready")
+let command = read_line()
+print ledger.exposure(6200093)

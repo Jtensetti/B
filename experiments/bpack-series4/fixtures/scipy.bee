@@ -1,0 +1,8 @@
+use py:signal_ready as signal
+use py:numpy as np
+use py:scipy.ndimage as image
+let initialized = image.sobel(np.arange(8))
+let announced = signal.ready("scipy-ready")
+let command = read_line()
+let raster = np.remainder(np.arange(7100237), 131)
+print np.count_nonzero(np.less(image.sobel(raster), 0))

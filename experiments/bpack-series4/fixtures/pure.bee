@@ -1,0 +1,5 @@
+fn level(i: Int) -> Int pure = (37 * i + 11) % 83
+fn edge(i: Int) -> Int pure = if level(i) < 27 and level(i + 1) >= 50 then 1 else 0
+print "pure-ready"
+let command = read_line()
+print sum([edge(i) for i in range(430007)])

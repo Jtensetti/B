@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use go:"./libs/telemetry" as stream
+let initialized = stream.Fingerprint(8)
+let announced = signal.ready("go-ready")
+let command = read_line()
+print stream.Fingerprint(37000113)

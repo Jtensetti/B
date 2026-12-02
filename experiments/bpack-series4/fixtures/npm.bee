@@ -1,0 +1,8 @@
+use py:signal_ready as signal
+use js:"fastest-levenshtein" as labels
+fn label(i: Int) -> Text pure = if i % 5 == 0 then "central-wes" else if i % 7 == 0 then "east-dep" else "south-yard"
+fn depot(i: Int) -> Int = if labels.closest(label(i), ["central-west", "east-depot", "south-yard"]) == "east-depot" then 1 else 0
+let initialized = depot(0)
+let announced = signal.ready("npm-ready")
+let command = read_line()
+print sum([depot(i) for i in range(3713)])
