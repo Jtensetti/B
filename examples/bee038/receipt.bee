@@ -1,0 +1,5 @@
+let quantity: Int = read_json("7")
+let tags: List[Text] = cut_text("bee,comb,hive", ",")
+print write_typed_json(tags)
+print pick_high(quantity, 3)
+print euclidean_leftover(-7, 3)

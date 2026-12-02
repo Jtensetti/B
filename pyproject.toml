@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "b-language"
 dynamic = ["version"]
-description = "B programming language with executable decisions, physical quantities and checked library boundaries"
+description = "Bee programming language with executable decisions, physical quantities and checked library boundaries"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"

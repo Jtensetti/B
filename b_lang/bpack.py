@@ -172,10 +172,11 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
     source = Path(source).resolve(strict=True)
-    output = Path(output).absolute() if output is not None else source.with_suffix(".bpack")
-    if output.suffix.lower() not in (".bpack", ".backpack"):
-        raise BError("E_OUTPUT", "Use a .backpack or .bpack filename for the sealed delivery")
     selected = editions.declared(source, edition) or editions.LIVE_EDITION
+    suffix = ".hive" if selected == "0.38" else ".bpack"
+    output = Path(output).absolute() if output is not None else source.with_suffix(suffix)
+    if output.suffix.lower() not in (".bpack", ".hive"):
+        raise BError("E_OUTPUT", "Use a .hive or .bpack filename for the sealed delivery")
     cfg = package_link.manifest_data(source)
     lock = qualification.sidecar(source)
     inputs = [source, lock, *cfg.get("libraries", {}).values(), *cfg.get("adapters", {}).values()]

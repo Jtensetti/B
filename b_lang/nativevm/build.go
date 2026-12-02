@@ -200,10 +200,13 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	if file == "" {
 		fail("E_USAGE: missing input")
 	}
-	if target != "bir" && target != "native" && target != "bpack" && target != "backpack" {
-		fail("E_USAGE: expected target bir, native, backpack or bpack")
+	if target == "comb" {
+		target = "bir"
 	}
-	sealed := action == "build" && (target == "bpack" || target == "backpack")
+	if target != "bir" && target != "native" && target != "bpack" && target != "hive" {
+		fail("E_USAGE: expected target comb, native, hive, bir or bpack")
+	}
+	sealed := action == "build" && (target == "bpack" || target == "hive")
 	if sealed {
 		refuseForeignLock(file)
 		if output == "" {
@@ -249,7 +252,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		applyPackageAdapters(manifest.adapterPaths, libs, root, output)
 	}
 	var p *program
-	if filepath.Ext(file) == ".bir" {
+	if ext := filepath.Ext(file); ext == ".bir" || ext == ".comb" {
 		p = loadProgram(readFile(file))
 	} else {
 		var imports map[string]string
@@ -335,12 +338,12 @@ func sourcePath(path string) bool {
 }
 func bundlePath(file string) bool {
 	switch strings.ToLower(filepath.Ext(file)) {
-	case ".bpack", ".backpack":
+	case ".bpack", ".hive":
 		return true
 	}
 	return false
 }
 
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir|backpack|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.backpack | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb EXECUTABLE")
 }

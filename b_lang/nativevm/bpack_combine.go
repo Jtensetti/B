@@ -15,7 +15,7 @@ import (
 // builder produced. Only the single shared manifest and ZIP framing are new.
 func combineBundles(output string, inputs []string) error {
 	if len(inputs) < 2 || !bundlePath(output) {
-		return errors.New("usage: bvm combine -o universal.bpack first.bpack second.bpack ...")
+		return errors.New("usage: bvm combine -o universal.hive first.hive second.hive ...")
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(output), ".b-combine-*")
 	if err != nil {

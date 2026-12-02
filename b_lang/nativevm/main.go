@@ -118,7 +118,7 @@ func run() (status int) {
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "combine" {
 		if len(args) < 5 || args[1] != "-o" {
-			fail("E_USAGE: bvm combine -o universal.bpack first.bpack second.bpack ...")
+			fail("E_USAGE: bvm combine -o universal.hive first.hive second.hive ...")
 		}
 		if err := combineBundles(args[2], args[3:]); err != nil {
 			fail("E_BPACK: %v", err)
