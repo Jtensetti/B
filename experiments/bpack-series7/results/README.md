@@ -1,0 +1,9 @@
+# Sealed delivery and cost, series 7
+
+**Both conditions failed. The recipients executed zero of the 54 package/platform combinations.** The [registration](https://github.com/Jtensetti/B/commit/f8c6e9395ec2328e74566fa42a3c68eea0a8584a) preceded the [sole start](https://github.com/Jtensetti/B/commit/f164ddd80c3f14af44e2e28a6fb474e80d1dc82b). [Run 46877253475](https://github.com/Jtensetti/B/actions/runs/46877253475) closed on attempt one.
+
+Both Linux producers sealed all nine new programs and the assembler combined all 18 shards. All four Windows and macOS producers stopped at the unrelated storage control, before building any study program. In a separate checkout with no study inputs, the producer preflight exposed the writer error on [Windows](https://github.com/Jtensetti/B/actions/runs/46878709314/job/143451694522) and [macOS](https://github.com/Jtensetti/B/actions/runs/46878709314/job/143451694011). The writer compared each file's resolved path to an unresolved staging root. A Windows short name or the macOS temporary directory alias made an ordinary file appear to leave that root.
+
+Assembly ran after the failures. GitHub skipped the entire recipient matrix because a preceding job in its dependency chain failed. The grader still ran. There were zero offline results, zero of 756 correct timed pairs and zero of 132 concurrent starts. All 2,268 timed comparisons are missing. The grader charged format bytes for all 54 combinations using the nine available two-producer archives. It recorded zero size overruns. Those archives contain only the Linux contributions.
+
+The [complete row scores](scores.json), [missing-comparison ledger](overruns.csv) and [assembly inventory](deliveries.json) are exact bytes from the [original evidence archive](series7-evidence.zip). GitHub artifact 15601227891 has SHA-256 `baf3af5748aeacf8cad4b2b6d9369bc1decbf2886e73ee62eb40a82324d5c8d7`. Neither the original workflow nor any study client was rerun.

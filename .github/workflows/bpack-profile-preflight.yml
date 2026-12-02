@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/bpack-profile-preflight.yml'
-      - 'experiments/bpack/preflight/**'
+      - 'b_lang/bpack.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +35,6 @@ jobs:
             /experiments/bpack-series7/engines.json
             /experiments/bpack-series7/profiles.py
             /experiments/bpack-series7/test_profiles.py
-            /experiments/bpack/preflight/
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14.5'

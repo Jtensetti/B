@@ -1,0 +1,929 @@
+{
+  "run_id": 46877253475,
+  "attempt": 1,
+  "revision": "f164ddd80c3f14af44e2e28a6fb474e80d1dc82b",
+  "rows": [
+    {
+      "platform": "linux-amd64",
+      "case": "pure",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "numpy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "scipy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "pandas",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "go",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "rust",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "dotnet",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "dynamic",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "pure",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "numpy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "scipy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "pandas",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "go",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "rust",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "dotnet",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "dynamic",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "pure",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "numpy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "scipy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "pandas",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "go",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "rust",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "dotnet",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "dynamic",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "pure",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "numpy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "scipy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "pandas",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "go",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "rust",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "dotnet",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "dynamic",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "pure",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "numpy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "scipy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "pandas",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "go",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "rust",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "dotnet",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "dynamic",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "pure",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "numpy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "scipy",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "pandas",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "go",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "rust",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "dotnet",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "dynamic",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "offline or recipient control unavailable",
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 42
+    }
+  ],
+  "condition2": false,
+  "condition3": false,
+  "overruns": 0,
+  "missing": 2268
+}

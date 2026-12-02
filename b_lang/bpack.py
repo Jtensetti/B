@@ -100,6 +100,9 @@ def _small_window(sink, codec):
 
 
 def _archive(stage, output, edition, target, requirements, storage="fast-start"):
+    # Compare resolved children to the same spelling of the staging root.
+    # macOS temp aliases and Windows short paths can differ from their real name.
+    stage = stage.resolve(strict=True)
     use_zstd = storage in ("zstd", "zstd-small-window")
     if use_zstd:
         try:

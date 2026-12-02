@@ -1,6 +1,7 @@
 import hashlib
 import json
 import subprocess
+from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -33,6 +34,19 @@ def test_sealed_link_keeps_checked_provider_after_deletion(tmp_path):
     for source in [client, lib, compiled, cases, tmp_path / "b.toml"]:
         source.unlink()
     assert subprocess.check_output([vm, "run", pack], text=True) == "14\n"
+
+
+def test_archive_accepts_relative_staging_root_without_changing_member_names(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    stage = Path("stage")
+    stage.mkdir()
+    (stage / "sample").write_bytes(b"sample contents")
+    output = tmp_path / "relative.bpack"
+    target = {"os": "any", "arch": "any", "entry": "@bir", "args": ["sample"]}
+    manifest = bpack._archive(stage, output, "0.37", target, [])
+    assert [row["path"] for row in manifest["targets"][0]["files"]] == ["sample"]
+    with ZipFile(output) as archive:
+        assert archive.read("blobs/" + hashlib.sha256(b"sample contents").hexdigest()) == b"sample contents"
 
 
 def test_identical_payloads_share_one_zip_member(tmp_path):
