@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"b-lang/bvm/internal/zstd"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -17,6 +18,8 @@ import (
 	"sort"
 	"strings"
 )
+
+const zipZstd = 93
 
 type bundleFile struct {
 	Path       string `json:"path"`
@@ -87,6 +90,7 @@ func openBundle(filename string) (*bundle, error) {
 	if err != nil {
 		return nil, err
 	}
+	reader.RegisterDecompressor(zipZstd, func(raw io.Reader) io.ReadCloser { return io.NopCloser(zstd.NewReader(raw)) })
 	for _, f := range reader.File {
 		if _, exists := b.members[f.Name]; exists {
 			return nil, fmt.Errorf("duplicate archive member %q", f.Name)
@@ -94,7 +98,7 @@ func openBundle(filename string) (*bundle, error) {
 		if f.Name != "bpack.json" && !(strings.HasPrefix(f.Name, "blobs/") && validHash(strings.TrimPrefix(f.Name, "blobs/"))) {
 			return nil, fmt.Errorf("unexpected archive member %q", f.Name)
 		}
-		if !f.Mode().IsRegular() || (f.Method != zip.Store && f.Method != zip.Deflate) {
+		if !f.Mode().IsRegular() || (f.Method != zip.Store && f.Method != zip.Deflate && f.Method != zipZstd) {
 			return nil, fmt.Errorf("unsupported ZIP member %q", f.Name)
 		}
 		b.members[f.Name] = f

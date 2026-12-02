@@ -86,6 +86,12 @@ def _native_image(stream, size):
 
 
 def _archive(stage, output, edition, target, requirements, storage="fast-start"):
+    if storage == "zstd":
+        try:
+            from zipfile import ZIP_ZSTANDARD
+            from compression import zstd  # Verify the optional native codec is installed.
+        except ImportError as exc:
+            raise BError("E_BPACK", "Writing a Zstandard ZIP requires Python 3.14+ with its zstd module.") from exc
     from .bpack_deflate import copy_blob
     restarts = {}
     records = []
@@ -102,7 +108,10 @@ def _archive(stage, output, edition, target, requirements, storage="fast-start")
                     if digest not in written:
                         src.seek(0)
                         info = _member("blobs/" + digest, before.st_size)
-                        if storage == "fast-start" and _native_image(src, before.st_size):
+                        if storage == "zstd":
+                            info.compress_type = ZIP_ZSTANDARD
+                            info.compress_level = 3
+                        elif storage == "fast-start" and _native_image(src, before.st_size):
                             info.compress_type = ZIP_STORED
                         with archive.open(info, "w") as sink:
                             offsets = copy_blob(src, sink, before.st_size)
@@ -140,7 +149,7 @@ def _platform():
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
           strict=False, delta=None, storage="fast-start"):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
-    if storage not in ("compact", "fast-start"):
+    if storage not in ("compact", "fast-start", "zstd"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
     source = Path(source).resolve(strict=True)
     output = Path(output).absolute() if output is not None else source.with_suffix(".bpack")

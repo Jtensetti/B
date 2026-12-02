@@ -31,7 +31,7 @@ packages = ["b_lang", "b_examples", "b_lang.host_cs", "b_lang.host_net", "b_lang
 "b_lang.host_rs" = "rust/b-rust-host"
 
 [tool.setuptools.package-data]
-b_lang = ["bpack.spec", "*.lark", "*.json", "*.cjs", "parser-table.xz", "nativevm/*.go", "nativevm/go.mod", "nativevm/*.json", "nativevm/go.sum", "nativevm/vendor/modules.txt", "nativevm/vendor/**/*.go", "nativevm/vendor/**/COPYING", "editions/*.xz", "editions/catalog.json", "truths/*.bee", "gohost/describe.go", "rusthost/describe.rs"]
+b_lang = ["bpack.spec", "*.lark", "*.json", "*.cjs", "parser-table.xz", "nativevm/*.go", "nativevm/internal/zstd/*.go", "nativevm/internal/zstd/LICENSE", "nativevm/internal/zstd/UPSTREAM.md", "nativevm/go.mod", "nativevm/*.json", "nativevm/go.sum", "nativevm/vendor/modules.txt", "nativevm/vendor/**/*.go", "nativevm/vendor/**/COPYING", "editions/*.xz", "editions/catalog.json", "truths/*.bee", "gohost/describe.go", "rusthost/describe.rs"]
 b_examples = ["*.pyi"]
 "b_lang.host_cs" = ["*.cs", "*.csproj"]
 "b_lang.host_net" = ["*.cs", "*.csproj"]

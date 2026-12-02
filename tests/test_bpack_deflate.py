@@ -4,6 +4,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import zipfile
+
+import pytest
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from b_lang.bpack import _archive, _platform
@@ -43,3 +46,35 @@ def test_indexed_deflate_and_corrupt_index_fallback(tmp_path):
         assert result.stdout.splitlines() == ["42"]
         [restored] = (cache / "targets").glob("*/table.dat")
         assert restored.read_bytes() == interesting
+
+@pytest.mark.skipif(not hasattr(zipfile, "ZIP_ZSTANDARD"), reason="requires ZIP method 93 writer")
+def test_zstandard_blob_roundtrip_and_combine(tmp_path):
+    payload = tmp_path / "payload"
+    payload.mkdir()
+    data = bytes(range(251)) * 9000
+    (payload / "table.dat").write_bytes(data)
+    binary = "answer.exe" if os.name == "nt" else "answer"
+    vm = engine()
+    source = Path(__file__).parent / "native_fixtures/early.b"
+    subprocess.run([vm, "build", source, "-o", payload / binary], check=True)
+    pack = tmp_path / "source.bpack"
+    system, arch = _platform()
+    target = dict(os=system, arch=arch, entry=binary, args=[])
+    _archive(payload, pack, "0.37", target, [], storage="zstd")
+    other = tmp_path / "other.bpack"
+    _archive(payload, other, "0.37", dict(target, arch="fixture"), [], storage="zstd")
+    combined = tmp_path / "combined.bpack"
+    subprocess.run([vm, "combine", "-o", combined, pack, other], check=True)
+    member = "blobs/" + hashlib.sha256(data).hexdigest()
+    for archive in (pack, combined):
+        with ZipFile(archive) as reader:
+            assert reader.testzip() is None
+            assert reader.getinfo(member).compress_type == 93
+            assert reader.read(member) == data
+        subprocess.run([vm, "verify", archive], check=True)
+        cache = tmp_path / archive.stem
+        result = subprocess.run([vm, "run", archive], capture_output=True, text=True, check=True,
+                                env={**os.environ, "BPACK_CACHE": str(cache)})
+        assert result.stdout.splitlines() == ["42"]
+        [restored] = (cache / "targets").glob("*/table.dat")
+        assert restored.read_bytes() == data
