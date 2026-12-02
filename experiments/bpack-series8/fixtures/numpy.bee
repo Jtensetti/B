@@ -1,0 +1,6 @@
+use py:sensor_merge as client
+use py:signal_ready as signal
+let initialized = client.total_fee(32)
+let announced = signal.ready("numpy-ready")
+let command = read_line()
+print client.total_fee(4600277)

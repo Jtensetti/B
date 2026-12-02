@@ -1,0 +1,6 @@
+use rust:"./libs/accel" as sensor
+use py:signal_ready as signal
+let initialized = sensor.clipped_energy(128)
+let announced = signal.ready("rust-ready")
+let command = read_line()
+print sensor.clipped_energy(14000357)

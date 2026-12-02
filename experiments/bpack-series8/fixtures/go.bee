@@ -1,0 +1,6 @@
+use go:"./libs/checksums" as wire
+use py:signal_ready as signal
+let initialized = wire.Buckets(5)
+let announced = signal.ready("go-ready")
+let command = read_line()
+print wire.Buckets(7900331)

@@ -1,0 +1,6 @@
+use py:clusters as client
+use py:signal_ready as signal
+let initialized = client.lane_points(6)
+let announced = signal.ready("scipy-ready")
+let command = read_line()
+print client.lane_points(590113)

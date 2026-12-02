@@ -1,0 +1,8 @@
+use js:"semver" as releases
+use py:signal_ready as signal
+fn request(i: Int) -> Text pure = if i % 6 == 0 then ">=2.1.0 <2.4.0" else if i % 6 == 1 then "~2.5.3" else if i % 6 == 2 then "3.x" else if i % 6 == 3 then "2.6.1 - 2.9.4" else if i % 6 == 4 then "0.8.x || 2.3.x" else "2.4.0"
+fn compatible(i: Int) -> Int = if releases.intersects(request(i), ">=2.4.0 <2.7.0") then 1 else 0
+let initialized = compatible(0)
+let announced = signal.ready("npm-ready")
+let command = read_line()
+print sum([compatible(i) for i in range(4271)])

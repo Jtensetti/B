@@ -1,0 +1,6 @@
+use cs:"./libs/Reporting" as ledger
+use py:signal_ready as signal
+let initialized = ledger.Weeks.Sum(6)
+let announced = signal.ready("dotnet-ready")
+let command = read_line()
+print ledger.Weeks.Sum(3400237)

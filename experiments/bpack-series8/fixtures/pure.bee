@@ -1,0 +1,6 @@
+fn capacity(i: Int) -> Int pure = if i % 3 == 0 then 6 else if i % 3 == 1 then 12 else 24
+fn units(i: Int) -> Int pure = (17 * i + 9) % 73 + 1
+fn unused(i: Int) -> Int pure = (capacity(i) - units(i) % capacity(i)) % capacity(i)
+print "pure-ready"
+let command = read_line()
+print sum([unused(i) for i in range(413557)])

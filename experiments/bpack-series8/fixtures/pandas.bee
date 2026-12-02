@@ -1,0 +1,6 @@
+use py:telemetry_fill as client
+use py:signal_ready as signal
+let initialized = client.invoiced(20)
+let announced = signal.ready("pandas-ready")
+let command = read_line()
+print client.invoiced(1950263)
