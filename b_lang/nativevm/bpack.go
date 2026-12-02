@@ -306,50 +306,48 @@ func fileDigestOK(file string, s bundleFile) (bool, error) {
 	return hex.EncodeToString(h.Sum(nil)) == s.SHA256, nil
 }
 
-func (b *bundle) object(dir string, s bundleFile) (string, error) {
-	suffix := ""
-	if s.Executable {
-		suffix = ".x"
-	}
-	obj := filepath.Join(dir, s.SHA256+suffix)
-	ok, err := fileDigestOK(obj, s)
-	if err != nil || ok {
-		return obj, err
-	}
-	f, err := os.CreateTemp(dir, ".extract-*")
+func (b *bundle) writeNewFile(name string, s bundleFile) error {
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_RDWR, s.mode())
 	if err != nil {
-		return "", err
+		return err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	if err = b.writeBlob(f, s); err != nil {
-		return "", err
+	writeErr := b.writeBlob(f, s)
+	if writeErr == nil {
+		writeErr = f.Chmod(s.mode())
 	}
-	if err = f.Chmod(s.mode()); err != nil {
-		return "", err
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
 	}
-	if err = f.Close(); err != nil {
-		return "", err
-	}
-	// Keep the first published inode so simultaneous targets really share
-	// physical storage. Rename would replace the winner after other targets
-	// had already hard-linked it.
-	if err = os.Link(f.Name(), obj); err == nil {
-		return obj, nil
-	}
-	if ok, checkErr := fileDigestOK(obj, s); checkErr != nil {
-		return "", checkErr
-	} else if ok {
-		return obj, nil
-	}
-	// Repair a damaged object, or support a filesystem without hard links.
-	if err = os.Rename(f.Name(), obj); err != nil {
-		if ok, _ := fileDigestOK(obj, s); !ok {
-			return "", err
-		}
-	}
+	return closeErr
+}
 
-	return obj, nil
+// first is already verified and closed, inside the unpublished private target.
+// On a fresh hard-link-capable filesystem it can stay exactly where the client
+// will read it. Competing stages must adopt the same winning object inode.
+func publishStagedObject(first, object string, s bundleFile) (firstInPlace bool, err error) {
+	if err := os.Link(first, object); err == nil {
+		return true, nil
+	}
+	if ok, err := fileDigestOK(object, s); err != nil {
+		return false, err
+	} else if ok {
+		return false, finishCacheOperation(func() error { return os.Remove(first) })
+	}
+	// Serialize repair when two targets both saw the same damaged inode.
+	// Otherwise the second rename could unlink the already verified winner.
+	// This path also supports filesystems without hard links.
+	lock, err := lockBundleTarget(filepath.Join(filepath.Dir(filepath.Dir(object)), "object-repair"))
+	if err != nil {
+		return false, err
+	}
+	defer lock.Close()
+	if ok, err := fileDigestOK(object, s); err != nil {
+		return false, err
+	} else if ok {
+		return false, finishCacheOperation(func() error { return os.Remove(first) })
+	}
+	return false, finishCacheOperation(func() error { return os.Rename(first, object) })
 }
 
 // A fresh target often contains independent, compressed native libraries.
@@ -423,9 +421,27 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 }
 
 func (b *bundle) placeFiles(stage, objects string, set []bundleFile) error {
-	obj, err := b.object(objects, set[0])
+	first := set[0]
+	obj := filepath.Join(objects, first.SHA256)
+	if first.Executable {
+		obj += ".x"
+	}
+	ok, err := fileDigestOK(obj, first)
 	if err != nil {
 		return err
+	}
+	if !ok {
+		name := filepath.Join(stage, filepath.FromSlash(first.Path))
+		if err := b.writeNewFile(name, first); err != nil {
+			return err
+		}
+		inPlace, err := publishStagedObject(name, obj, first)
+		if err != nil {
+			return err
+		}
+		if inPlace {
+			set = set[1:]
+		}
 	}
 	for _, s := range set {
 		target := filepath.Join(stage, filepath.FromSlash(s.Path))
@@ -433,20 +449,8 @@ func (b *bundle) placeFiles(stage, objects string, set []bundleFile) error {
 			continue
 		}
 		// Filesystems without hard links can still run the package.
-		f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_RDWR, s.mode())
-		if err != nil {
+		if err := b.writeNewFile(target, s); err != nil {
 			return err
-		}
-		writeErr := b.writeBlob(f, s)
-		if writeErr == nil {
-			writeErr = f.Chmod(s.mode())
-		}
-		closeErr := f.Close()
-		if writeErr != nil {
-			return writeErr
-		}
-		if closeErr != nil {
-			return closeErr
 		}
 	}
 	return nil
@@ -546,7 +550,7 @@ func (b *bundle) publishMissingTarget(tree, objects string, files []bundleFile) 
 	if err != nil {
 		return false, err
 	}
-	if err := publishTargetDirectory(stage, tree); err != nil {
+	if err := finishCacheOperation(func() error { return os.Rename(stage, tree) }); err != nil {
 		if _, statErr := os.Lstat(tree); statErr == nil {
 			return false, nil
 		}

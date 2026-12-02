@@ -2,6 +2,4 @@
 
 package main
 
-import "os"
-
-func publishTargetDirectory(stage, final string) error { return os.Rename(stage, final) }
+func finishCacheOperation(operation func() error) error { return operation() }

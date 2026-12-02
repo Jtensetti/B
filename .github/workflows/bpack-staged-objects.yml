@@ -1,0 +1,60 @@
+name: Cold timezone package publication
+on:
+  push:
+    branches: [main]
+    paths: ['experiments/bpack/staged-objects/START']
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    if: github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-amd64, arch: x64}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64}
+          - {os: windows-latest, platform: windows-amd64, arch: x64}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64}
+          - {os: macos-15, platform: macos-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      STUDY_PLATFORM: ${{ matrix.platform }}
+      TRIAL: experiments/bpack/staged-objects
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          test "$(cat "$TRIAL/START")" = "$(git rev-parse HEAD^)"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$TRIAL/START"
+          test "$(git rev-list --count HEAD -- "$TRIAL/START")" = 1
+          git worktree add --detach "$RUNNER_TEMP/previous" 95a25cad6eab6f813091db48f1df5784a5c53a3d
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: ${{ matrix.arch }}
+      - run: |
+          (cd "$RUNNER_TEMP/previous/b_lang/nativevm" && go build -mod=vendor -trimpath -o "$RUNNER_TEMP/before.exe" .)
+          (cd b_lang/nativevm && go build -mod=vendor -trimpath -o "$RUNNER_TEMP/after.exe" .)
+          go build -trimpath -o "$RUNNER_TEMP/client.exe" "$TRIAL/client.go"
+          python -I "$TRIAL/measure.py" "$RUNNER_TEMP/before.exe" "$RUNNER_TEMP/after.exe" "$RUNNER_TEMP/client.exe" "$(go env GOROOT)/lib/time/zoneinfo.zip" "$RUNNER_TEMP/$STUDY_PLATFORM.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.run_attempt == 1
+        with:
+          name: zones-${{ matrix.platform }}
+          path: ${{ runner.temp }}/${{ matrix.platform }}.json
+          if-no-files-found: error

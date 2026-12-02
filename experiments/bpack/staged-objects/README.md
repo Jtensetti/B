@@ -1,0 +1,7 @@
+# Cold publication of a native timezone reader
+
+This prospective engineering control compares the pre-change engine at `95a25cad6eab6f813091db48f1df5784a5c53a3d` with the full parent of the one `START` commit. It uses a fresh workload outside the six qualifying conditions. Both engines consume identical package bytes on each native machine. The package contains the 597 public names and 340 distinct file contents in Go 1.24.5's shipped IANA timezone archive, SHA-256 `58b3770b2c2216eaa856c18464dcac90bcb8547764e40ef660ef3b0f19cd43d0`, and a native reader built once per platform.
+
+On Linux, Windows and macOS with x86-64 and ARM64, run seven old/new pairs. Reverse order on every even pair. Each execution gets a new absent cache path and empty executable search path. The reader opens the sealed files and reports the UTC offsets in seconds for Kolkata, New York and Stockholm at noon UTC on July 1, 2024. The expected lines are 19800, −14400 and 7200. Record elapsed wall time from process creation through exit, exit status, output, and whether both New York zone names share an inode. Retain every observation, including missing values and failures. The same-path aliases and measured times are reported independently. The six records will be published on main.
+
+An earlier local calibration on NumPy and Python source files stopped when the host denied syscall tracing. Its transient timing records were lost before publication. Those inputs and observations are excluded from this new control.

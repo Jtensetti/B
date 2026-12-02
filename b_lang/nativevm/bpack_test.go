@@ -106,6 +106,60 @@ func TestBundleConcurrentMaterializationAndSameSizeChange(t *testing.T) {
 	}
 }
 
+func TestDistinctTargetsShareVerifiedObjectsAndRepairDamagedBytes(t *testing.T) {
+	b, target := newTestBundle(t, "original", runtime.GOOS)
+	first := target.Files[0]
+	alias := first
+	alias.Path = "lib/also-used"
+	cache := t.TempDir()
+	probe := filepath.Join(cache, "probe")
+	if err := os.WriteFile(probe, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(probe, probe+".link"); err != nil {
+		t.Skip("filesystem does not support hard links:", err)
+	}
+	for _, mode := range []string{"new", "damaged"} {
+		t.Run(mode, func(t *testing.T) {
+			objects := t.TempDir()
+			object := filepath.Join(objects, first.SHA256+".x")
+			if mode == "damaged" {
+				if err := os.WriteFile(object, []byte("damaged!"), first.mode()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			roots := []string{t.TempDir(), t.TempDir()}
+			var wg sync.WaitGroup
+			for _, root := range roots {
+				wg.Add(1)
+				go func(root string) {
+					defer wg.Done()
+					if _, err := b.prepare(root, objects, []bundleFile{first, alias}); err != nil {
+						t.Error(err)
+					}
+				}(root)
+			}
+			wg.Wait()
+			data, err := os.ReadFile(object)
+			if err != nil || string(data) != "original" {
+				t.Fatalf("shared object contains %q: %v", data, err)
+			}
+			published, err := os.Stat(object)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, root := range roots {
+				for _, spec := range []bundleFile{first, alias} {
+					st, err := os.Stat(filepath.Join(root, filepath.FromSlash(spec.Path)))
+					if err != nil || !os.SameFile(st, published) {
+						t.Fatalf("target %s failed to share %s: %v", root, spec.Path, err)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestBundleRejectsUnexpectedFilesAndIncompatibleTarget(t *testing.T) {
 	b, target := newTestBundle(t, "source", "different-os")
 	if _, err := b.selectTarget(); err == nil {
