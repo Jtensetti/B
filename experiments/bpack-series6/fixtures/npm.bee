@@ -1,0 +1,8 @@
+use py:signal_ready as signal
+use js:"fastest-levenshtein" as scan
+fn serial(i: Int) -> Text pure = if i % 4 == 0 then "BRIDGE" else if i % 4 == 1 then "BADGE" else if i % 4 == 2 then "RIDGES" else "BRIDGED"
+fn corrections(i: Int) -> Int = scan.distance(serial(i), "BRIDGE")
+let initialized = corrections(0)
+let announced = signal.ready("npm-ready")
+let command = read_line()
+print sum([corrections(i) for i in range(4319)])

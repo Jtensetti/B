@@ -1,0 +1,21 @@
+# Sealed delivery and cost, series 6
+
+The [fifth series](../bpack-series5/results/README.md) closed with one incomplete Windows ARM64 npm delivery, 863 cost overruns and 42 unavailable comparisons. Nine new applications and their independent [oracle derivation](derive.py) are registered below. The parent of the only commit adding `START` fixes all sources, the runtime and the scorer. Each producer and recipient runs its complete schedule once. A failed launch, missing observation, infrastructure error or budget overrun stays in the record. The collector opens the answers after the recipients finish. None of these nine applications ran before registration.
+
+| Program | Fixed application and independent answer |
+|---|---|
+| Pure B | Count samples inside a circular coverage area on a rectangular survey grid. Invert the sampler separately for each integer point in the disk. |
+| NumPy | Resample a periodic voltage trace by piecewise-linear interpolation and count readings above a threshold. Solve the inequalities on the four line segments. |
+| SciPy | Sum the shortest travel times of 4,100,349 tickets on a six-stop directed transit network. Enumerate all simple paths to obtain the independent distance table. |
+| pandas | Categorize response delays with a right-closed latency band. Count the integers in the corresponding interval over full sampling cycles and a prefix. |
+| npm | Calculate the edit distance of four recurring scanned serials from the expected identifier using fastest-levenshtein. Count the independently determined edits for each serial. |
+| Go | Match a stream of IPv4 addresses to the most specific of two nested network prefixes. Count addresses by interval and invert the capture permutation. |
+| Rust | Determine unsigned LEB128 wire lengths for a permuted stream of 16-bit packet IDs. Count threshold crossings at 128 and 16,384. |
+| .NET | Read structured telemetry using System.Text.Json. Sum only enabled readings. The four reports contribute fixed integer sums in transmission order. |
+| Computed import | Resolve a Python transmission provider by name and read its packaged Morse alphabet. Count keyed dot and dash units from the five messages independently. |
+
+The [unchanged paired schedule, hardware, runtime upgrades and thresholds](../bpack-series3/PROTOCOL.md) apply in full. All nine use the [series 5 transport checks](../bpack-series5/PROTOCOL.md). The six recipients receive the same complete archive for a given application. Every client runs offline with the original project and runtime installations absent or superseded. The direct application starts the identical payload. Each cold package launch begins with an empty extraction cache, including both concurrent cold bursts. The warm burst retains the shared cache. All 54 rows, 756 pairs, 132 concurrent starts and 2,322 comparisons count. The existing scorer marks the entire set of 42 timed comparisons unavailable if a row stops with a setup exception. Every overrun and missing comparison is published.
+
+The recipient atomically moves the previous cache away from the single launch path before each cold observation. Deleting a locked file in a retired directory can wait until the disposable runner exits. A cold launch requires the original path to be absent. Paths covered by Windows firewall rules are identical throughout. Transient Windows sharing errors during cache retirement or atomic receipt publication can delay that one filesystem operation by up to five seconds. The client cannot start during this work and is never retried. Failures and deferred removals are logged. The recipient retains the traceback from any aborted row. Unit tests use unrelated files, including a real Windows handle that withholds delete sharing.
+
+The package builder uses indexed DEFLATE (`compact`) for npm. In separate development controls, indexed DEFLATE materialized a standalone 122 MiB Node executable faster than single-frame Zstandard in [all seven pairs](../bpack/storage/node-indexed-cold.json). The other hosted programs use `zstd-small-window`, whose memory cost was [measured separately](../bpack/storage/zstd-window-size.md). Pure B uses the portable engine format. No calibration enters the registered results. The engine includes the published Windows waiting-process memory and decoder-buffer changes.

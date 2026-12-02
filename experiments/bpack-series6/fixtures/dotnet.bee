@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use cs:"./libs/DeviceFeed" as telemetry
+let initialized = telemetry.Batch.Read(4)
+let announced = signal.ready("dotnet-ready")
+let command = read_line()
+print telemetry.Batch.Read(500267)

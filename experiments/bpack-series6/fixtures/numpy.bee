@@ -1,0 +1,6 @@
+use py:resampling as samples
+use py:signal_ready as signal
+let initialized = samples.above(64)
+let announced = signal.ready("numpy-ready")
+let command = read_line()
+print samples.above(5000231)

@@ -1,0 +1,149 @@
+[
+  {
+    "pair": 1,
+    "profile": "compact",
+    "ms": 558.24,
+    "rss": 8700,
+    "exit": 0
+  },
+  {
+    "pair": 1,
+    "profile": "bounded",
+    "ms": 698.31,
+    "rss": 6268,
+    "exit": 0
+  },
+  {
+    "pair": 1,
+    "profile": "original",
+    "ms": 905.85,
+    "rss": 7804,
+    "exit": 0
+  },
+  {
+    "pair": 2,
+    "profile": "compact",
+    "ms": 351.03,
+    "rss": 9468,
+    "exit": 0
+  },
+  {
+    "pair": 2,
+    "profile": "original",
+    "ms": 696.27,
+    "rss": 7804,
+    "exit": 0
+  },
+  {
+    "pair": 2,
+    "profile": "bounded",
+    "ms": 647.88,
+    "rss": 6140,
+    "exit": 0
+  },
+  {
+    "pair": 3,
+    "profile": "original",
+    "ms": 738.72,
+    "rss": 7804,
+    "exit": 0
+  },
+  {
+    "pair": 3,
+    "profile": "compact",
+    "ms": 326.66,
+    "rss": 9468,
+    "exit": 0
+  },
+  {
+    "pair": 3,
+    "profile": "bounded",
+    "ms": 655.17,
+    "rss": 6268,
+    "exit": 0
+  },
+  {
+    "pair": 4,
+    "profile": "original",
+    "ms": 736.67,
+    "rss": 8060,
+    "exit": 0
+  },
+  {
+    "pair": 4,
+    "profile": "bounded",
+    "ms": 783.24,
+    "rss": 6140,
+    "exit": 0
+  },
+  {
+    "pair": 4,
+    "profile": "compact",
+    "ms": 307.34,
+    "rss": 9212,
+    "exit": 0
+  },
+  {
+    "pair": 5,
+    "profile": "bounded",
+    "ms": 800.76,
+    "rss": 6268,
+    "exit": 0
+  },
+  {
+    "pair": 5,
+    "profile": "original",
+    "ms": 906.55,
+    "rss": 7804,
+    "exit": 0
+  },
+  {
+    "pair": 5,
+    "profile": "compact",
+    "ms": 294.63,
+    "rss": 9596,
+    "exit": 0
+  },
+  {
+    "pair": 6,
+    "profile": "bounded",
+    "ms": 623.45,
+    "rss": 6268,
+    "exit": 0
+  },
+  {
+    "pair": 6,
+    "profile": "compact",
+    "ms": 325.55,
+    "rss": 8828,
+    "exit": 0
+  },
+  {
+    "pair": 6,
+    "profile": "original",
+    "ms": 840.22,
+    "rss": 7932,
+    "exit": 0
+  },
+  {
+    "pair": 7,
+    "profile": "compact",
+    "ms": 286.0,
+    "rss": 8828,
+    "exit": 0
+  },
+  {
+    "pair": 7,
+    "profile": "bounded",
+    "ms": 621.37,
+    "rss": 6140,
+    "exit": 0
+  },
+  {
+    "pair": 7,
+    "profile": "original",
+    "ms": 780.95,
+    "rss": 7804,
+    "exit": 0
+  }
+]

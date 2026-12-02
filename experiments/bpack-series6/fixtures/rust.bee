@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use rust:"./libs/varwidth" as packets
+let initialized = packets.wire_bytes(128)
+let announced = signal.ready("rust-ready")
+let command = read_line()
+print packets.wire_bytes(26000039)

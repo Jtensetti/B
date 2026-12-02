@@ -1,0 +1,6 @@
+use py:latency as logs
+use py:signal_ready as signal
+let initialized = logs.in_band(211)
+let announced = signal.ready("pandas-ready")
+let command = read_line()
+print logs.in_band(5200359)

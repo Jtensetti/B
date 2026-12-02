@@ -1,0 +1,6 @@
+fn east(i: Int) -> Int pure = (17 * i + 4) % 31 - 15
+fn north(i: Int) -> Int pure = (23 * i + 2) % 37 - 18
+fn covered(i: Int) -> Int pure = if east(i) * east(i) + north(i) * north(i) <= 121 then 1 else 0
+print "pure-ready"
+let command = read_line()
+print sum([covered(i) for i in range(371087)])

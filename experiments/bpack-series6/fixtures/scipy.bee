@@ -1,0 +1,6 @@
+use py:routes as transport
+use py:signal_ready as signal
+let initialized = transport.distance(36)
+let announced = signal.ready("scipy-ready")
+let command = read_line()
+print transport.distance(4100349)

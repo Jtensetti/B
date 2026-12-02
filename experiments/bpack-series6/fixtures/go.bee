@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use go:"./libs/netzones" as routes
+let initialized = routes.Classify(256)
+let announced = signal.ready("go-ready")
+let command = read_line()
+print routes.Classify(6400259)

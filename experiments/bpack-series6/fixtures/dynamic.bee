@@ -1,0 +1,2 @@
+use py:dispatch_loader as dispatch
+print dispatch.run("plugins")
