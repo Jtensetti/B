@@ -1,0 +1,110 @@
+{
+  "purpose": "Exploratory filesystem calibration on one unrelated sealed NumPy program (Linux x86-64)",
+  "archive_sha256": "d43cb15aff16332633fd10ae4ad55fa0b387b6ea8e89f81341e08f4644484836",
+  "binaries": {
+    "bvm-buffer-base": "058b103c1d820c2c7918d22d93bfd106e9d816591f8ef465e528e13b7da9d83e",
+    "bvm-buffer": "d0f7e18830e34cdc6e99ce62e6938218e92c67135e611c48e5abd1fcb437255c"
+  },
+  "observations": [
+    {
+      "pair": 1,
+      "binary": "bvm-buffer-base",
+      "wall_ms": 317.15,
+      "max_rss_kib": 23828,
+      "status": 0
+    },
+    {
+      "pair": 1,
+      "binary": "bvm-buffer",
+      "wall_ms": 290.99,
+      "max_rss_kib": 19860,
+      "status": 0
+    },
+    {
+      "pair": 2,
+      "binary": "bvm-buffer",
+      "wall_ms": 227.55,
+      "max_rss_kib": 20244,
+      "status": 0
+    },
+    {
+      "pair": 2,
+      "binary": "bvm-buffer-base",
+      "wall_ms": 256.01,
+      "max_rss_kib": 24212,
+      "status": 0
+    },
+    {
+      "pair": 3,
+      "binary": "bvm-buffer-base",
+      "wall_ms": 242.09,
+      "max_rss_kib": 24340,
+      "status": 0
+    },
+    {
+      "pair": 3,
+      "binary": "bvm-buffer",
+      "wall_ms": 214.29,
+      "max_rss_kib": 19476,
+      "status": 0
+    },
+    {
+      "pair": 4,
+      "binary": "bvm-buffer",
+      "wall_ms": 278.0,
+      "max_rss_kib": 19988,
+      "status": 0
+    },
+    {
+      "pair": 4,
+      "binary": "bvm-buffer-base",
+      "wall_ms": 279.42,
+      "max_rss_kib": 24468,
+      "status": 0
+    },
+    {
+      "pair": 5,
+      "binary": "bvm-buffer-base",
+      "wall_ms": 229.57,
+      "max_rss_kib": 24340,
+      "status": 0
+    },
+    {
+      "pair": 5,
+      "binary": "bvm-buffer",
+      "wall_ms": 206.81,
+      "max_rss_kib": 19348,
+      "status": 0
+    },
+    {
+      "pair": 6,
+      "binary": "bvm-buffer",
+      "wall_ms": 193.96,
+      "max_rss_kib": 19860,
+      "status": 0
+    },
+    {
+      "pair": 6,
+      "binary": "bvm-buffer-base",
+      "wall_ms": 190.61,
+      "max_rss_kib": 22676,
+      "status": 0
+    },
+    {
+      "pair": 7,
+      "binary": "bvm-buffer-base",
+      "wall_ms": 208.8,
+      "max_rss_kib": 25108,
+      "status": 0
+    },
+    {
+      "pair": 7,
+      "binary": "bvm-buffer",
+      "wall_ms": 178.77,
+      "max_rss_kib": 19348,
+      "status": 0
+    }
+  ],
+  "profile": "Fresh private cache, bvm prepare, 498-file NumPy developer fixture, GOMAXPROCS=4, Go 1.24.5. Alternating order across seven pairs. Each time includes process creation; RSS is wait4 maximum RSS in KiB.",
+  "base_revision": "44d5fbbd96732b3de2252602b0754ed093a517bf"
+}

@@ -45,7 +45,7 @@ type bundleManifest struct {
 }
 
 type bundle struct {
-	inflaters chan struct{}
+	inflaters chan []byte
 	zip       *os.File
 	stamp     fileStamp
 	size      int64
@@ -82,7 +82,10 @@ func openBundle(filename string) (*bundle, error) {
 			r.Close()
 		}
 	}()
-	b := &bundle{zip: r, members: map[string]*zip.File{}, inflaters: make(chan struct{}, min(runtime.GOMAXPROCS(0), 8))}
+	b := &bundle{zip: r, members: map[string]*zip.File{}, inflaters: make(chan []byte, min(runtime.GOMAXPROCS(0), 8))}
+	for i := 0; i < cap(b.inflaters); i++ {
+		b.inflaters <- nil
+	}
 	st, err := r.Stat()
 	if err != nil {
 		return nil, err
@@ -139,6 +142,7 @@ func (b *bundle) release() error {
 	err := b.zip.Close()
 	b.zip = nil
 	b.members = nil
+	b.inflaters = nil
 	b.manifest = bundleManifest{}
 	return err
 }
@@ -209,6 +213,16 @@ func (b *bundle) validateFiles(t *bundleTarget) (map[string]bundleFile, error) {
 	return files, nil
 }
 
+// One scratch buffer per active inflater. A Zstandard block can produce up
+// to 128 KiB at once. Keep the buffers private to this archive.
+func (b *bundle) takeBuffer() []byte {
+	buf := <-b.inflaters
+	if buf == nil {
+		return make([]byte, 128<<10)
+	}
+	return buf
+}
+
 func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
 	if f, ok := dest.(*os.File); ok && len(b.manifest.DeflateRestarts[spec.SHA256]) > 0 {
 		if err := b.writeIndexed(f, spec); err == nil {
@@ -223,15 +237,15 @@ func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
 			return err
 		}
 	}
-	b.inflaters <- struct{}{}
-	defer func() { <-b.inflaters }()
+	buf := b.takeBuffer()
+	defer func() { b.inflaters <- buf }()
 	f, err := b.members["blobs/"+spec.SHA256].Open()
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(dest, hash), f)
+	n, err := io.CopyBuffer(io.MultiWriter(dest, hash), f, buf)
 	if err != nil {
 		return err
 	}

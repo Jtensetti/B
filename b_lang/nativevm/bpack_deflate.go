@@ -42,12 +42,11 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 	results := make(chan error, workers)
 	for k := 0; k < workers; k++ {
 		go func() {
-			b.inflaters <- struct{}{}
-			defer func() { <-b.inflaters }()
+			buf := b.takeBuffer()
+			defer func() { b.inflaters <- buf }()
 			var err error
 			r := flate.NewReader(bytes.NewReader(nil))
 			defer r.Close()
-			buf := make([]byte, 32<<10)
 			for i := int(next.Add(1) - 1); i < count && err == nil; i = int(next.Add(1) - 1) {
 				start, stop := int64(0), end
 				if i > 0 {
