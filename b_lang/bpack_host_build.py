@@ -11,6 +11,48 @@ import b_lang
 from b_lang.types import BError
 
 
+# Ask the running host which framework and loader it actually mapped. Some
+# platforms cannot enumerate native modules; an empty path selects the full
+# loader directory, as in previous B releases.
+_RUNTIME_PROBE = """
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+
+string loader = "";
+try {
+    using var process = Process.GetCurrentProcess();
+    foreach (ProcessModule module in process.Modules) {
+        string filename = module.FileName;
+        if (Path.GetFileName(filename).ToLowerInvariant() is "hostfxr.dll" or "libhostfxr.so" or "libhostfxr.dylib") {
+            loader = filename;
+            break;
+        }
+    }
+} catch (Exception e) when (e is NotSupportedException or System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException) {}
+Console.OutputEncoding = new System.Text.UTF8Encoding(false);
+Console.Write(JsonSerializer.Serialize(new[] {typeof(object).Assembly.Location, loader}));
+"""
+
+
+def _copy_fxr(sdk, private, loaded):
+    root = (sdk / "host/fxr").resolve(strict=True)
+    target = private / "host/fxr"
+    if loaded:
+        try:
+            file = Path(loaded).resolve(strict=True)
+        except (OSError, RuntimeError):
+            file = None
+        if file is not None and file.parent.parent == root and file.is_file() and file.name.lower() in (
+                "hostfxr.dll", "libhostfxr.so", "libhostfxr.dylib"):
+            destination = target / file.parent.name
+            if not destination.exists():
+                shutil.copytree(file.parent, destination)
+            return
+    shutil.copytree(root, target, dirs_exist_ok=True)
+
+
 def _dotnet_host(project, dest, root):
     """Ship the runtime the archived host actually selects on the sealing machine."""
     _publish(project, dest, ["--self-contained", "false", "-p:UseAppHost=false"])
@@ -23,14 +65,15 @@ def _dotnet_host(project, dest, root):
     (probe / "probe.csproj").write_text(
         f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>{tfm}</TargetFramework>'
         '<OutputType>Exe</OutputType></PropertyGroup></Project>', encoding="utf-8")
-    (probe / "Program.cs").write_text('System.Console.Write(typeof(object).Assembly.Location);', encoding="utf-8")
+    (probe / "Program.cs").write_text(_RUNTIME_PROBE, encoding="utf-8")
     _publish(probe / "probe.csproj", probe.parent / ("probe-bin-" + tfm), ["-p:UseAppHost=false"])
     done = subprocess.run(["dotnet", "exec", "--runtimeconfig", str(runtimeconfig),
                            str(probe.parent / ("probe-bin-" + tfm) / "probe.dll")],
-                          capture_output=True, text=True, timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
     if done.returncode:
         raise BError("E_BPACK_HOST", f"Could not locate the .NET runtime: {done.stderr[-1500:]}")
-    framework = Path(done.stdout.strip()).resolve(strict=True).parent
+    framework_file, loaded_fxr = json.loads(done.stdout)
+    framework = Path(framework_file).resolve(strict=True).parent
     if framework.parent.name != "Microsoft.NETCore.App" or framework.parent.parent.name != "shared":
         raise BError("E_BPACK_HOST", f"Unrecognised .NET runtime layout at {framework}")
     sdk = framework.parents[2]
@@ -39,7 +82,7 @@ def _dotnet_host(project, dest, root):
     if not private.exists():
         private.mkdir()
         shutil.copy2(sdk / loader, private / loader)
-        shutil.copytree(sdk / "host/fxr", private / "host/fxr")
+    _copy_fxr(sdk, private, loaded_fxr)
     selected = private / framework.relative_to(sdk)
     if not selected.exists():
         shutil.copytree(framework, selected)

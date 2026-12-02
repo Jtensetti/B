@@ -44,6 +44,8 @@ jobs:
           BVM: ${{ github.workspace }}/${{ matrix.binary }}
           PYTHONUTF8: '1'
         run: python -m pytest -q tests/test_bpack_standard_hosts.py::test_go_stdlib_and_local_module_with_spaces
+      - name: Run a relocated private .NET runtime and report its loader footprint
+        run: python -m pytest -q -rs -s tests/test_bpack_hostfxr.py
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
