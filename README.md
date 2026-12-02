@@ -2,7 +2,7 @@
 
 **New source edition:** [Bee 0.38 uses .bee, Comb and Hive](docs/vocabulary-038.md). The reference below also documents the frozen 0.37 release.
 
-**Web design:** [Pollen](design/pollen/README.md) is Bee’s expressive design language, with typed colour roles and a runnable component gallery.
+**Web design:** [Bee Pollen](design/pollen/README.md) is Bee’s expressive design language, with typed colour roles and a runnable component gallery.
 
 **Bee is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 

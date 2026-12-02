@@ -1,6 +1,6 @@
 {
   "name": "b-language-syntax",
-  "displayName": "Bee Language Syntax",
+  "displayName": "Bee Syntax (Jtensetti/B)",
   "description": "Basic highlighting for the Bee language (.bee).",
   "version": "0.4.0",
   "publisher": "b-language",
@@ -10,13 +10,13 @@
   "contributes": {
     "languages": [{
       "id": "b-language",
-      "aliases": ["Bee", "B (experimental)", "B Source"],
+      "aliases": ["Bee (Jtensetti/B)", "Bee", "B Source"],
       "extensions": [".bee", ".b4", ".bsrc"],
       "configuration": "./language-configuration.json"
     }],
     "grammars": [{
       "language": "b-language",
-      "scopeName": "source.bee",
+      "scopeName": "source.bee.jtensetti",
       "path": "./syntaxes/b.tmLanguage.json"
     }]
   }

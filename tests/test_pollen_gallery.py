@@ -8,6 +8,6 @@ def test_pollen_gallery_builds_as_a_standalone_page(tmp_path):
     html = tmp_path / "pollen.html"
     assert main(["build", str(gallery), "--strict", "--target", "web", "-o", str(html)]) == 0
     source = html.read_text(encoding="utf-8")
-    assert "<title>Pollen / Bee design system</title>" in source
+    assert "<title>Bee Pollen / Design system</title>" in source
     assert "A little louder." in source
     assert "<script src=" not in source and '<link rel="stylesheet"' not in source

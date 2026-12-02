@@ -1,6 +1,6 @@
-# Pollen 🐝
+# Bee Pollen 🐝
 
-Pollen is Bee's first design language for interfaces. It borrows Material 3's
+Bee Pollen is the design language for Bee for interfaces. It borrows Material 3's
 idea of semantic colour roles, clear hierarchy and inset surfaces, not Google's
 exact palette or components. Its larger, brighter blocks are reserved for a
 specific reason: an action, a state or the one place a person should look next.
@@ -27,7 +27,7 @@ Rosette | #FF9DB9 | #21182F | Needs review, always with a text label
   indicators. Use both text and shape to communicate what's clickable.
 - The demo adds no scripted animation. Motion must not carry meaning on its own.
 
-## Use it in Bee
+## Use Bee Pollen
 
 The reusable role tokens and style/component definitions live in **theme.bee**.
 The **gallery.bee** application imports that module and pins Bee 0.38 with

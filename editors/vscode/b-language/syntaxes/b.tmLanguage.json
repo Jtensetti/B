@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "Bee",
-  "scopeName": "source.bee",
+  "name": "Bee (Jtensetti/B)",
+  "scopeName": "source.bee.jtensetti",
   "patterns": [
     {"name": "string.quoted.double.bee", "begin": "\"", "end": "\"", "patterns": [{"name": "constant.character.escape.bee", "match": "\\\\(?:[\\\"\\\\/bfnrt]|u[0-9a-fA-F]{4})"}]},
     {

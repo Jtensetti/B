@@ -22,7 +22,7 @@ let signal_style = if specimen == "Needs review" then t.Rosette else (
 )
 
 view app() = page(
-    title: "Pollen / Bee design system",
+    title: "Bee Pollen / Design system",
     style: if dark then t.Night else t.Day,
     [
         main(style: t.AlignPage, [
