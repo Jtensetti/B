@@ -18,21 +18,40 @@ _RUNTIME_PROBE = """
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 string loader = "";
 try {
-    using var process = Process.GetCurrentProcess();
-    foreach (ProcessModule module in process.Modules) {
-        string filename = module.FileName;
-        if (Path.GetFileName(filename).ToLowerInvariant() is "hostfxr.dll" or "libhostfxr.so" or "libhostfxr.dylib") {
-            loader = filename;
-            break;
+    if (OperatingSystem.IsMacOS()) {
+        uint count = Dyld.ImageCount();
+        for (uint i = 0; i < count; i++) {
+            string filename = Marshal.PtrToStringUTF8(Dyld.ImageName(i)) ?? "";
+            if (Path.GetFileName(filename) == "libhostfxr.dylib") {
+                loader = filename;
+                break;
+            }
+        }
+    } else {
+        using var process = Process.GetCurrentProcess();
+        foreach (ProcessModule module in process.Modules) {
+            string filename = module.FileName;
+            if (Path.GetFileName(filename).ToLowerInvariant() is "hostfxr.dll" or "libhostfxr.so") {
+                loader = filename;
+                break;
+            }
         }
     }
-} catch (Exception e) when (e is NotSupportedException or System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException) {}
+} catch (Exception e) when (e is NotSupportedException or System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException or DllNotFoundException or EntryPointNotFoundException) {}
 Console.OutputEncoding = new System.Text.UTF8Encoding(false);
 Console.Write(JsonSerializer.Serialize(new[] {typeof(object).Assembly.Location, loader}));
+
+static class Dyld {
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "_dyld_image_count")]
+    internal static extern uint ImageCount();
+    [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "_dyld_get_image_name")]
+    internal static extern IntPtr ImageName(uint index);
+}
 """
 
 
