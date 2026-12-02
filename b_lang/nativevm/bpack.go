@@ -2,7 +2,6 @@ package main
 
 import (
 	"archive/zip"
-	"b-lang/bvm/internal/zstd"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -90,7 +89,7 @@ func openBundle(filename string) (*bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	reader.RegisterDecompressor(zipZstd, func(raw io.Reader) io.ReadCloser { return io.NopCloser(zstd.NewReader(raw)) })
+	reader.RegisterDecompressor(zipZstd, openZstdMember)
 	for _, f := range reader.File {
 		if _, exists := b.members[f.Name]; exists {
 			return nil, fmt.Errorf("duplicate archive member %q", f.Name)

@@ -1,0 +1,102 @@
+{
+  "classification": "Engineering microbenchmark, excluded from every registered condition",
+  "platform": "Linux x86-64",
+  "program": "use py:numpy as np\nprint np.max(np.negative(np.arange(128)))\n",
+  "numpy": "2.3.5",
+  "go": "go1.24.5",
+  "GOMAXPROCS": 4,
+  "package_bytes": 29807321,
+  "archive_sha256": "d43cb15aff16332633fd10ae4ad55fa0b387b6ea8e89f81341e08f4644484836",
+  "operation": "bvm prepare in a fresh private cache, on the same host and package, alternating order; wall time and wait4 maximum RSS",
+  "original_revision": "52d6d273b612d3106dd3fb094434d2c217ca8837",
+  "binary_sha256": {
+    "bvm": "cc1021fa63a3c29327e961fd6ac761e7ea02c3be8e56bbc264a50dbf93032be2",
+    "bvm-reuse": "7826a360d8aaeab0e9e6a288403a282632c687931fc9c1c6fe9d2a13ece9295f"
+  },
+  "observations": [
+    {
+      "pair": 1,
+      "binary": "bvm",
+      "prepare_ms": 411.47,
+      "max_rss_kib": 34760
+    },
+    {
+      "pair": 1,
+      "binary": "bvm-reuse",
+      "prepare_ms": 195.52,
+      "max_rss_kib": 23572
+    },
+    {
+      "pair": 2,
+      "binary": "bvm-reuse",
+      "prepare_ms": 198.18,
+      "max_rss_kib": 23444
+    },
+    {
+      "pair": 2,
+      "binary": "bvm",
+      "prepare_ms": 325.88,
+      "max_rss_kib": 34432
+    },
+    {
+      "pair": 3,
+      "binary": "bvm",
+      "prepare_ms": 307.51,
+      "max_rss_kib": 37368
+    },
+    {
+      "pair": 3,
+      "binary": "bvm-reuse",
+      "prepare_ms": 218.03,
+      "max_rss_kib": 24980
+    },
+    {
+      "pair": 4,
+      "binary": "bvm-reuse",
+      "prepare_ms": 184.69,
+      "max_rss_kib": 24340
+    },
+    {
+      "pair": 4,
+      "binary": "bvm",
+      "prepare_ms": 301.28,
+      "max_rss_kib": 37140
+    },
+    {
+      "pair": 5,
+      "binary": "bvm",
+      "prepare_ms": 276.41,
+      "max_rss_kib": 39052
+    },
+    {
+      "pair": 5,
+      "binary": "bvm-reuse",
+      "prepare_ms": 188.85,
+      "max_rss_kib": 23956
+    },
+    {
+      "pair": 6,
+      "binary": "bvm-reuse",
+      "prepare_ms": 177.35,
+      "max_rss_kib": 24724
+    },
+    {
+      "pair": 6,
+      "binary": "bvm",
+      "prepare_ms": 267.41,
+      "max_rss_kib": 36476
+    },
+    {
+      "pair": 7,
+      "binary": "bvm",
+      "prepare_ms": 327.68,
+      "max_rss_kib": 35404
+    },
+    {
+      "pair": 7,
+      "binary": "bvm-reuse",
+      "prepare_ms": 186.65,
+      "max_rss_kib": 23828
+    }
+  ]
+}
