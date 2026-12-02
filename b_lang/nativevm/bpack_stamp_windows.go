@@ -42,14 +42,13 @@ func openForStamp(name string, directory bool) (syscall.Handle, error) {
 
 // directoryStamps lists a directory: entry name -> file ID, change time,
 // size and attributes.
-func directoryStamps(dir string) (map[string]fileStamp, error) {
+func directoryStamps(dir string, buf []byte) (map[string]fileStamp, error) {
 	h, err := openForStamp(dir, true)
 	if err != nil {
 		return nil, err
 	}
 	defer syscall.CloseHandle(h)
 	entries := map[string]fileStamp{}
-	buf := make([]byte, 64<<10)
 	class := uintptr(fileIDBothDirectoryRestart)
 	for {
 		r, _, callErr := getFileInformationByHandleEx.Call(uintptr(h), class, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
@@ -100,8 +99,9 @@ func treeStamps(root string, paths []string) ([]fileStamp, error) {
 		children[dir][path.Base(p)] = true
 	}
 	listed := map[string]fileStamp{}
+	buf := make([]byte, 64<<10)
 	for dir, names := range children {
-		entries, err := directoryStamps(filepath.Join(root, filepath.FromSlash(dir)))
+		entries, err := directoryStamps(filepath.Join(root, filepath.FromSlash(dir)), buf)
 		if err != nil {
 			return nil, err
 		}

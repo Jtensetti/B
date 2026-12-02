@@ -342,8 +342,18 @@ func (b *bundle) object(dir string, s bundleFile) (string, error) {
 // Start the largest objects first and materialize aliases from one verified
 // copy. No worker publishes a partial target.
 func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationRecord, error) {
+	// Only these workers populate the new private stage. Create each parent
+	// once, before workers start writing regular files and hard links into it.
+	directories := map[string]bool{".": true}
 	groups := map[string][]bundleFile{}
 	for _, s := range files {
+		dir := path.Dir(s.Path)
+		if !directories[dir] {
+			if err := makeDirectory(filepath.Join(stage, filepath.FromSlash(dir))); err != nil {
+				return nil, err
+			}
+			directories[dir] = true
+		}
 		key := s.SHA256
 		if s.Executable {
 			key += ".x"
@@ -382,6 +392,11 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 	if problem != nil {
 		return nil, problem
 	}
+	// Only these platforms expose the change stamp through Lstat. Windows
+	// obtains the launch record stamps by enumerating each directory below.
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		return nil, nil
+	}
 	stamps := validationRecord{}
 	for _, s := range files {
 		if info, err := os.Lstat(filepath.Join(stage, filepath.FromSlash(s.Path))); err == nil {
@@ -400,9 +415,6 @@ func (b *bundle) placeFiles(stage, objects string, set []bundleFile) error {
 	}
 	for _, s := range set {
 		target := filepath.Join(stage, filepath.FromSlash(s.Path))
-		if err = makeDirectory(filepath.Dir(target)); err != nil {
-			return err
-		}
 		if err = os.Link(obj, target); err == nil {
 			continue
 		}
