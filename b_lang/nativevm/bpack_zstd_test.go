@@ -13,8 +13,9 @@ func TestZstdMembersDoNotShareActiveOrClosedStreams(t *testing.T) {
 	frame := func(value byte) *bytes.Reader {
 		return bytes.NewReader([]byte{0x28, 0xb5, 0x2f, 0xfd, 0x20, 1, 9, 0, 0, value})
 	}
-	left := openZstdMember(frame('a'))
-	right := openZstdMember(frame('b'))
+	pool := make(zstdDecoders, 1)
+	left := pool.open(frame('a'))
+	right := pool.open(frame('b'))
 	for _, entry := range []struct {
 		reader io.ReadCloser
 		want   string
@@ -27,7 +28,7 @@ func TestZstdMembersDoNotShareActiveOrClosedStreams(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	next := openZstdMember(frame('c'))
+	next := pool.open(frame('c'))
 	defer next.Close()
 	if _, err := left.Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("previous member still usable: %v", err)

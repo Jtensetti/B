@@ -47,6 +47,8 @@ type bundleManifest struct {
 type bundle struct {
 	inflaters chan struct{}
 	zip       *os.File
+	stamp     fileStamp
+	size      int64
 	members   map[string]*zip.File
 	manifest  bundleManifest
 	key       string
@@ -85,11 +87,13 @@ func openBundle(filename string) (*bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	reader, err := zip.NewReader(r, st.Size())
+	b.stamp = openedArchiveStamp(r, st)
+	b.size = st.Size()
+	reader, err := zip.NewReader(r, b.size)
 	if err != nil {
 		return nil, err
 	}
-	reader.RegisterDecompressor(zipZstd, openZstdMember)
+	reader.RegisterDecompressor(zipZstd, make(zstdDecoders, cap(b.inflaters)).open)
 	for _, f := range reader.File {
 		if _, exists := b.members[f.Name]; exists {
 			return nil, fmt.Errorf("duplicate archive member %q", f.Name)
@@ -124,6 +128,19 @@ func openBundle(filename string) (*bundle, error) {
 	b.key = fmt.Sprintf("%x", sha256.Sum256(raw))
 	keep = true
 	return b, nil
+}
+
+// Drop both the distribution handle and its decoder buffers before a long-lived
+// program starts. The program runs entirely from verified bytes or cached files.
+func (b *bundle) release() error {
+	if b.zip == nil {
+		return nil
+	}
+	err := b.zip.Close()
+	b.zip = nil
+	b.members = nil
+	b.manifest = bundleManifest{}
+	return err
 }
 
 func (b *bundle) selectTarget() (*bundleTarget, error) {
@@ -608,7 +625,7 @@ func runBundle(filename string, extra []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	defer b.zip.Close()
+	defer b.release()
 	t, err := b.selectTarget()
 	if err != nil {
 		return 1, err
@@ -623,6 +640,9 @@ func runBundle(filename string, extra []string) (int, error) {
 		}
 		var buf bytes.Buffer
 		if err = b.writeBlob(&buf, files[t.Args[0]]); err != nil {
+			return 1, err
+		}
+		if err = b.release(); err != nil {
 			return 1, err
 		}
 		execute(loadProgram(buf.Bytes()), os.Stdin, os.Stdout)
@@ -643,7 +663,10 @@ func runBundle(filename string, extra []string) (int, error) {
 		args = append(args, arg)
 	}
 	entry := filepath.Join(root, filepath.FromSlash(t.Entry))
-	rememberLaunch(filename, root, entry, args, files)
+	b.rememberLaunch(root, entry, args, files)
+	if err := b.release(); err != nil {
+		return 1, err
+	}
 	return launchBundle(root, entry, append(args, extra...))
 }
 

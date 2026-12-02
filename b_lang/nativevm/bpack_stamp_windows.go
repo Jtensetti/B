@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -133,13 +134,23 @@ func archiveStamp(name string) (fileStamp, int64, error) {
 		return fileStamp{}, 0, err
 	}
 	defer syscall.CloseHandle(h)
+	return archiveHandleStamp(h)
+}
+
+func openedArchiveStamp(file *os.File, _ os.FileInfo) fileStamp {
+	stamp, _, _ := archiveHandleStamp(syscall.Handle(file.Fd()))
+	runtime.KeepAlive(file)
+	return stamp
+}
+
+func archiveHandleStamp(h syscall.Handle) (fileStamp, int64, error) {
 	var basic [40]byte // FILE_BASIC_INFO
 	r, _, callErr := getFileInformationByHandleEx.Call(uintptr(h), fileBasicInfo, uintptr(unsafe.Pointer(&basic[0])), uintptr(len(basic)))
 	if r == 0 {
 		return fileStamp{}, 0, callErr
 	}
 	var info syscall.ByHandleFileInformation
-	if err = syscall.GetFileInformationByHandle(h, &info); err != nil {
+	if err := syscall.GetFileInformationByHandle(h, &info); err != nil {
 		return fileStamp{}, 0, err
 	}
 	size := int64(info.FileSizeHigh)<<32 | int64(info.FileSizeLow)

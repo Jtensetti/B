@@ -14,8 +14,17 @@ import (
 
 func newTestBundle(t *testing.T, data string, targetOS string) (*bundle, *bundleTarget) {
 	t.Helper()
-	h := fmt.Sprintf("%x", sha256.Sum256([]byte(data)))
-	const entry = "bin/start"
+	b, err := openBundle(writeTestBundle(t, []byte(data), targetOS, "bin/start"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.zip.Close() })
+	return b, &b.manifest.Targets[0]
+}
+
+func writeTestBundle(t *testing.T, data []byte, targetOS, entry string) string {
+	t.Helper()
+	h := fmt.Sprintf("%x", sha256.Sum256(data))
 	files := []bundleFile{{Path: entry, SHA256: h, Size: int64(len(data)), Executable: true}}
 	manifest := bundleManifest{Format: "bpack", Version: 1, Edition: "0.37", Targets: []bundleTarget{{OS: targetOS, Arch: runtime.GOARCH, Entry: entry, Files: files}}}
 	archive := filepath.Join(t.TempDir(), "system.bpack")
@@ -35,7 +44,7 @@ func newTestBundle(t *testing.T, data string, targetOS string) (*bundle, *bundle
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = body.Write([]byte(data)); err != nil {
+	if _, err = body.Write(data); err != nil {
 		t.Fatal(err)
 	}
 	if err = z.Close(); err != nil {
@@ -44,12 +53,7 @@ func newTestBundle(t *testing.T, data string, targetOS string) (*bundle, *bundle
 	if err = f.Close(); err != nil {
 		t.Fatal(err)
 	}
-	b, err := openBundle(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { b.zip.Close() })
-	return b, &b.manifest.Targets[0]
+	return archive
 }
 
 func TestBundleConcurrentMaterializationAndSameSizeChange(t *testing.T) {

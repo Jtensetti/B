@@ -38,7 +38,7 @@ func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry := filepath.Join(root, filepath.FromSlash(target.Entry))
-	rememberLaunch(b.zip.Name(), root, entry, []string{"x"}, files)
+	b.rememberLaunch(root, entry, []string{"x"}, files)
 	r := readLaunchRecord(t, cache, b.zip.Name())
 	if r.Root != root || r.Entry != entry || len(r.Args) != 1 || len(r.Paths) != 3 || !r.unchanged() {
 		t.Fatalf("unexpected record %+v", r)
@@ -58,7 +58,7 @@ func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
 	os.Remove(extra)
 
 	// Rewriting the entry with its old size and time still changes its identity.
-	rememberLaunch(b.zip.Name(), root, entry, nil, files)
+	b.rememberLaunch(root, entry, nil, files)
 	r = readLaunchRecord(t, cache, b.zip.Name())
 	info := mustStat(t, entry)
 	time.Sleep(10 * time.Millisecond)
@@ -85,7 +85,7 @@ func TestLaunchRecordIgnoresAnotherArchiveAtTheSamePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rememberLaunch(b.zip.Name(), root, filepath.Join(root, "bin", "start"), nil, files)
+	b.rememberLaunch(root, filepath.Join(root, "bin", "start"), nil, files)
 	b.zip.Close()
 	time.Sleep(10 * time.Millisecond)
 	raw, _ := os.ReadFile(b.zip.Name())
@@ -98,6 +98,11 @@ func TestLaunchRecordIgnoresAnotherArchiveAtTheSamePath(t *testing.T) {
 	}
 	if _, ok, _ := warmLaunch(b.zip.Name(), nil); ok {
 		t.Fatal("record reused for a replaced archive")
+	}
+	// A slow publisher finishes after the owner has replaced the pathname.
+	b.rememberLaunch(root, filepath.Join(root, "bin", "start"), nil, files)
+	if _, ok, _ := warmLaunch(b.zip.Name(), nil); ok {
+		t.Fatal("late record bound an old target to the new archive")
 	}
 }
 

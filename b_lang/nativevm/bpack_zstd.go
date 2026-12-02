@@ -3,27 +3,29 @@ package main
 import (
 	"io"
 	"os"
-	"sync"
 
 	"b-lang/bvm/internal/zstd"
 )
 
 // A ZIP reader opens each library and data file separately. Reuse decoder
 // windows and tables across finished reads while keeping active readers private.
-var zstdDecoders sync.Pool
+// Only this archive retains idle decoders. Releasing it releases their memory.
+type zstdDecoders chan *zstd.Reader
 
 type zstdMember struct {
 	decoder *zstd.Reader
+	pool    zstdDecoders
 }
 
-func openZstdMember(input io.Reader) io.ReadCloser {
-	decoder, ok := zstdDecoders.Get().(*zstd.Reader)
-	if ok {
+func (pool zstdDecoders) open(input io.Reader) io.ReadCloser {
+	var decoder *zstd.Reader
+	select {
+	case decoder = <-pool:
 		decoder.Reset(input)
-	} else {
+	default:
 		decoder = zstd.NewReader(input)
 	}
-	return &zstdMember{decoder: decoder}
+	return &zstdMember{decoder: decoder, pool: pool}
 }
 
 func (member *zstdMember) Read(p []byte) (int, error) {
@@ -36,8 +38,12 @@ func (member *zstdMember) Read(p []byte) (int, error) {
 func (member *zstdMember) Close() error {
 	if member.decoder != nil {
 		member.decoder.Reset(nil)
-		zstdDecoders.Put(member.decoder)
+		select {
+		case member.pool <- member.decoder:
+		default:
+		}
 		member.decoder = nil
+		member.pool = nil
 	}
 	return nil
 }

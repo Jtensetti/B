@@ -117,16 +117,17 @@ func launchRecordPath(cache, archive string) string {
 	return filepath.Join(cache, "launch", fmt.Sprintf("%x", sha256.Sum256([]byte(archive))))
 }
 
-func rememberLaunch(archive, root, entry string, args []string, files map[string]bundleFile) {
-	archive, err := filepath.Abs(archive)
+func (b *bundle) rememberLaunch(root, entry string, args []string, files map[string]bundleFile) {
+	// Bind the record to the file descriptor used to read the manifest. The
+	// owner may have replaced its pathname while this target was materializing.
+	if b.stamp == (fileStamp{}) {
+		return
+	}
+	archive, err := filepath.Abs(b.zip.Name())
 	if err != nil {
 		return
 	}
 	cache, err := bundleCache(false)
-	if err != nil {
-		return
-	}
-	archived, size, err := archiveStamp(archive)
 	if err != nil {
 		return
 	}
@@ -137,7 +138,7 @@ func rememberLaunch(archive, root, entry string, args []string, files map[string
 			names[d] = true
 		}
 	}
-	record := launchRecord{Archive: archived, Size: size, Root: root, Entry: entry, Args: args}
+	record := launchRecord{Archive: b.stamp, Size: b.size, Root: root, Entry: entry, Args: args}
 	for name := range names {
 		record.Paths = append(record.Paths, name)
 	}

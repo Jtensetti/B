@@ -43,6 +43,10 @@ func treeStamps(root string, paths []string) ([]fileStamp, error) {
 	}
 }
 
+func openedArchiveStamp(_ *os.File, info os.FileInfo) fileStamp {
+	return cacheStamp(info)
+}
+
 func archiveStamp(name string) (fileStamp, int64, error) {
 	info, err := os.Stat(name)
 	if err != nil {
