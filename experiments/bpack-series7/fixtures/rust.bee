@@ -1,0 +1,6 @@
+use rust:"./libs/delimiters" as records
+use py:signal_ready as signal
+let initialized = records.depth_total(5)
+let announced = signal.ready("rust-ready")
+let command = read_line()
+print records.depth_total(8200271)

@@ -1,0 +1,6 @@
+use py:clusters as observations
+use py:signal_ready as signal
+let initialized = observations.count(64)
+let announced = signal.ready("scipy-ready")
+let command = read_line()
+print observations.count(4800259)

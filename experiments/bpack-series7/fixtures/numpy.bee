@@ -1,0 +1,6 @@
+use py:sensor_merge as observations
+use py:signal_ready as signal
+let initialized = observations.total(32)
+let announced = signal.ready("numpy-ready")
+let command = read_line()
+print observations.total(3500371)

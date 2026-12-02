@@ -1,0 +1,49 @@
+{
+  "build_run_id": 46875626756,
+  "build_commit": "7fa9110ef874dbc7f2ab5f14affb6cae7f7aaada",
+  "upstream_commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+  "platforms": {
+    "linux-amd64": {
+      "artifact_id": 15599368875,
+      "artifact_sha256": "870d680200eece7d6242408883845fda6ed1b1f512f30fc9ed4baeed3e57a919",
+      "sha256": "e595a26708e34995f695bf7dfbba142c8728cbba93349f97f9c8a975107078b2",
+      "bytes": 6067248,
+      "license_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "linux-arm64": {
+      "artifact_id": 15600228230,
+      "artifact_sha256": "d21cab1eddae3ef4459eb781fc6134f4323bc1e8f720de943884ca9a29927f7a",
+      "sha256": "fc47a6fb1aaf7bce651c9103282bf93be5a339ba0c8041f2b382642305d1bc18",
+      "bytes": 5695080,
+      "license_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "macos-amd64": {
+      "artifact_id": 15600910946,
+      "artifact_sha256": "c50be4cf641cba068ae09925cca972211c32011a3be0619fc879581b32eae6e4",
+      "sha256": "83f6eb8a004db6c351d953d9e9f50c2b31a385cc970a45e0c51394f42e02e18d",
+      "bytes": 6230704,
+      "license_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "macos-arm64": {
+      "artifact_id": 15601195349,
+      "artifact_sha256": "8a004d5b325031493ae50a9d5a1a59a725fb6c8682218696820a0e0e3473c599",
+      "sha256": "6096791e5980c81a37cc3f9d8df3b89311c7278090ba6d9215ad7c3e084eff10",
+      "bytes": 5860642,
+      "license_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "windows-amd64": {
+      "artifact_id": 15600024153,
+      "artifact_sha256": "005249406defaf315924cf895f34d88471234bbd06ebdebb4c5fe5bf028fa166",
+      "sha256": "60b67ed67ff8fdc757e632318ffc6d07302c61377a53c9c221532836c9313574",
+      "bytes": 10607104,
+      "license_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "windows-arm64": {
+      "artifact_id": 15600388687,
+      "artifact_sha256": "b7a78b31cce8cc8f9a826a20badbb99e867e3c55b9e8e976d16da44261a80ff9",
+      "sha256": "8de01db8fb808a2249b042a836cd6c5eef3789b066277e952643f385423e39ed",
+      "bytes": 10226688,
+      "license_sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    }
+  }
+}

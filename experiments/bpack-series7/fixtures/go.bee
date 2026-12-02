@@ -1,0 +1,6 @@
+use go:"./libs/wirepath" as wire
+use py:signal_ready as signal
+let initialized = wire.EncodedSize(5)
+let announced = signal.ready("go-ready")
+let command = read_line()
+print wire.EncodedSize(3600359)

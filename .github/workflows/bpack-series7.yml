@@ -1,0 +1,293 @@
+name: Sealed deliveries and individual budgets, series 7
+on:
+  push:
+    branches: [main]
+    paths: ['experiments/bpack-series7/START']
+permissions:
+  contents: read
+env:
+  TRIAL: experiments/bpack-series7
+  PYTHONUTF8: '1'
+
+jobs:
+  registration:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 "$TRIAL/lock.py" guard
+
+  seal:
+    permissions:
+      actions: read
+      contents: read
+    needs: registration
+    if: github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-amd64, arch: x64, rust: x86_64-unknown-linux-gnu, binary: bvm}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64, rust: aarch64-unknown-linux-gnu, binary: bvm}
+          - {os: windows-latest, platform: windows-amd64, arch: x64, rust: x86_64-pc-windows-msvc, binary: bvm.exe}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64, rust: aarch64-pc-windows-msvc, binary: bvm.exe}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64, rust: x86_64-apple-darwin, binary: bvm}
+          - {os: macos-15, platform: macos-arm64, arch: arm64, rust: aarch64-apple-darwin, binary: bvm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      STUDY_PLATFORM: ${{ matrix.platform }}
+      RUSTUP_TOOLCHAIN: 1.91.1-${{ matrix.rust }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          architecture: ${{ matrix.arch }}
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.5'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.100'
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+      - run: |
+          npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
+          python -m pip install ".[bpack]" numpy==2.3.5 scipy==1.17.0 pandas==3.1.2
+      - run: python "$TRIAL/reuse.py"
+      - name: Locate registered native engine
+        id: engine
+        run: |
+          python -c "import json,os; from pathlib import Path; print('id='+str(json.loads((Path(os.environ['TRIAL'])/'engines.json').read_bytes())['build_run_id']))" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.engine.outputs.id }}
+          name: bvm-static-zstd-${{ matrix.platform }}
+          path: ${{ runner.temp }}/registered-engine
+      - run: python -I "$TRIAL/seal.py" "$RUNNER_TEMP/shard"
+        env:
+          BPACK_ENGINE_DIR: ${{ runner.temp }}/registered-engine
+      - uses: actions/upload-artifact@v4
+        if: always() && github.run_attempt == 1
+        with:
+          name: shard-${{ matrix.platform }}
+          path: ${{ runner.temp }}/shard/
+          if-no-files-found: warn
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: always() && github.run_attempt == 1
+        with:
+          name: engine-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/shard/${{ matrix.binary }}
+            ${{ runner.temp }}/shard/LICENSE-zstd
+          if-no-files-found: warn
+
+  assemble:
+    needs: [registration, seal]
+    if: always() && github.run_attempt == 1 && needs.registration.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: shard-*
+          path: ${{ runner.temp }}/shards
+      - run: python "$TRIAL/reuse.py"
+      - run: python -I "$TRIAL/assemble.py" "$RUNNER_TEMP/shards" "$RUNNER_TEMP/packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-pure
+          path: ${{ runner.temp }}/packages/pure.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-numpy
+          path: ${{ runner.temp }}/packages/numpy.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-scipy
+          path: ${{ runner.temp }}/packages/scipy.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-pandas
+          path: ${{ runner.temp }}/packages/pandas.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-npm
+          path: ${{ runner.temp }}/packages/npm.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-go
+          path: ${{ runner.temp }}/packages/go.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-rust
+          path: ${{ runner.temp }}/packages/rust.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-dotnet
+          path: ${{ runner.temp }}/packages/dotnet.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-program-dynamic
+          path: ${{ runner.temp }}/packages/dynamic.bpack
+          compression-level: 0
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-inventory
+          path: ${{ runner.temp }}/packages/deliveries.json
+          if-no-files-found: error
+
+  recipient:
+    permissions:
+      actions: read
+      contents: read
+    needs: assemble
+    if: github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-amd64, arch: x64, rust: x86_64-unknown-linux-gnu, binary: bvm}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64, rust: aarch64-unknown-linux-gnu, binary: bvm}
+          - {os: windows-latest, platform: windows-amd64, arch: x64, rust: x86_64-pc-windows-msvc, binary: bvm.exe}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64, rust: aarch64-pc-windows-msvc, binary: bvm.exe}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64, rust: x86_64-apple-darwin, binary: bvm}
+          - {os: macos-15, platform: macos-arm64, arch: arm64, rust: aarch64-apple-darwin, binary: bvm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    env:
+      STUDY_PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /experiments/bpack-series7/reuse.py
+            /experiments/bpack-series5/transfer.py
+            /experiments/bpack-series7/recipient.py
+            /experiments/bpack-series6/setup_io.py
+            /experiments/bpack-series6/test_setup.py
+            /experiments/bpack-series3/common.py
+            /experiments/bpack-series3/firewall.ps1
+            /experiments/bpack-series3/score.py
+            /experiments/bpack-series2/series.py
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '25.2.1'
+          architecture: ${{ matrix.arch }}
+      - run: python -m pip install psutil==7.2.2
+      - uses: actions/download-artifact@v4
+        with:
+          name: sealed-inventory
+          path: ${{ runner.temp }}/packages
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: sealed-program-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/packages
+      - name: Check cache rotation and receipt publication with unrelated files
+        run: python experiments/bpack-series6/test_setup.py
+      - name: Verify the nine transport files before observation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I experiments/bpack-series5/transfer.py "$RUNNER_TEMP/packages" "$RUNNER_TEMP/transfer-$STUDY_PLATFORM.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.run_attempt == 1
+        with:
+          name: transfer-${{ matrix.platform }}
+          path: ${{ runner.temp }}/transfer-${{ matrix.platform }}.json
+          if-no-files-found: warn
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-${{ matrix.platform }}
+          path: ${{ runner.temp }}/engine
+      - run: |
+          python "$TRIAL/reuse.py"
+          python -I "$TRIAL/recipient.py" measure "$RUNNER_TEMP/packages" "$RUNNER_TEMP/engine/${{ matrix.binary }}" "$RUNNER_TEMP/b7" "$RUNNER_TEMP/${{ matrix.platform }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.run_attempt == 1
+        with:
+          name: raw-${{ matrix.platform }}
+          path: ${{ runner.temp }}/${{ matrix.platform }}.json
+          if-no-files-found: warn
+
+  grade:
+    needs: [registration, assemble, recipient]
+    if: always() && github.run_attempt == 1 && needs.registration.result == 'success'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: raw-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/evidence
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sealed-inventory
+          merge-multiple: true
+          path: ${{ runner.temp }}/evidence
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: transfer-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/evidence
+      - run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          python3 "$TRIAL/reuse.py"
+          python3 -I "$TRIAL/score.py" "$RUNNER_TEMP/evidence" "$RUNNER_TEMP/evidence"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: series7-evidence
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error

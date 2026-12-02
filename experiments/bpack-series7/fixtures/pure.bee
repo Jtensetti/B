@@ -1,0 +1,5 @@
+fn amount(i: Int) -> Int pure = (i % 137) * 7 + (i % 23) * 3
+fn cash(cents: Int) -> Int pure = if cents % 5 < 3 then cents - cents % 5 else cents - cents % 5 + 5
+print "pure-ready"
+let command = read_line()
+print sum([cash(amount(i)) for i in range(391273)])

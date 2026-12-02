@@ -1,0 +1,23 @@
+# Sealed delivery and cost, series 7
+
+The [sixth study](../bpack-series6/results/README.md) closed with 48 of 54 delivery rows passing and zero cost rows passing. Its assembler rejected the registered npm codec. This series uses nine new applications. The case inputs, mathematical [answers](answers.json), [derivations](derive.py), six engine binaries and all measurement code are fixed before adding the one start marker. No study application ran during preparation. The grader opens the answers after collection. Every failed or missing observation stays in the ledger. A later attempt requires new cases and another prospective registration.
+
+| Application | Fixed workload | Independent answer |
+|---|---|---|
+| Pure B | Round each two-line cash subtotal to the nearest five cents. | Use integer floor division and complete joint price cycles. |
+| NumPy | Sum a daily sequence of median readings from three integer sensors. | Subtract the smallest and largest readings from their sum over one joint sensor cycle and the remainder. |
+| SciPy | Label connected active intervals in an industrial alarm trace with two periodic sources. | Count transitions into activity, including the first sample. |
+| pandas | Mask missing telemetry, forward fill, and sum the corrected readings. | Map the three absent phases to the last observed position. Deduct both missing readings before the first observation. |
+| npm | Decode major, minor and patch release components for five recurring version strings with prerelease and build suffixes. | Count visits to each independently decoded component tuple. |
+| Go | Measure the length of percent-encoded UTF-8 URL path segments. | Count bytes and escaped octets in five wire strings, including a slash and a multibyte character. |
+| Rust | Sum peak nesting depths of records that have balanced delimiters. | Read the six bracket expressions by hand, assigning zero to an invalid record. |
+| .NET | Validate identifier imports against the exact D-form UUID syntax. | Weight the three accepted identifiers in the six-record registry and permute the weights by the stated stream order. |
+| Computed Python import | Resolve a packaged taxonomy and sum the number of parent links visited for each observation. | Use independently counted root distances of the six sampled categories. |
+
+The full [paired schedule and thresholds](../bpack-series3/PROTOCOL.md), [transfer checks](../bpack-series5/PROTOCOL.md), and [cache retirement and receipt publication procedure](../bpack-series6/PROTOCOL.md) apply. The clients run offline on six newly provisioned native recipients after both original host runtimes have been superseded. The package and direct launch use the same application. Each pair is judged individually. There are 54 delivery rows, 756 timed pairs, 132 concurrent starts and 2,322 cost comparisons. Every overrun and every missing comparison counts.
+
+The [six specific engines](engines.json) are the products of [build 46875626756](https://github.com/Jtensetti/B/actions/runs/46875626756) at commit `7fa9110ef874dbc7f2ab5f14affb6cae7f7aaada`. Each platform passed the native Go tests and ZIP round-trip tests with the statically linked Zstandard decoder. Before registration the archived binary and license hashes were read from all six original artifacts. The sealer verifies the bytes before use and passes that same engine to its recipient. The original source includes the Windows file-handle identity check and the revised content-object publication logic.
+
+One [profile table](profiles.py) fixes the writer and expected ZIP method for every application. Pure B uses its six-byte portable container. npm uses indexed DEFLATE. The other seven hosted cases use small-window Zstandard. The [assembler](assemble.py) independently reads every blob, verifies the content address, sums the compressed byte sizes and recompresses with uninterrupted DEFLATE level 6 for the common size reference. The serializer and assembler have been exercised together with unrelated files. Each producer also runs the [end-to-end control](test_profiles.py) before sealing. It combines independent target shards with the actual registered engine and accepts and rejects each container against all nine profile assignments. A control failure prevents that producer from contributing study packages.
+
+Only a push adding `START` alone on main, containing its parent's SHA and carrying the unchanged Git blob hashes in `LOCK.sha256`, can initiate collection. Only run attempt one is eligible. The six recipients receive no application sources, registration answers or grader inputs during measurement. The raw first-attempt receipts, all row verdicts and the full comparison ledger will be published on main.

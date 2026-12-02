@@ -1,0 +1,6 @@
+use cs:"./libs/ImportKeys" as keys
+use py:signal_ready as signal
+let initialized = keys.Registry.Accepted(6)
+let announced = signal.ready("dotnet-ready")
+let command = read_line()
+print keys.Registry.Accepted(5700313)

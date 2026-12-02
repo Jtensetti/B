@@ -1,0 +1,6 @@
+use py:telemetry_fill as observations
+use py:signal_ready as signal
+let initialized = observations.total(32)
+let announced = signal.ready("pandas-ready")
+let command = read_line()
+print observations.total(5000261)
