@@ -1,0 +1,543 @@
+{
+  "run_id": 46881073938,
+  "attempt": 1,
+  "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+  "seals": {
+    "linux-amd64": {
+      "run_id": 46881073938,
+      "attempt": 1,
+      "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+      "lane": "linux-amd64",
+      "python": "3.14.5",
+      "node": "v24.11.1",
+      "packages": {
+        "pure": {
+          "sha256": "b3f1af78db3e7da11fe403a5dd78f693c6456fc37eb53527234d41af2b8ac980",
+          "bytes": 464
+        },
+        "numpy": {
+          "sha256": "b92b3e3b4aee66957cfebb654aef2d7b3050ca089b1a4657b991ed714a50e56f",
+          "bytes": 39057467
+        },
+        "scipy": {
+          "sha256": "5ae5306d5ed792f2d32563601ffe1716b540ab4442360f3f9a95038e26de7794",
+          "bytes": 63676888
+        },
+        "pandas": {
+          "sha256": "d827182814fb77d14b657ae47d0c5bb0cd968fc2055f09bb7a173903e3219556",
+          "bytes": 75001249
+        },
+        "npm": {
+          "sha256": "99cb8712f473119847634bf031a8f644cd48d55089a079d37c310f7afadf0bc1",
+          "bytes": 66647444
+        },
+        "go": {
+          "sha256": "e11387041dddb1fd31d0d4deb25113a835486c6e7fc45d8000dfd82c83c1a4b6",
+          "bytes": 23371021
+        },
+        "rust": {
+          "sha256": "4aa51e93fb0a7377711fa9b5eb87fb1e92bdcf09017be467b69bef3232777d86",
+          "bytes": 21999655
+        },
+        "dotnet": {
+          "sha256": "22038a4f4fa873e4de2cabba2c9b18a79da808f988c6e3d9c1644af3078b2935",
+          "bytes": 57740470
+        },
+        "dynamic": {
+          "sha256": "eba8f9f4ca6047b082237b53f758b122da6d86acbeed0411ce207808b35b1d3e",
+          "bytes": 21730591
+        }
+      },
+      "libraries": {
+        "numpy": "2.3.5",
+        "scipy": "1.17.0",
+        "pandas": "3.1.2",
+        "pyinstaller": "6.22.3"
+      },
+      "tools": {
+        "go": "go version go1.24.5 linux/amd64",
+        "rust": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: x86_64-unknown-linux-gnu\nrelease: 1.91.1\nLLVM version: 21.1.2",
+        "dotnet": "11.0.100"
+      },
+      "selector": true,
+      "engine": "e595a26708e34995f695bf7dfbba142c8728cbba93349f97f9c8a975107078b2",
+      "engine_build_run": 46875626756,
+      "engine_artifact": 15599368875,
+      "storage_controls": true
+    },
+    "linux-arm64": {
+      "run_id": 46881073938,
+      "attempt": 1,
+      "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+      "lane": "linux-arm64",
+      "python": "3.14.5",
+      "node": "v24.11.1",
+      "packages": {
+        "pure": {
+          "sha256": "b3f1af78db3e7da11fe403a5dd78f693c6456fc37eb53527234d41af2b8ac980",
+          "bytes": 464
+        },
+        "numpy": {
+          "sha256": "e6cee30c2bedb7413f1eace80f46b73d86a31edcccaebd5416a0ed75ecbe8e03",
+          "bytes": 36523696
+        },
+        "scipy": {
+          "sha256": "1ee8cf32b5ef818d4b8f5a5a99d348e6e8912e9b5cc3fa91ad454aa34deca203",
+          "bytes": 60085534
+        },
+        "pandas": {
+          "sha256": "16e0a1f1ff08eb59292092a9eda8dc9169783d61e020402af25f10c892d413a9",
+          "bytes": 71127262
+        },
+        "npm": {
+          "sha256": "4814175f1a878a0cca4fb21a744ccf2d8495dd6e0f3aca74a05cba778008bcef",
+          "bytes": 65405486
+        },
+        "go": {
+          "sha256": "39a4a50bb87b81b5fc261ea54a1136239a4ce4ef9a97f1605e0f28221649d2f6",
+          "bytes": 22366728
+        },
+        "rust": {
+          "sha256": "c9c6b677e4a9c351453833f80c7f191ccff4c0572b7546744d9692bc4f2efb31",
+          "bytes": 21091171
+        },
+        "dotnet": {
+          "sha256": "24dc01706843ef49261feb8aee5f99bba613e19276c10d3614a2bad2037f00f5",
+          "bytes": 54448697
+        },
+        "dynamic": {
+          "sha256": "21330a49280cfdeaf49abfe8e3ee8791b0c534003d01b180f40092f1e5cb2d5f",
+          "bytes": 20829317
+        }
+      },
+      "libraries": {
+        "numpy": "2.3.5",
+        "scipy": "1.17.0",
+        "pandas": "3.1.2",
+        "pyinstaller": "6.22.3"
+      },
+      "tools": {
+        "go": "go version go1.24.5 linux/arm64",
+        "rust": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-unknown-linux-gnu\nrelease: 1.91.1\nLLVM version: 21.1.2",
+        "dotnet": "11.0.100"
+      },
+      "selector": true,
+      "engine": "fc47a6fb1aaf7bce651c9103282bf93be5a339ba0c8041f2b382642305d1bc18",
+      "engine_build_run": 46875626756,
+      "engine_artifact": 15600228230,
+      "storage_controls": true
+    },
+    "windows-amd64": {
+      "run_id": 46881073938,
+      "attempt": 1,
+      "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+      "lane": "windows-amd64",
+      "python": "3.14.5",
+      "node": "v24.11.1",
+      "packages": {
+        "pure": {
+          "sha256": "b3f1af78db3e7da11fe403a5dd78f693c6456fc37eb53527234d41af2b8ac980",
+          "bytes": 464
+        },
+        "numpy": {
+          "sha256": "5d202be286f39b1775472a71bc1041b0b2b17208f6725ef04de095bb80a3ad30",
+          "bytes": 20270767
+        },
+        "scipy": {
+          "sha256": "56bc12509d8440dcf07a45bccf3172ceb53ef59056b399fa544ecb1cdb35965d",
+          "bytes": 46978548
+        },
+        "pandas": {
+          "sha256": "a128a88fd6bb44d3b7a7094222d97831d5cab818b5b5662f773d9f91fec700a3",
+          "bytes": 56573249
+        },
+        "npm": {
+          "sha256": "5cbaac2fd89c2610edc391939cc19b973ade27a94f69a566c693d0e902cd2b12",
+          "bytes": 44360212
+        },
+        "go": {
+          "sha256": "6a7b7ef8b0e5baaff829419bee4c0f1466eaa29339132f6a02e87a1042a5dda7",
+          "bytes": 10818522
+        },
+        "rust": {
+          "sha256": "48ea19024b7a428b76f454c26dca5d94d6dad7de3b5cd6119ba937b0e2da9e13",
+          "bytes": 9273604
+        },
+        "dotnet": {
+          "sha256": "cb1ae7f1fff6861398d21a7fe28313724e843751a946287fdeb15feb71a955ee",
+          "bytes": 44835389
+        },
+        "dynamic": {
+          "sha256": "b4438fd9fb0036a91bf5442a57ab9d08d6a5f99870dea41ab2f7730bda41ee22",
+          "bytes": 9137685
+        }
+      },
+      "libraries": {
+        "numpy": "2.3.5",
+        "scipy": "1.17.0",
+        "pandas": "3.1.2",
+        "pyinstaller": "6.22.3"
+      },
+      "tools": {
+        "go": "go version go1.24.5 windows/amd64",
+        "rust": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: x86_64-pc-windows-msvc\nrelease: 1.91.1\nLLVM version: 21.1.2",
+        "dotnet": "11.0.100"
+      },
+      "selector": true,
+      "engine": "60b67ed67ff8fdc757e632318ffc6d07302c61377a53c9c221532836c9313574",
+      "engine_build_run": 46875626756,
+      "engine_artifact": 15600024153,
+      "storage_controls": true
+    },
+    "windows-arm64": {
+      "run_id": 46881073938,
+      "attempt": 1,
+      "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+      "lane": "windows-arm64",
+      "python": "3.14.5",
+      "node": "v24.11.1",
+      "packages": {
+        "pure": {
+          "sha256": "b3f1af78db3e7da11fe403a5dd78f693c6456fc37eb53527234d41af2b8ac980",
+          "bytes": 464
+        },
+        "numpy": {
+          "sha256": "b69d435fa127f0cbcb247ef46bd4187b6994f6cc20bd4398b1682179f79c2aca",
+          "bytes": 18464618
+        },
+        "scipy": {
+          "sha256": "a0940e5b8719f834d2f1684263075ea7769c9922ad67db14ff6e1b1919cca66d",
+          "bytes": 35219871
+        },
+        "pandas": {
+          "sha256": "7c4635145031a05366c454db0bf8aab77c4ef0827cb1cb738accd44f56bd0e5b",
+          "bytes": 44428407
+        },
+        "npm": {
+          "sha256": "2fac8a3e475a72c4e164bee000cf574abbff73598ad07ff9d0703ae0979026b1",
+          "bytes": 40563949
+        },
+        "go": {
+          "sha256": "25f5a76bfde3d11f665aad1da90fa9e1085e5266805bd0b3081b3ddc7af65d32",
+          "bytes": 10514669
+        },
+        "rust": {
+          "sha256": "020827eedd0f211fb99ae52181e84068580c19262d374bb2c4d5f289db179757",
+          "bytes": 9082792
+        },
+        "dotnet": {
+          "sha256": "a9bd9bacb69fca48e729ac8268a7e4329c0d5a8dedade67a65f08741ff5ce3ff",
+          "bytes": 42776220
+        },
+        "dynamic": {
+          "sha256": "2f3f9166d52b9f50a1656c11c7ebbf4f18864f68cd5d44fe53b4c64484b18a42",
+          "bytes": 8949863
+        }
+      },
+      "libraries": {
+        "numpy": "2.3.5",
+        "scipy": "1.17.0",
+        "pandas": "3.1.2",
+        "pyinstaller": "6.22.3"
+      },
+      "tools": {
+        "go": "go version go1.24.5 windows/arm64",
+        "rust": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-pc-windows-msvc\nrelease: 1.91.1\nLLVM version: 21.1.2",
+        "dotnet": "11.0.100"
+      },
+      "selector": true,
+      "engine": "8de01db8fb808a2249b042a836cd6c5eef3789b066277e952643f385423e39ed",
+      "engine_build_run": 46875626756,
+      "engine_artifact": 15600388687,
+      "storage_controls": true
+    },
+    "macos-amd64": {
+      "run_id": 46881073938,
+      "attempt": 1,
+      "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+      "lane": "macos-amd64",
+      "python": "3.14.5",
+      "node": "v24.11.1",
+      "packages": {
+        "pure": {
+          "sha256": "b3f1af78db3e7da11fe403a5dd78f693c6456fc37eb53527234d41af2b8ac980",
+          "bytes": 464
+        },
+        "numpy": {
+          "sha256": "b47d11bf81a90016901b87d9d4573f8e5868b2fb2bc72e82061b811212294c1b",
+          "bytes": 14803708
+        },
+        "scipy": {
+          "sha256": "645db36929145a40716d7ff3b8f70fe3264dfb690df4b99aa39b34f929e7754b",
+          "bytes": 30143288
+        },
+        "pandas": {
+          "sha256": "76a94994a88849b1fa0fafc7f1935e2843fddd49e4cb746f1b6a7d2e00a1d332",
+          "bytes": 40292709
+        },
+        "npm": {
+          "sha256": "18b7a7c75002108eb2a27bf462374b5379f139f5736068469598928525df54b0",
+          "bytes": 48256364
+        },
+        "go": {
+          "sha256": "706fd98716b2a4be567ddf5a6d0e887274bb627a5857e79c93596aff3316f940",
+          "bytes": 10393141
+        },
+        "rust": {
+          "sha256": "04e4d5a08a0de07ad0312056c5ef90b067a09d8660c48b3d04842b70d4a7dc8e",
+          "bytes": 8892800
+        },
+        "dotnet": {
+          "sha256": "857be11c81e53a1ed1c8761fee769045b61a66f22c42022e46de535c5fb56252",
+          "bytes": 44180463
+        },
+        "dynamic": {
+          "sha256": "dffb7077fcd4f8bdf0bc2e2b7ecb1fd0137d1a40aa6d74b5ec043382461ee62b",
+          "bytes": 8646919
+        }
+      },
+      "libraries": {
+        "numpy": "2.3.5",
+        "scipy": "1.17.0",
+        "pandas": "3.1.2",
+        "pyinstaller": "6.22.3"
+      },
+      "tools": {
+        "go": "go version go1.24.5 darwin/amd64",
+        "rust": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: x86_64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+        "dotnet": "10.0.400"
+      },
+      "selector": true,
+      "engine": "83f6eb8a004db6c351d953d9e9f50c2b31a385cc970a45e0c51394f42e02e18d",
+      "engine_build_run": 46875626756,
+      "engine_artifact": 15600910946,
+      "storage_controls": true
+    },
+    "macos-arm64": {
+      "run_id": 46881073938,
+      "attempt": 1,
+      "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+      "lane": "macos-arm64",
+      "python": "3.14.5",
+      "node": "v24.11.1",
+      "packages": {
+        "pure": {
+          "sha256": "b3f1af78db3e7da11fe403a5dd78f693c6456fc37eb53527234d41af2b8ac980",
+          "bytes": 464
+        },
+        "numpy": {
+          "sha256": "6bd60e72f795b6c931b7d5de1267e26738101f6616abd15fbf667d2ec8a501e3",
+          "bytes": 13233714
+        },
+        "scipy": {
+          "sha256": "a490691199bf82d3603ee65f520310292dafcb1e2c3c48c60c4b1a9b4dcb37e8",
+          "bytes": 26417077
+        },
+        "pandas": {
+          "sha256": "e759d7b87a722e446d6f3c9ab9f3c71984ab460f4e1ba0a09715890721e9212d",
+          "bytes": 36146016
+        },
+        "npm": {
+          "sha256": "d23d77b2b148213791d8a94fc8fd280dfe9728313540945c84e6f57eb847884d",
+          "bytes": 46424316
+        },
+        "go": {
+          "sha256": "3427ab316cb2bc8670507acb0877503284110cd4601527b4f1a091986df3b45b",
+          "bytes": 9774447
+        },
+        "rust": {
+          "sha256": "e1ee828a16baf925c9cd66c6a89c6a3d8c8117e137fe6292325d6c460ae5e472",
+          "bytes": 8346570
+        },
+        "dotnet": {
+          "sha256": "c5f1e80c06d9c656b86ef34ef6305976b8186ef05f81831551428f38144df8dc",
+          "bytes": 41049222
+        },
+        "dynamic": {
+          "sha256": "1a491e000b0b79f049f153199b467eacfd247f6308e9e1d1853cd4d581533067",
+          "bytes": 8103805
+        }
+      },
+      "libraries": {
+        "numpy": "2.3.5",
+        "scipy": "1.17.0",
+        "pandas": "3.1.2",
+        "pyinstaller": "6.22.3"
+      },
+      "tools": {
+        "go": "go version go1.24.5 darwin/arm64",
+        "rust": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+        "dotnet": "11.0.100"
+      },
+      "selector": true,
+      "engine": "6096791e5980c81a37cc3f9d8df3b89311c7278090ba6d9215ad7c3e084eff10",
+      "engine_build_run": 46875626756,
+      "engine_artifact": 15601195349,
+      "storage_controls": true
+    }
+  },
+  "cases": {
+    "pure": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "b3f1af78db3e7da11fe403a5dd78f693c6456fc37eb53527234d41af2b8ac980",
+      "space": {
+        "bytes": 464,
+        "compressed_payload": 458,
+        "deflate6_reference": 458,
+        "framing_bytes": 6,
+        "format_fraction": 0.013100436681222707
+      }
+    },
+    "numpy": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "1e52cee6c56e2934e5440513f9a5f15177f8336207b359f5e66bba040f61d093",
+      "space": {
+        "bytes": 142240172,
+        "compressed_payload": 142112671,
+        "deflate6_reference": 152629090,
+        "framing_bytes": 127501,
+        "format_fraction": 0.0008971824898006455
+      }
+    },
+    "scipy": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "74c884e6a7b022939e24a33523d8351b129363c7fa6538974430126900e5fdd5",
+      "space": {
+        "bytes": 262405065,
+        "compressed_payload": 262137425,
+        "deflate6_reference": 282775308,
+        "framing_bytes": 267640,
+        "format_fraction": 0.0010209911842996092
+      }
+    },
+    "pandas": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "10733c8e29c14f4a72b540260785b23ea14130bdc747e295499cfdef4467c35c",
+      "space": {
+        "bytes": 323195175,
+        "compressed_payload": 322720312,
+        "deflate6_reference": 347060650,
+        "framing_bytes": 474863,
+        "format_fraction": 0.0014714382155158552
+      }
+    },
+    "npm": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "e0dbee068ec1561feaf89ad2c40d256ee7b1d85bbe752e917431f5ca9d610908",
+      "space": {
+        "bytes": 311391987,
+        "compressed_payload": 311291540,
+        "deflate6_reference": 308193192,
+        "framing_bytes": 100447,
+        "format_fraction": 0.010379187740136712
+      }
+    },
+    "go": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "44a5b2bbb056e6bc912dd2afd0fac963ccd8e11d8fea4abe2c503bf34af9d691",
+      "space": {
+        "bytes": 87224635,
+        "compressed_payload": 87144054,
+        "deflate6_reference": 92112928,
+        "framing_bytes": 80581,
+        "format_fraction": 0.0009246872999504935
+      }
+    },
+    "rust": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "00d21ae618f8874ef28685858663170dae734d97302bfcbc327c11291534ca5c",
+      "space": {
+        "bytes": 78677203,
+        "compressed_payload": 78596935,
+        "deflate6_reference": 83436666,
+        "framing_bytes": 80268,
+        "format_fraction": 0.0010212611980352669
+      }
+    },
+    "dotnet": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "6587820671faaf6749afe3632081db5fba40545104489e235df76086283a9daf",
+      "space": {
+        "bytes": 285010570,
+        "compressed_payload": 284603826,
+        "deflate6_reference": 297057928,
+        "framing_bytes": 406744,
+        "format_fraction": 0.001429158580601794
+      }
+    },
+    "dynamic": {
+      "contributors": [
+        "linux-amd64",
+        "linux-arm64",
+        "windows-amd64",
+        "windows-arm64",
+        "macos-amd64",
+        "macos-arm64"
+      ],
+      "sha256": "d48f6adc05630dc7a6b0728f6edf45c8dfabfa97922fbeebc11d5e8e16d3e2e5",
+      "space": {
+        "bytes": 77389527,
+        "compressed_payload": 77310826,
+        "deflate6_reference": 82120561,
+        "framing_bytes": 78701,
+        "format_fraction": 0.0010179816213579196
+      }
+    }
+  }
+}

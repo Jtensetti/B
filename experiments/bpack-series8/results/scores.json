@@ -1,0 +1,551 @@
+{
+  "run_id": 46881073938,
+  "attempt": 1,
+  "revision": "4bb11d23fa23143316ed7c4eca1e6ab405b6ca0a",
+  "rows": [
+    {
+      "platform": "linux-amd64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 9,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 10,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 11,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 14,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "npm",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 17,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 14,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 13,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 14,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 10,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 3,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 8,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 12,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 14,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "npm",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 1,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": true,
+      "errors": [],
+      "overruns": 0,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 7,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 5,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 2,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 22,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 18,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 23,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "npm",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 21,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 19,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 21,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 4,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 21,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "npm",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 17,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 18,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 24,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 7,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "npm",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 21,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 15,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 13,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 9,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 13,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "npm",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 17,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 12,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 12,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 19,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 10,
+      "missing": 0
+    }
+  ],
+  "condition2": true,
+  "condition3": false,
+  "overruns": 780,
+  "missing": 0
+}
