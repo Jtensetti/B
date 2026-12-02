@@ -1,0 +1,1113 @@
+{
+  "revision": "459f1dfed1db111ef4007109ff0e2690deb67338",
+  "run_id": 46859992615,
+  "baseline_revision": "320694e12406bc558165c3e4cbb6efe42f10ca05",
+  "architecture": "amd64",
+  "binaries": {
+    "base": "086216388de20021aeb50eddbb145f49ce0daf896fca069c1061c13a652cf61a",
+    "change": "cd7ea6fcd24381fc10ee08c32d0edbb4520d6e5568844dbd428299c0695f40f1",
+    "client": "513e20fb8bef99a3a6598242901c333aeb19341ac6140568acce593b728b5094"
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "order": [
+        "base",
+        "change"
+      ],
+      "base": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.426,
+            "launcher": {
+              "pid": 8276,
+              "rss": 9097216,
+              "private": 13705216
+            },
+            "tree_rss": 24166400,
+            "processes": [
+              {
+                "pid": 8276,
+                "rss": 9097216,
+                "private": 13705216
+              },
+              {
+                "pid": 8520,
+                "rss": 15069184,
+                "private": 21254144
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 151.343,
+            "launcher": {
+              "pid": 8276,
+              "rss": 9097216,
+              "private": 13705216
+            },
+            "tree_rss": 24166400,
+            "processes": [
+              {
+                "pid": 8276,
+                "rss": 9097216,
+                "private": 13705216
+              },
+              {
+                "pid": 8520,
+                "rss": 15069184,
+                "private": 21254144
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.446,
+            "launcher": {
+              "pid": 8276,
+              "rss": 9097216,
+              "private": 13705216
+            },
+            "tree_rss": 24166400,
+            "processes": [
+              {
+                "pid": 8276,
+                "rss": 9097216,
+                "private": 13705216
+              },
+              {
+                "pid": 8520,
+                "rss": 15069184,
+                "private": 21254144
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 121.43190000000459,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.696599999997943,
+        "sampled_peak_tree_rss": 24166400
+      },
+      "change": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.333,
+            "launcher": {
+              "pid": 8676,
+              "rss": 630784,
+              "private": 13967360
+            },
+            "tree_rss": 15626240,
+            "processes": [
+              {
+                "pid": 8676,
+                "rss": 630784,
+                "private": 13967360
+              },
+              {
+                "pid": 7336,
+                "rss": 14995456,
+                "private": 21303296
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.133,
+            "launcher": {
+              "pid": 8676,
+              "rss": 630784,
+              "private": 13967360
+            },
+            "tree_rss": 15626240,
+            "processes": [
+              {
+                "pid": 8676,
+                "rss": 630784,
+                "private": 13967360
+              },
+              {
+                "pid": 7336,
+                "rss": 14995456,
+                "private": 21303296
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.369,
+            "launcher": {
+              "pid": 8676,
+              "rss": 630784,
+              "private": 13967360
+            },
+            "tree_rss": 15626240,
+            "processes": [
+              {
+                "pid": 8676,
+                "rss": 630784,
+                "private": 13967360
+              },
+              {
+                "pid": 7336,
+                "rss": 14995456,
+                "private": 21303296
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 99.39889999998286,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.436800000017229,
+        "sampled_peak_tree_rss": 15634432
+      }
+    },
+    {
+      "pair": 2,
+      "order": [
+        "change",
+        "base"
+      ],
+      "change": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.15,
+            "launcher": {
+              "pid": 8516,
+              "rss": 651264,
+              "private": 13975552
+            },
+            "tree_rss": 15519744,
+            "processes": [
+              {
+                "pid": 8516,
+                "rss": 651264,
+                "private": 13975552
+              },
+              {
+                "pid": 4060,
+                "rss": 14868480,
+                "private": 20865024
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 151.486,
+            "launcher": {
+              "pid": 8516,
+              "rss": 651264,
+              "private": 13975552
+            },
+            "tree_rss": 15519744,
+            "processes": [
+              {
+                "pid": 8516,
+                "rss": 651264,
+                "private": 13975552
+              },
+              {
+                "pid": 4060,
+                "rss": 14868480,
+                "private": 20865024
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.361,
+            "launcher": {
+              "pid": 8516,
+              "rss": 651264,
+              "private": 13975552
+            },
+            "tree_rss": 15519744,
+            "processes": [
+              {
+                "pid": 8516,
+                "rss": 651264,
+                "private": 13975552
+              },
+              {
+                "pid": 4060,
+                "rss": 14868480,
+                "private": 20865024
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 107.62110000001712,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.767199999984541,
+        "sampled_peak_tree_rss": 15519744
+      },
+      "base": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.361,
+            "launcher": {
+              "pid": 4148,
+              "rss": 8982528,
+              "private": 14061568
+            },
+            "tree_rss": 24023040,
+            "processes": [
+              {
+                "pid": 4148,
+                "rss": 8982528,
+                "private": 14061568
+              },
+              {
+                "pid": 9744,
+                "rss": 15040512,
+                "private": 21270528
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.512,
+            "launcher": {
+              "pid": 4148,
+              "rss": 8982528,
+              "private": 14061568
+            },
+            "tree_rss": 24023040,
+            "processes": [
+              {
+                "pid": 4148,
+                "rss": 8982528,
+                "private": 14061568
+              },
+              {
+                "pid": 9744,
+                "rss": 15040512,
+                "private": 21270528
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.11,
+            "launcher": {
+              "pid": 4148,
+              "rss": 8982528,
+              "private": 14061568
+            },
+            "tree_rss": 24023040,
+            "processes": [
+              {
+                "pid": 4148,
+                "rss": 8982528,
+                "private": 14061568
+              },
+              {
+                "pid": 9744,
+                "rss": 15040512,
+                "private": 21270528
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 79.3749000000048,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.581600000004073,
+        "sampled_peak_tree_rss": 24023040
+      }
+    },
+    {
+      "pair": 3,
+      "order": [
+        "base",
+        "change"
+      ],
+      "base": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.18,
+            "launcher": {
+              "pid": 5380,
+              "rss": 8859648,
+              "private": 13836288
+            },
+            "tree_rss": 23801856,
+            "processes": [
+              {
+                "pid": 5380,
+                "rss": 8859648,
+                "private": 13836288
+              },
+              {
+                "pid": 6308,
+                "rss": 14942208,
+                "private": 21164032
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.471,
+            "launcher": {
+              "pid": 5380,
+              "rss": 8859648,
+              "private": 13836288
+            },
+            "tree_rss": 23801856,
+            "processes": [
+              {
+                "pid": 5380,
+                "rss": 8859648,
+                "private": 13836288
+              },
+              {
+                "pid": 6308,
+                "rss": 14942208,
+                "private": 21164032
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.095,
+            "launcher": {
+              "pid": 5380,
+              "rss": 8859648,
+              "private": 13836288
+            },
+            "tree_rss": 23801856,
+            "processes": [
+              {
+                "pid": 5380,
+                "rss": 8859648,
+                "private": 13836288
+              },
+              {
+                "pid": 6308,
+                "rss": 14942208,
+                "private": 21164032
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 80.46740000000341,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.2399999999911415,
+        "sampled_peak_tree_rss": 23810048
+      },
+      "change": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.41,
+            "launcher": {
+              "pid": 7712,
+              "rss": 655360,
+              "private": 13697024
+            },
+            "tree_rss": 15536128,
+            "processes": [
+              {
+                "pid": 7712,
+                "rss": 655360,
+                "private": 13697024
+              },
+              {
+                "pid": 7228,
+                "rss": 14880768,
+                "private": 21110784
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.413,
+            "launcher": {
+              "pid": 7712,
+              "rss": 655360,
+              "private": 13697024
+            },
+            "tree_rss": 15536128,
+            "processes": [
+              {
+                "pid": 7712,
+                "rss": 655360,
+                "private": 13697024
+              },
+              {
+                "pid": 7228,
+                "rss": 14880768,
+                "private": 21110784
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.212,
+            "launcher": {
+              "pid": 7712,
+              "rss": 655360,
+              "private": 13697024
+            },
+            "tree_rss": 15536128,
+            "processes": [
+              {
+                "pid": 7712,
+                "rss": 655360,
+                "private": 13697024
+              },
+              {
+                "pid": 7228,
+                "rss": 14880768,
+                "private": 21110784
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 81.25659999998902,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.374300000004496,
+        "sampled_peak_tree_rss": 15544320
+      }
+    },
+    {
+      "pair": 4,
+      "order": [
+        "change",
+        "base"
+      ],
+      "change": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.115,
+            "launcher": {
+              "pid": 6204,
+              "rss": 630784,
+              "private": 13680640
+            },
+            "tree_rss": 15536128,
+            "processes": [
+              {
+                "pid": 6204,
+                "rss": 630784,
+                "private": 13680640
+              },
+              {
+                "pid": 9856,
+                "rss": 14905344,
+                "private": 21196800
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.07,
+            "launcher": {
+              "pid": 6204,
+              "rss": 630784,
+              "private": 13680640
+            },
+            "tree_rss": 15536128,
+            "processes": [
+              {
+                "pid": 6204,
+                "rss": 630784,
+                "private": 13680640
+              },
+              {
+                "pid": 9856,
+                "rss": 14905344,
+                "private": 21196800
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.463,
+            "launcher": {
+              "pid": 6204,
+              "rss": 630784,
+              "private": 13680640
+            },
+            "tree_rss": 15536128,
+            "processes": [
+              {
+                "pid": 6204,
+                "rss": 630784,
+                "private": 13680640
+              },
+              {
+                "pid": 9856,
+                "rss": 14905344,
+                "private": 21196800
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 79.22909999999206,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 8.923300000020618,
+        "sampled_peak_tree_rss": 15536128
+      },
+      "base": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.509,
+            "launcher": {
+              "pid": 9844,
+              "rss": 9056256,
+              "private": 14008320
+            },
+            "tree_rss": 23945216,
+            "processes": [
+              {
+                "pid": 9844,
+                "rss": 9056256,
+                "private": 14008320
+              },
+              {
+                "pid": 9964,
+                "rss": 14888960,
+                "private": 20877312
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.457,
+            "launcher": {
+              "pid": 9844,
+              "rss": 9056256,
+              "private": 14008320
+            },
+            "tree_rss": 23945216,
+            "processes": [
+              {
+                "pid": 9844,
+                "rss": 9056256,
+                "private": 14008320
+              },
+              {
+                "pid": 9964,
+                "rss": 14888960,
+                "private": 20877312
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.338,
+            "launcher": {
+              "pid": 9844,
+              "rss": 9056256,
+              "private": 14008320
+            },
+            "tree_rss": 23945216,
+            "processes": [
+              {
+                "pid": 9844,
+                "rss": 9056256,
+                "private": 14008320
+              },
+              {
+                "pid": 9964,
+                "rss": 14888960,
+                "private": 20877312
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 79.86389999999233,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.204199999984894,
+        "sampled_peak_tree_rss": 23945216
+      }
+    },
+    {
+      "pair": 5,
+      "order": [
+        "base",
+        "change"
+      ],
+      "base": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.23,
+            "launcher": {
+              "pid": 7532,
+              "rss": 8888320,
+              "private": 13934592
+            },
+            "tree_rss": 23900160,
+            "processes": [
+              {
+                "pid": 7532,
+                "rss": 8888320,
+                "private": 13934592
+              },
+              {
+                "pid": 8596,
+                "rss": 15011840,
+                "private": 21327872
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.288,
+            "launcher": {
+              "pid": 7532,
+              "rss": 8888320,
+              "private": 13934592
+            },
+            "tree_rss": 23900160,
+            "processes": [
+              {
+                "pid": 7532,
+                "rss": 8888320,
+                "private": 13934592
+              },
+              {
+                "pid": 8596,
+                "rss": 15011840,
+                "private": 21327872
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 301.453,
+            "launcher": {
+              "pid": 7532,
+              "rss": 8888320,
+              "private": 13934592
+            },
+            "tree_rss": 23900160,
+            "processes": [
+              {
+                "pid": 7532,
+                "rss": 8888320,
+                "private": 13934592
+              },
+              {
+                "pid": 8596,
+                "rss": 15011840,
+                "private": 21327872
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 78.45009999999775,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.09330000000341,
+        "sampled_peak_tree_rss": 23900160
+      },
+      "change": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.272,
+            "launcher": {
+              "pid": 9320,
+              "rss": 634880,
+              "private": 14036992
+            },
+            "tree_rss": 15515648,
+            "processes": [
+              {
+                "pid": 9320,
+                "rss": 634880,
+                "private": 14036992
+              },
+              {
+                "pid": 9680,
+                "rss": 14880768,
+                "private": 21114880
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.156,
+            "launcher": {
+              "pid": 9320,
+              "rss": 634880,
+              "private": 14036992
+            },
+            "tree_rss": 15515648,
+            "processes": [
+              {
+                "pid": 9320,
+                "rss": 634880,
+                "private": 14036992
+              },
+              {
+                "pid": 9680,
+                "rss": 14880768,
+                "private": 21114880
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.251,
+            "launcher": {
+              "pid": 9320,
+              "rss": 634880,
+              "private": 14036992
+            },
+            "tree_rss": 15515648,
+            "processes": [
+              {
+                "pid": 9320,
+                "rss": 634880,
+                "private": 14036992
+              },
+              {
+                "pid": 9680,
+                "rss": 14880768,
+                "private": 21114880
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 84.54609999998297,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.652300000013156,
+        "sampled_peak_tree_rss": 15515648
+      }
+    },
+    {
+      "pair": 6,
+      "order": [
+        "change",
+        "base"
+      ],
+      "change": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.348,
+            "launcher": {
+              "pid": 7216,
+              "rss": 643072,
+              "private": 13942784
+            },
+            "tree_rss": 15593472,
+            "processes": [
+              {
+                "pid": 7216,
+                "rss": 643072,
+                "private": 13942784
+              },
+              {
+                "pid": 8100,
+                "rss": 14950400,
+                "private": 21176320
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.373,
+            "launcher": {
+              "pid": 7216,
+              "rss": 643072,
+              "private": 13942784
+            },
+            "tree_rss": 15593472,
+            "processes": [
+              {
+                "pid": 7216,
+                "rss": 643072,
+                "private": 13942784
+              },
+              {
+                "pid": 8100,
+                "rss": 14950400,
+                "private": 21176320
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.448,
+            "launcher": {
+              "pid": 7216,
+              "rss": 643072,
+              "private": 13942784
+            },
+            "tree_rss": 15593472,
+            "processes": [
+              {
+                "pid": 7216,
+                "rss": 643072,
+                "private": 13942784
+              },
+              {
+                "pid": 8100,
+                "rss": 14950400,
+                "private": 21176320
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 80.66890000000626,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 7.348500000006197,
+        "sampled_peak_tree_rss": 15593472
+      },
+      "base": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.423,
+            "launcher": {
+              "pid": 9316,
+              "rss": 9043968,
+              "private": 13803520
+            },
+            "tree_rss": 23990272,
+            "processes": [
+              {
+                "pid": 9316,
+                "rss": 9043968,
+                "private": 13803520
+              },
+              {
+                "pid": 9476,
+                "rss": 14946304,
+                "private": 21168128
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.787,
+            "launcher": {
+              "pid": 9316,
+              "rss": 9043968,
+              "private": 13803520
+            },
+            "tree_rss": 23990272,
+            "processes": [
+              {
+                "pid": 9316,
+                "rss": 9043968,
+                "private": 13803520
+              },
+              {
+                "pid": 9476,
+                "rss": 14946304,
+                "private": 21168128
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.474,
+            "launcher": {
+              "pid": 9316,
+              "rss": 9043968,
+              "private": 13803520
+            },
+            "tree_rss": 23990272,
+            "processes": [
+              {
+                "pid": 9316,
+                "rss": 9043968,
+                "private": 13803520
+              },
+              {
+                "pid": 9476,
+                "rss": 14946304,
+                "private": 21168128
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 80.42680000002633,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 7.4954999999761185,
+        "sampled_peak_tree_rss": 23990272
+      }
+    },
+    {
+      "pair": 7,
+      "order": [
+        "base",
+        "change"
+      ],
+      "base": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.82,
+            "launcher": {
+              "pid": 7100,
+              "rss": 9043968,
+              "private": 13971456
+            },
+            "tree_rss": 23920640,
+            "processes": [
+              {
+                "pid": 7100,
+                "rss": 9043968,
+                "private": 13971456
+              },
+              {
+                "pid": 864,
+                "rss": 14876672,
+                "private": 21106688
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.364,
+            "launcher": {
+              "pid": 7100,
+              "rss": 9043968,
+              "private": 13971456
+            },
+            "tree_rss": 23920640,
+            "processes": [
+              {
+                "pid": 7100,
+                "rss": 9043968,
+                "private": 13971456
+              },
+              {
+                "pid": 864,
+                "rss": 14876672,
+                "private": 21106688
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.214,
+            "launcher": {
+              "pid": 7100,
+              "rss": 9043968,
+              "private": 13971456
+            },
+            "tree_rss": 23920640,
+            "processes": [
+              {
+                "pid": 7100,
+                "rss": 9043968,
+                "private": 13971456
+              },
+              {
+                "pid": 864,
+                "rss": 14876672,
+                "private": 21106688
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 218.45120000000406,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 6.6240000000163946,
+        "sampled_peak_tree_rss": 23928832
+      },
+      "change": {
+        "complete": true,
+        "held": [
+          {
+            "after_ready_ms": 50.346,
+            "launcher": {
+              "pid": 7608,
+              "rss": 638976,
+              "private": 13963264
+            },
+            "tree_rss": 15540224,
+            "processes": [
+              {
+                "pid": 7608,
+                "rss": 638976,
+                "private": 13963264
+              },
+              {
+                "pid": 1328,
+                "rss": 14901248,
+                "private": 21143552
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 150.154,
+            "launcher": {
+              "pid": 7608,
+              "rss": 638976,
+              "private": 13963264
+            },
+            "tree_rss": 15540224,
+            "processes": [
+              {
+                "pid": 7608,
+                "rss": 638976,
+                "private": 13963264
+              },
+              {
+                "pid": 1328,
+                "rss": 14901248,
+                "private": 21143552
+              }
+            ]
+          },
+          {
+            "after_ready_ms": 300.308,
+            "launcher": {
+              "pid": 7608,
+              "rss": 638976,
+              "private": 13963264
+            },
+            "tree_rss": 15540224,
+            "processes": [
+              {
+                "pid": 7608,
+                "rss": 638976,
+                "private": 13963264
+              },
+              {
+                "pid": 1328,
+                "rss": 14901248,
+                "private": 21143552
+              }
+            ]
+          }
+        ],
+        "ready": "ready",
+        "startup_ms": 86.51130000001217,
+        "output": "1069547520",
+        "exit": 17,
+        "stderr": "",
+        "compute_and_exit_ms": 7.377200000007633,
+        "sampled_peak_tree_rss": 15540224
+      }
+    }
+  ],
+  "archive_sha256": "18a0751db96c3a98ea3e87862a4a9280260a2eafcbbc973ddd4afac3f52e1743"
+}
