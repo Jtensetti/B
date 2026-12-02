@@ -95,6 +95,8 @@ def main():
         sys.path.append(str(path.parent))
     from b_lang.compiler import compile_b
     from b_lang.types import BError
+    calls = action in ('qualified-calls', 'verified-calls')
+    report_file = Path(flags[1]) if calls and len(flags) == 2 else None
     try:
         if action == 'cli':
             if (Path(package_root) / 'b_lang' / 'editions.py').is_file():
@@ -112,11 +114,14 @@ def main():
             from b_lang.cli import main as previous_cli
             return previous_cli(flags)
         sys.stdout.reconfigure(encoding='utf-8', newline='\n')
-        if action in ('qualified-calls', 'verified-calls'):
+        if calls:
             helper = runpy.run_path(str(Path(__file__).with_name("qualification.py")))
             inputs = json.loads(Path(flags[0]).read_text(encoding="utf-8"))
             report = helper["qualify"](path, inputs, verify=action == 'verified-calls')
-            json.dump(report, sys.stdout, ensure_ascii=False, allow_nan=False)
+            if report_file is None:
+                json.dump(report, sys.stdout, ensure_ascii=False, allow_nan=False)
+            else:
+                report_file.write_text(json.dumps(report, ensure_ascii=False, allow_nan=False), encoding='utf-8')
             return 0
         source = path.read_text(encoding='utf-8')
         if '--with' in flags:
@@ -148,7 +153,10 @@ def main():
             artifact = {'bir': artifact, 'python': code}
         json.dump(artifact, sys.stdout, ensure_ascii=False, allow_nan=False)
     except (BError, ValueError, OSError, ImportError, AttributeError) as exc:
-        print(exc, file=sys.stderr)
+        if report_file is not None and isinstance(exc, BError):
+            report_file.write_text(json.dumps({"code": exc.code, "message": exc.message}), encoding='utf-8')
+        else:
+            print(exc, file=sys.stderr)
         return 1
     return 0
 

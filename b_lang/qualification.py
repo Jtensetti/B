@@ -229,10 +229,19 @@ def for_edition(file, config, edition, *, verify=False):
             inputs = Path(folder) / "cases.json"
             inputs.write_text(canonical(config), encoding="utf-8")
             action = "verified-calls" if verify else "qualified-calls"
-            result = editions.invoke(file, edition, action, [str(inputs)], capture=True)
-        if result.returncode:
-            raise BError("E_API_CONTRACT", f"Dependency check failed in the {edition} reader")
-        report = json.loads(result.stdout)
+            # Provider stdout belongs to the provider. Keep the report and the
+            # original typed diagnostic on a separate channel for the caller.
+            output = inputs.with_name("report.json")
+            result = editions.invoke(file, edition, action, [str(inputs), str(output)], capture=True)
+            if result.returncode:
+                try:
+                    diagnostic = json.loads(output.read_bytes())
+                except (OSError, ValueError):
+                    diagnostic = None
+                if isinstance(diagnostic, dict) and isinstance(diagnostic.get("code"), str) and isinstance(diagnostic.get("message"), str):
+                    raise BError(diagnostic["code"], diagnostic["message"])
+                raise BError("E_API_CONTRACT", f"Dependency check failed in the {edition} reader")
+            report = json.loads(output.read_bytes())
     return {**report, "edition": edition}
 
 

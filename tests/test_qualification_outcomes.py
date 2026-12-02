@@ -83,3 +83,21 @@ def test_grid_domain_covers_every_combination(tmp_path):
     (tmp_path / "fees.py").write_text("def cap(a: int, b: int) -> int:\n    return min(a * b, 60)\n")
     done = cli(tmp_path, "check", "main.bee", "--strict")
     assert "E_API_BEHAVIOR: py:fees.cap on [5,11]: expected 50, observed 55" in done.stderr
+
+
+def test_frozen_edition_keeps_provider_output_separate_from_api_diagnostics(tmp_path):
+    from b_lang.qualification import for_edition
+    from b_lang.types import BError
+
+    program = tmp_path / "main.bee"
+    program.write_text("use py:metering as m\nforeign m.rounded(Int) -> Int\nprint m.rounded(3)\n")
+    provider = tmp_path / "metering.py"
+    source = "def rounded(n: int) -> int:\n    print('meter reading')\n    return n + 4\n"
+    provider.write_text(source)
+    lock = for_edition(program, {"py:metering.rounded": [[3]]}, "0.37")
+    assert for_edition(program, lock, "0.37", verify=True)["edition"] == "0.37"
+    provider.write_text(source.replace("n + 4", "n + 14"))
+    with pytest.raises(BError) as failure:
+        for_edition(program, lock, "0.37", verify=True)
+    assert failure.value.code == "E_API_BEHAVIOR"
+    assert failure.value.message == "py:metering.rounded on [3]: expected 7, observed 17"
