@@ -1,0 +1,212 @@
+{
+  "platform": "linux-arm64",
+  "revision": "a791049a2b8ebdd267378e563b153bc3ae1cb680",
+  "run_id": 46869706539,
+  "attempt": 1,
+  "archive_sha256": "ee77303a361a963e979ff481bec71da22c408124041af2f35d8ea2cbb7f09092",
+  "zoneinfo_sha256": "58b3770b2c2216eaa856c18464dcac90bcb8547764e40ef660ef3b0f19cd43d0",
+  "source_files": 597,
+  "unique_zone_blobs": 340,
+  "engines": {
+    "before": "004c5ad1e57467cc7cdd9747f4f0ae1230017baf91da9915ce415f10a9084825",
+    "after": "1834e63039b55f9ef234001be6f82f70f816d795b76aafda5b573c253899a64b"
+  },
+  "observations": [
+    {
+      "pair": 1,
+      "role": "before",
+      "elapsed_ms": 25.805673,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 1,
+      "role": "after",
+      "elapsed_ms": 25.040126,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 2,
+      "role": "after",
+      "elapsed_ms": 25.32401,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 2,
+      "role": "before",
+      "elapsed_ms": 23.979888,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 3,
+      "role": "before",
+      "elapsed_ms": 25.560042,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 3,
+      "role": "after",
+      "elapsed_ms": 25.52575,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 4,
+      "role": "after",
+      "elapsed_ms": 24.695937,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 4,
+      "role": "before",
+      "elapsed_ms": 25.305852,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 5,
+      "role": "before",
+      "elapsed_ms": 25.452053,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 5,
+      "role": "after",
+      "elapsed_ms": 25.015633,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 6,
+      "role": "after",
+      "elapsed_ms": 25.068516,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 6,
+      "role": "before",
+      "elapsed_ms": 26.100116,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 7,
+      "role": "before",
+      "elapsed_ms": 25.135429,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    },
+    {
+      "pair": 7,
+      "role": "after",
+      "elapsed_ms": 27.332336,
+      "exit": 0,
+      "output": [
+        "19800",
+        "-14400",
+        "7200"
+      ],
+      "diagnostic": "",
+      "alias_shared": true,
+      "correct": true
+    }
+  ]
+}

@@ -1,0 +1,593 @@
+{
+  "run_id": 46866883716,
+  "attempt": 1,
+  "revision": "95a25cad6eab6f813091db48f1df5784a5c53a3d",
+  "rows": [
+    {
+      "platform": "linux-amd64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 6,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 14,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 13,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 13,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "ValueError('matching sealed delivery unavailable')",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 43
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 13,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 10,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 11,
+      "missing": 0
+    },
+    {
+      "platform": "linux-amd64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 9,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 3,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 12,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 10,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 12,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "ValueError('matching sealed delivery unavailable')",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 43
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 7,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 15,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 7,
+      "missing": 0
+    },
+    {
+      "platform": "linux-arm64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 10,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 3,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 19,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 25,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "ValueError('matching sealed delivery unavailable')",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 43
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 21,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 21,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "windows-amd64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 1,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 19,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 18,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 18,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "ValueError('matching sealed delivery unavailable')",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 43
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 15,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 17,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 15,
+      "missing": 0
+    },
+    {
+      "platform": "windows-arm64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 9,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 19,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 18,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "ValueError('matching sealed delivery unavailable')",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 43
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-amd64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 20,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "pure",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 7,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "numpy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 16,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "scipy",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 19,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "pandas",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 15,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "npm",
+      "correct_pairs": 0,
+      "condition2": false,
+      "condition3": false,
+      "errors": [
+        "unverified package bytes",
+        "offline result",
+        "warmup result",
+        "concurrent result",
+        "ValueError('matching sealed delivery unavailable')",
+        "0/14 complete correct observation pairs"
+      ],
+      "overruns": 0,
+      "missing": 43
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "go",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 6,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "rust",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 13,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "dotnet",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 14,
+      "missing": 0
+    },
+    {
+      "platform": "macos-arm64",
+      "case": "dynamic",
+      "correct_pairs": 14,
+      "condition2": true,
+      "condition3": false,
+      "errors": [],
+      "overruns": 8,
+      "missing": 0
+    }
+  ],
+  "condition2": false,
+  "condition3": false,
+  "overruns": 669,
+  "missing": 258
+}
