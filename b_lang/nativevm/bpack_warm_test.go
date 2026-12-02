@@ -22,6 +22,28 @@ func readLaunchRecord(t *testing.T, cache, archive string) *launchRecord {
 	return r
 }
 
+func TestPreparePrimesHostedLaunchWithoutExecuting(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("BPACK_CACHE", cache)
+	archive := writeTestBundle(t, []byte("not an executable"), runtime.GOOS, "bin/client")
+	if err := prepareBundle(archive); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := archiveStamp(archive); err != nil {
+		t.Skipf("no file identity on this platform: %v", err)
+	}
+	r := readLaunchRecord(t, cache, archive)
+	if r.Entry != filepath.Join(r.Root, "bin", "client") || !r.unchanged() {
+		t.Fatalf("installation did not prepare the native entry: %+v", r)
+	}
+	if err := os.Remove(r.Entry); err != nil {
+		t.Fatal(err)
+	}
+	if r.unchanged() || prepareBundle(archive) == nil {
+		t.Fatal("installation accepted an incomplete cached target")
+	}
+}
+
 func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
 	if _, _, err := archiveStamp("bpack_warm_test.go"); err != nil {
 		t.Skipf("no file identity on this platform: %v", err)

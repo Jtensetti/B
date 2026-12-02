@@ -1,0 +1,169 @@
+{
+  "system": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "engine_sha256": {
+    "before": "d868dfdd7884ebac9e7e36d10dab6c1ec3b293a65a042c1452e1390dd72aad65",
+    "after": "ff5e1b9f9a41c06220dbd496980dac1e3109c1fefb50691fe6137193f4f469de"
+  },
+  "archive_sha256": "e25df18cd0c14fbfd7cf599eb1307fd77b1db8f1a2fd09d3b5caf3445f0f42d6",
+  "archive_bytes": 1630639,
+  "entry_count": 1017,
+  "distinct_blobs": 1017,
+  "globs2_sha256": "585a34381336770979f2ec5e6211d4e6d9ccead089c1c9e9b7a49b2b844ad491",
+  "expected": "application/pdf",
+  "pairs": [
+    {
+      "pair": 1,
+      "engine": "before",
+      "install_ms": 43.410082,
+      "installed": true,
+      "launch_records_after_install": 0,
+      "first_output": "application/pdf",
+      "first_launch_ms": 16.569976,
+      "second_output": "application/pdf",
+      "second_launch_ms": 8.289388
+    },
+    {
+      "pair": 1,
+      "engine": "after",
+      "install_ms": 38.168927,
+      "installed": true,
+      "launch_records_after_install": 1,
+      "first_output": "application/pdf",
+      "first_launch_ms": 4.877875,
+      "second_output": "application/pdf",
+      "second_launch_ms": 3.517307
+    },
+    {
+      "pair": 2,
+      "engine": "after",
+      "install_ms": 44.186711,
+      "installed": true,
+      "launch_records_after_install": 1,
+      "first_output": "application/pdf",
+      "first_launch_ms": 4.84412,
+      "second_output": "application/pdf",
+      "second_launch_ms": 5.115887
+    },
+    {
+      "pair": 2,
+      "engine": "before",
+      "install_ms": 49.824006,
+      "installed": true,
+      "launch_records_after_install": 0,
+      "first_output": "application/pdf",
+      "first_launch_ms": 17.55418,
+      "second_output": "application/pdf",
+      "second_launch_ms": 3.224167
+    },
+    {
+      "pair": 3,
+      "engine": "before",
+      "install_ms": 40.418965,
+      "installed": true,
+      "launch_records_after_install": 0,
+      "first_output": "application/pdf",
+      "first_launch_ms": 17.002853,
+      "second_output": "application/pdf",
+      "second_launch_ms": 4.99419
+    },
+    {
+      "pair": 3,
+      "engine": "after",
+      "install_ms": 41.326996,
+      "installed": true,
+      "launch_records_after_install": 1,
+      "first_output": "application/pdf",
+      "first_launch_ms": 6.170372,
+      "second_output": "application/pdf",
+      "second_launch_ms": 5.016834
+    },
+    {
+      "pair": 4,
+      "engine": "after",
+      "install_ms": 103.701601,
+      "installed": true,
+      "launch_records_after_install": 1,
+      "first_output": "application/pdf",
+      "first_launch_ms": 10.300198,
+      "second_output": "application/pdf",
+      "second_launch_ms": 11.413616
+    },
+    {
+      "pair": 4,
+      "engine": "before",
+      "install_ms": 45.261497,
+      "installed": true,
+      "launch_records_after_install": 0,
+      "first_output": "application/pdf",
+      "first_launch_ms": 17.041802,
+      "second_output": "application/pdf",
+      "second_launch_ms": 5.168317
+    },
+    {
+      "pair": 5,
+      "engine": "before",
+      "install_ms": 38.422588,
+      "installed": true,
+      "launch_records_after_install": 0,
+      "first_output": "application/pdf",
+      "first_launch_ms": 16.179911,
+      "second_output": "application/pdf",
+      "second_launch_ms": 4.606384
+    },
+    {
+      "pair": 5,
+      "engine": "after",
+      "install_ms": 41.733295,
+      "installed": true,
+      "launch_records_after_install": 1,
+      "first_output": "application/pdf",
+      "first_launch_ms": 3.9831,
+      "second_output": "application/pdf",
+      "second_launch_ms": 4.358021
+    },
+    {
+      "pair": 6,
+      "engine": "after",
+      "install_ms": 37.366564,
+      "installed": true,
+      "launch_records_after_install": 1,
+      "first_output": "application/pdf",
+      "first_launch_ms": 4.19617,
+      "second_output": "application/pdf",
+      "second_launch_ms": 6.974544
+    },
+    {
+      "pair": 6,
+      "engine": "before",
+      "install_ms": 33.094397,
+      "installed": true,
+      "launch_records_after_install": 0,
+      "first_output": "application/pdf",
+      "first_launch_ms": 22.812817,
+      "second_output": "application/pdf",
+      "second_launch_ms": 4.151206
+    },
+    {
+      "pair": 7,
+      "engine": "before",
+      "install_ms": 35.635946,
+      "installed": true,
+      "launch_records_after_install": 0,
+      "first_output": "application/pdf",
+      "first_launch_ms": 30.225081,
+      "second_output": "application/pdf",
+      "second_launch_ms": 6.524799
+    },
+    {
+      "pair": 7,
+      "engine": "after",
+      "install_ms": 34.697329,
+      "installed": true,
+      "launch_records_after_install": 1,
+      "first_output": "application/pdf",
+      "first_launch_ms": 4.098112,
+      "second_output": "application/pdf",
+      "second_launch_ms": 6.103717
+    }
+  ]
+}

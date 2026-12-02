@@ -691,26 +691,36 @@ func runBundle(filename string, extra []string) (int, error) {
 		execute(loadProgram(buf.Bytes()), os.Stdin, os.Stdout)
 		return 0, nil
 	}
-	root, err := b.materialize(t, files)
+	root, entry, args, err := b.prepareHostedLaunch(t, files)
 	if err != nil {
 		return 1, err
 	}
-	args := make([]string, 0, len(t.Args)+len(extra))
+	if err := b.release(); err != nil {
+		return 1, err
+	}
+	return launchBundle(root, entry, append(args, extra...))
+}
+
+// Installation and a first launch publish the same verified command. Only
+// runBundle appends caller arguments and starts the program.
+func (b *bundle) prepareHostedLaunch(t *bundleTarget, files map[string]bundleFile) (root, entry string, args []string, err error) {
+	root, err = b.materialize(t, files)
+	if err != nil {
+		return "", "", nil, err
+	}
+	args = make([]string, 0, len(t.Args))
 	for _, arg := range t.Args {
 		if s, found := strings.CutPrefix(arg, "@file:"); found {
 			if _, ok := files[s]; !ok {
-				return 1, fmt.Errorf("missing argument file %s", s)
+				return "", "", nil, fmt.Errorf("missing argument file %s", s)
 			}
 			arg = filepath.Join(root, filepath.FromSlash(s))
 		}
 		args = append(args, arg)
 	}
-	entry := filepath.Join(root, filepath.FromSlash(t.Entry))
+	entry = filepath.Join(root, filepath.FromSlash(t.Entry))
 	b.rememberLaunch(root, entry, args, files)
-	if err := b.release(); err != nil {
-		return 1, err
-	}
-	return launchBundle(root, entry, append(args, extra...))
+	return root, entry, args, nil
 }
 
 func launchBundle(root, entry string, args []string) (int, error) {

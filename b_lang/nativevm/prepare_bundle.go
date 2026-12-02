@@ -16,7 +16,7 @@ func prepareBundle(name string) error {
 		if err != nil {
 			return err
 		}
-		defer b.zip.Close()
+		defer b.release()
 		target, err := b.selectTarget()
 		if err != nil {
 			return err
@@ -28,7 +28,7 @@ func prepareBundle(name string) error {
 		if target.Entry == "@bir" {
 			err = b.writeBlob(io.Discard, files[target.Args[0]])
 		} else {
-			_, err = b.materialize(target, files)
+			_, _, _, err = b.prepareHostedLaunch(target, files)
 		}
 		if err != nil {
 			return err
