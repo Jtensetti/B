@@ -1,0 +1,10 @@
+{
+  "prepared_commit": "4aeebd0c8bcc5182055f63cd4452e7238599b8a4",
+  "prepare_run_id": 46832707418,
+  "image_artifact_id": 15580868236,
+  "image_expires_at": "2027-03-02T07:26:50Z",
+  "candidate_lock_sha256": "b9fd6d7d8287311f1e8755c33fc3080f17aed9db6bc00354aeed30255dbc3e8e",
+  "image_id": "sha256:e2c0978ea17be4c13d58ceaaaa19a08d686d1f0020fc8e0954758298e00e352e",
+  "image_tar_sha256": "058b94358ad6e57ec6be97f96260b043b244b89785f5a2f326bbdbb7e167f9f7",
+  "model": "claude-haiku-4-5-20251001"
+}
