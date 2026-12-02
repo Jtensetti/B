@@ -1,0 +1,283 @@
+{
+  "scope": "development only; fresh cache; indexed ZIP; four logical processors; first order alternates; wall time and peak RSS for prepare only",
+  "engines": {
+    "bvm-static-zstd-current": "f064b104449d8167d8567c15f4909221564ae893cd690462898b3969ca9b28d1",
+    "bvm-static-dual": "e519996d8238a1181ad6c3558741b5ebedf174b80a883b72b546a7d06edaa8ed"
+  },
+  "archives": {
+    "collation": {
+      "sha256": "1161e11f1e2f9301f1fcd221eb20eee2955ae757005f2b6a43a12bf09e82b920",
+      "payload_sha256": "596132c352dc25d1e8a1f91e2c5790262ed02376d27afc14b545a1952341b3fc",
+      "payload_bytes": 3774800,
+      "size": 1478310,
+      "indexed_blobs": 1
+    },
+    "compiler": {
+      "sha256": "f2e9ad4535f4dee7cc61d31cae7068d78a57b926accdb592880acaec799cf2d0",
+      "payload_sha256": "a376ffcb5b1714685f7deec6ba344cf5e1eadde83c7ccb74bd557d75f9096b6d",
+      "payload_bytes": 37947832,
+      "size": 11930274,
+      "indexed_blobs": 1
+    }
+  },
+  "client_checks": [
+    {
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "code": 0,
+      "output": "-1",
+      "correct": true,
+      "diagnostic": ""
+    },
+    {
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "code": 0,
+      "output": "-1",
+      "correct": true,
+      "diagnostic": ""
+    },
+    {
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "code": 0,
+      "output": "1",
+      "correct": true,
+      "diagnostic": ""
+    },
+    {
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "code": 0,
+      "output": "1",
+      "correct": true,
+      "diagnostic": ""
+    }
+  ],
+  "observations": [
+    {
+      "pair": 1,
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "ms": 17.05,
+      "rss_kib": 5820,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "ms": 13.15,
+      "rss_kib": 10548,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "ms": 100.57,
+      "rss_kib": 8764,
+      "exit": 0
+    },
+    {
+      "pair": 1,
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "ms": 61.13,
+      "rss_kib": 11444,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "ms": 11.33,
+      "rss_kib": 10676,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "ms": 16.6,
+      "rss_kib": 5948,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "ms": 54.62,
+      "rss_kib": 11828,
+      "exit": 0
+    },
+    {
+      "pair": 2,
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "ms": 99.01,
+      "rss_kib": 8508,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "ms": 16.91,
+      "rss_kib": 5948,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "ms": 12.88,
+      "rss_kib": 11188,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "ms": 97.51,
+      "rss_kib": 8508,
+      "exit": 0
+    },
+    {
+      "pair": 3,
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "ms": 53.4,
+      "rss_kib": 11316,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "ms": 9.18,
+      "rss_kib": 10676,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "ms": 18.96,
+      "rss_kib": 5820,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "ms": 50.6,
+      "rss_kib": 11828,
+      "exit": 0
+    },
+    {
+      "pair": 4,
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "ms": 99.3,
+      "rss_kib": 8252,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "ms": 19.78,
+      "rss_kib": 5948,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "ms": 11.8,
+      "rss_kib": 11188,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "ms": 96.05,
+      "rss_kib": 8636,
+      "exit": 0
+    },
+    {
+      "pair": 5,
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "ms": 65.15,
+      "rss_kib": 11828,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "ms": 15.67,
+      "rss_kib": 9908,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "ms": 19.17,
+      "rss_kib": 5820,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "ms": 49.05,
+      "rss_kib": 11316,
+      "exit": 0
+    },
+    {
+      "pair": 6,
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "ms": 103.28,
+      "rss_kib": 8508,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "target": "collation",
+      "engine": "bvm-static-zstd-current",
+      "ms": 20.59,
+      "rss_kib": 5948,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "target": "collation",
+      "engine": "bvm-static-dual",
+      "ms": 11.74,
+      "rss_kib": 9908,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "target": "compiler",
+      "engine": "bvm-static-zstd-current",
+      "ms": 94.93,
+      "rss_kib": 8380,
+      "exit": 0
+    },
+    {
+      "pair": 7,
+      "target": "compiler",
+      "engine": "bvm-static-dual",
+      "ms": 55.64,
+      "rss_kib": 11956,
+      "exit": 0
+    }
+  ]
+}

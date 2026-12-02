@@ -6,7 +6,9 @@ import (
 	"compress/flate"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"os"
 	"runtime"
@@ -14,6 +16,38 @@ import (
 )
 
 const restartBlock = 1 << 20
+
+// Each worker owns its decoder and receives one independently bounded block.
+type indexedInflater interface {
+	inflate(input io.Reader, compressed int64, output io.Writer, expected int64) error
+	close()
+}
+
+type goIndexedInflater struct {
+	reader io.ReadCloser
+	buffer []byte
+}
+
+func newGoIndexedInflater(buf []byte) *goIndexedInflater {
+	return &goIndexedInflater{reader: flate.NewReader(bytes.NewReader(nil)), buffer: buf}
+}
+
+func (d *goIndexedInflater) close() { d.reader.Close() }
+
+func (d *goIndexedInflater) inflate(input io.Reader, _ int64, output io.Writer, expected int64) error {
+	if err := d.reader.(flate.Resetter).Reset(input, nil); err != nil {
+		return err
+	}
+	n, err := io.CopyBuffer(output, io.LimitReader(d.reader, expected), d.buffer)
+	if err != nil {
+		return err
+	}
+	var probe [1]byte
+	if remaining, err := io.ReadFull(d.reader, probe[:]); n != expected || remaining != 0 || err != io.EOF {
+		return errors.New("incomplete or wrong-sized DEFLATE block")
+	}
+	return nil
+}
 
 // Indexed ZIP entries are ordinary DEFLATE streams with byte-aligned
 // Z_FULL_FLUSH boundaries every MiB. Verify the entire materialized file's
@@ -45,8 +79,8 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 			buf := b.takeBuffer()
 			defer func() { b.inflaters <- buf }()
 			var err error
-			r := flate.NewReader(bytes.NewReader(nil))
-			defer r.Close()
+			decoder := newIndexedInflater(buf)
+			defer decoder.close()
 			for i := int(next.Add(1) - 1); i < count && err == nil; i = int(next.Add(1) - 1) {
 				start, stop := int64(0), end
 				if i > 0 {
@@ -55,28 +89,18 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 				if i < count-1 {
 					stop = offsets[i]
 				}
-				var input io.Reader = io.NewSectionReader(b.zip, base+start, stop-start)
+				compressed := stop - start
+				var input io.Reader = io.NewSectionReader(b.zip, base+start, compressed)
 				if i < count-1 {
 					// The flush boundary ends between blocks. Supply a final
 					// empty stored block to terminate this independent reader.
-					input = io.MultiReader(input, bytes.NewReader([]byte{1, 0, 0, 255, 255}))
+					suffix := []byte{1, 0, 0, 255, 255}
+					input = io.MultiReader(input, bytes.NewReader(suffix))
+					compressed += int64(len(suffix))
 				}
 				offset := int64(i) * restartBlock
 				want := min(int64(restartBlock), s.Size-offset)
-				if err = r.(flate.Resetter).Reset(input, nil); err != nil {
-					break
-				}
-				var n int64
-				n, err = io.CopyBuffer(io.NewOffsetWriter(dest, offset), io.LimitReader(r, want), buf)
-				if err == nil {
-					var probe [1]byte
-					if n, endErr := io.ReadFull(r, probe[:]); n != 0 || endErr != io.EOF {
-						err = fmt.Errorf("DEFLATE segment exceeds length or is incomplete: %s", s.Path)
-					}
-				}
-				if err == nil && n != want {
-					err = fmt.Errorf("DEFLATE segment length mismatch: %s", s.Path)
-				}
+				err = decoder.inflate(input, compressed, io.NewOffsetWriter(dest, offset), want)
 			}
 			results <- err
 		}()
@@ -90,12 +114,12 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 	if problem != nil {
 		return problem
 	}
-	h := sha256.New()
-	n, err := io.Copy(h, io.NewSectionReader(dest, 0, s.Size))
+	h, crc := sha256.New(), crc32.NewIEEE()
+	n, err := io.Copy(io.MultiWriter(h, crc), io.NewSectionReader(dest, 0, s.Size))
 	if err != nil {
 		return err
 	}
-	if n != s.Size || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
+	if n != s.Size || crc.Sum32() != member.CRC32 || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
 		return fmt.Errorf("checksum mismatch: %s", s.Path)
 	}
 	return nil

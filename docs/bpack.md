@@ -50,6 +50,8 @@ To build this variant from a local Zstandard 1.5.7 source tree, run the followin
 python scripts/build_static_zstd.py --test /path/to/zstd-1.5.7 ./bvm
 ```
 
+Add `--libdeflate /path/to/libdeflate-1.27` to embed the native decoder for indexed DEFLATE blocks as well. This option works with existing indexed ZIP archives. Bound checks, ZIP CRC and the sealed SHA-256 apply before the file is published. The Linux x86-64 [preparation measurements](../experiments/bpack/storage/indexed-native.md) include all timings and peak memory differences.
+
 After `bvm` has fully validated a cached target it writes a launch record to the private cache. It holds the archive's file identity and the identity of every cached file and directory: on Unix the device, inode and change time; on Windows the file ID, change time, size and attributes from a listing of each directory, which must contain nothing else. Full validation on Windows rehashes every cached file, because the attributes of an ordinary file lookup there omit the change time. A later start that finds all of them unchanged executes the entry without reading the archive again. Any difference, including an added or removed cached file, falls back to full validation.
 
 To move first-start extraction into installation, run `bvm prepare app.bpack` once as the user who will run the program. This verifies and prepares the target without starting the application. Normal later starts check the cache and directly launch the archived executable. On Linux and macOS, the runner uses file identity and change times to avoid rereading previously verified bytes. On platforms without that check it rehashes cached files. The cache and its validation records must remain under the user's control.

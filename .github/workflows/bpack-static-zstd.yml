@@ -41,6 +41,12 @@ jobs:
           ref: f8745da6ff1ad1e7bab384bd1f9d742439278e99
           path: upstream-zstd
           persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ebiggers/libdeflate
+          ref: d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3
+          path: upstream-deflate
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.5'
@@ -63,6 +69,7 @@ jobs:
           BINARY: ${{ matrix.binary }}
         run: |
           test "$(git -C upstream-zstd rev-parse HEAD)" = f8745da6ff1ad1e7bab384bd1f9d742439278e99
+          test "$(git -C upstream-deflate rev-parse HEAD)" = d168ceba9e89e6db03f463dfb0b05e1cf5dd2cf3
           test "$(go env GOARCH)" = "${PLATFORM##*-}"
           args=()
           if [[ "$RUNNER_OS" == 'Windows' ]]; then
@@ -70,8 +77,9 @@ jobs:
             args=(--zig "$zig")
           fi
           mkdir -p "$RUNNER_TEMP/engine"
-          python scripts/build_static_zstd.py --test "${args[@]}" upstream-zstd "$RUNNER_TEMP/engine/$BINARY"
+          python scripts/build_static_zstd.py --test --libdeflate upstream-deflate "${args[@]}" upstream-zstd "$RUNNER_TEMP/engine/$BINARY"
           cp upstream-zstd/LICENSE "$RUNNER_TEMP/engine/LICENSE-zstd"
+          cp upstream-deflate/COPYING "$RUNNER_TEMP/engine/LICENSE-libdeflate"
       - name: Read and combine standard archives with the accelerated engine
         env:
           BVM: ${{ runner.temp }}/engine/${{ matrix.binary }}

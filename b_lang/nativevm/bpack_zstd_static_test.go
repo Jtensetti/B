@@ -62,7 +62,8 @@ func TestStaticZstdHasNoRuntimeDecoderLibrary(t *testing.T) {
 		t.Skip("dynamic import audit covers the six native delivery targets")
 	}
 	for _, name := range imports {
-		if strings.Contains(strings.ToLower(name), "zstd") {
+		library := strings.ToLower(name)
+		if strings.Contains(library, "zstd") || strings.Contains(library, "libdeflate") {
 			t.Fatalf("executable imports the decoder dynamically: %s", name)
 		}
 	}

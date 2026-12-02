@@ -1,4 +1,4 @@
-"""Build bvm from local source with the Zstandard decoder embedded in the binary."""
+"""Build bvm with embedded Zstandard and optional indexed DEFLATE decoders."""
 
 import argparse
 import os
@@ -27,7 +27,7 @@ def go_words(words):
     return " ".join(result)
 
 
-def build(source, output, zig, test):
+def build(source, output, zig, test, libdeflate=None):
     engine = ROOT / "b_lang/nativevm"
     source = source.resolve(strict=True)
     output = output.resolve()
@@ -56,11 +56,24 @@ def build(source, output, zig, test):
         if goos != "windows":
             options.append("-fPIC")
         subprocess.run([*cc, *options, "-c", translation_unit, "-o", obj], check=True)
-        subprocess.run([*ar, "rcs", archive, obj], check=True)
+        objects = [obj]
+        includes = ["-I" + (source / "lib").as_posix()]
+        tags = ["bpack_static_zstd"]
+        if libdeflate:
+            libdeflate = libdeflate.resolve(strict=True)
+            includes.append("-I" + libdeflate.as_posix())
+            tags.append("bpack_static_deflate")
+            # Upstream decoder-only sources, including both runtime CPU selectors.
+            for path in ("lib/utils.c", "lib/deflate_decompress.c",
+                         "lib/arm/cpu_features.c", "lib/x86/cpu_features.c"):
+                obj = work / (path.replace("/", "_") + ".o")
+                subprocess.run([*cc, *options, "-c", libdeflate / path, "-o", obj], check=True)
+                objects.append(obj)
+        subprocess.run([*ar, "rcs", archive, *objects], check=True)
         env = dict(os.environ, CGO_ENABLED="1", CC=go_words(cc),
-                   CGO_CFLAGS=os.environ.get("CGO_CFLAGS", "") + " " + go_words(["-I" + (source / "lib").as_posix()]),
+                   CGO_CFLAGS=os.environ.get("CGO_CFLAGS", "") + " " + go_words(includes),
                    CGO_LDFLAGS=os.environ.get("CGO_LDFLAGS", "") + " " + go_words([archive.as_posix()]))
-        flags = ["-mod=vendor", "-trimpath", "-tags", "bpack_static_zstd"]
+        flags = ["-mod=vendor", "-trimpath", "-tags", ",".join(tags)]
         if test:
             subprocess.run(["go", "test", *flags, "./..."], cwd=engine, env=env, check=True)
         subprocess.run(["go", "build", *flags, "-o", output, "."], cwd=engine, env=env, check=True)
@@ -70,7 +83,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="local Zstandard source tree")
     parser.add_argument("output", type=Path, help="output bvm executable")
+    parser.add_argument("--libdeflate", type=Path, help="local libdeflate source for indexed DEFLATE blocks")
     parser.add_argument("--zig", type=Path, help="Zig compiler for a Windows target")
     parser.add_argument("--test", action="store_true", help="run engine tests on the native build machine")
     args = parser.parse_args()
-    build(args.source, args.output, args.zig, args.test)
+    build(args.source, args.output, args.zig, args.test, args.libdeflate)
