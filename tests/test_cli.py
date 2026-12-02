@@ -141,3 +141,41 @@ def test_a_python_module_next_to_the_program_can_be_imported(tmp_path, capsys, m
     monkeypatch.setattr(sys, "path", list(sys.path))
     assert main(["run", str(program)]) == 0
     assert capsys.readouterr().out.strip() == "4.0"
+
+
+def test_terminal_bee_only_decorates_interactive_stderr(monkeypatch):
+    import io
+    import sys
+    from b_lang.cli import terminal_note
+
+    class Terminal(io.StringIO):
+        encoding = "utf-8"
+
+        def isatty(self):
+            return True
+
+    with monkeypatch.context() as m:
+        stdin, stdout, stderr = Terminal(), Terminal(), Terminal()
+        m.setattr(sys, "stdin", stdin)
+        m.setattr(sys, "stdout", stdout)
+        m.setattr(sys, "stderr", stderr)
+        m.setenv("TERM", "xterm")
+        m.delenv("NO_EMOJI", raising=False)
+        m.delenv("NO_COLOR", raising=False)
+        terminal_note("check", structured=True)
+        assert not stderr.getvalue()
+        terminal_note("run")
+        assert "🐝 Bee" in stderr.getvalue()
+        terminal_note("build", done=True)
+        assert "🍯 Bee · Build complete" in stderr.getvalue()
+        assert not stdout.getvalue()
+
+        stderr.seek(0)
+        stderr.truncate()
+        m.setattr(sys, "stdout", io.StringIO())
+        terminal_note("run")
+        assert not stderr.getvalue()
+        m.setattr(sys, "stdout", stdout)
+        m.setenv("NO_EMOJI", "")
+        terminal_note("run")
+        assert not stderr.getvalue()

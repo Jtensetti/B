@@ -84,8 +84,36 @@ def show_impact(args) -> int:
     return 0
 
 
+def terminal_note(command: str, *, structured: bool = False, done: bool = False) -> None:
+    """Decorate only an interactive chat with Bee, never the program stream."""
+    labels = {"run": "Running", "check": "Checking", "build": "Building",
+              "seal": "Sealing", "upgrade": "Upgrading"}
+    if done:
+        labels = {"build": "Build complete", "seal": "Package sealed"}
+    if (command not in labels or structured or "NO_EMOJI" in os.environ
+            or "NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb"
+            or not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))):
+        return
+    mark = "🍯" if done else "🐝"
+    note = f"{mark} Bee · {labels[command]}"
+    try:
+        # Keep legacy terminal encodings usable; ASCII output is the default.
+        note.encode(sys.stderr.encoding or "ascii")
+    except (UnicodeError, LookupError):
+        return
+    print(note, file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="b", description="Bee programming language 🐝")
+    argv = sys.argv[1:] if argv is None else argv
+    status = _dispatch(argv)
+    if status == 0 and argv:
+        terminal_note(argv[0], structured="--json" in argv, done=True)
+    return status
+
+
+def _dispatch(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="b", description="Bee programming language")
     parser.add_argument("--version", action="version", version=f"B tools {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("editions", help="List the bundled source rule editions")
@@ -196,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     for command in (*source_commands, "qualify", "verify-api", "seal"):
         sub.choices[command].add_argument("--edition", help="Source rule edition (also configurable in b.toml)")
     args = parser.parse_args(argv)
+    terminal_note(args.command, structured=getattr(args, "json", False))
     if args.command == "comb":
         args.command = "ir"
     if args.command == "build" and args.target == "comb":

@@ -32,3 +32,9 @@ original bir schema, and Hive still uses the original bpack wire
 format. Frozen source editions and archived experiment inputs keep their
 original vocabulary. The new names do not change which operations are
 available on standalone and hosted backends.
+
+
+The usual interactive build, run, and check commands show a small 🐝 status
+on standard error, and successful builds and seals finish with 🍯. Program
+output stays on standard output. JSON and redirected
+commands are not decorated. Set NO_EMOJI or NO_COLOR to turn off the decoration.
