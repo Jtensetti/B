@@ -22,7 +22,19 @@ echo 'fn main() {}' > "$ctx/seed/src/main.rs"
 for name in Cargo.toml src/lib.rs; do
     git -C "$repo" show "$frozen:experiments/sibling/task-a/libs/geo/$name" > "$ctx/seed/libs/geo/$name"
 done
+# The archived applications target both framework families. Restore an executable
+# for each, including its apphost pack, while the image builder has network.
+mkdir "$ctx/frameworks"
+for target in net8.0 net10.0; do
+    mkdir "$ctx/frameworks/$target"
+    cat > "$ctx/frameworks/$target/seed.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>$target</TargetFramework><OutputType>Exe</OutputType></PropertyGroup></Project>
+EOF
+done
 cat >> "$ctx/Dockerfile" <<'EOF'
+COPY frameworks /tmp/frameworks
+RUN for proj in /tmp/frameworks/*/*.csproj; do dotnet restore "$proj" --packages /opt/nuget-seed || exit 1; done \
+    && mkdir -p /opt/nuget-seed && rm -rf /tmp/frameworks
 COPY seed /tmp/rust-seed
 RUN cd /tmp/rust-seed && CARGO_HOME=/opt/cargo-cache cargo fetch --locked \
     && B_CACHE_DIR=/opt/seed-cache CARGO_HOME=/opt/cargo-cache python -c "from b_lang.rustadapter import _describe_tool; _describe_tool()" \

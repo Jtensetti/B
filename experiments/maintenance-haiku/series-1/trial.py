@@ -151,6 +151,8 @@ def dock(root, image, cmd, payload=None, *, include_npm=True):
             "--tmpfs", "/work:rw,exec,mode=1777,size=3g", "-w", "/work", image,
             "sh", "-ec",
             'mkdir -p "$HOME/.cache" "$HOME/.cargo"; cp -r /opt/seed-cache "$HOME/.cache/b"; '
+            'mkdir -p "$HOME/.nuget/NuGet"; cp -R /opt/nuget-seed "$HOME/.nuget/packages"; '
+            'printf "%s\\n" "<configuration><packageSources><clear/></packageSources></configuration>" > "$HOME/.nuget/NuGet/NuGet.Config"; '
             'cp -r /opt/cargo-cache/registry "$HOME/.cargo/"; cp -R /starter/. /work/; '
             + ('ln -s /opt/deps/node_modules /work/node_modules; ' if include_npm else '')
             + 'exec "$@"', "sh", *cmd]
