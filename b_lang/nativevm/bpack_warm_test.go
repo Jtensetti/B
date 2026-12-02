@@ -41,7 +41,8 @@ func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
 	b.rememberLaunch(root, entry, []string{"x"}, files)
 	r := readLaunchRecord(t, cache, b.zip.Name())
 	if r.Root != root || r.Entry != entry || len(r.Args) != 1 || len(r.Paths) != 3 || !r.unchanged() {
-		t.Fatalf("unexpected record %+v", r)
+		stamps, err := treeStamps(root, r.Paths)
+		t.Fatalf("unexpected record %+v for root %q, entry %q; reread %v, %v", r, root, entry, stamps, err)
 	}
 	if again, err := decodeLaunchRecord(append(mustEncode(t, r), 0)); err == nil || again != nil {
 		t.Fatal("trailing data accepted")
@@ -73,6 +74,37 @@ func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
 	}
 	if _, err = b.materialize(target, files); err == nil {
 		t.Fatal("altered cached code accepted by the full path")
+	}
+}
+
+func TestLaunchRecordSeesWritesThroughAnotherHardLink(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "data")
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.WriteFile(path, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(path, alias); err != nil {
+		t.Skip("filesystem does not support hard links:", err)
+	}
+	info := mustStat(t, path)
+	record := launchRecord{Root: root, Paths: []string{".", "data"}}
+	var err error
+	if record.Stamps, err = treeStamps(root, record.Paths); err != nil {
+		t.Fatal(err)
+	}
+	if !record.unchanged() {
+		t.Fatal("unchanged hard link rejected")
+	}
+	time.Sleep(10 * time.Millisecond)
+	if err := os.WriteFile(alias, []byte("other"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(alias, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if record.unchanged() {
+		t.Fatal("write through another hard link not detected")
 	}
 }
 
