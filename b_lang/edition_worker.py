@@ -93,7 +93,10 @@ def main():
         sys.path.insert(1, str(path.parent))
     else:
         sys.path.append(str(path.parent))
-    from b_lang.compiler import compile_b
+    from b_lang import compiler
+    if edition == "0.38":
+        compiler.USE_NEW_WORDS = True
+    compile_b = compiler.compile_b
     from b_lang.types import BError
     calls = action in ('qualified-calls', 'verified-calls')
     report_file = Path(flags[1]) if calls and len(flags) == 2 else None
@@ -104,6 +107,10 @@ def main():
                 # already loaded; all nested actions must reuse this same reader.
                 from b_lang import editions as frozen
                 frozen.select = lambda *_: edition
+                if edition == "0.38":
+                    # Outer dispatcher already resolved flags, suffix and manifest.
+                    frozen.declared = lambda *_: None
+                    frozen.DEFAULT_EDITION = edition
                 frozen.LIVE_EDITION = edition
                 frozen.reader = lambda _: nullcontext(Path(package_root))
                 frozen.HERE = Path(__file__).resolve().parent

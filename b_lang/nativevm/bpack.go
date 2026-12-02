@@ -499,34 +499,41 @@ func bundleCache(create bool) (string, error) {
 }
 
 func (b *bundle) materialize(t *bundleTarget, files map[string]bundleFile) (string, error) {
+	tree, _, err := b.materializeWithStamps(t, files)
+	return tree, err
+}
+
+// Only the process that publishes a new, verified tree gets its original
+// stamps. A racing producer or an existing tree follows full validation.
+func (b *bundle) materializeWithStamps(t *bundleTarget, files map[string]bundleFile) (string, validationRecord, error) {
 	cache, err := bundleCache(true)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	objects := filepath.Join(cache, "objects")
 	if err = makeDirectory(objects); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	trees := filepath.Join(cache, "targets")
 	if err = makeDirectory(trees); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	tree := filepath.Join(trees, b.key+"-"+runtime.GOOS+"-"+runtime.GOARCH)
 	if _, err = os.Lstat(tree); os.IsNotExist(err) {
-		created, err := b.publishMissingTarget(tree, objects, t.Files)
+		created, stamps, err := b.publishMissingTarget(tree, objects, t.Files)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		if created {
-			return tree, nil
+			return tree, stamps, nil
 		}
 	} else if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := validateTree(tree, files); err != nil {
-		return "", fmt.Errorf("%w; remove the cached target %s to restore it from this .bpack", err, tree)
+		return "", nil, fmt.Errorf("%w; remove the cached target %s to restore it from this .bpack", err, tree)
 	}
-	return tree, nil
+	return tree, nil, nil
 }
 
 // Keep the lock inode in the private cache. Closing its handle, including on
@@ -543,34 +550,34 @@ func lockBundleTarget(tree string) (*os.File, error) {
 	return file, nil
 }
 
-func (b *bundle) publishMissingTarget(tree, objects string, files []bundleFile) (bool, error) {
+func (b *bundle) publishMissingTarget(tree, objects string, files []bundleFile) (bool, validationRecord, error) {
 	lock, err := lockBundleTarget(tree)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	defer lock.Close()
 	// Another process may have published while we waited. The caller still
 	// validates that tree. Only this process's freshly verified tree can skip it.
 	if _, err := os.Lstat(tree); !os.IsNotExist(err) {
-		return false, err
+		return false, nil, err
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(tree), ".stage-*")
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	defer os.RemoveAll(stage)
 	stamps, err := b.prepare(stage, objects, files)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if err := finishCacheOperation(func() error { return os.Rename(stage, tree) }); err != nil {
 		if _, statErr := os.Lstat(tree); statErr == nil {
-			return false, nil
+			return false, nil, nil
 		}
-		return false, err
+		return false, nil, err
 	}
 	rememberStamps(tree+".verified", stamps)
-	return true, nil
+	return true, stamps, nil
 }
 
 // Validation records belong to the user's private cache. On filesystems that
@@ -704,7 +711,7 @@ func runBundle(filename string, extra []string) (int, error) {
 // Installation and a first launch publish the same verified command. Only
 // runBundle appends caller arguments and starts the program.
 func (b *bundle) prepareHostedLaunch(t *bundleTarget, files map[string]bundleFile) (root, entry string, args []string, err error) {
-	root, err = b.materialize(t, files)
+	root, stamps, err := b.materializeWithStamps(t, files)
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -719,7 +726,7 @@ func (b *bundle) prepareHostedLaunch(t *bundleTarget, files map[string]bundleFil
 		args = append(args, arg)
 	}
 	entry = filepath.Join(root, filepath.FromSlash(t.Entry))
-	b.rememberLaunch(root, entry, args, files)
+	b.rememberLaunchWithStamps(root, entry, args, files, stamps)
 	return root, entry, args, nil
 }
 

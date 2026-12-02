@@ -118,6 +118,10 @@ func launchRecordPath(cache, archive string) string {
 }
 
 func (b *bundle) rememberLaunch(root, entry string, args []string, files map[string]bundleFile) {
+	b.rememberLaunchWithStamps(root, entry, args, files, nil)
+}
+
+func (b *bundle) rememberLaunchWithStamps(root, entry string, args []string, files map[string]bundleFile, verified validationRecord) {
 	// Bind the record to the file descriptor used to read the manifest. The
 	// owner may have replaced its pathname while this target was materializing.
 	if b.stamp == (fileStamp{}) {
@@ -143,7 +147,7 @@ func (b *bundle) rememberLaunch(root, entry string, args []string, files map[str
 		record.Paths = append(record.Paths, name)
 	}
 	sort.Strings(record.Paths)
-	if record.Stamps, err = treeStamps(root, record.Paths); err != nil {
+	if record.Stamps, err = launchStamps(root, record.Paths, verified); err != nil {
 		return
 	}
 	dir := filepath.Join(cache, "launch")
@@ -165,6 +169,35 @@ func (b *bundle) rememberLaunch(root, entry string, args []string, files map[str
 	}
 }
 
+// A freshly published POSIX tree already has file stamps from its verified
+// staging directory. Renaming that directory does not change its children's
+// identity, so only look up paths not stamped there (notably directories).
+// Use the original stamps even if another link has since changed an inode:
+// the warm launch must then fall back, not accept a newly observed stamp.
+// Windows provides no staged stamps and still enumerates the complete tree.
+func launchStamps(root string, paths []string, verified validationRecord) ([]fileStamp, error) {
+	if len(verified) == 0 {
+		return treeStamps(root, paths)
+	}
+	stamps := make([]fileStamp, len(paths))
+	var missing []string
+	var indexes []int
+	for i, path := range paths {
+		if stamps[i] = verified[path]; stamps[i] == (fileStamp{}) {
+			missing = append(missing, path)
+			indexes = append(indexes, i)
+		}
+	}
+	fresh, err := treeStamps(root, missing)
+	if err != nil {
+		return nil, err
+	}
+	for i, index := range indexes {
+		stamps[index] = fresh[i]
+	}
+	return stamps, nil
+}
+
 // warmLaunch starts a package whose cached target is unchanged since it was
 // last fully validated. It reports false when the complete path must run.
 func warmLaunch(archive string, extra []string) (int, bool, error) {
@@ -176,16 +209,16 @@ func warmLaunch(archive string, extra []string) (int, bool, error) {
 	if err != nil {
 		return 0, false, nil
 	}
-	archived, size, err := archiveStamp(archive)
-	if err != nil {
-		return 0, false, nil
-	}
 	raw, err := os.ReadFile(launchRecordPath(cache, archive))
 	if err != nil {
 		return 0, false, nil
 	}
 	record, err := decodeLaunchRecord(raw)
-	if err != nil || record.Archive == (fileStamp{}) || record.Archive != archived ||
+	if err != nil || record.Archive == (fileStamp{}) {
+		return 0, false, nil
+	}
+	archived, size, err := archiveStamp(archive)
+	if err != nil || record.Archive != archived ||
 		record.Size != size || !record.unchanged() {
 		return 0, false, nil
 	}

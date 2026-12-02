@@ -1,4 +1,4 @@
-"""Command line interface for B (.bee preferred; .b4 experimental alias)."""
+"""Command line interface for B source and sealed programs."""
 from __future__ import annotations
 
 import argparse
@@ -14,11 +14,14 @@ from .types import BError
 
 
 SPEC_VERSION = editions.DEFAULT_EDITION
+SOURCE_SUFFIXES = (".bee", ".b4", ".bsrc", ".b")
+BUNDLE_TARGETS = ("backpack", "bpack")
+
 
 
 def read_source(path: Path, *, newline: str | None = None) -> str:
-    if path.suffix.lower() not in (".bee", ".b4", ".bsrc", ".b"):
-        raise BError("E_EXTENSION", "Expected .bee (preferred), .b4, .bsrc or legacy .b source file")
+    if path.suffix.lower() not in SOURCE_SUFFIXES:
+        raise BError("E_EXTENSION", "Expected .bee, .b4, .bsrc or legacy .b source file")
     with path.open(encoding="utf-8", newline=newline) as stream:
         return stream.read()
 
@@ -82,13 +85,13 @@ def show_impact(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="b", description=f"B programming language v{SPEC_VERSION}")
+    parser = argparse.ArgumentParser(prog="b", description="Bee programming language 🐝")
     parser.add_argument("--version", action="version", version=f"B tools {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("editions", help="List the bundled source rule editions")
     for cmd in ("check", "run", "build"):
         p = sub.add_parser(cmd)
-        p.add_argument("file", type=Path, help="B source file (.bee preferred; .b4, .bsrc and .b supported)")
+        p.add_argument("file", type=Path, help="B source file (.bee, .b4, .bsrc or .b)")
         p.add_argument("--strict", action="store_true", help="Reject unresolved static checks")
         p.add_argument("--with", dest="delta", type=Path, metavar="DELTA.bee",
                        help="Compile with a file of executable also declarations")
@@ -106,8 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--library-examples", action="store_true",
                            help="Run each example of an imported function on its own and report it")
         elif cmd == "build":
-            p.add_argument("--target", choices=("py", "js", "bir", "native", "web", "bpack"), default="py",
-                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable BIR, a standalone executable, or a sealed .bpack")
+            p.add_argument("--target", choices=("py", "js", "bir", "native", "web", *BUNDLE_TARGETS), default="py",
+                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable BIR, a standalone executable, or a sealed .backpack (or .bpack)")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a bpack (repeatable)")
@@ -183,7 +186,7 @@ def main(argv: list[str] | None = None) -> int:
     seal_cmd.add_argument("--adapter", action="append", default=[], help="Attach pure B compatibility adapter (ALIAS=SHIM.bee)")
     seal_cmd.add_argument("--json", action="store_true")
     upgrade_cmd = sub.add_parser("upgrade", help="Atomically upgrade a sealed capsule to a new library (with optional adapter)")
-    upgrade_cmd.add_argument("capsule", type=Path, help="Existing .bcapsule.json file")
+    upgrade_cmd.add_argument("capsule", type=Path, help="Existing .beehive.json or .bcapsule.json file")
     upgrade_cmd.add_argument("--library", required=True, help="Candidate BIR library (ALIAS=NEW.bir)")
     upgrade_cmd.add_argument("--adapter", type=Path, help="Optional pure B compatibility adapter (.bee) wrapping upstream")
     upgrade_cmd.add_argument("--native", type=Path, help="Also atomically update standalone native executable")
@@ -207,7 +210,8 @@ def main(argv: list[str] | None = None) -> int:
                     k, v = item.split("=", 1)
                     out[k] = Path(v)
                 return out
-            out_path = args.output or args.file.with_suffix(args.file.suffix + ".bcapsule.json")
+            suffix = ".beehive.json" if editions.select(args.file, args.edition) == "0.38" else ".bcapsule.json"
+            out_path = args.output or args.file.with_suffix(args.file.suffix + suffix)
             report = seal_program(
                 args.file,
                 out_path,
@@ -248,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"B upgrade: {exc}", file=sys.stderr)
             return 1
     program = getattr(args, "file", None)
-    if args.command == "run" and program.suffix.lower() == ".bpack":
+    if args.command == "run" and program.suffix.lower() in (".bpack", ".backpack"):
         import subprocess
         if args.edition or args.delta or args.backend != "py" or args.strict:
             parser.error("a sealed bpack already specifies its edition, backend and compiled program")
@@ -257,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
         except (BError, OSError) as exc:
             print(f"B run: {exc}", file=sys.stderr)
             return 1
-    if args.command == "run" and isinstance(program, Path) and program.name.endswith(".bcapsule.json"):
+    if args.command == "run" and isinstance(program, Path) and program.name.lower().endswith((".bcapsule.json", ".beehive.json")):
         from .immortal import run_capsule
         try:
             stdin_data = None if sys.stdin.isatty() else sys.stdin.read()
@@ -277,10 +281,10 @@ def main(argv: list[str] | None = None) -> int:
             sys.path.insert(0, folder)
         os.environ["B_PROGRAM_DIR"] = folder  # local go: and rust: packages are found from here
     if args.command == "build":
-        if args.target == "bpack":
+        if args.target in BUNDLE_TARGETS:
             from .bpack import build
             try:
-                output = args.output or program.with_suffix(".bpack")
+                output = args.output or program.with_suffix("." + args.target)
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
                       external_requirements=args.requires, storage=args.storage or "fast-start")

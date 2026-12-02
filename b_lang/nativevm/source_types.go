@@ -609,6 +609,17 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			record.Type = name
 			return c.check(record, env, name)
 		}
+		// 0.38 uses a new public vocabulary but emits the original wire operations.
+		canonicalWord := false
+		if target.Op == "name" && env[name] == "" && c.funcs[name] == nil &&
+			sourceProfiles()[c.parser.edition]["renamed_core_words"] {
+			if word := sourceWords()[name]; word != "" {
+				name = word
+				canonicalWord = true
+			} else if renamed := originalWords()[name]; renamed != "" {
+				fail("E_NAME: %s was renamed to %s in B 0.38", name, renamed)
+			}
+		}
 		if name == "from_json" {
 			c.parser.feature("word_from_json")
 			if len(k) != 2 || hint == "" {
@@ -618,7 +629,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			expectType("Text", v.Type)
 			return &expr{Op: "builtin_from_json", Value: hint, Type: hint, Operands: []*expr{v}}
 		}
-		if f := c.funcs[name]; f != nil {
+		if f := c.funcs[name]; f != nil && !canonicalWord {
 			if len(k)-1 != len(f.Parameters) {
 				fail("E_ARITY: %s expects %d arguments", name, len(f.Parameters))
 			}
@@ -637,7 +648,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			return &expr{Op: "call", Type: f.Type, Operands: args}
 		}
-		if _, builtin := wordArity[name]; builtin && env[name] != "Any" {
+		if _, builtin := wordArity[name]; builtin && (canonicalWord || env[name] != "Any") {
 			feat := name
 			switch name {
 			case "contains":
@@ -662,7 +673,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		for _, v := range k[1:] {
 			args = append(args, c.check(v, env, ""))
 		}
-		if env[name] == "Any" {
+		if !canonicalWord && env[name] == "Any" {
 			if c.activePure {
 				fail("E_EFFECT: indirect call in pure function")
 			}

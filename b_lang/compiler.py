@@ -50,6 +50,8 @@ from .web_check import audit_view_contrast, check_style_decl, check_ui_call
 from .web_types import contrast_ratio as wcag_contrast_ratio, parse_hex_color, validate_rgb
 
 NOT_CONST = object()
+# Set in the isolated frozen reader before checking 0.38 source.
+USE_NEW_WORDS = False
 NUMERIC = (INT, FLOAT)
 JS_MAX_SAFE_INT = 2**53 - 1
 CORE_WORDS = frozenset({"len", "sorted", "keys", "values", "text", "join",
@@ -555,8 +557,8 @@ class Compiler:
                         data={"binder": binder, "fields": tuple(reductions)})
 
     def _infer_builtin(self, name: str, raw_args: tuple[Expr, ...], symbols: dict[str, Symbol],
-                       expected_type: Type | None = None) -> Value | None:
-        if name in symbols:
+                       expected_type: Type | None = None, *, canonical: bool = False) -> Value | None:
+        if not canonical and name in symbols:
             return None
         if name == "from_json":
             if len(raw_args) != 1:
@@ -684,7 +686,7 @@ class Compiler:
             vx, vlo, vhi = (self.infer(a, symbols) for a in raw_args)
             if not (is_numeric(vx.type) and is_numeric(vlo.type) and is_numeric(vhi.type)):
                 raise BError("E_TYPE", f"clamp expects numeric arguments, got {vx.type}, {vlo.type}, {vhi.type}")
-            out_t = self._join_numeric(self._join_numeric(vx.type, vlo.type, "clamp"), vhi.type, "clamp")
+            out_t = self._common_type(self._common_type(vx.type, vlo.type), vhi.type)
             return self.val(out_t, "builtin", vx.node, vlo.node, vhi.node, data="clamp")
         str_sigs: dict[str, tuple[tuple[Type, ...], Type, str]] = {
             "str_contains": ((TEXT, TEXT), BOOL, "str_contains"),
@@ -1142,6 +1144,19 @@ class Compiler:
             if path and path.startswith("py:") and not declared_below:
                 self.warn("W_UNCHECKED_FOREIGN", f"Unspecified Python symbol {path}; no static signature available")
             return self.val(ANY, "attr", bv.node, data=name, foreign=path)
+        if USE_NEW_WORDS and kind == "invoke" and p[0].kind == "name" and p[0].parts[0] not in symbols:
+            from .source_words import aliases, original_words
+            name, raw = p[0].parts[0], p[1]
+            if name in aliases():
+                if any(not isinstance(arg, Expr) for arg in raw):
+                    raise BError("E_TYPE", "Named arguments are only supported for record constructors")
+                canonical = aliases()[name]
+                if canonical in CORE_WORDS:
+                    return self._core_word(canonical, [self.infer(arg, symbols) for arg in raw])
+                return self._infer_builtin(canonical, raw, symbols, expected_type, canonical=True)
+            is_view_text = name == "text" and (expected_type == VIEW or any(not isinstance(arg, Expr) for arg in raw))
+            if name in original_words() and not is_view_text:
+                raise BError("E_NAME", f"{name} was renamed to {original_words()[name]} in B 0.38")
         if kind == "invoke" and p[0].kind == "name" and p[0].parts[0] in CORE_WORDS \
                 and p[0].parts[0] not in symbols:
             is_ui_text = (p[0].parts[0] == "text" and (

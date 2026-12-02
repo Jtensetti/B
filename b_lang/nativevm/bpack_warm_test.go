@@ -44,6 +44,51 @@ func TestPreparePrimesHostedLaunchWithoutExecuting(t *testing.T) {
 	}
 }
 
+func TestNewTargetLaunchKeepsVerifiedFileIdentity(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("staged file stamps are collected on Linux and macOS")
+	}
+	b, target := newTestBundle(t, "original", runtime.GOOS)
+	files, err := b.validateFiles(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cache := t.TempDir()
+	t.Setenv("BPACK_CACHE", cache)
+	root, verified, err := b.materializeWithStamps(target, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verified[target.Entry] == (fileStamp{}) {
+		t.Fatal("new target did not return a verified entry stamp")
+	}
+	entry := filepath.Join(root, filepath.FromSlash(target.Entry))
+	b.rememberLaunchWithStamps(root, entry, nil, files, verified)
+	if r := readLaunchRecord(t, cache, b.zip.Name()); !r.unchanged() {
+		t.Fatal("publishing the target invalidated its staged file stamps")
+	}
+
+	// A file modified after staging must not get a newly trusted stamp when
+	// the launch record is created. The complete launch path rejects it.
+	time.Sleep(10 * time.Millisecond)
+	if err = os.Chmod(entry, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(entry, []byte("modified"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	b.rememberLaunchWithStamps(root, entry, nil, files, verified)
+	if r := readLaunchRecord(t, cache, b.zip.Name()); r.unchanged() {
+		t.Fatal("launch record accepted a changed file's identity")
+	}
+	if _, ok, err := warmLaunch(b.zip.Name(), nil); ok || err != nil {
+		t.Fatalf("warm launch did not fall back: %v, %v", ok, err)
+	}
+	if _, _, err = b.materializeWithStamps(target, files); err == nil {
+		t.Fatal("changed target accepted by full validation")
+	}
+}
+
 func TestLaunchRecordDetectsChangedAddedAndReplacedFiles(t *testing.T) {
 	if _, _, err := archiveStamp("bpack_warm_test.go"); err != nil {
 		t.Skipf("no file identity on this platform: %v", err)

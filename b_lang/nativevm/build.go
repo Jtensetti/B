@@ -14,7 +14,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-const currentSourceEdition = "0.37"
+const currentSourceEdition = "0.37" // Keep the historical default for unmarked standalone source.
 
 type sourceProject struct {
 	Language      struct{ Edition string }
@@ -200,14 +200,14 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	if file == "" {
 		fail("E_USAGE: missing input")
 	}
-	if target != "bir" && target != "native" && target != "bpack" {
-		fail("E_USAGE: expected target bir, native or bpack")
+	if target != "bir" && target != "native" && target != "bpack" && target != "backpack" {
+		fail("E_USAGE: expected target bir, native, backpack or bpack")
 	}
-	sealed := action == "build" && target == "bpack"
+	sealed := action == "build" && (target == "bpack" || target == "backpack")
 	if sealed {
 		refuseForeignLock(file)
 		if output == "" {
-			output = strings.TrimSuffix(file, filepath.Ext(file)) + ".bpack"
+			output = strings.TrimSuffix(file, filepath.Ext(file)) + "." + target
 		}
 	}
 	manifest, root := projectFor(file, sealed)
@@ -307,7 +307,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	for _, v := range paths {
 		protectInput(v, output)
 	}
-	if target == "bpack" {
+	if sealed {
 		rules := p.Edition
 		if rules == "" {
 			rules = edition
@@ -333,6 +333,14 @@ func sourcePath(path string) bool {
 	}
 	return false
 }
+func bundlePath(file string) bool {
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".bpack", ".backpack":
+		return true
+	}
+	return false
+}
+
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.bpack | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir|backpack|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.backpack | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
 }

@@ -1,4 +1,6 @@
-# B
+# Bee 🐝
+
+**New source edition:** [Bee 0.38 uses .bee, BIR and Backpack](docs/vocabulary-038.md). The reference below also documents the frozen 0.37 release.
 
 **B is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 
@@ -82,7 +84,7 @@ example aviation.fuel_burn(2 h) == 19 gal within 0.001 gal
 
 An example of an imported function states the behavior a program relies on. B checks its types and units while compiling. It checks the behavior when the program reaches the example, and `b check --library-examples` runs every such fact on its own after an upgrade. A library that changes its VAT rate is reported as `changed`, with the value it now returns. [Decisions about libraries](docs/library-examples.md).
 
-## B knows what a week is
+## Bee 🐝 knows what a week is
 
 ```bee
 know kalender
@@ -296,7 +298,7 @@ print successor(41)
 
 `pure` forbids unknown foreign effects inside a B function. `permit [...]` tracks a small set of program effects (`console` and `foreign`), **not actual OS capabilities**. BIR records whether a postcondition is proved using integer intervals or only checked at runtime. An imported function's type does not prove its behavior. See [the contract and effect specification](docs/contracts-effects.md).
 
-## BIR pipeline
+## Bee 🐝IR pipeline
 
 The B parser and checker produce BIR v2, which records operations, contracts, effects and the assumed signatures of foreign calls. The standalone engine executes pure BIR directly, including linked B libraries in BIR v3. `b ir FILE` prints it as JSON. The Python backend handles all supported library adapters. The JavaScript backend handles its supported operations and direct npm imports.
 
@@ -333,7 +335,7 @@ b run examples/effects.bee
 b check examples/polyglot.bee --strict
 b run examples/polyglot.bee
 b ir examples/polyglot.bee --strict           # checked BIR as JSON
-b ir examples/polyglot.bee --optimized        # BIR after pure literal folding
+b ir examples/polyglot.bee --optimized        # Bee 🐝IR after pure literal folding
 b build examples/polyglot.bee                 # show emitted Python backend code
 b inspect py:b_examples.poly_lib --json      # static signatures
 b audit py:b_examples.demo_lib --json        # coverage: direct functions only
