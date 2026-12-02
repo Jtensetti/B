@@ -1,0 +1,4 @@
+fn fee(i: Int) -> Int pure = if i % 17 < 3 and i % 11 >= 6 then i % 5 + 1 else 0
+print "pure-ready"
+let command = read_line()
+print sum([fee(i) for i in range(500123)])

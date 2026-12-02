@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use rust:"./libs/windowsum" as samples
+let initialized = samples.alerts(64)
+let announced = signal.ready("rust-ready")
+let command = read_line()
+print samples.alerts(14000311)

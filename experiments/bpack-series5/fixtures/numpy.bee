@@ -1,0 +1,8 @@
+use py:signal_ready as signal
+use py:numpy as np
+let initialized = np.bitwise_xor(np.arange(4), 1)
+let announced = signal.ready("numpy-ready")
+let command = read_line()
+let ticks = np.arange(10400071)
+let gray = np.bitwise_xor(ticks, np.right_shift(ticks, 1))
+print np.count_nonzero(np.equal(np.bitwise_and(gray, 27), 9))

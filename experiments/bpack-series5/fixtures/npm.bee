@@ -1,0 +1,8 @@
+use py:signal_ready as signal
+use js:semver as releases
+fn revision(i: Int) -> Text pure = if i % 13 == 0 then "2.0.0-rc.2" else if i % 5 == 0 then "2.0.0-rc.12" else "2.0.0"
+fn promoted(i: Int) -> Int = if releases.gt(revision(i), "2.0.0-rc.10") then 1 else 0
+let initialized = promoted(0)
+let announced = signal.ready("npm-ready")
+let command = read_line()
+print sum([promoted(i) for i in range(3923)])

@@ -1,0 +1,2 @@
+use py:tariff_loader as loader
+print loader.dispatch("plugins")

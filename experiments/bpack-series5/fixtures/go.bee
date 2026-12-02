@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use go:"./libs/paritylog" as masks
+let initialized = masks.SetBits(8)
+let announced = signal.ready("go-ready")
+let command = read_line()
+print masks.SetBits(34460071)

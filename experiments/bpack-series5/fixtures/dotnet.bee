@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use cs:"./libs/LabelBytes" as labels
+let initialized = labels.Wire.Size(16)
+let announced = signal.ready("dotnet-ready")
+let command = read_line()
+print labels.Wire.Size(19000171)

@@ -1,0 +1,8 @@
+use py:signal_ready as signal
+use py:numpy as np
+use py:scipy.ndimage as image
+let initialized = image.maximum_filter1d(np.arange(8), 5)
+let announced = signal.ready("scipy-ready")
+let command = read_line()
+let pulses = np.equal(np.remainder(np.arange(6510019), 41), 7)
+print np.count_nonzero(image.maximum_filter1d(pulses, 5))

@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use py:joining as schedules
+let initialized = schedules.charge(42)
+let announced = signal.ready("pandas-ready")
+let command = read_line()
+print schedules.charge(2300173)
