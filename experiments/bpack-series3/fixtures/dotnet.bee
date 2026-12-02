@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use cs:"./libs/CheckDigit" as ledger
+let initialized = ledger.Check.DigitTotal(9)
+let announced = signal.ready("dotnet-ready")
+let command = read_line()
+print ledger.Check.DigitTotal(53000137)

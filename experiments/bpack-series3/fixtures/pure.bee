@@ -1,0 +1,4 @@
+fn cube_residue(i: Int) -> Int pure = (i % 41) * (i % 41) * (i % 41)
+print "pure-ready"
+let command = read_line()
+print sum([cube_residue(i) for i in range(370013)])

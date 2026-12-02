@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use rust:"./libs/bitcount" as counter
+let initialized = counter.shifts(9)
+let announced = signal.ready("rust-ready")
+let command = read_line()
+print counter.shifts(67000113)

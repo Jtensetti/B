@@ -1,0 +1,9 @@
+use py:signal_ready as signal
+use py:numpy as np
+use py:pandas as pd
+let initialized = pd.isna(0)
+let announced = signal.ready("pandas-ready")
+let command = read_line()
+let divisors = np.remainder(np.arange(7341031), 79)
+let ratios = np.divide(0, divisors)
+print np.count_nonzero(pd.isna(ratios))

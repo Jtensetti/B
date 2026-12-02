@@ -1,0 +1,7 @@
+use py:signal_ready as signal
+use py:numpy as np
+let initialized = np.arange(5)
+let announced = signal.ready("numpy-ready")
+let command = read_line()
+let samples = np.remainder(np.arange(6000003), 257)
+print np.count_nonzero(np.equal(samples, 94))

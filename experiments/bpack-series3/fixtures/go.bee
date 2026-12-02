@@ -1,0 +1,6 @@
+use py:signal_ready as signal
+use go:"./libs/calendarwin" as calendar
+let initialized = calendar.Overlap(9)
+let announced = signal.ready("go-ready")
+let command = read_line()
+print calendar.Overlap(85000013)
