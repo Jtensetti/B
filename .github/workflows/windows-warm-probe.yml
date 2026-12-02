@@ -1,0 +1,51 @@
+name: Compare Windows warm cache checks
+on:
+  push:
+    branches: [research/native-windows-warm]
+    paths: ['.github/workflows/windows-warm-probe.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, cpu: amd64, setup: x64}
+          - {os: windows-11-arm, cpu: arm64, setup: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      STUDY_ARCH: ${{ matrix.cpu }}
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          architecture: ${{ matrix.setup }}
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: ${{ matrix.setup }}
+      - name: Compare verified launches on the same installed tree
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" 6d60e4e37f16c11302661e149b869b60b16d2557
+          (cd "$RUNNER_TEMP/base/b_lang/nativevm" && go build -mod=vendor -trimpath -o "$RUNNER_TEMP/old.exe" .)
+          (cd b_lang/nativevm && go test ./... && go build -mod=vendor -trimpath -o "$RUNNER_TEMP/new.exe" .)
+          go build -trimpath -o "$RUNNER_TEMP/catalogue.exe" experiments/bpack/windows-warm/client.go
+          python -I experiments/bpack/windows-warm/compare.py "$RUNNER_TEMP/old.exe" "$RUNNER_TEMP/new.exe" "$RUNNER_TEMP/catalogue.exe" "$RUNNER_TEMP/$STUDY_ARCH.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.run_attempt == 1
+        with:
+          name: warm-catalogue-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/${{ matrix.cpu }}.json
+          if-no-files-found: error

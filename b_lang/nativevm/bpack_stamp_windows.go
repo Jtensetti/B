@@ -91,55 +91,71 @@ func directoryEntries(dir string, buf []byte) (fileStamp, map[string]uint32, err
 // treeStamps returns the stamp of each slash path below root. It fails when a
 // path is missing or a listed directory holds anything else.
 func treeStamps(root string, paths []string) ([]fileStamp, error) {
-	children := map[string]map[string]bool{".": {}}
-	for _, p := range paths {
-		if p == "." {
-			continue
+	indices := make(map[string]int, len(paths))
+	children := map[string]int{".": 0}
+	for i, p := range paths {
+		if _, exists := indices[p]; exists {
+			return nil, errors.New("duplicate cached path")
 		}
-		dir := path.Dir(p)
-		if children[dir] == nil {
-			children[dir] = map[string]bool{}
-		}
-		children[dir][path.Base(p)] = true
-	}
-	listed := map[string]fileStamp{}
-	buf := make([]byte, 64<<10)
-	for dir, names := range children {
-		directory := filepath.Join(root, filepath.FromSlash(dir))
-		identity, entries, err := directoryEntries(directory, buf)
-		if err != nil {
-			return nil, err
-		}
-		if len(entries) != len(names) {
-			return nil, errors.New("cached directory changed")
-		}
-		listed[dir] = identity
-		for name, attributes := range entries {
-			p := path.Join(dir, name)
-			_, directoryExpected := children[p]
-			isDirectory := attributes&syscall.FILE_ATTRIBUTE_DIRECTORY != 0
-			if !names[name] || isDirectory != directoryExpected || attributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-				return nil, errors.New("unexpected cached entry")
-			}
-			if isDirectory {
-				continue
-			}
-			stamp, _, err := archiveStamp(filepath.Join(directory, name))
-			if err != nil {
-				return nil, err
-			}
-			listed[p] = stamp
+		indices[p] = i
+		if p != "." {
+			children[path.Dir(p)]++
 		}
 	}
 	stamps := make([]fileStamp, len(paths))
-	for i, p := range paths {
-		stamp, ok := listed[p]
+	files := make([]int, 0, len(paths))
+	buf := make([]byte, 64<<10)
+	for dir, count := range children {
+		index, ok := indices[dir]
 		if !ok {
-			return nil, errors.New("missing cached path")
+			return nil, errors.New("missing cached directory")
 		}
-		stamps[i] = stamp
+		identity, entries, err := directoryEntries(filepath.Join(root, filepath.FromSlash(dir)), buf)
+		if err != nil {
+			return nil, err
+		}
+		if len(entries) != count {
+			return nil, errors.New("cached directory changed")
+		}
+		stamps[index] = identity
+		for name, attributes := range entries {
+			p := path.Join(dir, name)
+			i, listed := indices[p]
+			_, directoryExpected := children[p]
+			isDirectory := attributes&syscall.FILE_ATTRIBUTE_DIRECTORY != 0
+			if !listed || isDirectory != directoryExpected || attributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+				return nil, errors.New("unexpected cached entry")
+			}
+			if !isDirectory {
+				files = append(files, i)
+			}
+		}
 	}
-	return stamps, nil
+	// The handle is authoritative for hard-link metadata. Each worker writes
+	// only the slots it owns and closes each handle before opening the next.
+	workers := min(runtime.GOMAXPROCS(0), 8, 1+len(files)/64)
+	done := make(chan error, workers)
+	for w := 0; w < workers; w++ {
+		go func(start int) {
+			for n := start; n < len(files); n += workers {
+				i := files[n]
+				stamp, _, err := archiveStamp(filepath.Join(root, filepath.FromSlash(paths[i])))
+				if err != nil {
+					done <- err
+					return
+				}
+				stamps[i] = stamp
+			}
+			done <- nil
+		}(w)
+	}
+	var problem error
+	for w := 0; w < workers; w++ {
+		if err := <-done; err != nil && problem == nil {
+			problem = err
+		}
+	}
+	return stamps, problem
 }
 
 // archiveStamp reads the live file identity, change time, write time and size.
