@@ -113,8 +113,8 @@ def main(argv: list[str] | None = None) -> int:
                            help="Include a dynamically imported Python module in a bpack (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
                            help="Include a dynamically loaded npm package in a bpack (repeatable)")
-            p.add_argument("--storage", choices=("compact", "fast-start", "zstd"),
-                           help="bpack storage profile (default: fast-start, which stores large native binaries uncompressed; compact uses DEFLATE; zstd writes standard Zstandard frames with Python 3.14+)")
+            p.add_argument("--storage", choices=("compact", "fast-start", "zstd", "zstd-small-window"),
+                           help="bpack storage profile (default: fast-start, which stores large native binaries uncompressed; compact uses DEFLATE; zstd uses Python 3.14+; zstd-small-window trades sealing time for lower decoder memory)")
             p.add_argument("--requires", action="append", default=[], metavar="REQUIREMENT",
                            help="Record an external service or hardware requirement in a bpack (repeatable)")
         elif cmd == "run":

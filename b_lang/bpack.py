@@ -85,8 +85,23 @@ def _native_image(stream, size):
         stream.seek(0)
 
 
+def _small_window(sink, codec):
+    # ZipFile owns framing, lengths and CRC. Its method-93 writer has no public
+    # advanced-options argument. Require an adjustable standard encoder for this profile.
+    if not isinstance(getattr(sink, "_compressor", None), codec.ZstdCompressor):
+        raise BError("E_BPACK", "This ZIP writer cannot set a Zstandard window size.")
+    try:
+        sink._compressor = codec.ZstdCompressor(options={
+            codec.CompressionParameter.compression_level: 15,
+            codec.CompressionParameter.window_log: 19,
+        })
+    except AttributeError as exc:
+        raise BError("E_BPACK", "This ZIP writer cannot set a Zstandard window size.") from exc
+
+
 def _archive(stage, output, edition, target, requirements, storage="fast-start"):
-    if storage == "zstd":
+    use_zstd = storage in ("zstd", "zstd-small-window")
+    if use_zstd:
         try:
             from zipfile import ZIP_ZSTANDARD
             from compression import zstd  # Verify the optional native codec is installed.
@@ -108,12 +123,14 @@ def _archive(stage, output, edition, target, requirements, storage="fast-start")
                     if digest not in written:
                         src.seek(0)
                         info = _member("blobs/" + digest, before.st_size)
-                        if storage == "zstd":
+                        if use_zstd:
                             info.compress_type = ZIP_ZSTANDARD
                             info.compress_level = 3
                         elif storage == "fast-start" and _native_image(src, before.st_size):
                             info.compress_type = ZIP_STORED
                         with archive.open(info, "w") as sink:
+                            if storage == "zstd-small-window":
+                                _small_window(sink, zstd)
                             offsets = copy_blob(src, sink, before.st_size)
                             if offsets:
                                 restarts[digest] = offsets
@@ -149,7 +166,7 @@ def _platform():
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
           strict=False, delta=None, storage="fast-start"):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
-    if storage not in ("compact", "fast-start", "zstd"):
+    if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
     source = Path(source).resolve(strict=True)
     output = Path(output).absolute() if output is not None else source.with_suffix(".bpack")

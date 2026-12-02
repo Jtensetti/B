@@ -1,0 +1,121 @@
+{
+  "classification": "unregistered developer comparison, separate from all scored delivery series",
+  "fixture": "Standalone Node executable with a two-label Set calculation",
+  "binary_version": "v24.22.3",
+  "profiles": {
+    "original": {
+      "profile": "original",
+      "seal_seconds": 0.853,
+      "bytes": 42664135,
+      "output": "2",
+      "status": 0
+    },
+    "bounded": {
+      "profile": "bounded",
+      "seal_seconds": 12.392,
+      "bytes": 39987758,
+      "output": "2",
+      "status": 0
+    }
+  },
+  "observations": [
+    {
+      "pair": 1,
+      "profile": "original",
+      "wall_ms": 693.58,
+      "max_rss_kib": 7936,
+      "status": 0
+    },
+    {
+      "pair": 1,
+      "profile": "bounded",
+      "wall_ms": 820.61,
+      "max_rss_kib": 6272,
+      "status": 0
+    },
+    {
+      "pair": 2,
+      "profile": "bounded",
+      "wall_ms": 664.27,
+      "max_rss_kib": 6272,
+      "status": 0
+    },
+    {
+      "pair": 2,
+      "profile": "original",
+      "wall_ms": 720.65,
+      "max_rss_kib": 7936,
+      "status": 0
+    },
+    {
+      "pair": 3,
+      "profile": "original",
+      "wall_ms": 1013.46,
+      "max_rss_kib": 7808,
+      "status": 0
+    },
+    {
+      "pair": 3,
+      "profile": "bounded",
+      "wall_ms": 656.84,
+      "max_rss_kib": 6144,
+      "status": 0
+    },
+    {
+      "pair": 4,
+      "profile": "bounded",
+      "wall_ms": 659.34,
+      "max_rss_kib": 6144,
+      "status": 0
+    },
+    {
+      "pair": 4,
+      "profile": "original",
+      "wall_ms": 997.17,
+      "max_rss_kib": 8064,
+      "status": 0
+    },
+    {
+      "pair": 5,
+      "profile": "original",
+      "wall_ms": 729.38,
+      "max_rss_kib": 7808,
+      "status": 0
+    },
+    {
+      "pair": 5,
+      "profile": "bounded",
+      "wall_ms": 754.7,
+      "max_rss_kib": 6272,
+      "status": 0
+    },
+    {
+      "pair": 6,
+      "profile": "bounded",
+      "wall_ms": 668.57,
+      "max_rss_kib": 6272,
+      "status": 0
+    },
+    {
+      "pair": 6,
+      "profile": "original",
+      "wall_ms": 719.99,
+      "max_rss_kib": 7808,
+      "status": 0
+    },
+    {
+      "pair": 7,
+      "profile": "original",
+      "wall_ms": 862.24,
+      "max_rss_kib": 7808,
+      "status": 0
+    },
+    {
+      "pair": 7,
+      "profile": "bounded",
+      "wall_ms": 666.38,
+      "max_rss_kib": 6272,
+      "status": 0
+    }
+  ]
+}

@@ -1,0 +1,649 @@
+{
+  "scope": "development only, same unrelated NumPy payload",
+  "profiles": {
+    "default": {
+      "level": 3,
+      "window_log": null,
+      "archive_bytes": 29807321,
+      "compressed": 29674916,
+      "deflate_reference": 31349763,
+      "format_fraction": 0.004461849192766039
+    },
+    "one": {
+      "level": 1,
+      "window_log": null,
+      "archive_bytes": 33264014,
+      "compressed": 33131609,
+      "deflate_reference": 31349763,
+      "format_fraction": 0.0610610995687591
+    },
+    "five": {
+      "level": 5,
+      "window_log": null,
+      "archive_bytes": 28732533,
+      "compressed": 28600128,
+      "deflate_reference": 31349763,
+      "format_fraction": 0.004629524734994193
+    },
+    "nine": {
+      "level": 9,
+      "window_log": null,
+      "archive_bytes": 27331350,
+      "compressed": 27198945,
+      "deflate_reference": 31349763,
+      "format_fraction": 0.004868019697087516
+    },
+    "nine-256k": {
+      "level": 9,
+      "window_log": 18,
+      "archive_bytes": 29219416,
+      "compressed": 29087011,
+      "deflate_reference": 31349763,
+      "format_fraction": 0.004552031833040528
+    },
+    "fifteen-512k": {
+      "level": 15,
+      "window_log": 19,
+      "archive_bytes": 28514037,
+      "compressed": 28381632,
+      "deflate_reference": 31349763,
+      "format_fraction": 0.004665165132153077
+    }
+  },
+  "observations": [
+    {
+      "rep": 1,
+      "name": "default",
+      "wall_ms": 291.36,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "one",
+      "wall_ms": 184.87,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "five",
+      "wall_ms": 230.08,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "nine",
+      "wall_ms": 188.12,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "nine-256k",
+      "wall_ms": 206.87,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "fifteen-512k",
+      "wall_ms": 190.79,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "default",
+      "wall_ms": 184.88,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "fifteen-512k",
+      "wall_ms": 166.24,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "nine-256k",
+      "wall_ms": 198.13,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "nine",
+      "wall_ms": 251.07,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "five",
+      "wall_ms": 220.2,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "one",
+      "wall_ms": 175.03,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "five",
+      "wall_ms": 218.58,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "nine",
+      "wall_ms": 208.94,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "nine-256k",
+      "wall_ms": 219.79,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "fifteen-512k",
+      "wall_ms": 191.33,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "default",
+      "wall_ms": 212.63,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "one",
+      "wall_ms": 201.05,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "five",
+      "wall_ms": 294.24,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "one",
+      "wall_ms": 251.83,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "default",
+      "wall_ms": 250.5,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "fifteen-512k",
+      "wall_ms": 203.55,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "nine-256k",
+      "wall_ms": 176.36,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "nine",
+      "wall_ms": 198.66,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "nine-256k",
+      "wall_ms": 188.26,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "fifteen-512k",
+      "wall_ms": 170.01,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "default",
+      "wall_ms": 242.54,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "one",
+      "wall_ms": 282.43,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "five",
+      "wall_ms": 270.63,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "nine",
+      "wall_ms": 195.8,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "nine-256k",
+      "wall_ms": 193.74,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "nine",
+      "wall_ms": 207.24,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "five",
+      "wall_ms": 210.85,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "one",
+      "wall_ms": 177.23,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "default",
+      "wall_ms": 214.29,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "fifteen-512k",
+      "wall_ms": 181.67,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "default",
+      "wall_ms": 208.14,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "one",
+      "wall_ms": 185.46,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "five",
+      "wall_ms": 189.86,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "nine",
+      "wall_ms": 200.94,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "nine-256k",
+      "wall_ms": 179.32,
+      "max_rss_kib": 108932,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "fifteen-512k",
+      "wall_ms": 188.72,
+      "max_rss_kib": 108932,
+      "status": 0
+    }
+  ],
+  "engine_sha256": "d0f7e18830e34cdc6e99ce62e6938218e92c67135e611c48e5abd1fcb437255c",
+  "first_pass_note": "The Python packing process had a larger resident set than the child before exec. The first-pass Linux wait4 maximum RSS inherited this floor and cannot distinguish decoder memory.",
+  "light_parent_observations": [
+    {
+      "rep": 1,
+      "name": "default",
+      "wall_ms": 272.74,
+      "max_rss_kib": 19456,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "one",
+      "wall_ms": 221.51,
+      "max_rss_kib": 12544,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "five",
+      "wall_ms": 206.61,
+      "max_rss_kib": 19584,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "nine",
+      "wall_ms": 212.72,
+      "max_rss_kib": 28160,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "nine-256k",
+      "wall_ms": 176.3,
+      "max_rss_kib": 11648,
+      "status": 0
+    },
+    {
+      "rep": 1,
+      "name": "fifteen-512k",
+      "wall_ms": 176.43,
+      "max_rss_kib": 12288,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "default",
+      "wall_ms": 199.45,
+      "max_rss_kib": 19584,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "fifteen-512k",
+      "wall_ms": 196.55,
+      "max_rss_kib": 12416,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "nine-256k",
+      "wall_ms": 209.55,
+      "max_rss_kib": 11264,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "nine",
+      "wall_ms": 200.5,
+      "max_rss_kib": 28032,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "five",
+      "wall_ms": 187.25,
+      "max_rss_kib": 19328,
+      "status": 0
+    },
+    {
+      "rep": 2,
+      "name": "one",
+      "wall_ms": 168.98,
+      "max_rss_kib": 12928,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "five",
+      "wall_ms": 196.38,
+      "max_rss_kib": 20096,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "nine",
+      "wall_ms": 211.4,
+      "max_rss_kib": 28160,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "nine-256k",
+      "wall_ms": 202.65,
+      "max_rss_kib": 11264,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "fifteen-512k",
+      "wall_ms": 167.36,
+      "max_rss_kib": 12416,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "default",
+      "wall_ms": 188.87,
+      "max_rss_kib": 19456,
+      "status": 0
+    },
+    {
+      "rep": 3,
+      "name": "one",
+      "wall_ms": 259.73,
+      "max_rss_kib": 13184,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "five",
+      "wall_ms": 210.44,
+      "max_rss_kib": 19328,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "one",
+      "wall_ms": 197.45,
+      "max_rss_kib": 12544,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "default",
+      "wall_ms": 209.29,
+      "max_rss_kib": 19456,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "fifteen-512k",
+      "wall_ms": 205.67,
+      "max_rss_kib": 13184,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "nine-256k",
+      "wall_ms": 223.07,
+      "max_rss_kib": 11264,
+      "status": 0
+    },
+    {
+      "rep": 4,
+      "name": "nine",
+      "wall_ms": 237.52,
+      "max_rss_kib": 28288,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "nine-256k",
+      "wall_ms": 177.92,
+      "max_rss_kib": 11776,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "fifteen-512k",
+      "wall_ms": 181.4,
+      "max_rss_kib": 12544,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "default",
+      "wall_ms": 275.4,
+      "max_rss_kib": 19072,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "one",
+      "wall_ms": 247.99,
+      "max_rss_kib": 13312,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "five",
+      "wall_ms": 235.75,
+      "max_rss_kib": 19456,
+      "status": 0
+    },
+    {
+      "rep": 5,
+      "name": "nine",
+      "wall_ms": 222.31,
+      "max_rss_kib": 28288,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "nine-256k",
+      "wall_ms": 191.52,
+      "max_rss_kib": 11520,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "nine",
+      "wall_ms": 190.02,
+      "max_rss_kib": 28544,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "five",
+      "wall_ms": 190.04,
+      "max_rss_kib": 19968,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "one",
+      "wall_ms": 178.05,
+      "max_rss_kib": 12416,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "default",
+      "wall_ms": 193.12,
+      "max_rss_kib": 19968,
+      "status": 0
+    },
+    {
+      "rep": 6,
+      "name": "fifteen-512k",
+      "wall_ms": 230.33,
+      "max_rss_kib": 12672,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "default",
+      "wall_ms": 240.59,
+      "max_rss_kib": 19840,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "one",
+      "wall_ms": 212.09,
+      "max_rss_kib": 12544,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "five",
+      "wall_ms": 238.57,
+      "max_rss_kib": 19584,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "nine",
+      "wall_ms": 204.24,
+      "max_rss_kib": 28288,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "nine-256k",
+      "wall_ms": 210.85,
+      "max_rss_kib": 11264,
+      "status": 0
+    },
+    {
+      "rep": 7,
+      "name": "fifteen-512k",
+      "wall_ms": 198.69,
+      "max_rss_kib": 12416,
+      "status": 0
+    }
+  ],
+  "original_archive_sha256": "d43cb15aff16332633fd10ae4ad55fa0b387b6ea8e89f81341e08f4644484836",
+  "machine": "Linux x86-64, Go 1.24.5, GOMAXPROCS=4; empty cache per bvm prepare, same single-frame ZIP layout and uncompressed bytes"
+}

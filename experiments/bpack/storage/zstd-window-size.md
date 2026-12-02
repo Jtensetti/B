@@ -1,0 +1,9 @@
+# Zstandard decoding windows in the hosted distribution
+
+These engineering measurements use a Linux x86-64 development machine. The two payloads are distinct from the registered package series. All runs used fresh extraction caches. The inputs, format reference, candidate settings, raw timing and RSS values are in the [NumPy records](zstd-window-profiles.json) and [Node records](zstd-window-node.json).
+
+For a 498-file NumPy program, six settings were evaluated with the same reader and uncompressed files. The ordinary level-3 archive took 29,807,321 bytes. Level 15 with a 512 KiB window took 28,514,037 bytes. In the seven paired measurements from the lightweight parent, its maximum resident memory was lower in all seven and preparation was faster in six. Maximum RSS fell from 18.63–19.50 MiB to 12.00–12.88 MiB. The level-1 candidate alone exceeded the format limit for this fixture. Its size exceeded the charged compressed payload by 6.106%. The reported first pass over all candidates retained its timings, but its process maximum RSS inherited a 108,932 KiB floor from the Python compressor. A small separate process launched the second pass.
+
+The Node check sealed one otherwise unmodified native Node executable and ran a two-label Set calculation without a system executable search path. Both delivered programs printed 2 and exited successfully. The bounded-window archive was 2,676,377 bytes smaller and its fresh-cache maximum RSS was lower in all seven pairs. Its preparation took less time in five of seven pairs. The single observed sealing time increased from 0.85 to 12.39 seconds.
+
+The optional `zstd-small-window` profile uses the bounded level-15 settings. The existing `zstd` profile keeps level 3 for owners who prefer its sealing time. None of these observations determines whether a package meets the six-platform per-pair cost condition.
