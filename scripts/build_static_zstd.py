@@ -52,10 +52,10 @@ def build(source, output, zig, test, libdeflate=None):
             [sys.executable, "combine.py", "-r", "../../lib", "-x", "legacy/zstd_legacy.h",
              "-o", str(translation_unit), "zstddeclib-in.c"], cwd=combine, check=True
         )
-        options = ["-O3", "-std=c99"]
+        options = ["-O3"]
         if goos != "windows":
             options.append("-fPIC")
-        subprocess.run([*cc, *options, "-c", translation_unit, "-o", obj], check=True)
+        subprocess.run([*cc, *options, "-std=c99", "-c", translation_unit, "-o", obj], check=True)
         objects = [obj]
         includes = ["-I" + (source / "lib").as_posix()]
         tags = ["bpack_static_zstd"]
@@ -67,7 +67,7 @@ def build(source, output, zig, test, libdeflate=None):
             for path in ("lib/utils.c", "lib/deflate_decompress.c",
                          "lib/arm/cpu_features.c", "lib/x86/cpu_features.c"):
                 obj = work / (path.replace("/", "_") + ".o")
-                subprocess.run([*cc, *options, "-c", libdeflate / path, "-o", obj], check=True)
+                subprocess.run([*cc, *options, "-std=gnu99", "-c", libdeflate / path, "-o", obj], check=True)
                 objects.append(obj)
         subprocess.run([*ar, "rcs", archive, *objects], check=True)
         env = dict(os.environ, CGO_ENABLED="1", CC=go_words(cc),
