@@ -1,0 +1,57 @@
+name: Windows waiting launcher memory
+on:
+  push:
+    branches: [main]
+    paths: ['experiments/bpack/windows-wait/START']
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, cpu: amd64, setup: x64}
+          - {os: windows-11-arm, cpu: arm64, setup: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    env:
+      STUDY_ARCH: ${{ matrix.cpu }}
+      TRIAL: experiments/bpack/windows-wait
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          test "$(cat "$TRIAL/START")" = "$(git rev-parse HEAD^)"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$TRIAL/START"
+          test "$(git rev-list --count HEAD -- "$TRIAL/START")" = 1
+          git worktree add --detach "$RUNNER_TEMP/base" 320694e12406bc558165c3e4cbb6efe42f10ca05
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          architecture: ${{ matrix.setup }}
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.10'
+          architecture: ${{ matrix.setup }}
+      - run: |
+          python -m pip install psutil==7.2.2
+          test "$(go env GOARCH)" = "$STUDY_ARCH"
+          (cd "$RUNNER_TEMP/base/b_lang/nativevm" && go build -mod=vendor -trimpath -o "$RUNNER_TEMP/base.exe" .)
+          (cd b_lang/nativevm && go build -mod=vendor -trimpath -o "$RUNNER_TEMP/change.exe" .)
+          go build -trimpath -o "$RUNNER_TEMP/client.exe" "$TRIAL/client.go"
+          python -I "$TRIAL/measure.py" "$RUNNER_TEMP/base.exe" "$RUNNER_TEMP/change.exe" "$RUNNER_TEMP/client.exe" "$RUNNER_TEMP/$STUDY_ARCH.json"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.run_attempt == 1
+        with:
+          name: waiting-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/${{ matrix.cpu }}.json
+          if-no-files-found: error

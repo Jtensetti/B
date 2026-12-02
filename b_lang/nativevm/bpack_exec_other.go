@@ -5,7 +5,6 @@ package main
 import (
 	"os"
 	"os/exec"
-	"runtime/debug"
 )
 
 func launchBundleEntry(entry string, args, env []string) (int, error) {
@@ -16,7 +15,7 @@ func launchBundleEntry(entry string, args, env []string) (int, error) {
 		return 1, err
 	}
 	// The launcher only waits from here on; return its heap to the system.
-	debug.FreeOSMemory()
+	releaseWaitingMemory()
 	if err := cmd.Wait(); err != nil {
 		if e, ok := err.(*exec.ExitError); ok {
 			return e.ExitCode(), nil

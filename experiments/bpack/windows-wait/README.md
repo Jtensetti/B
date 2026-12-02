@@ -1,0 +1,7 @@
+# Resident memory of the waiting Windows launcher
+
+This engineering comparison fixes one new client, the exact baseline engine at 320694e12406bc558165c3e4cbb6efe42f10ca05 and the changed engine at the parent of the only START commit. It contributes no result to condition 3. On native Windows x86-64 and ARM64, seal the same native probe and an eight-MiB instrument file in an ordinary ZIP .bpack. After reading its data the client announces readiness and waits for input. Its checksum is 1,069,547,520 and its unusual exit status of 17 tests forwarding.
+
+Run seven baseline/changed pairs from empty extraction caches on each machine. Alternate order, starting with baseline in odd pairs. Launch both variants using the same distributed bytes, native architecture, Go 1.24.5 and paths. Sample the full tree's resident memory throughout and each process's resident and private bytes at 50, 150 and 300 ms after readiness. Keep startup and time from the compute request to exit, checksums, exit statuses, errors and every observation. The primary diagnostic is the paired difference in launcher resident bytes at the 300-ms hold. A reduction in resident memory does not establish a reduction in committed private memory or peak usage. Report those separately.
+
+Commit the protocol, program, engine and recorder before the sole START commit. The marker contains that parent's full Git SHA. Only attempt one is eligible. Publish both raw reports on main, including any incomplete pairs.
