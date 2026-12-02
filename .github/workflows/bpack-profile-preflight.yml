@@ -1,0 +1,64 @@
+name: Package writer and auditor preflight
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/bpack-profile-preflight.yml'
+      - 'experiments/bpack/preflight/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  control:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-amd64, arch: x64, binary: bvm}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64, arch: arm64, binary: bvm}
+          - {os: windows-latest, platform: windows-amd64, arch: x64, binary: bvm.exe}
+          - {os: windows-11-arm, platform: windows-arm64, arch: arm64, binary: bvm.exe}
+          - {os: macos-15-intel, platform: macos-amd64, arch: x64, binary: bvm}
+          - {os: macos-15, platform: macos-arm64, arch: arm64, binary: bvm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /b_lang/
+            /experiments/bpack-series3/common.py
+            /experiments/bpack-series7/assemble.py
+            /experiments/bpack-series7/engines.json
+            /experiments/bpack-series7/profiles.py
+            /experiments/bpack-series7/test_profiles.py
+            /experiments/bpack/preflight/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.5'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46875626756
+          name: bvm-static-zstd-${{ matrix.platform }}
+          path: ${{ runner.temp }}/engine
+      - name: Check real engine and run the neutral format control
+        shell: bash
+        env:
+          BVM: ${{ runner.temp }}/engine/${{ matrix.binary }}
+          STUDY_PLATFORM: ${{ matrix.platform }}
+          PYTHONUTF8: '1'
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          vm = Path(os.environ["BVM"])
+          wanted = json.loads(Path("experiments/bpack-series7/engines.json").read_bytes())
+          assert hashlib.sha256(vm.read_bytes()).hexdigest() == wanted["platforms"][os.environ["STUDY_PLATFORM"]]["sha256"]
+          vm.chmod(0o755)
+          PY
+          python -I experiments/bpack-series7/test_profiles.py
