@@ -31,39 +31,56 @@ def matches(path, record):
         return hashlib.file_digest(source, "sha256").hexdigest() == record["sha256"]
 
 
+def download(record, path, url):
+    # Sources.xz encodes archive names as text, not URL-escaped strings.
+    request = Request(quote(url, safe=":/+~"), headers={"User-Agent": "B-upstream-contract-study/1"})
+    partial = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as target:
+            partial = Path(target.name)
+            with urlopen(request, timeout=60) as source:
+                remaining = record["size"]
+                while remaining:
+                    chunk = source.read(min(remaining, 1024 * 1024))
+                    if not chunk:
+                        break
+                    target.write(chunk)
+                    remaining -= len(chunk)
+                if remaining or source.read(1):
+                    raise ValueError("Source archive size mismatch")
+        if not matches(partial, record):
+            raise ValueError("Source archive SHA-256 mismatch")
+        os.replace(partial, path)
+    finally:
+        if partial is not None:
+            partial.unlink(missing_ok=True)
+
+
 def fetch(record, directory):
     path = directory / record["sha256"]
     if matches(path, record):
         return "cached"
-    # Sources.xz encodes archive names as text, not URL-escaped strings.
-    request = Request(quote(record["url"], safe=":/+~"), headers={"User-Agent": "B-upstream-contract-study/1"})
-    for attempt in range(3):
-        partial = None
-        try:
-            with tempfile.NamedTemporaryFile(dir=directory, delete=False) as target:
-                partial = Path(target.name)
-                with urlopen(request, timeout=60) as source:
-                    remaining = record["size"]
-                    while remaining:
-                        chunk = source.read(min(remaining, 1024 * 1024))
-                        if not chunk:
-                            break
-                        target.write(chunk)
-                        remaining -= len(chunk)
-                    if remaining or source.read(1):
-                        raise ValueError("Source archive size mismatch")
-            if not matches(partial, record):
-                raise ValueError("Source archive SHA-256 mismatch")
-            os.replace(partial, path)
-            return "verified"
-        except (URLError, TimeoutError, ConnectionError, HTTPException):
-            if attempt == 2:
-                raise
-            time.sleep(2**attempt)
-        finally:
-            if partial is not None:
-                partial.unlink(missing_ok=True)
-
+    origin = record["url"]
+    urls = [origin]
+    if "/pool/" in origin:
+        relative = origin.split("/pool/", 1)[1]
+        urls += [base + relative for base in (
+            "https://deb.debian.org/debian/pool/", "https://archive.debian.org/debian/pool/")]
+    failures = []
+    for url in urls:
+        for attempt in range(3):
+            try:
+                download(record, path, url)
+                return "verified"
+            except ValueError as error:
+                failures.append(f"{url}: {error}")
+                break
+            except (URLError, TimeoutError, ConnectionError, HTTPException) as error:
+                if attempt == 2:
+                    failures.append(f"{url}: {error}")
+                else:
+                    time.sleep(2**attempt)
+    raise ValueError("No matching old source archive: " + " | ".join(failures))
 
 
 def trim_cache(directory, allowed_names, budget):

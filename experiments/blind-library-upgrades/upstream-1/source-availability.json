@@ -1,0 +1,18 @@
+{
+  "stage": "Public verification of old upstream source bytes before candidate access and enrollment",
+  "plan_revision": "d90540d08fdef210b411931ef8c2f70ced0585f5",
+  "frame_sha256": "c1343f443e371272d71ec609ab13c44bb587c8ed8a0714e90f8a31e96dec178a",
+  "verification_date_utc": "2026-12-02",
+  "old_archives": 3728,
+  "verified_archives": 3728,
+  "verified_bytes": 3146919328,
+  "verified_via": {
+    "published snapshot": 3654,
+    "fallback pool": 74
+  },
+  "unavailable_ranks": [],
+  "ordered_receipts": "old-source-receipts.jsonl.gz",
+  "uncompressed_receipts_sha256": "40e96bd79ab61e9895314697e15fd99b46f58b3410760bc012f5bc1e51009202",
+  "compressed_receipts_sha256": "8e0f837997557e794ceface82357a5654a74c7051777674a4e04b1fd126e4882",
+  "scope": "Matching size and SHA-256 establish the availability of the old source archive. Independent screening, candidate classification, enrollment and the formal B measurement are separate steps."
+}
