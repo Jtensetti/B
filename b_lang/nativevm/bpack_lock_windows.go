@@ -43,8 +43,12 @@ func finishCacheOperation(operation func() error) error {
 // The cached object stays subject to the same size and digest checks; retry
 // opening only transient sharing failures, not ordinary permission errors.
 func openVerifiedCacheFile(path string) (*os.File, error) {
+	return retryCacheOpen(func() (*os.File, error) { return os.Open(path) })
+}
+
+func retryCacheOpen(open func() (*os.File, error)) (*os.File, error) {
 	for attempt := 0; ; attempt++ {
-		f, err := os.Open(path)
+		f, err := open()
 		if err == nil || attempt == 7 || !(errors.Is(err, sharingViolation) || errors.Is(err, lockViolation)) {
 			return f, err
 		}

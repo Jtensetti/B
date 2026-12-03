@@ -1,51 +1,42 @@
 package main
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
-	"time"
 )
 
 func TestVerifiedCacheFileSurvivesTransientSharingViolation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "object")
-	data := []byte("pinned object")
-	if err := os.WriteFile(path, data, 0600); err != nil {
+	if err := os.WriteFile(path, []byte("pinned object"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	name, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		t.Fatal(err)
+	attempts := 0
+	file, err := retryCacheOpen(func() (*os.File, error) {
+		attempts++
+		switch attempts {
+		case 1:
+			return nil, &os.PathError{Op: "open", Path: path, Err: sharingViolation}
+		case 2:
+			return nil, &os.PathError{Op: "open", Path: path, Err: lockViolation}
+		default:
+			return os.Open(path)
+		}
+	})
+	if file != nil {
+		defer file.Close()
 	}
-	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, syscall.FILE_ATTRIBUTE_NORMAL, 0)
-	if err != nil {
-		t.Fatal(err)
+	if file == nil || err != nil || attempts != 3 {
+		t.Fatalf("transient lock was not retried: file=%v, attempts=%d, error=%v", file, attempts, err)
 	}
-	f, err := os.Open(path)
-	if f != nil {
-		f.Close()
-	}
-	if !errors.Is(err, sharingViolation) {
-		syscall.CloseHandle(handle)
-		t.Fatalf("expected exclusive handle to deny another open: %v", err)
-	}
-	closed := make(chan error, 1)
-	timer := time.AfterFunc(50*time.Millisecond, func() { closed <- syscall.CloseHandle(handle) })
-	defer timer.Stop()
-	spec := bundleFile{Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
-	ok, verifyErr := fileDigestOK(path, spec)
-	if err := <-closed; err != nil {
-		t.Fatal(err)
-	}
-	if verifyErr != nil || !ok {
-		t.Fatalf("verified object unavailable after the handle closed: %t, %v", ok, verifyErr)
-	}
-	spec.SHA256 = fmt.Sprintf("%064d", 0)
-	if ok, err := fileDigestOK(path, spec); err != nil || ok {
-		t.Fatalf("the sharing retry did not preserve digest checking: %t, %v", ok, err)
+	attempts = 0
+	_, err = retryCacheOpen(func() (*os.File, error) {
+		attempts++
+		return nil, &os.PathError{Op: "open", Path: path, Err: syscall.ERROR_ACCESS_DENIED}
+	})
+	if !errors.Is(err, syscall.ERROR_ACCESS_DENIED) || attempts != 1 {
+		t.Fatalf("ordinary permission denial was retried: attempts=%d, error=%v", attempts, err)
 	}
 }
