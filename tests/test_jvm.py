@@ -77,6 +77,12 @@ def test_seal_jvm_with_its_runtime_and_transitive_jar(tmp_path):
     common = ["--strict", "--edition", "0.38", "client.bee"]
     run = subprocess.check_output([*CLI, "run", *common], cwd=project, env=ENV, text=True)
     assert run == "42\nFalse\n"
+    # The Bee client mentions only a Python wrapper, not the Java provider.
+    (project / "bridge.py").write_text(
+        "from sample_lib import empty as _empty, twice as _twice\n"
+        "def empty() -> bool: return _empty()\n"
+        "def twice(x: int) -> int: return _twice(x)\n")
+    (project / "client.bee").write_text(CLIENT.replace("py:sample_lib", "py:bridge"))
     command = [*CLI, "build", "--target", "hive", *common, "-o", str(tmp_path / "app.hive")]
     missing = subprocess.run(command, cwd=project, env=ENV, capture_output=True, text=True)
     assert missing.returncode and "Pass --jvm-runtime" in missing.stderr

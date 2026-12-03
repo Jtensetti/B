@@ -10,20 +10,14 @@ from .jvm import _asset, _jar
 from .types import BError
 
 
-def snapshot(source, modules, stage, runtime, output):
-    projects = set()
-    for module in modules:
-        parts = module.split(".")
-        if all(part.isidentifier() for part in parts):
-            projects.update(".".join(parts[:n]) for n in range(1, len(parts) + 1))
+def snapshot(source, providers, stage, runtime, output):
     markers = {}
-    for module in sorted(projects):
-        folder = source.parent.joinpath(*module.split("."))
-        marker = folder / "_bee_jvm.json"
-        if marker.is_file():
-            if marker.is_symlink() or not folder.resolve().is_relative_to(source.parent):
-                raise BError("E_JVM", "The JVM provider must be inside the Bee project")
-            markers[module] = marker
+    for module, raw_marker in sorted(providers.items()):
+        marker = Path(raw_marker)
+        if (not all(part.isidentifier() for part in module.split("."))
+                or marker.is_symlink() or not marker.resolve().is_relative_to(source.parent)):
+            raise BError("E_JVM", "The JVM provider must be inside the Bee project")
+        markers[module] = marker
     if not markers:
         if runtime is not None:
             raise BError("E_JVM", "--jvm-runtime requires a project provider created by b bind-jvm")

@@ -229,16 +229,15 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         shutil.copyfile(bir, stage / bir.name)
         requirements = list(external_requirements)
         if hosted:
-            from . import bpack_python, bpack_jvm
+            from . import bpack_python
             os_name, arch = _platform()
             py = sorted({path for backend, path in imports if backend == "py"} | set(modules))
             js = sorted({path for backend, path in imports if backend == "js"} | set(node_modules))
-            bpack_jvm.snapshot(source, py, stage, jvm_runtime, output)
             if (stage / "hosts" / "hosts.json").exists():
                 shutil.copyfile(Path(__file__).with_name("bpack_host_launch.py"), work / "bpack_host_launch.py")
                 code = "from bpack_host_launch import bind_hosts as _b_bind_hosts\n_b_bind_hosts()\n" + code
             bir.with_suffix(".py").write_text(code, encoding="utf-8", newline="\n")
-            entry, args = bpack_python.snapshot(source, bir, stage, py)
+            entry, args = bpack_python.snapshot(source, bir, stage, py, jvm_runtime=jvm_runtime, output=output)
             if js:
                 from . import bpack_node
                 bpack_node.snapshot(source, stage, js, edition=selected)
