@@ -167,7 +167,7 @@ def _platform():
 
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
-          strict=False, delta=None, storage="fast-start"):
+          strict=False, delta=None, storage="fast-start", jvm_runtime=None):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
@@ -208,7 +208,7 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         if unsupported:
             raise BError("E_BPACK_HOST", "Unavailable snapshot hosts: " + ", ".join(unsupported))
         options, _ = _resolve_project_options(cfg, tmpdir=work)
-        hosted = bool(imports or modules or node_modules)
+        hosted = bool(imports or modules or node_modules or jvm_runtime is not None)
         code = compiled["python"]
         if options and hosted:
             interfaces = package_link.host_interfaces(ir, options)
@@ -229,10 +229,11 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         shutil.copyfile(bir, stage / bir.name)
         requirements = list(external_requirements)
         if hosted:
-            from . import bpack_python
+            from . import bpack_python, bpack_jvm
             os_name, arch = _platform()
             py = sorted({path for backend, path in imports if backend == "py"} | set(modules))
             js = sorted({path for backend, path in imports if backend == "js"} | set(node_modules))
+            bpack_jvm.snapshot(source, py, stage, jvm_runtime, output)
             if (stage / "hosts" / "hosts.json").exists():
                 shutil.copyfile(Path(__file__).with_name("bpack_host_launch.py"), work / "bpack_host_launch.py")
                 code = "from bpack_host_launch import bind_hosts as _b_bind_hosts\n_b_bind_hosts()\n" + code

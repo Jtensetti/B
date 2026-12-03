@@ -179,3 +179,16 @@ Separate from `use`, the `adopt py:MODULE.function as local` operation may stati
 ## Objects from another language
 
 `foreign type Date = dt.date` names a Python class as an opaque B type. `foreign Date.isocalendar() -> List[Int]` declares a method. B type checks every call to a declared method and guards its result at runtime. It never reads the object's attributes directly. Each method appears in the compiler's assumptions, because its signature is declared, not read. A Python tuple returned at the border becomes a `List`.
+
+### Java libraries (JVM)
+
+Install `b-language[jvm]`. Run `b bind-jvm provider.toml -o local_java`,
+then `use py:local_java as j`. Declare local filenames in `jars = [...]`
+and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
+`class`, `method`, `args` and `returns`. It must be a public static method
+with an exact `int`, `long`, `double`, `boolean` or `String` signature.
+Supply every required JAR explicitly. JAR code must be trusted.
+
+For Linux Hive builds, add `--jvm-runtime PATH` with a self-contained Linux
+JRE for your architecture. Hive contains the JARs and Java runtime; the
+recipient does not install Java or Python separately.
