@@ -73,15 +73,21 @@ printf 'print scalar.given(2147483648)\n' > app.bee
 "${command[@]}" -o ../clean/range.hive
 printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\nprint wrap_a.wrap(10)\nprint wrap_b.wrap(10)\n' > app.bee
 "${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json -o ../clean/demo.hive
+"${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --self-contained -o ../clean/demo
 cd ../clean
 if [[ -n ${3:-} ]]; then
   cp demo.hive "$3"
+fi
+if [[ -n ${4:-} ]]; then
+  cp demo "$4"
 fi
 rm -rf ../source
 "$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
 for i in 1 2; do
   result=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-$i" "$launcher" demo.hive)
   test "$result" = "$(printf '1000\n1.0\n5.0\n1\n17\n30')"
+  single=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/single-cache-$i" ./demo)
+  test "$single" = "$result"
 done
 if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
   echo 'i32 overflow was accepted' >&2

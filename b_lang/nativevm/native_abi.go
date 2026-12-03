@@ -230,14 +230,44 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 	return p
 }
 
-func writeNativeHive(output string, files map[string][]byte) {
+const nativeHiveTrailer = "BEEHV01\n"
+
+func embeddedNativeHive(exe *os.File) bool {
+	info, err := exe.Stat()
+	if err != nil {
+		fail("E_IO: %v", err)
+	}
+	var marker [len(nativeHiveTrailer)]byte
+	if info.Size() < int64(len(marker)) {
+		return false
+	}
+	_, err = exe.ReadAt(marker[:], info.Size()-int64(len(marker)))
+	if err != nil {
+		fail("E_IO: %v", err)
+	}
+	return string(marker[:]) == nativeHiveTrailer
+}
+
+func writeNativeHive(output string, files map[string][]byte, launcher *os.File) {
 	pending, err := os.CreateTemp(filepath.Dir(output), ".bee-native-hive-*")
 	if err != nil {
 		fail("E_IO: %v", err)
 	}
 	defer os.Remove(pending.Name())
 	defer pending.Close()
+	var offset int64
+	if launcher != nil {
+		info, err := launcher.Stat()
+		if err != nil {
+			fail("E_IO: %v", err)
+		}
+		offset, err = io.Copy(pending, io.NewSectionReader(launcher, 0, info.Size()))
+		if err != nil || offset != info.Size() {
+			fail("E_IO: could not copy the native launcher")
+		}
+	}
 	z := zip.NewWriter(pending)
+	z.SetOffset(offset)
 	manifest := bundleManifest{Format: "bpack", Version: 1, Edition: "0.38",
 		ExternalRequirements: []string{"A compatible linux/amd64 system ABI"},
 		Targets:              []bundleTarget{{OS: "linux", Arch: "amd64", Entry: "app", Args: []string{}}}}
@@ -270,6 +300,14 @@ func writeNativeHive(output string, files map[string][]byte) {
 	if err = z.Close(); err != nil {
 		fail("E_IO: %v", err)
 	}
+	if launcher != nil {
+		if _, err = io.WriteString(pending, nativeHiveTrailer); err != nil {
+			fail("E_IO: %v", err)
+		}
+		if err = pending.Chmod(0755); err != nil {
+			fail("E_IO: %v", err)
+		}
+	}
 	if err = pending.Close(); err != nil {
 		fail("E_IO: %v", err)
 	}
@@ -279,22 +317,35 @@ func writeNativeHive(output string, files map[string][]byte) {
 }
 
 func buildNativeHive(exe *os.File, args []string) int {
-	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP.hive --provider ALIAS=PROVIDER.json [--provider ...]"
+	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained]"
 	if len(args) < 5 || !sourcePath(args[0]) {
 		fail(usage)
 	}
 	source := args[0]
 	var output string
+	var selfContained bool
 	manifests := map[string]string{}
-	for i := 1; i+1 < len(args); i += 2 {
-		switch args[i] {
-		case "-o":
-			if output != "" || filepath.Ext(args[i+1]) != ".hive" {
+	for i := 1; i < len(args); i++ {
+		flag := args[i]
+		if flag == "--self-contained" {
+			if selfContained {
 				fail(usage)
 			}
-			output = args[i+1]
+			selfContained = true
+			continue
+		}
+		if i+1 == len(args) {
+			fail(usage)
+		}
+		i++
+		switch flag {
+		case "-o":
+			if output != "" || args[i] == "" {
+				fail(usage)
+			}
+			output = args[i]
 		case "--provider":
-			alias, path, ok := strings.Cut(args[i+1], "=")
+			alias, path, ok := strings.Cut(args[i], "=")
 			if !ok || !ident(alias) || path == "" || manifests[alias] != "" {
 				fail(usage)
 			}
@@ -303,7 +354,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail(usage)
 		}
 	}
-	if len(args)%2 == 0 || output == "" || len(manifests) == 0 {
+	if output == "" || len(manifests) == 0 || (!selfContained && filepath.Ext(output) != ".hive") {
 		fail(usage)
 	}
 	refuseForeignLock(source)
@@ -372,6 +423,10 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail("E_NATIVE_ABI: %v", err)
 	}
 	files["app"] = nativeFile(embeddedApp)
-	writeNativeHive(output, files)
+	var launcher *os.File
+	if selfContained {
+		launcher = exe
+	}
+	writeNativeHive(output, files, launcher)
 	return 0
 }

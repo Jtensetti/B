@@ -17,3 +17,5 @@ func buildNativeHive(*os.File, []string) int {
 	fail("E_NATIVE_ABI: build bvm with bee_native_cabi, cgo, and Linux x86-64")
 	return 1
 }
+
+func embeddedNativeHive(*os.File) bool { return false }

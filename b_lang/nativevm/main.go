@@ -116,6 +116,13 @@ func run() (status int) {
 		execute(loadProgram(raw), os.Stdin, os.Stdout)
 		return 0
 	}
+	if embeddedNativeHive(exe) {
+		code, err := runBundle(path, os.Args[1:])
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return code
+	}
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "build-native-hive" {
 		return buildNativeHive(exe, args[1:])
