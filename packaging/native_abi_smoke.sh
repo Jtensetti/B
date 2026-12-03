@@ -96,7 +96,8 @@ if [[ -n ${4:-} ]]; then
 fi
 rm -rf ../source
 "$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
-"$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' compact.hive
+"$launcher" verify compact.hive
+cmp <("$launcher" inspect demo.hive) <("$launcher" inspect compact.hive)
 test "$(stat -c %s compact.hive)" -lt "$(stat -c %s demo.hive)"
 test "$(stat -c %s compact)" -lt "$(stat -c %s demo)"
 
