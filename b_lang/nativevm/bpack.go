@@ -45,6 +45,7 @@ type bundleManifest struct {
 }
 
 type bundle struct {
+	timing    *hiveTiming
 	inflaters chan []byte
 	zip       *os.File
 	stamp     fileStamp
@@ -390,6 +391,7 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 		work = append(work, set)
 	}
 	sort.Slice(work, func(i, j int) bool { return work[i][0].Size > work[j][0].Size })
+	b.timing.mark("cache_plan")
 	workers := min(runtime.GOMAXPROCS(0), len(work), 8)
 	queue := make(chan []bundleFile, len(work))
 	for _, set := range work {
@@ -417,6 +419,7 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 	if problem != nil {
 		return nil, problem
 	}
+	b.timing.mark("cache_payloads")
 	// Only these platforms expose the change stamp through Lstat. Windows
 	// obtains the launch record stamps by enumerating each directory below.
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
@@ -566,6 +569,7 @@ func (b *bundle) publishMissingTarget(tree, objects string, files []bundleFile) 
 		return false, nil, err
 	}
 	defer os.RemoveAll(stage)
+	b.timing.mark("cache_stage")
 	stamps, err := b.prepare(stage, objects, files)
 	if err != nil {
 		return false, nil, err
@@ -577,6 +581,7 @@ func (b *bundle) publishMissingTarget(tree, objects string, files []bundleFile) 
 		return false, nil, err
 	}
 	rememberStamps(tree+".verified", stamps)
+	b.timing.mark("cache_publish")
 	return true, stamps, nil
 }
 
@@ -671,11 +676,14 @@ func validateTree(root string, files map[string]bundleFile) error {
 }
 
 func runBundle(filename string, extra []string) (int, error) {
+	timing := startHiveTiming()
 	b, err := openBundle(filename)
 	if err != nil {
 		return 1, err
 	}
 	defer b.release()
+	b.timing = timing
+	timing.mark("archive_open")
 	t, err := b.selectTarget()
 	if err != nil {
 		return 1, err
@@ -684,6 +692,7 @@ func runBundle(filename string, extra []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	timing.mark("manifest_check")
 	if t.Entry == "@bir" {
 		if len(extra) > 0 {
 			return 1, errors.New("BIR program arguments are unsupported")
@@ -705,6 +714,7 @@ func runBundle(filename string, extra []string) (int, error) {
 	if err := b.release(); err != nil {
 		return 1, err
 	}
+	timing.mark("launch_handoff")
 	return launchBundle(root, entry, append(args, extra...))
 }
 
@@ -727,6 +737,7 @@ func (b *bundle) prepareHostedLaunch(t *bundleTarget, files map[string]bundleFil
 	}
 	entry = filepath.Join(root, filepath.FromSlash(t.Entry))
 	b.rememberLaunchWithStamps(root, entry, args, files, stamps)
+	b.timing.mark("launch_record")
 	return root, entry, args, nil
 }
 
@@ -735,7 +746,7 @@ func launchBundle(root, entry string, args []string) (int, error) {
 	for _, item := range os.Environ() {
 		k, _, _ := strings.Cut(item, "=")
 		k = strings.ToUpper(k)
-		if strings.HasPrefix(k, "PYTHON") || strings.HasPrefix(k, "_PYI_") || strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "BPACK_ROOT" || k == "B_PROGRAM_DIR" {
+		if strings.HasPrefix(k, "PYTHON") || strings.HasPrefix(k, "_PYI_") || strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "BPACK_ROOT" || k == "B_PROGRAM_DIR" || k == "BEE_HIVE_TIMING" {
 			continue
 		}
 		env = append(env, item)

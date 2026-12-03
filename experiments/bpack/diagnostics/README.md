@@ -43,3 +43,31 @@ verification from loading the hosted runtime. For Intel Mac, use same-cache
 direct/wrapped pairs first, then trace the warm Node workload only if the
 post-readiness gap persists. These Linux samples neither establish an Intel
 Mac cause nor qualify the performance condition.
+
+## Trace where a cold launch spends its time
+
+Add `--cold-phases` to an invocation with at least one cold launch.
+Only those fresh-cache runs set `BEE_HIVE_TIMING=1` for `bvm`.
+The engine emits only phase names and elapsed nanoseconds on stderr;
+stdout and the hosted child's environment are not used to emit trace data.
+The probe converts cumulative markers into per-launch intervals:
+
+- Archive opening and manifest validation.
+- Cache staging and setup of directories and work groups.
+- Payload materialization (decompression, integrity checks, file writes
+  and object reuse). This phase is concurrent; the measurement is wall time,
+  not a sum of per-file costs.
+- Publication and writing the verified warm-start record.
+- Handoff to the hosted entry point. The time outside the trace includes
+  early launcher overhead, exec/spawn, hosted runtime startup and observation
+  of the readiness line. Do not equate that residual to child startup alone.
+
+Timing is explicitly off for the prepared/direct pairs. Do not enable the
+trace when collecting measurements for the registered cost protocol.
+
+In a three-launch Linux x86-64 control, median payload materialization was
+[141 ms for npm](samples/linux-amd64-npm-phases.json) and
+[50 ms for pandas](samples/linux-amd64-pandas-phases.json). The median
+outside-trace intervals were 129 ms and 335 ms respectively. That split
+suggests two different places to look, not that Python or Node is inherently
+slow. Do not extrapolate these figures to the Intel Mac.
