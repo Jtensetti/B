@@ -8,13 +8,13 @@ import (
 	"os"
 )
 
-func inspectBundle(name string, verify bool) error {
+func inspectBundle(name string, verify bool, allowedRequirements map[string]bool) error {
 	_, manifest, err := readCompact(name)
 	if err != nil {
 		return err
 	}
 	if manifest != nil {
-		return printInspection(name, verify, 1, manifest)
+		return printInspection(name, verify, 1, manifest, allowedRequirements)
 	}
 	b, err := openBundle(name)
 	if err != nil {
@@ -41,10 +41,21 @@ func inspectBundle(name string, verify bool) error {
 			}
 		}
 	}
-	return printInspection(name, verify, len(seen), &b.manifest)
+	return printInspection(name, verify, len(seen), &b.manifest, allowedRequirements)
 }
 
-func printInspection(name string, verify bool, count int, manifest *bundleManifest) error {
+func printInspection(name string, verify bool, count int, manifest *bundleManifest, allowedRequirements map[string]bool) error {
+	if allowedRequirements != nil {
+		var unexpected []string
+		for _, requirement := range manifest.ExternalRequirements {
+			if !allowedRequirements[requirement] {
+				unexpected = append(unexpected, requirement)
+			}
+		}
+		if len(unexpected) != 0 {
+			return fmt.Errorf("Hive declares external requirements not allowed by this check: %q", unexpected)
+		}
+	}
 	if verify {
 		fmt.Printf("Verified %d distinct payloads in %s\n", count, name)
 		return nil

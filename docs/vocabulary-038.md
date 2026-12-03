@@ -2,6 +2,7 @@
 
 Bee source files use .bee. New projects select edition 0.38 by putting
 edition = "0.38" under [language] in b.toml. You can also use --edition 0.38.
+See the [capability and portability limits](bee-capabilities.md).
 The edition replaces the public names of core functions, rather than adding
 duplicate spellings. The build and run
 commands stay ordinary.

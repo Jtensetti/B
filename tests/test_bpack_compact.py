@@ -83,6 +83,39 @@ def test_requirements_and_unmarked_bir_keep_the_zip_representation(tmp_path):
     assert subprocess.check_output([vm, package], text=True) == "42\n"
 
 
+
+def test_hive_records_native_requirements_and_gates_declared_externals(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "answer.bee"
+    src.write_text("print 42\n")
+    output = src.with_suffix(".hive")
+    build = [vm, "build", src, "--target", "hive", "--edition", "0.38"]
+    gate = [vm, "verify", "--no-declared-externals", output]
+    subprocess.run(build, check=True)
+    assert output.read_bytes().startswith(b"B2")
+    subprocess.run(gate, check=True)
+    subprocess.run([*build, "--requires", "rates service", "--requires=smart card",
+                    "--requires", "rates service"], check=True)
+    assert output.read_bytes().startswith(b"PK")
+    manifest = json.loads(subprocess.check_output([vm, "inspect", output]))
+    assert manifest["external_requirements"] == ["rates service", "smart card"]
+    subprocess.run([vm, "verify", output], check=True)
+    result = subprocess.run(gate, capture_output=True, text=True)
+    assert result.returncode and not result.stdout
+    assert "Hive declares external requirements" in result.stderr
+    assert "rates service" in result.stderr and "smart card" in result.stderr
+    partial_gate = subprocess.run([vm, "verify", "--allow-requirement", "rates service", output],
+                                  capture_output=True, text=True)
+    assert partial_gate.returncode and not partial_gate.stdout and "smart card" in partial_gate.stderr
+    assert "rates service" not in partial_gate.stderr
+    subprocess.run([vm, "verify", "--allow-requirement", "rates service", "--allow-requirement",
+                    "smart card", output], check=True)
+    invalid = subprocess.run([vm, "build", src, "--target", "comb", "--requires", "smart card"],
+                             capture_output=True, text=True)
+    assert invalid.returncode and "--requires is a Hive build option" in invalid.stderr
+    src.unlink()
+    assert subprocess.check_output([vm, "run", output], text=True) == "42\n"
+
 def test_oversized_compact_extent_rejected_before_decompression(tmp_path):
     vm = native.engine()
     path = tmp_path / "too-big.bpack"

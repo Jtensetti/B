@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const engineVersion = "1.1"
@@ -125,8 +126,26 @@ func run() (status int) {
 		}
 		return 0
 	}
-	if len(args) == 2 && (args[0] == "inspect" || args[0] == "verify") && bundlePath(args[1]) {
-		if err := inspectBundle(args[1], args[0] == "verify"); err != nil {
+	if len(args) > 0 && (args[0] == "inspect" || args[0] == "verify") {
+		verify := args[0] == "verify"
+		usage := "E_USAGE: bvm inspect PROGRAM.hive | bvm verify [--no-declared-externals | --allow-requirement REQUIREMENT ...] PROGRAM.hive"
+		if len(args) < 2 || !bundlePath(args[len(args)-1]) || (!verify && len(args) != 2) {
+			fail("%s", usage)
+		}
+		var allowedRequirements map[string]bool
+		options := args[1 : len(args)-1]
+		if len(options) == 1 && options[0] == "--no-declared-externals" {
+			allowedRequirements = map[string]bool{}
+		} else if len(options) > 0 {
+			allowedRequirements = map[string]bool{}
+			for i := 0; i < len(options); i += 2 {
+				if options[i] != "--allow-requirement" || i+1 == len(options) || strings.TrimSpace(options[i+1]) == "" {
+					fail("%s", usage)
+				}
+				allowedRequirements[options[i+1]] = true
+			}
+		}
+		if err := inspectBundle(args[len(args)-1], verify, allowedRequirements); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0

@@ -2,11 +2,25 @@
 
 B's value proposition is reuse of existing software. The linked libraries execute in their respective runtimes. Foreign signatures describe expected values, and the adapters check values at their boundaries.
 
+## Choose the boundary
+
+| Target | What runs |
+| --- | --- |
+| Hosted `b run` | Python (`py:`), synchronous Node/npm (`js:`), Go (`go:`), local Rust (`rust:`), curated Rust (`rs:`), curated .NET (`net:`), and local C# (`cs:`), within the limits below. |
+| Sealed `--target hive` | Supported hosted dependencies may be shipped with their runtimes. This is snapshotting, not translation into Bee. |
+| Standalone `bvm` | Pure Bee and supported linked Comb (BIR). The standalone source reader does not import foreign hosts. |
+| `--target js` / `--target web` | The JavaScript target supports direct npm calls. The web target emits standalone HTML, CSS and JavaScript for supported Bee UI and does not import external hosts. |
+| Not implemented | Direct C ABI, JVM/Java, shell-command and WebAssembly component adapters. Calling them through a supported wrapper does not make the wrapped code statically verified. |
+
+### What strict checks
+
+`b check --strict` rejects static errors and unresolved compiler warnings, such as a dynamic Python call without a signature. A known signature gives the checker arity and type information, and boundary guards validate supported values at runtime. A declaration or metadata file is an assumption about the library: a call may still fail if the export is absent, its implementation returns the wrong shape or its behavior changes. For example, a nonexistent npm export with an explicit signature can pass strict checking. API locks and examples can detect drift in recorded cases; they do not prove general behavior. `--require-proofs` separately rejects reported obligations still needing a static proof. None of these modes isolates imported code from the caller’s OS permissions.
+
 ## Python metadata discovery
 
-For `use py:package.module as alias`, the compiler resolves the module and searches for an adjacent `.pyi` stub. If none is present, it reads the `.py` module source. It parses this text with Python's AST library and collects a deliberately small subset of top-level `def` signatures.
+For `use py:package.module as alias`, the compiler resolves the module and searches for an adjacent `.pyi` stub. If none is present, it reads the `.py` module source. It parses this text with Python's AST library. Discovery handles a subset of function signatures, supported methods and named re-exports (not wildcard exports).
 
-Understood annotations: `int`, `float`, `bool`, `str`, `Any`, and `list[T]` / `List[T]` where T is supported. Positional arguments and trailing defaults work. Async functions, arbitrary decorators, `*args`, keyword-only parameters, Union/Optional, generic overload sets, methods nested in classes, unsupported return values and signatures with missing types are skipped — **not guessed**.
+Supported annotations include scalar types and subsets of lists, mappings, nullable unions and overloads (see below). Positional arguments and trailing defaults work. Unsupported signatures, including those with variadic parameters or types the compiler cannot map, are not guessed.
 
 ```b
 use py:b_examples.demo_lib as tools
@@ -92,11 +106,17 @@ The Node process resolves packages from the B source's directory on `b run`. A g
 
 The installed-package tests use two independently published packages and an uncurated named export. The three-runtime example uses Python to decode an artifact path, .NET to check its release channel and JavaScript to check the version range. [Examples and measured coverage](../experiments/node-interop/README.md).
 
+### TypeScript package metadata and limits
+
+For installed npm packages, Bee can read one declaration file selected from package metadata, an `index.d.ts`, or a local `@types` package. This static scan can register simple named function signatures without loading the package. It does not run the TypeScript compiler or validate general re-exports, overloads, or generics. There is no `ts:` backend or direct `.ts` source import; packages still run via Node and must expose functions the worker can load.
+
+**Known mismatch:** declaration discovery maps `string | undefined` (and similar nullable unions) to `Option[Text]`, but the Node return guard currently treats only `null` as `none`. An actual `undefined` return can pass static checking and then fail at the runtime boundary. The direct JS target's `Option` guard has the same limitation. A package wrapper can normalize this return to `null` before it crosses the boundary.
+
 ## Planned other ecosystems
 
 | Runtime | Proposed entry point | Major unresolved problem |
 | --- | --- | --- |
-| Rust and C | C ABI or WebAssembly/WIT | Ownership/lifetime and unsafe pointers |
+| C (and a lower-level Rust ABI) | C ABI or WebAssembly/WIT | Ownership/lifetime and unsafe pointers |
 | Java | JVM metadata and isolated adapter | Object handles, overloads and concurrency |
 | WebAssembly | Component Model/WIT | Full component ABI/runtime and resource transfer |
 | Arbitrary .NET | Versioned metadata, generated permission-scoped adapter | General overloads, properties, object lifetimes and side effects |
