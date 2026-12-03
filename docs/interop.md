@@ -19,7 +19,9 @@ On Linux x86-64 with cgo, build `bvm` with `-tags bee_native_cabi`, then run
 `bvm build-native-hive app.bee -o app.hive --provider alias=provider.json`.
 Repeat `--provider` for several libraries. The [smoke test](../packaging/native_abi_smoke.sh)
 shows the manifest and a two-library client. A normal `bvm run app.hive` on
-a compatible recipient runs the bundled engine without Python or workers.
+a compatible recipient runs the bundled engine without Python or workers. Add
+`--self-contained -o app` instead to ship a single executable that includes
+the starter and can run without a separate `bvm` installation.
 
 This supports only trusted C functions with one or two homogeneous
 `i32` or `f64` arguments and the same result type, or no arguments and a C
