@@ -70,12 +70,18 @@ func openPinnedNative(hash, dir string) *os.File {
 	return file
 }
 
+// Set once by the verified in-process Hive launcher; ordinary archives use a sibling directory.
+var nativeLibraryDir string
+
 func loadNativeGraph(call nativeCallSpec) unsafe.Pointer {
-	exe, err := os.Executable()
-	if err != nil {
-		fail("E_NATIVE_ABI: %v", err)
+	dir := nativeLibraryDir
+	if dir == "" {
+		exe, err := os.Executable()
+		if err != nil {
+			fail("E_NATIVE_ABI: %v", err)
+		}
+		dir = filepath.Join(filepath.Dir(exe), "native-libraries")
 	}
-	dir := filepath.Join(filepath.Dir(exe), "native-libraries")
 	hashes := append(append([]string{}, call.deps...), call.hash)
 	files := []*os.File{}
 	defer func() {

@@ -83,6 +83,14 @@ if [[ -n ${4:-} ]]; then
 fi
 rm -rf ../source
 "$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
+# The executable also has a standard inspectable ZIP inventory and no second engine.
+cp demo single.hive
+inventory=$("$launcher" inspect single.hive)
+grep -F '"path": "app.comb"' <<< "$inventory"
+if grep -F '"path": "app"' <<< "$inventory"; then
+  echo 'single-file Hive contains a duplicate engine' >&2
+  exit 1
+fi
 for i in 1 2; do
   result=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-$i" "$launcher" demo.hive)
   test "$result" = "$(printf '1000\n1.0\n5.0\n1\n17\n30')"

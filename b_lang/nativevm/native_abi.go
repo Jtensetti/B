@@ -248,6 +248,47 @@ func embeddedNativeHive(exe *os.File) bool {
 	return string(marker[:]) == nativeHiveTrailer
 }
 
+// A single-file delivery already contains its engine. Store Comb, not a second executable.
+func runEmbeddedNativeHive(path string, args []string) int {
+	if len(args) != 0 {
+		fail("E_USAGE: this native Hive does not accept command-line arguments")
+	}
+	b, err := openBundle(path)
+	if err != nil {
+		fail("E_BPACK: %v", err)
+	}
+	defer b.release()
+	target, err := b.selectTarget()
+	if err != nil {
+		fail("E_BPACK: %v", err)
+	}
+	if target.OS != "linux" || target.Arch != "amd64" || target.Entry != "@bir" {
+		fail("E_BPACK: expected a Linux x86-64 native Comb entry")
+	}
+	files, err := b.validateFiles(target)
+	if err != nil {
+		fail("E_BPACK: %v", err)
+	}
+	entry := files[target.Args[0]]
+	if entry.Size > maxNativeInput {
+		fail("E_BPACK: native Comb entry exceeds size limit")
+	}
+	root, err := b.materialize(target, files)
+	if err != nil {
+		fail("E_BPACK: %v", err)
+	}
+	var raw bytes.Buffer
+	if err = b.writeBlob(&raw, entry); err != nil {
+		fail("E_BPACK: %v", err)
+	}
+	if err = b.release(); err != nil {
+		fail("E_BPACK: %v", err)
+	}
+	nativeLibraryDir = filepath.Join(root, "native-libraries")
+	execute(loadProgram(raw.Bytes()), os.Stdin, os.Stdout)
+	return 0
+}
+
 func writeNativeHive(output string, files map[string][]byte, launcher *os.File) {
 	pending, err := os.CreateTemp(filepath.Dir(output), ".bee-native-hive-*")
 	if err != nil {
@@ -271,6 +312,10 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File) 
 	manifest := bundleManifest{Format: "bpack", Version: 1, Edition: "0.38",
 		ExternalRequirements: []string{"A compatible linux/amd64 system ABI"},
 		Targets:              []bundleTarget{{OS: "linux", Arch: "amd64", Entry: "app", Args: []string{}}}}
+	if launcher != nil {
+		manifest.Targets[0].Entry = "@bir"
+		manifest.Targets[0].Args = []string{"app.comb"}
+	}
 	seen := map[string]bool{}
 	for _, path := range sortedModuleNames(files) {
 		data := files[path]
@@ -413,6 +458,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 	if err != nil {
 		fail("E_BIR: %v", err)
 	}
+	if selfContained {
+		files["app.comb"] = raw
+		writeNativeHive(output, files, exe)
+		return 0
+	}
 	stage, err := os.MkdirTemp("", "bee-native-hive-")
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -423,10 +473,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail("E_NATIVE_ABI: %v", err)
 	}
 	files["app"] = nativeFile(embeddedApp)
-	var launcher *os.File
-	if selfContained {
-		launcher = exe
-	}
-	writeNativeHive(output, files, launcher)
+	writeNativeHive(output, files, nil)
 	return 0
 }
