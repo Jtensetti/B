@@ -26,8 +26,13 @@ def package_data(roots):
 
 def cabi_binaries(names):
     entries = []
-    for package in sorted(names):
-        folder = project / package
+    packages = set()
+    for module in names:
+        parts = module.split('.')
+        if all(part.isidentifier() for part in parts):
+            packages.update(tuple(parts[:depth]) for depth in range(1, len(parts) + 1))
+    for package in sorted(packages):
+        folder = project.joinpath(*package)
         marker = folder / '_bee_cabi.json'
         if not marker.is_file():
             continue
@@ -38,13 +43,13 @@ def cabi_binaries(names):
         library = folder / name
         if library.is_symlink() or not library.is_file():
             raise ValueError(f'Bee C ABI library must be a regular file: {library}')
-        entries.append((str(library), package))
+        entries.append((str(library), str(Path(*package))))
     return entries
 
 
 analysis = Analysis([str(build / 'bhost.py')], pathex=config['paths'],
                     datas=package_data(roots) + [(path, 'b_lang') for path in config['tables']],
-                    binaries=cabi_binaries(roots), hiddenimports=names)
+                    binaries=cabi_binaries(names), hiddenimports=names)
 
 # Installed libraries can ship PyInstaller hooks. A local library brought in
 # by a normal Python import can also rely on importlib.resources. Limit

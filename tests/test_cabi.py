@@ -44,7 +44,7 @@ print c.enabled(false)
 """
 
 
-def build_case(project, *, compiler="cc"):
+def build_case(project, *, compiler="cc", nested=False):
     if sys.platform not in ("linux", "darwin") or not shutil.which(compiler):
         pytest.skip(f"fixture needs POSIX and {compiler}")
     project.mkdir()
@@ -62,10 +62,15 @@ def build_case(project, *, compiler="cc"):
     (original / "rates.toml").write_text(MANIFEST.format(library=library), encoding="utf-8")
     env = {**os.environ, "PYTHONPATH": str(ROOT)}
     cli = [sys.executable, "-m", "b_lang.cli"]
-    subprocess.run([*cli, "bind-c", original / "rates.toml", "-o", "rates"],
+    if nested:
+        (project / "vendor").mkdir()
+        (project / "vendor" / "__init__.py").touch()
+    provider = "vendor/rates" if nested else "rates"
+    subprocess.run([*cli, "bind-c", original / "rates.toml", "-o", provider],
                    cwd=project, check=True, env=env)
     shutil.rmtree(original)
-    (project / "client.bee").write_text(BEE, encoding="utf-8")
+    source = BEE.replace("py:rates", "py:vendor.rates") if nested else BEE
+    (project / "client.bee").write_text(source, encoding="utf-8")
     return cli, env
 
 
@@ -112,10 +117,22 @@ def test_bind_c_does_not_overwrite_or_accept_unsupported_abi(tmp_path):
     assert not list(output.iterdir())
 
 
-def test_c_library_survives_hive_relocation(tmp_path):
+@pytest.mark.parametrize("name", ["int", "type", "str", "ValueError"])
+def test_bind_c_rejects_names_used_by_python_provider(tmp_path, name):
+    (tmp_path / "unloaded.so").touch()
+    manifest = tmp_path / "c.toml"
+    manifest.write_text(f'library = "unloaded.so"\n[functions.{name}]\nargs = ["i32"]\nreturns = "i32"\n')
+    output = tmp_path / "provider"
+    with pytest.raises(BError, match="Function name is reserved by the Python provider"):
+        cabi.generate(manifest, output)
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_c_library_survives_hive_relocation(tmp_path, nested):
     pytest.importorskip("PyInstaller")
     project = tmp_path / "source"
-    cli, env = build_case(project)
+    cli, env = build_case(project, nested=nested)
     engine = native.engine()
     archive = tmp_path / "delivery.hive"
     subprocess.run([*cli, "build", "client.bee", "--edition", "0.38", "--strict", "--target", "hive", "-o", archive],

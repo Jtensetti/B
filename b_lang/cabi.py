@@ -1,6 +1,7 @@
 """Generate typed, lazy Python providers for the declared C calling boundary."""
 from __future__ import annotations
 
+import builtins
 import json
 import keyword
 from pathlib import Path
@@ -23,6 +24,7 @@ _TYPES = {
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 _SYMBOL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SUFFIXES = {".so", ".dylib", ".dll"}
+_RESERVED_ALIASES = frozenset(vars(builtins))
 _RESERVED_PACKAGES = sys.stdlib_module_names | {"b_lang", "b_examples"}
 
 
@@ -92,6 +94,8 @@ def generate(manifest: Path, output: Path):
         if (not _identifier(alias) or not isinstance(options, dict)
                 or not {"args", "returns"} <= set(options) <= {"symbol", "args", "returns"}):
             raise _error(f"Invalid function declaration: {alias!r}")
+        if alias in _RESERVED_ALIASES:
+            raise _error(f"Function name is reserved by the Python provider: {alias!r}")
         symbol = options.get("symbol", alias)
         if not isinstance(symbol, str) or not _SYMBOL.fullmatch(symbol) or symbol in symbols:
             raise _error(f"Invalid or duplicate C symbol for {alias!r}")
