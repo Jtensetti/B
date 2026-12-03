@@ -13,6 +13,18 @@ B's value proposition is reuse of existing software. The linked libraries execut
 | Compiled libraries with a C ABI | `b bind-c` generates a typed Python provider for an existing shared library. |
 | Not implemented | Direct JVM/Java, shell-command and WebAssembly component adapters. Calling them through a supported wrapper does not make the wrapped code statically verified. |
 
+### Native providers from the Bee CLI
+
+On a supported Linux build machine with Go and a C compiler:
+
+```sh
+b check app.bee --native-provider alias=provider.json
+b build app.bee --target hive --native-provider alias=provider.json -o app.hive
+```
+
+Repeat `--native-provider` to combine libraries; add `--self-contained` and
+use `-o app` for direct delivery. No Go or C compiler is needed to run it.
+
 ### Direct native Hive (opt-in)
 
 On Linux x86-64 with cgo, build `bvm` with `-tags bee_native_cabi`, then run

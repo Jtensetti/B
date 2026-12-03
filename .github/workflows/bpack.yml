@@ -85,6 +85,9 @@ jobs:
             --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-single /bin/sh -ec \
             'for cmd in bvm python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /single')
           test "$single" = "$result"
+      - name: Check and build direct native providers with the ordinary Bee CLI
+        if: matrix.os == 'ubuntu-24.04'
+        run: python -m pytest -q -rs tests/test_native_provider_cli.py
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
