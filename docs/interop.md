@@ -25,7 +25,10 @@ the starter and can run without a separate `bvm` installation.
 
 This supports only trusted C functions with one or two homogeneous
 `i32` or `f64` arguments and the same result type, or no arguments and a C
-`unsigned long` result (`u64` here). Export names are checked
+`unsigned long` result (`u64` here). The `u64_text` signature also binds
+C `unsigned long(unsigned long, const unsigned char *, size_t)` as Bee
+`(Int, Text) -> Int`. The library may read the UTF-8 bytes during the
+call, but must not write or retain their address. Export names are checked
 but the manifest must match the real calling convention. Declare private
 dynamic dependencies and their licenses in the manifest; Bee checks the
 recursive SONAME graph and loads its pinned files in a separate glibc

@@ -85,6 +85,11 @@ jobs:
             --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-single /bin/sh -ec \
             'for cmd in bvm python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /single')
           test "$single" = "$result"
+          bash packaging/native_abi_buffer.sh "$RUNNER_TEMP/bvm-native" "$box/buffer"
+          printf 'FROM ubuntu:24.04\nCOPY buffer /buffer\n' | docker build -t bpack-native-buffer -f - "$box"
+          buffer=$(docker run --rm --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-buffer /buffer)
+          test "$buffer" = "$(printf '3421780262\n3277659019\n33\n2064849901')"
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
