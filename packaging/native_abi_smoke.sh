@@ -50,19 +50,29 @@ expect_fail E_TYPE wrong.hive "${command[@]}" -o wrong.hive
 sed 's/"symbol":"given"/"symbol":"no_such_symbol"/' scalar.json > absent.json
 expect_fail 'does not export' missing.hive "$compiler" build-native-hive app.bee --provider packing=absent.json -o missing.hive
 
-printf 'int supplier(void) { return 7; }\n' > side.c
+printf 'extern int leaf(void); int supplier(void) { return leaf(); }\n' > side.c
 printf 'extern int supplier(void); int wrap(int x) { return supplier() + x; }\n' > wrap.c
-cc -fPIC -shared side.c -Wl,-soname,libbee_side.so -o libbee_side.so
+printf 'int leaf(void) { return 7; }\n' > leaf.c
+cc -fPIC -shared leaf.c -Wl,-soname,libbee_leaf.so -o libbee_leaf.so
+cc -fPIC -shared side.c -L. -lbee_leaf -Wl,-soname,libbee_side.so -o libbee_side.so
 cc -fPIC -shared wrap.c -L. -lbee_side -o libbee_wrap.so
-cat > wrapper.json <<'JSON'
-{"library":"libbee_wrap.so","license":"license-fixture.txt","functions":[{"name":"wrap","symbol":"wrap","type":"i32","arity":1}]}
+cat > wrapper-missing.json <<'JSON'
+{"library":"libbee_wrap.so","license":"license-fixture.txt","dependencies":[{"library":"libbee_side.so","license":"license-fixture.txt"}],"functions":[{"name":"wrap","symbol":"wrap","type":"i32","arity":1}]}
 JSON
-expect_fail 'private dependency libbee_side.so' deps.hive "$compiler" build-native-hive app.bee --provider packing=wrapper.json -o deps.hive
+expect_fail 'declare private dependency libbee_leaf.so' deps.hive "$compiler" build-native-hive app.bee --provider packing=wrapper-missing.json -o deps.hive
+
+cat > wrapper.json <<'JSON'
+{"library":"libbee_wrap.so","license":"license-fixture.txt","dependencies":[{"library":"libbee_side.so","license":"license-fixture.txt"},{"library":"libbee_leaf.so","license":"license-fixture.txt"}],"functions":[{"name":"wrap","symbol":"wrap","type":"i32","arity":1}]}
+JSON
+mkdir other
+cp wrapper.json libbee_wrap.so libbee_side.so license-fixture.txt other/
+printf 'int leaf(void) { return 20; }\n' > other/leaf.c
+cc -fPIC -shared other/leaf.c -Wl,-soname,libbee_leaf.so -o other/libbee_leaf.so
 
 printf 'print scalar.given(2147483648)\n' > app.bee
 "${command[@]}" -o ../clean/range.hive
-printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\n' > app.bee
-"${command[@]}" -o ../clean/demo.hive
+printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\nprint wrap_a.wrap(10)\nprint wrap_b.wrap(10)\n' > app.bee
+"${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json -o ../clean/demo.hive
 cd ../clean
 if [[ -n ${3:-} ]]; then
   cp demo.hive "$3"
@@ -71,7 +81,7 @@ rm -rf ../source
 "$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
 for i in 1 2; do
   result=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-$i" "$launcher" demo.hive)
-  test "$result" = "$(printf '1000\n1.0\n5.0\n1')"
+  test "$result" = "$(printf '1000\n1.0\n5.0\n1\n17\n30')"
 done
 if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
   echo 'i32 overflow was accepted' >&2

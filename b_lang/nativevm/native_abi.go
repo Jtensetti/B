@@ -20,19 +20,34 @@ const maxNativeInput = 128 << 20
 
 var nativeSymbol = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-type nativeCallSpec struct{ hash, symbol, kind string }
+const maxNativePrivate = 12
+
+type nativeCallSpec struct {
+	hash, symbol, kind string
+	deps               []string
+}
 
 func nativeCall(e *expr) nativeCallSpec {
 	s, ok := e.Value.(string)
 	parts := strings.Split(s, ":")
-	require(ok && len(parts) == 3, "unsupported native C ABI call")
+	require(ok && (len(parts) == 3 || len(parts) == 4), "unsupported native C ABI call")
 	require(validHash(parts[0]) && nativeSymbol.MatchString(parts[1]), "invalid native C ABI descriptor")
 	count := len(e.Operands)
 	kind := parts[2]
 	require((kind == "u64" && count == 0 && e.Type == "Int") ||
 		((count == 1 || count == 2) && ((kind == "i32" && e.Type == "Int") || (kind == "f64" && e.Type == "Float"))),
 		"unsupported C ABI signature")
-	return nativeCallSpec{parts[0], parts[1], parts[2]}
+	call := nativeCallSpec{hash: parts[0], symbol: parts[1], kind: kind}
+	if len(parts) == 4 {
+		call.deps = strings.Split(parts[3], ",")
+		require(len(call.deps) <= maxNativePrivate, "too many private native dependencies")
+		seen := map[string]bool{call.hash: true}
+		for _, dep := range call.deps {
+			require(validHash(dep) && !seen[dep], "invalid or duplicate native dependency")
+			seen[dep] = true
+		}
+	}
+	return call
 }
 
 func checkNativeCall(e *expr) { nativeCall(e) }
@@ -43,10 +58,108 @@ type nativeFunction struct {
 	Type   string `json:"type"`
 	Arity  int    `json:"arity"`
 }
+type nativeDependency struct {
+	Library string `json:"library"`
+	License string `json:"license"`
+}
+
 type nativeProvider struct {
-	Library   string           `json:"library"`
-	License   string           `json:"license"`
-	Functions []nativeFunction `json:"functions"`
+	nativeDependency
+	Dependencies []nativeDependency `json:"dependencies,omitempty"`
+	Functions    []nativeFunction   `json:"functions"`
+}
+
+type nativeELF struct {
+	hash, soname string
+	needs        []string
+	exports      map[string]bool
+}
+
+func nativeSystemLibrary(name string) bool {
+	switch name {
+	case "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2":
+		return true
+	}
+	return false
+}
+
+func readNativeELF(output, providerFile string, item nativeDependency) (nativeELF, []byte, []byte) {
+	for _, name := range []string{item.Library, item.License} {
+		if !localBundlePath(name) || filepath.Base(name) != name {
+			fail("E_NATIVE_ABI: expected a local library and license filename")
+		}
+		protectInput(filepath.Join(filepath.Dir(providerFile), name), output)
+	}
+	data := nativeFile(filepath.Join(filepath.Dir(providerFile), item.Library))
+	license := nativeFile(filepath.Join(filepath.Dir(providerFile), item.License))
+	check, err := elf.NewFile(bytes.NewReader(data))
+	if err != nil {
+		fail("E_NATIVE_ABI: expected an ELF shared library: %v", err)
+	}
+	defer check.Close()
+	compatible := check.Type == elf.ET_DYN && check.Machine == elf.EM_X86_64 && check.Class == elf.ELFCLASS64
+	for _, header := range check.Progs {
+		if header.Type == elf.PT_INTERP {
+			compatible = false
+		}
+	}
+	symbols, symErr := check.DynamicSymbols()
+	needed, depErr := check.ImportedLibraries()
+	rpath, rpathErr := check.DynString(elf.DT_RPATH)
+	runpath, runpathErr := check.DynString(elf.DT_RUNPATH)
+	sonames, sonameErr := check.DynString(elf.DT_SONAME)
+	if !compatible || symErr != nil || depErr != nil || rpathErr != nil || runpathErr != nil || sonameErr != nil || len(sonames) > 1 {
+		fail("E_NATIVE_ABI: expected a Linux x86-64 shared library with exports")
+	}
+	if len(rpath)+len(runpath) != 0 {
+		fail("E_NATIVE_ABI: library-specific loader paths are not supported")
+	}
+	x := nativeELF{hash: fmt.Sprintf("%x", sha256.Sum256(data)), needs: needed, exports: map[string]bool{}}
+	if len(sonames) == 1 {
+		x.soname = sonames[0]
+	}
+	for _, name := range needed {
+		if !localBundlePath(name) || filepath.Base(name) != name {
+			fail("E_NATIVE_ABI: invalid needed library name %q", name)
+		}
+	}
+	for _, s := range symbols {
+		if s.Section != elf.SHN_UNDEF && (elf.ST_TYPE(s.Info) == elf.STT_FUNC || elf.ST_TYPE(s.Info) == elf.STT_GNU_IFUNC) {
+			x.exports[s.Name] = true
+		}
+	}
+	return x, data, license
+}
+
+func resolveNativeGraph(root nativeELF, dependencies map[string]nativeELF) []string {
+	var order []string
+	finished := map[string]bool{}
+	visiting := map[string]bool{}
+	var visit func(nativeELF)
+	visit = func(node nativeELF) {
+		if visiting[node.hash] {
+			fail("E_NATIVE_ABI: cyclic private native dependency")
+		}
+		visiting[node.hash] = true
+		defer delete(visiting, node.hash)
+		for _, name := range node.needs {
+			if nativeSystemLibrary(name) || finished[name] {
+				continue
+			}
+			dep, ok := dependencies[name]
+			if !ok {
+				fail("E_NATIVE_ABI: declare private dependency %s", name)
+			}
+			visit(dep)
+			order = append(order, dep.hash)
+			finished[name] = true
+		}
+	}
+	visit(root)
+	if len(finished) != len(dependencies) {
+		fail("E_NATIVE_ABI: provider contains an unused private dependency")
+	}
+	return order
 }
 
 func nativeFile(path string) []byte {
@@ -72,7 +185,7 @@ func nativeFile(path string) []byte {
 	return data
 }
 
-func nativeFunctions(config nativeProvider, hash string) *program {
+func nativeFunctions(config nativeProvider, hash string, deps []string) *program {
 	if len(config.Functions) == 0 {
 		fail("E_NATIVE_ABI: provider has no functions")
 	}
@@ -106,7 +219,11 @@ func nativeFunctions(config nativeProvider, hash string) *program {
 			params = append(params, field{Name: n, Type: typ})
 			operands = append(operands, &expr{Op: "name", Value: n, Type: typ})
 		}
-		body := &expr{Op: "native_cabi_v1", Type: typ, Value: hash + ":" + f.Symbol + ":" + f.Type, Operands: operands}
+		descriptor := hash + ":" + f.Symbol + ":" + f.Type
+		if len(deps) != 0 {
+			descriptor += ":" + strings.Join(deps, ",")
+		}
+		body := &expr{Op: "native_cabi_v1", Type: typ, Value: descriptor, Operands: operands}
 		p.Statements = append(p.Statements, stmt{Op: "fn", Name: f.Name, Type: typ, Parameters: params, Expression: body})
 	}
 	checkProgram(p)
@@ -214,57 +331,30 @@ func buildNativeHive(exe *os.File, args []string) int {
 		if decoder.Decode(new(any)) != io.EOF {
 			fail("E_NATIVE_ABI: unexpected data after provider manifest")
 		}
-		for _, name := range []string{config.Library, config.License} {
-			if !localBundlePath(name) || filepath.Base(name) != name {
-				fail("E_NATIVE_ABI: expected a local library and license filename")
+		if len(config.Dependencies) > maxNativePrivate {
+			fail("E_NATIVE_ABI: too many private native dependencies")
+		}
+		root, data, license := readNativeELF(output, path, config.nativeDependency)
+		files["native-libraries/"+root.hash+".so"] = data
+		files["licenses/"+alias+".txt"] = license
+		dependencies := map[string]nativeELF{}
+		for j, item := range config.Dependencies {
+			dep, data, license := readNativeELF(output, path, item)
+			if dep.soname == "" || !localBundlePath(dep.soname) || filepath.Base(dep.soname) != dep.soname || nativeSystemLibrary(dep.soname) ||
+				dep.soname == root.soname || dep.hash == root.hash || dependencies[dep.soname].hash != "" {
+				fail("E_NATIVE_ABI: invalid, reserved, or duplicate dependency SONAME %q", dep.soname)
 			}
-			protectInput(filepath.Join(filepath.Dir(path), name), output)
+			dependencies[dep.soname] = dep
+			files["native-libraries/"+dep.hash+".so"] = data
+			files[fmt.Sprintf("licenses/%s-deps/%d.txt", alias, j)] = license
 		}
-		library := filepath.Join(filepath.Dir(path), config.Library)
-		data := nativeFile(library)
-		check, err := elf.NewFile(bytes.NewReader(data))
-		if err != nil {
-			fail("E_NATIVE_ABI: expected an ELF shared library: %v", err)
-		}
-		compatible := check.Type == elf.ET_DYN && check.Machine == elf.EM_X86_64 && check.Class == elf.ELFCLASS64
-		for _, header := range check.Progs {
-			if header.Type == elf.PT_INTERP {
-				compatible = false
-			}
-		}
-		symbols, err := check.DynamicSymbols()
-		needed, depErr := check.ImportedLibraries()
-		rpath, rpathErr := check.DynString(elf.DT_RPATH)
-		runpath, runpathErr := check.DynString(elf.DT_RUNPATH)
-		check.Close()
-		if !compatible || err != nil || depErr != nil || rpathErr != nil || runpathErr != nil {
-			fail("E_NATIVE_ABI: expected a Linux x86-64 shared library with exports")
-		}
-		if len(rpath)+len(runpath) != 0 {
-			fail("E_NATIVE_ABI: library-specific loader paths are not supported")
-		}
-		for _, dependency := range needed {
-			switch dependency {
-			case "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2":
-			default:
-				fail("E_NATIVE_ABI: private dependency %s is not supported", dependency)
-			}
-		}
-		exports := map[string]bool{}
-		for _, s := range symbols {
-			if s.Section != elf.SHN_UNDEF && (elf.ST_TYPE(s.Info) == elf.STT_FUNC || elf.ST_TYPE(s.Info) == elf.STT_GNU_IFUNC) {
-				exports[s.Name] = true
-			}
-		}
+		order := resolveNativeGraph(root, dependencies)
 		for _, f := range config.Functions {
-			if !exports[f.Symbol] {
+			if !root.exports[f.Symbol] {
 				fail("E_NATIVE_ABI: shared library does not export %s", f.Symbol)
 			}
 		}
-		digest := fmt.Sprintf("%x", sha256.Sum256(data))
-		files["native-libraries/"+digest+".so"] = data
-		files["licenses/"+alias+".txt"] = nativeFile(filepath.Join(filepath.Dir(path), config.License))
-		packages[alias] = nativeFunctions(config, digest)
+		packages[alias] = nativeFunctions(config, root.hash, order)
 	}
 	p, links := compileSource(source, string(readFile(source)), "0.38", packages)
 	attach(p, packages, links)

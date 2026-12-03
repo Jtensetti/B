@@ -4,9 +4,21 @@ package main
 
 /*
 #cgo LDFLAGS: -ldl
+#define _GNU_SOURCE
 #include <dlfcn.h>
+#include <link.h>
 #include <stdint.h>
 #include <stdlib.h>
+
+static void *bee_namespace_load(const char *file, Lmid_t *ns) {
+    void *handle = dlmopen(*ns, file, RTLD_NOW | RTLD_LOCAL);
+    if (!handle) return NULL;
+    if (*ns == LM_ID_NEWLM && dlinfo(handle, RTLD_DI_LMID, ns) != 0) {
+        dlclose(handle);
+        return NULL;
+    }
+    return handle;
+}
 
 static unsigned long bee_z_u64(void *fn) { return ((unsigned long (*)(void))fn)(); }
 
@@ -33,6 +45,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"unsafe"
 )
@@ -43,51 +56,74 @@ var nativeHandles = struct {
 	symbols map[[2]string]unsafe.Pointer
 }{handles: map[string]unsafe.Pointer{}, symbols: map[[2]string]unsafe.Pointer{}}
 
-func loadNativeSymbol(hash, symbol string) unsafe.Pointer {
-	nativeHandles.Lock()
-	defer nativeHandles.Unlock()
-	key := [2]string{hash, symbol}
-	if fn := nativeHandles.symbols[key]; fn != nil {
-		return fn
+func openPinnedNative(hash, dir string) *os.File {
+	file, err := os.Open(filepath.Join(dir, hash+".so"))
+	if err != nil {
+		fail("E_NATIVE_ABI: bundled library %s is missing", hash)
 	}
-	handle := nativeHandles.handles[hash]
-	if handle == nil {
-		exe, err := os.Executable()
-		if err != nil {
-			fail("E_NATIVE_ABI: %v", err)
+	digest := sha256.New()
+	n, err := io.Copy(digest, io.LimitReader(file, maxNativeInput+1))
+	if err != nil || n > maxNativeInput || fmt.Sprintf("%x", digest.Sum(nil)) != hash {
+		file.Close()
+		fail("E_NATIVE_ABI: bundled library digest mismatch")
+	}
+	return file
+}
+
+func loadNativeGraph(call nativeCallSpec) unsafe.Pointer {
+	exe, err := os.Executable()
+	if err != nil {
+		fail("E_NATIVE_ABI: %v", err)
+	}
+	dir := filepath.Join(filepath.Dir(exe), "native-libraries")
+	hashes := append(append([]string{}, call.deps...), call.hash)
+	files := []*os.File{}
+	defer func() {
+		for _, f := range files {
+			f.Close()
 		}
-		file, err := os.Open(filepath.Join(filepath.Dir(exe), "native-libraries", hash+".so"))
-		if err != nil {
-			fail("E_NATIVE_ABI: bundled library %s is missing", hash)
+	}()
+	for _, hash := range hashes {
+		files = append(files, openPinnedNative(hash, dir))
+	}
+	var handle unsafe.Pointer
+	ns := C.Lmid_t(C.LM_ID_NEWLM)
+	for _, f := range files {
+		path := C.CString(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
+		if len(call.deps) == 0 {
+			handle = C.dlopen(path, C.RTLD_NOW|C.RTLD_LOCAL)
+		} else {
+			handle = C.bee_namespace_load(path, &ns)
 		}
-		defer func() {
-			if file != nil {
-				file.Close()
-			}
-		}()
-		digest := sha256.New()
-		n, err := io.Copy(digest, io.LimitReader(file, maxNativeInput+1))
-		if err != nil || n > maxNativeInput || fmt.Sprintf("%x", digest.Sum(nil)) != hash {
-			fail("E_NATIVE_ABI: bundled library digest mismatch")
-		}
-		// Keep the descriptor open for the entire loaded lifetime: the dynamic
-		// loader may remember the textual path /proc/self/fd/N.
-		path := C.CString(fmt.Sprintf("/proc/self/fd/%d", file.Fd()))
-		handle = C.dlopen(path, C.RTLD_NOW|C.RTLD_LOCAL)
 		C.free(unsafe.Pointer(path))
 		if handle == nil {
 			fail("E_NATIVE_ABI: bundled library failed to load on this system ABI")
 		}
-		retainedNativeFiles = append(retainedNativeFiles, file)
-		// The retained duplicate would not preserve the path's FD number.
-		file = nil
-		nativeHandles.handles[hash] = handle
 	}
-	name := C.CString(symbol)
+	// The loader may keep an FD-based path; never reuse that FD number.
+	retainedNativeFiles = append(retainedNativeFiles, files...)
+	files = nil
+	return handle
+}
+
+func loadNativeSymbol(call nativeCallSpec) unsafe.Pointer {
+	nativeHandles.Lock()
+	defer nativeHandles.Unlock()
+	module := call.hash + ":" + strings.Join(call.deps, ",")
+	key := [2]string{module, call.symbol}
+	if fn := nativeHandles.symbols[key]; fn != nil {
+		return fn
+	}
+	handle := nativeHandles.handles[module]
+	if handle == nil {
+		handle = loadNativeGraph(call)
+		nativeHandles.handles[module] = handle
+	}
+	name := C.CString(call.symbol)
 	defer C.free(unsafe.Pointer(name))
 	fn := C.dlsym(handle, name)
 	if fn == nil {
-		fail("E_NATIVE_ABI: bundled library has no symbol %s", symbol)
+		fail("E_NATIVE_ABI: bundled library has no symbol %s", call.symbol)
 	}
 	nativeHandles.symbols[key] = fn
 	return fn
@@ -119,7 +155,7 @@ func invokeNativeCall(e *expr, args []any) any {
 			y = C.double(num(args[1]))
 		}
 	}
-	fn := loadNativeSymbol(call.hash, call.symbol)
+	fn := loadNativeSymbol(call)
 	if call.kind == "u64" {
 		return new(big.Int).SetUint64(uint64(C.bee_z_u64(fn)))
 	}
