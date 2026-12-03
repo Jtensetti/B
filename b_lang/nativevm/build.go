@@ -14,7 +14,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-const currentSourceEdition = "0.37"
+const currentSourceEdition = "0.37" // Keep the historical default for unmarked standalone source.
 
 type sourceProject struct {
 	Language      struct{ Edition string }
@@ -200,14 +200,17 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	if file == "" {
 		fail("E_USAGE: missing input")
 	}
-	if target != "bir" && target != "native" && target != "bpack" {
-		fail("E_USAGE: expected target bir, native or bpack")
+	if target == "comb" {
+		target = "bir"
 	}
-	sealed := action == "build" && target == "bpack"
+	if target != "bir" && target != "native" && target != "bpack" && target != "hive" {
+		fail("E_USAGE: expected target comb, native, hive, bir or bpack")
+	}
+	sealed := action == "build" && (target == "bpack" || target == "hive")
 	if sealed {
 		refuseForeignLock(file)
 		if output == "" {
-			output = strings.TrimSuffix(file, filepath.Ext(file)) + ".bpack"
+			output = strings.TrimSuffix(file, filepath.Ext(file)) + "." + target
 		}
 	}
 	manifest, root := projectFor(file, sealed)
@@ -249,7 +252,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		applyPackageAdapters(manifest.adapterPaths, libs, root, output)
 	}
 	var p *program
-	if filepath.Ext(file) == ".bir" {
+	if ext := filepath.Ext(file); ext == ".bir" || ext == ".comb" {
 		p = loadProgram(readFile(file))
 	} else {
 		var imports map[string]string
@@ -307,7 +310,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	for _, v := range paths {
 		protectInput(v, output)
 	}
-	if target == "bpack" {
+	if sealed {
 		rules := p.Edition
 		if rules == "" {
 			rules = edition
@@ -333,6 +336,14 @@ func sourcePath(path string) bool {
 	}
 	return false
 }
+func bundlePath(file string) bool {
+	switch strings.ToLower(filepath.Ext(file)) {
+	case ".bpack", ".hive":
+		return true
+	}
+	return false
+}
+
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|bir|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.bpack | bvm PROGRAM.bir | bvm check PROGRAM.bir | bvm pack PROGRAM.bir EXECUTABLE")
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb EXECUTABLE")
 }

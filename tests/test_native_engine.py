@@ -129,3 +129,54 @@ def test_nested_list_order_matches_the_reference_host(vm, tmp_path):
     expected = 'True\n[[1], [1, 2], [1, 3], [2]]\n[1]\n[2]\n'
     assert success(invoke([*CLI, 'run', source])) == expected
     assert success(invoke([*CLI, 'run', source, '--backend', 'native'], env={**os.environ, 'BVM': vm})) == expected
+
+
+def test_new_source_and_artifact_names(vm, tmp_path):
+    source = tmp_path / "round.bee"
+    manifest = tmp_path / "b.toml"
+    manifest.write_text('[language]\nedition = "0.38"\n', encoding="utf-8")
+    source.write_text('let readings: List[Int] = [2, 3, 5]\nprint tally(readings)\nprint total(readings)\n',
+                      encoding="utf-8")
+    cli = [sys.executable, "-m", "b_lang.cli"]
+
+    def run(*args, expected=0, **kwargs):
+        result = subprocess.run([*map(str, args)], capture_output=True, text=True, **kwargs)
+        assert result.returncode == expected, result.stderr
+        return result
+
+    assert run(*cli, "run", source).stdout == "3\n10\n"
+    assert run(vm, "run", source).stdout == "3\n10\n"
+    assert run(*cli, "run", source, "--backend", "native").stdout == "3\n10\n"
+    comb = tmp_path / "round.comb"
+    run(*cli, "build", source, "--target", "comb", "-o", comb)
+    raw = json.loads(comb.read_bytes())
+    assert raw["language_edition"] == "0.38"
+    assert raw["schema"] == "bir"
+    assert run(vm, comb).stdout == "3\n10\n"
+    assert json.loads(run(*cli, "comb", source).stdout)["schema"] == "bir"
+    run(vm, "build", source, "--target", "hive")
+    package = source.with_suffix(".hive")
+    run(vm, "verify", package)
+    assert run(vm, "run", package).stdout == "3\n10\n"
+    package.unlink()
+    run(*cli, "build", source, "--target", "hive")
+    assert run(*cli, "run", package).stdout == "3\n10\n"
+    run(*cli, "seal", source)
+    assert run(*cli, "run", tmp_path / "round.bee.cell.json").stdout == "3\n10\n"
+    legacy = tmp_path / "legacy.bee"
+    legacy.write_text('print len("bee")\n', encoding="utf-8")
+    assert run(*cli, "run", legacy, "--edition", "0.37").stdout == "3\n"
+    assert run(vm, "run", legacy, "--edition", "0.37").stdout == "3\n"
+    source.write_text(legacy.read_text(encoding="utf-8"), encoding="utf-8")
+    assert "renamed to tally" in run(*cli, "run", source, expected=1).stderr
+    assert "renamed to tally" in run(vm, "run", source, expected=1).stderr
+    assert "E_NAME" in run(*cli, "build", source, "--target", "comb", expected=1).stderr
+    assert run(*cli, "run", source, "--edition", "0.37").stdout == "3\n"
+
+
+def test_public_word_table_is_unambiguous():
+    from b_lang.source_words import aliases
+
+    names = aliases()
+    assert len(names) == len(set(names.values()))
+    assert not (set(names) & set(names.values()))

@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const engineVersion = "1.1"
@@ -119,14 +118,14 @@ func run() (status int) {
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == "combine" {
 		if len(args) < 5 || args[1] != "-o" {
-			fail("E_USAGE: bvm combine -o universal.bpack first.bpack second.bpack ...")
+			fail("E_USAGE: bvm combine -o universal.hive first.hive second.hive ...")
 		}
 		if err := combineBundles(args[2], args[3:]); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
 	}
-	if len(args) == 2 && (args[0] == "inspect" || args[0] == "verify") && strings.EqualFold(filepath.Ext(args[1]), ".bpack") {
+	if len(args) == 2 && (args[0] == "inspect" || args[0] == "verify") && bundlePath(args[1]) {
 		if err := inspectBundle(args[1], args[0] == "verify"); err != nil {
 			fail("E_BPACK: %v", err)
 		}
@@ -142,7 +141,7 @@ func run() (status int) {
 	if len(args) > 0 && args[0] == "run" {
 		bundleArgs = args[1:]
 	}
-	if len(bundleArgs) > 0 && strings.EqualFold(filepath.Ext(bundleArgs[0]), ".bpack") {
+	if len(bundleArgs) > 0 && bundlePath(bundleArgs[0]) {
 		p, _, err := readCompact(bundleArgs[0])
 		if err != nil {
 			fail("E_BPACK: %v", err)

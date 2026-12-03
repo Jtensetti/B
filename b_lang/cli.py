@@ -1,4 +1,4 @@
-"""Command line interface for B (.bee preferred; .b4 experimental alias)."""
+"""Command line interface for B source and sealed programs."""
 from __future__ import annotations
 
 import argparse
@@ -14,11 +14,14 @@ from .types import BError
 
 
 SPEC_VERSION = editions.DEFAULT_EDITION
+SOURCE_SUFFIXES = (".bee", ".b4", ".bsrc", ".b")
+BUNDLE_TARGETS = ("hive", "bpack")
+
 
 
 def read_source(path: Path, *, newline: str | None = None) -> str:
-    if path.suffix.lower() not in (".bee", ".b4", ".bsrc", ".b"):
-        raise BError("E_EXTENSION", "Expected .bee (preferred), .b4, .bsrc or legacy .b source file")
+    if path.suffix.lower() not in SOURCE_SUFFIXES:
+        raise BError("E_EXTENSION", "Expected .bee, .b4, .bsrc or legacy .b source file")
     with path.open(encoding="utf-8", newline=newline) as stream:
         return stream.read()
 
@@ -81,14 +84,42 @@ def show_impact(args) -> int:
     return 0
 
 
+def terminal_note(command: str, *, structured: bool = False, done: bool = False) -> None:
+    """Decorate only an interactive chat with Bee, never the program stream."""
+    labels = {"run": "Running", "check": "Checking", "build": "Building",
+              "seal": "Sealing", "upgrade": "Upgrading"}
+    if done:
+        labels = {"build": "Build complete", "seal": "Package sealed"}
+    if (command not in labels or structured or "NO_EMOJI" in os.environ
+            or "NO_COLOR" in os.environ or os.environ.get("TERM") == "dumb"
+            or not all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))):
+        return
+    mark = "🍯" if done else "🐝"
+    note = f"{mark} Bee · {labels[command]}"
+    try:
+        # Keep legacy terminal encodings usable; ASCII output is the default.
+        note.encode(sys.stderr.encoding or "ascii")
+    except (UnicodeError, LookupError):
+        return
+    print(note, file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="b", description=f"B programming language v{SPEC_VERSION}")
+    argv = sys.argv[1:] if argv is None else argv
+    status = _dispatch(argv)
+    if status == 0 and argv:
+        terminal_note(argv[0], structured="--json" in argv, done=True)
+    return status
+
+
+def _dispatch(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="b", description="Bee programming language")
     parser.add_argument("--version", action="version", version=f"B tools {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("editions", help="List the bundled source rule editions")
     for cmd in ("check", "run", "build"):
         p = sub.add_parser(cmd)
-        p.add_argument("file", type=Path, help="B source file (.bee preferred; .b4, .bsrc and .b supported)")
+        p.add_argument("file", type=Path, help="B source file (.bee, .b4, .bsrc or .b)")
         p.add_argument("--strict", action="store_true", help="Reject unresolved static checks")
         p.add_argument("--with", dest="delta", type=Path, metavar="DELTA.bee",
                        help="Compile with a file of executable also declarations")
@@ -106,17 +137,17 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("--library-examples", action="store_true",
                            help="Run each example of an imported function on its own and report it")
         elif cmd == "build":
-            p.add_argument("--target", choices=("py", "js", "bir", "native", "web", "bpack"), default="py",
-                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable BIR, a standalone executable, or a sealed .bpack")
+            p.add_argument("--target", choices=("py", "js", "comb", "bir", "native", "web", *BUNDLE_TARGETS), default="py",
+                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable Comb, a standalone executable, or a sealed .hive (or .bpack)")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
-                           help="Include a dynamically imported Python module in a bpack (repeatable)")
+                           help="Include a dynamically imported Python module in a Hive (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
-                           help="Include a dynamically loaded npm package in a bpack (repeatable)")
+                           help="Include a dynamically loaded npm package in a Hive (repeatable)")
             p.add_argument("--storage", choices=("compact", "fast-start", "zstd", "zstd-small-window"),
-                           help="bpack storage profile (default: fast-start, which stores large native binaries uncompressed; compact uses DEFLATE; zstd uses Python 3.14+; zstd-small-window trades sealing time for lower decoder memory)")
+                           help="Hive storage profile (default: fast-start, which stores large native binaries uncompressed; compact uses DEFLATE; zstd uses Python 3.14+; zstd-small-window trades sealing time for lower decoder memory)")
             p.add_argument("--requires", action="append", default=[], metavar="REQUIREMENT",
-                           help="Record an external service or hardware requirement in a bpack (repeatable)")
+                           help="Record an external service or hardware requirement in a Hive (repeatable)")
         elif cmd == "run":
             p.add_argument("--backend", choices=("py", "js", "native"), default="py", help="Execution backend")
     qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
@@ -132,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
     lock_cmd.add_argument("--verify", action="store_true", help="Verify against an existing lockfile instead of writing one")
     lock_cmd.add_argument("--strict", action="store_true", help="Reject unresolved static warnings")
     lock_cmd.add_argument("--json", action="store_true", help="Machine-readable report")
-    ir_command = sub.add_parser("ir", help="Emit the checked, backend-neutral BIR as JSON")
+    ir_command = sub.add_parser("comb", aliases=["ir"], help="Emit the checked, backend-neutral Comb as JSON")
     ir_command.add_argument("file", type=Path)
     ir_command.add_argument("--strict", action="store_true")
     ir_command.add_argument("--optimized", action="store_true", help="Show BIR after the safe optimization pass")
@@ -183,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     seal_cmd.add_argument("--adapter", action="append", default=[], help="Attach pure B compatibility adapter (ALIAS=SHIM.bee)")
     seal_cmd.add_argument("--json", action="store_true")
     upgrade_cmd = sub.add_parser("upgrade", help="Atomically upgrade a sealed capsule to a new library (with optional adapter)")
-    upgrade_cmd.add_argument("capsule", type=Path, help="Existing .bcapsule.json file")
+    upgrade_cmd.add_argument("capsule", type=Path, help="Existing .cell.json or .bcapsule.json file")
     upgrade_cmd.add_argument("--library", required=True, help="Candidate BIR library (ALIAS=NEW.bir)")
     upgrade_cmd.add_argument("--adapter", type=Path, help="Optional pure B compatibility adapter (.bee) wrapping upstream")
     upgrade_cmd.add_argument("--native", type=Path, help="Also atomically update standalone native executable")
@@ -193,6 +224,11 @@ def main(argv: list[str] | None = None) -> int:
     for command in (*source_commands, "qualify", "verify-api", "seal"):
         sub.choices[command].add_argument("--edition", help="Source rule edition (also configurable in b.toml)")
     args = parser.parse_args(argv)
+    terminal_note(args.command, structured=getattr(args, "json", False))
+    if args.command == "comb":
+        args.command = "ir"
+    if args.command == "build" and args.target == "comb":
+        args.target = "bir"
     if args.command == "editions":
         print("\n".join(editions.catalog()))
         return 0
@@ -207,7 +243,8 @@ def main(argv: list[str] | None = None) -> int:
                     k, v = item.split("=", 1)
                     out[k] = Path(v)
                 return out
-            out_path = args.output or args.file.with_suffix(args.file.suffix + ".bcapsule.json")
+            suffix = ".cell.json" if editions.select(args.file, args.edition) == "0.38" else ".bcapsule.json"
+            out_path = args.output or args.file.with_suffix(args.file.suffix + suffix)
             report = seal_program(
                 args.file,
                 out_path,
@@ -248,16 +285,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"B upgrade: {exc}", file=sys.stderr)
             return 1
     program = getattr(args, "file", None)
-    if args.command == "run" and program.suffix.lower() == ".bpack":
+    if args.command == "run" and program.suffix.lower() in (".bpack", ".hive"):
         import subprocess
         if args.edition or args.delta or args.backend != "py" or args.strict:
-            parser.error("a sealed bpack already specifies its edition, backend and compiled program")
+            parser.error("a sealed Hive already specifies its edition, backend and compiled program")
         try:
             return subprocess.run([native.engine(), "run", str(program)]).returncode
         except (BError, OSError) as exc:
             print(f"B run: {exc}", file=sys.stderr)
             return 1
-    if args.command == "run" and isinstance(program, Path) and program.name.endswith(".bcapsule.json"):
+    if args.command == "run" and isinstance(program, Path) and program.name.lower().endswith((".bcapsule.json", ".cell.json")):
         from .immortal import run_capsule
         try:
             stdin_data = None if sys.stdin.isatty() else sys.stdin.read()
@@ -277,10 +314,10 @@ def main(argv: list[str] | None = None) -> int:
             sys.path.insert(0, folder)
         os.environ["B_PROGRAM_DIR"] = folder  # local go: and rust: packages are found from here
     if args.command == "build":
-        if args.target == "bpack":
+        if args.target in BUNDLE_TARGETS:
             from .bpack import build
             try:
-                output = args.output or program.with_suffix(".bpack")
+                output = args.output or program.with_suffix("." + args.target)
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
                       external_requirements=args.requires, storage=args.storage or "fast-start")
@@ -290,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"B build: {exc}", file=sys.stderr)
                 return 1
         if args.include_python or args.include_npm or args.requires or args.storage:
-            parser.error("--include-python, --include-npm, --requires and --storage are bpack build options")
+            parser.error("--include-python, --include-npm, --requires and --storage are Hive build options")
     if isinstance(program, Path) and args.command in ("qualify", "verify-api", "check", "run", "build"):
         from .qualification import for_edition, sidecar, write_lock
         try:

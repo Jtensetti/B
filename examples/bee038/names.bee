@@ -1,0 +1,8 @@
+fn len(ignored: Text) -> Int = 90
+fn clipped(value: Int) -> Int pure = keep_between(value, 0, 10)
+let menu: List[Text] = line_up(["nectar", "comb", "hive"])
+print len("user-defined")
+print tally(menu)
+print clipped(12)
+print stitch(menu, ", ")
+print finishes_with("nectar", "tar")
