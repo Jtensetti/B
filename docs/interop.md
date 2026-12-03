@@ -21,7 +21,9 @@ Repeat `--provider` for several libraries. The [smoke test](../packaging/native_
 shows the manifest and a two-library client. A normal `bvm run app.hive` on
 a compatible recipient runs the bundled engine without Python or workers. Add
 `--self-contained -o app` instead to ship a single executable that includes
-the starter and can run without a separate `bvm` installation.
+the starter and can run without a separate `bvm` installation. Add
+`--storage compact` to compress the archived payload. The default keeps it
+uncompressed for faster extraction; both modes verify the same content.
 
 This supports only trusted C functions with one or two homogeneous
 `i32` or `f64` arguments and the same result type, or no arguments and a C
