@@ -23,6 +23,10 @@ bvm run app.hive
 
 `inspect` prints the edition, target, external requirements and file inventory. `verify` reads and checks the archived payloads without running the client. A checksum detects changes to bytes relative to the manifest. Distribute the hash of the complete package through a trusted channel when recipients need to establish who supplied it.
 
+On the deployment machine, `bvm verify --for-current-platform app.hive`
+also checks that the launcher's target selector can choose a payload. It does
+not attest to system ABI compatibility or run the application.
+
 Use `bvm verify --no-declared-externals app.hive` in CI to reject any Hive that
 lists external requirements. Hosted Hives always declare a compatible system ABI;
 in CI, use `bvm verify --allow-requirement "A compatible linux/amd64 system ABI" app.hive`

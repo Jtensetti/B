@@ -8,12 +8,18 @@ import (
 	"os"
 )
 
-func inspectBundle(name string, verify bool, allowedRequirements map[string]bool) error {
+func inspectBundle(name string, verify, currentPlatform bool, allowedRequirements map[string]bool) error {
 	_, manifest, err := readCompact(name)
 	if err != nil {
 		return err
 	}
 	if manifest != nil {
+		if currentPlatform {
+			b := bundle{manifest: *manifest}
+			if _, err := b.selectTarget(); err != nil {
+				return err
+			}
+		}
 		return printInspection(name, verify, 1, manifest, allowedRequirements)
 	}
 	b, err := openBundle(name)
@@ -23,6 +29,11 @@ func inspectBundle(name string, verify bool, allowedRequirements map[string]bool
 	defer b.zip.Close()
 	if len(b.manifest.Targets) == 0 {
 		return errors.New("bpack has no targets")
+	}
+	if currentPlatform {
+		if _, err := b.selectTarget(); err != nil {
+			return err
+		}
 	}
 	seen := map[string]bool{}
 	for i := range b.manifest.Targets {
