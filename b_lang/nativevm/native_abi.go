@@ -189,6 +189,15 @@ func buildNativeHive(exe *os.File, args []string) int {
 	if len(args)%2 == 0 || output == "" || len(manifests) == 0 {
 		fail(usage)
 	}
+	refuseForeignLock(source)
+	project, projectRoot := projectFor(source, true)
+	if edition := project.Language.Edition; edition != "" && edition != "0.38" && edition != "0.38.0" {
+		fail("E_EDITION: native ABI Hive requires Bee 0.38; project pins %s", edition)
+	}
+	if len(project.Libraries) != 0 || len(project.Bindings) != 0 || len(project.adapterPaths) != 0 || project.Compatibility.Examples != "" {
+		fail("E_API_CONTRACT: native ABI Hive does not yet support project library bindings, adapters or compatibility examples")
+	}
+	protectInput(filepath.Join(projectRoot, "b.toml"), output)
 	protectInput(source, output)
 	protectInput(exe.Name(), output)
 	packages := map[string]*program{}

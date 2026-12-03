@@ -36,6 +36,15 @@ expect_fail() {
   grep -F "$error" stderr.log
   test ! -e "$output"
 }
+printf 'print scalar.given(1000)\n' > app.bee
+printf '{}\n' > app.bee.api-lock.json
+expect_fail E_API_CONTRACT locked.hive "${command[@]}" -o locked.hive
+rm app.bee.api-lock.json
+printf '[language]\nedition = "0.37"\n' > b.toml
+expect_fail E_EDITION old-edition.hive "${command[@]}" -o old-edition.hive
+printf '[language]\nedition = "0.38"\n[compatibility]\nexamples = "cases.json"\n' > b.toml
+expect_fail E_API_CONTRACT unchecked-examples.hive "${command[@]}" -o unchecked-examples.hive
+rm b.toml
 printf 'print scalar.given("1000")\n' > app.bee
 expect_fail E_TYPE wrong.hive "${command[@]}" -o wrong.hive
 sed 's/"symbol":"given"/"symbol":"no_such_symbol"/' scalar.json > absent.json
