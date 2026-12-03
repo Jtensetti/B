@@ -51,6 +51,21 @@ jobs:
         env:
           BVM: ${{ github.workspace }}/${{ matrix.binary }}
         run: python -m pytest -q tests/test_cabi.py
+      - name: Reproduce the opt-in direct zlib experiment without Python at runtime
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          python experiments/direct-zlib/run.py --runs 1 \
+            --zlib /lib/x86_64-linux-gnu/libz.so.1 --license /usr/share/doc/zlib1g/copyright \
+            --output "$RUNNER_TEMP/native-zlib.hive"
+          box="$RUNNER_TEMP/direct-zlib-smoke"
+          mkdir "$box"
+          cp bvm "$RUNNER_TEMP/native-zlib.hive" "$box/"
+          printf 'FROM ubuntu:24.04\nCOPY bvm native-zlib.hive /\n' | docker build -t bpack-direct-zlib -f - "$box"
+          result=$(printf '123456789\n' | docker run --rm -i --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-direct-zlib /bin/sh -ec \
+            'for cmd in python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /bvm /native-zlib.hive')
+          test "$result" = '3421780262'
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
