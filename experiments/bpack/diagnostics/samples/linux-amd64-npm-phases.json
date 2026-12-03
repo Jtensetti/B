@@ -1,0 +1,163 @@
+{
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "seed": 20261203,
+  "medians": {
+    "wrapped": {
+      "startup_ms": {
+        "reference": 129.926919,
+        "comparison": 127.687712
+      },
+      "work_ms": {
+        "reference": 427.371179,
+        "comparison": 400.965848
+      }
+    },
+    "direct_control": {
+      "startup_ms": {
+        "reference": 147.152006,
+        "comparison": 120.716545
+      },
+      "work_ms": {
+        "reference": 413.448037,
+        "comparison": 352.009426
+      }
+    },
+    "cold": {
+      "startup_ms": 275.288743,
+      "work_ms": 430.675882
+    },
+    "cold_phases_ms": {
+      "archive_open": 0.45866,
+      "manifest_check": 0.08801200000000003,
+      "cache_stage": 0.431368,
+      "cache_plan": 0.28340600000000005,
+      "cache_payloads": 141.22293499999998,
+      "cache_publish": 0.42110300000001644,
+      "launch_record": 0.5303069999999934,
+      "launch_handoff": 0.004016000000007125,
+      "outside_trace_ms": 128.695347
+    }
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "direct_control": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 125.4516,
+          "work_ms": 392.34192
+        },
+        "comparison": {
+          "startup_ms": 122.222439,
+          "work_ms": 408.168705
+        }
+      },
+      "wrapped": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 112.506634,
+          "work_ms": 440.095668
+        },
+        "comparison": {
+          "startup_ms": 126.815966,
+          "work_ms": 400.965848
+        }
+      },
+      "cold": {
+        "startup_ms": 293.685042,
+        "work_ms": 369.504834,
+        "phases_ms": {
+          "archive_open": 0.457238,
+          "manifest_check": 0.15302,
+          "cache_stage": 0.23382200000000009,
+          "cache_plan": 0.22181299999999993,
+          "cache_payloads": 137.27364200000002,
+          "cache_publish": 0.4258309999999881,
+          "launch_record": 1.3892390000000034,
+          "launch_handoff": 0.004737000000005764,
+          "outside_trace_ms": 153.5257
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "wrapped": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 129.926919,
+          "work_ms": 389.636693
+        },
+        "comparison": {
+          "startup_ms": 136.661416,
+          "work_ms": 329.436947
+        }
+      },
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 179.83656,
+          "work_ms": 413.448037
+        },
+        "comparison": {
+          "startup_ms": 120.716545,
+          "work_ms": 352.009426
+        }
+      },
+      "cold": {
+        "startup_ms": 275.288743,
+        "work_ms": 430.675882,
+        "phases_ms": {
+          "archive_open": 0.45866,
+          "manifest_check": 0.08746199999999998,
+          "cache_stage": 0.431368,
+          "cache_plan": 0.49232999999999993,
+          "cache_payloads": 144.228861,
+          "cache_publish": 0.3603920000000187,
+          "launch_record": 0.5303069999999934,
+          "launch_handoff": 0.004016000000007125,
+          "outside_trace_ms": 128.695347
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 147.152006,
+          "work_ms": 454.652893
+        },
+        "comparison": {
+          "startup_ms": 120.626119,
+          "work_ms": 319.013498
+        }
+      },
+      "wrapped": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 133.685416,
+          "work_ms": 427.371179
+        },
+        "comparison": {
+          "startup_ms": 127.687712,
+          "work_ms": 406.634136
+        }
+      },
+      "cold": {
+        "startup_ms": 259.972311,
+        "work_ms": 437.63022,
+        "phases_ms": {
+          "archive_open": 0.482195,
+          "manifest_check": 0.08801200000000003,
+          "cache_stage": 0.5749449999999999,
+          "cache_plan": 0.28340600000000005,
+          "cache_payloads": 141.22293499999998,
+          "cache_publish": 0.42110300000001644,
+          "launch_record": 0.24146299999998178,
+          "launch_handoff": 0.003215000000011514,
+          "outside_trace_ms": 116.655037
+        }
+      }
+    }
+  ]
+}

@@ -13,7 +13,22 @@ import tempfile
 from time import perf_counter_ns
 
 
-def measure(command, env, cwd, ready, expected, timeout):
+PHASES = ("archive_open", "manifest_check", "cache_stage", "cache_plan",
+          "cache_payloads", "cache_publish", "launch_record", "launch_handoff")
+
+
+def cold_phases(log, startup_ms):
+    """Report disjoint intervals; the residual is not a direct child timer."""
+    rows = [line.split(b"\t") for line in log.splitlines() if line.startswith(b"BEE_HIVE_TIMING\t")]
+    if any(len(row) != 3 for row in rows) or [row[1].decode() for row in rows] != list(PHASES):
+        raise RuntimeError("The engine did not report the complete cold Hive launch trace")
+    times = [int(row[2]) / 1e6 for row in rows]
+    if times[0] < 0 or times != sorted(times) or times[-1] > startup_ms:
+        raise RuntimeError("Unexpected cold Hive timer ordering")
+    return {**{name: end - start for name, start, end in zip(PHASES, [0, *times], times)},
+            "outside_trace_ms": startup_ms - times[-1]}
+
+def measure(command, env, cwd, ready, expected, timeout, *, phases=False):
     with tempfile.TemporaryFile() as errors, ThreadPoolExecutor(max_workers=1) as pool:
         start = perf_counter_ns()
         with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -29,8 +44,12 @@ def measure(command, env, cwd, ready, expected, timeout):
                 end = perf_counter_ns()
                 if process.returncode or output.rstrip(b"\r\n") != expected:
                     raise RuntimeError(f"Exit {process.returncode}, unexpected output: {output!r}")
-                return {"startup_ms": (ready_at - start) / 1e6,
-                        "work_ms": (end - send_at) / 1e6}
+                result = {"startup_ms": (ready_at - start) / 1e6,
+                          "work_ms": (end - send_at) / 1e6}
+                if phases:
+                    errors.seek(0)
+                    result["phases_ms"] = cold_phases(errors.read(), result["startup_ms"])
+                return result
             except (TimeoutError, subprocess.TimeoutExpired, RuntimeError) as error:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
@@ -85,7 +104,10 @@ def compare(args):
                                  "reference": results[0], "comparison": results[1]}
             if i < args.cold:
                 cold_env = {**env, "BPACK_CACHE": str(root / f"cold-{i}")}
-                record["cold"] = measure(wrapped[0], cold_env, root, ready, expected, args.timeout)
+                if args.cold_phases:
+                    cold_env["BEE_HIVE_TIMING"] = "1"
+                record["cold"] = measure(wrapped[0], cold_env, root, ready, expected, args.timeout,
+                                         phases=args.cold_phases)
             cases.append(record)
         medians = {}
         for label in ("wrapped", "direct_control"):
@@ -96,7 +118,11 @@ def compare(args):
             medians["cold"] = {metric: statistics.median(
                 pair["cold"][metric] for pair in cases if "cold" in pair
             ) for metric in ("startup_ms", "work_ms")}
-        return {"platform": platform.platform(), "seed": args.seed, "medians": medians, "pairs": cases}
+        if args.cold_phases:
+            medians["cold_phases_ms"] = {name: statistics.median(
+                pair["cold"]["phases_ms"][name] for pair in cases if "cold" in pair
+            ) for name in (*PHASES, "outside_trace_ms")}
+    return {"platform": platform.platform(), "seed": args.seed, "medians": medians, "pairs": cases}
 
 
 def main():
@@ -107,6 +133,7 @@ def main():
     parser.add_argument("--expected", required=True, help="expected stdout after readiness")
     parser.add_argument("--pairs", type=int, default=14)
     parser.add_argument("--cold", type=int, default=3, help="number of separate empty-cache launches")
+    parser.add_argument("--cold-phases", action="store_true", help="trace launcher phases in cold runs only")
     parser.add_argument("--seed", type=int, default=20261203)
     parser.add_argument("--timeout", type=float, default=60, help="timeout per subprocess phase")
     args = parser.parse_args()
@@ -114,6 +141,8 @@ def main():
         parser.error("this diagnostic currently requires a POSIX host")
     if args.pairs < 1 or not 0 <= args.cold <= args.pairs or args.timeout <= 0:
         parser.error("require pairs >= 1, 0 <= cold <= pairs, and timeout > 0")
+    if args.cold_phases and args.cold == 0:
+        parser.error("--cold-phases needs at least one cold launch")
     print(json.dumps(compare(args), indent=2))
 
 

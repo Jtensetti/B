@@ -53,8 +53,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/diagnostics"
           script="$GITHUB_WORKSPACE/experiments/bpack/diagnostics/paired_launch.py"
-          python "$script" ./bvm npm.hive --ready npm-ready --expected 2135 --pairs 8 --cold 3 > "$GITHUB_WORKSPACE/samples/npm.json"
-          python "$script" ./bvm pandas.hive --ready pandas-ready --expected 103085322 --pairs 8 --cold 3 > "$GITHUB_WORKSPACE/samples/pandas.json"
+          python "$script" ./bvm npm.hive --ready npm-ready --expected 2135 --pairs 8 --cold 3 --cold-phases > "$GITHUB_WORKSPACE/samples/npm.json"
+          python "$script" ./bvm pandas.hive --ready pandas-ready --expected 103085322 --pairs 8 --cold 3 --cold-phases > "$GITHUB_WORKSPACE/samples/pandas.json"
           python -c 'import json,sys; [print(p, json.load(open(p))["medians"]) for p in sys.argv[1:]]' "$GITHUB_WORKSPACE/samples/"*.json
       - uses: actions/upload-artifact@v4
         if: always()
