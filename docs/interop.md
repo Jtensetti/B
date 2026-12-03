@@ -15,7 +15,7 @@ B's value proposition is reuse of existing software. The linked libraries execut
 
 ### Direct native Hive (opt-in)
 
-On Linux x86-64 with cgo, build `bvm` with `-tags bee_native_cabi`, then run
+On Linux amd64 or arm64 with glibc and cgo, build `bvm` with `-tags bee_native_cabi`, then run
 `bvm build-native-hive app.bee -o app.hive --provider alias=provider.json`.
 Repeat `--provider` for several libraries. The [smoke test](../packaging/native_abi_smoke.sh)
 shows the manifest and a two-library client. A normal `bvm run app.hive` on
