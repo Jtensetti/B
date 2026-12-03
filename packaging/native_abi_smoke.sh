@@ -96,11 +96,6 @@ if [[ -n ${4:-} ]]; then
 fi
 rm -rf ../source
 "$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
-"$launcher" verify compact.hive
-cmp <("$launcher" inspect demo.hive) <("$launcher" inspect compact.hive)
-test "$(stat -c %s compact.hive)" -lt "$(stat -c %s demo.hive)"
-test "$(stat -c %s compact)" -lt "$(stat -c %s demo)"
-
 # The executable also has a standard inspectable ZIP inventory and no second engine.
 cp demo single.hive
 inventory=$("$launcher" inspect single.hive)
@@ -115,6 +110,10 @@ for i in 1 2; do
   single=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/single-cache-$i" ./demo)
   test "$single" = "$result"
 done
+"$launcher" verify compact.hive
+cmp <("$launcher" inspect demo.hive) <("$launcher" inspect compact.hive)
+test "$(stat -c %s compact.hive)" -lt "$(stat -c %s demo.hive)"
+test "$(stat -c %s compact)" -lt "$(stat -c %s demo)"
 test "$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/compact-hive" "$launcher" compact.hive)" = "$result"
 test "$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/compact-single" ./compact)" = "$result"
 if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
