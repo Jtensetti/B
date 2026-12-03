@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Linux x86-64: two installed upstream libraries become explicit Hive inputs.
+set -euo pipefail
+
+compiler=$(realpath "${1:?native ABI compiler}")
+launcher=$(realpath "${2:?portable Bee launcher}")
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cd "$scratch"
+mkdir source clean
+cd source
+cp -L /lib/x86_64-linux-gnu/libz.so.1 /lib/x86_64-linux-gnu/libm.so.6 .
+cp /usr/share/doc/zlib1g/copyright license-zlib.txt
+cp /usr/share/doc/libc6/copyright license-libm.txt
+printf 'int given(int x) { return x; }\n' > scalar.c
+cc -fPIC -shared scalar.c -o scalar.so
+printf 'Generated test fixture.\n' > license-fixture.txt
+cat > scalar.json <<'JSON'
+{"library":"scalar.so","license":"license-fixture.txt","functions":[{"name":"given","symbol":"given","type":"i32","arity":1}]}
+JSON
+cat > zlib.json <<'JSON'
+{"library":"libz.so.1","license":"license-zlib.txt","functions":[{"name":"flags","symbol":"zlibCompileFlags","type":"u64","arity":0}]}
+JSON
+cat > math.json <<'JSON'
+{"library":"libm.so.6","license":"license-libm.txt","functions":[{"name":"cos","symbol":"cos","type":"f64","arity":1},{"name":"hypot","symbol":"hypot","type":"f64","arity":2}]}
+JSON
+command=("$compiler" build-native-hive app.bee --provider scalar=scalar.json --provider maths=math.json --provider compression=zlib.json)
+
+expect_fail() {
+  local error=$1 output=$2
+  shift 2
+  if "$@" >stdout.log 2>stderr.log; then
+    echo "expected command to fail: $*" >&2
+    exit 1
+  fi
+  grep -F "$error" stderr.log
+  test ! -e "$output"
+}
+printf 'print scalar.given(1000)\n' > app.bee
+printf '{}\n' > app.bee.api-lock.json
+expect_fail E_API_CONTRACT locked.hive "${command[@]}" -o locked.hive
+rm app.bee.api-lock.json
+printf '[language]\nedition = "0.37"\n' > b.toml
+expect_fail E_EDITION old-edition.hive "${command[@]}" -o old-edition.hive
+printf '[language]\nedition = "0.38"\n[compatibility]\nexamples = "cases.json"\n' > b.toml
+expect_fail E_API_CONTRACT unchecked-examples.hive "${command[@]}" -o unchecked-examples.hive
+rm b.toml
+printf 'print scalar.given("1000")\n' > app.bee
+expect_fail E_TYPE wrong.hive "${command[@]}" -o wrong.hive
+sed 's/"symbol":"given"/"symbol":"no_such_symbol"/' scalar.json > absent.json
+expect_fail 'does not export' missing.hive "$compiler" build-native-hive app.bee --provider packing=absent.json -o missing.hive
+
+printf 'int supplier(void) { return 7; }\n' > side.c
+printf 'extern int supplier(void); int wrap(int x) { return supplier() + x; }\n' > wrap.c
+cc -fPIC -shared side.c -Wl,-soname,libbee_side.so -o libbee_side.so
+cc -fPIC -shared wrap.c -L. -lbee_side -o libbee_wrap.so
+cat > wrapper.json <<'JSON'
+{"library":"libbee_wrap.so","license":"license-fixture.txt","functions":[{"name":"wrap","symbol":"wrap","type":"i32","arity":1}]}
+JSON
+expect_fail 'private dependency libbee_side.so' deps.hive "$compiler" build-native-hive app.bee --provider packing=wrapper.json -o deps.hive
+
+printf 'print scalar.given(2147483648)\n' > app.bee
+"${command[@]}" -o ../clean/range.hive
+printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\n' > app.bee
+"${command[@]}" -o ../clean/demo.hive
+cd ../clean
+if [[ -n ${3:-} ]]; then
+  cp demo.hive "$3"
+fi
+rm -rf ../source
+"$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
+for i in 1 2; do
+  result=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-$i" "$launcher" demo.hive)
+  test "$result" = "$(printf '1000\n1.0\n5.0\n1')"
+done
+if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
+  echo 'i32 overflow was accepted' >&2
+  exit 1
+fi
+grep -F 'argument does not fit i32' stderr.log
+test ! -s stdout.log

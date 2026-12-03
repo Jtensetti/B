@@ -117,6 +117,9 @@ func run() (status int) {
 		return 0
 	}
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "build-native-hive" {
+		return buildNativeHive(exe, args[1:])
+	}
 	if len(args) > 0 && args[0] == "combine" {
 		if len(args) < 5 || args[1] != "-o" {
 			fail("E_USAGE: bvm combine -o universal.hive first.hive second.hive ...")

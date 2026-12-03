@@ -123,6 +123,8 @@ func validate(e *expr) {
 	require(e.Foreign == "", "unexpected foreign operation")
 	n := len(e.Operands)
 	switch e.Op {
+	case "native_cabi_v1":
+		checkNativeCall(e)
 	case "literal", "name":
 		require(n == 0, "unexpected operands")
 	case "guard", "neg", "not", "record_field", "field", "builtin_from_json":
