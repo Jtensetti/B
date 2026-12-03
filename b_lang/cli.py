@@ -150,6 +150,9 @@ def _dispatch(argv: list[str]) -> int:
                            help="Record an external service or hardware requirement in a Hive (repeatable)")
         elif cmd == "run":
             p.add_argument("--backend", choices=("py", "js", "native"), default="py", help="Execution backend")
+    bind_c = sub.add_parser("bind-c", help="Generate a typed package for a compiled C library")
+    bind_c.add_argument("manifest", type=Path)
+    bind_c.add_argument("-o", "--output", type=Path, required=True, help="New Python package directory")
     qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
     qualify_cmd.add_argument("file", type=Path)
     qualify_cmd.add_argument("--cases", type=Path, required=True, help="JSON inputs by fully qualified dependency operation")
@@ -229,6 +232,15 @@ def _dispatch(argv: list[str]) -> int:
         args.command = "ir"
     if args.command == "build" and args.target == "comb":
         args.target = "bir"
+    if args.command == "bind-c":
+        from .cabi import generate
+        try:
+            generate(args.manifest, args.output)
+        except (BError, OSError, ValueError) as exc:
+            print(f"Bee bind-c: {exc}", file=sys.stderr)
+            return 1
+        print(f"Created {args.output}")
+        return 0
     if args.command == "editions":
         print("\n".join(editions.catalog()))
         return 0
