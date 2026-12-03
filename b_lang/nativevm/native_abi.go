@@ -315,7 +315,20 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	if entry.Size > maxNativeInput {
 		fail("E_BPACK: native Comb entry exceeds size limit")
 	}
-	root, err := b.materialize(target, files)
+	// Comb is used directly from verified memory. Keep the staging tree
+	// reserved for payloads that need filesystem paths.
+	cacheTarget := *target
+	cacheTarget.Files = make([]bundleFile, 0, len(target.Files)-1)
+	delete(files, entry.Path)
+	for _, f := range target.Files {
+		if f.Path != entry.Path {
+			cacheTarget.Files = append(cacheTarget.Files, f)
+		}
+	}
+	// Older launchers cached the complete tree, including Comb. Allow
+	// both launchers to use the same parent cache without a conflict.
+	b.key += "-native-code-v2"
+	root, err := b.materialize(&cacheTarget, files)
 	if err != nil {
 		fail("E_BPACK: %v", err)
 	}
@@ -323,6 +336,7 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	if err = b.writeBlob(&raw, entry); err != nil {
 		fail("E_BPACK: %v", err)
 	}
+
 	if err = b.release(); err != nil {
 		fail("E_BPACK: %v", err)
 	}
