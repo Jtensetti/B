@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 )
 
 func pureManifest(size int64, digest, edition string) bundleManifest {
@@ -17,13 +18,17 @@ func pureManifest(size int64, digest, edition string) bundleManifest {
 	}
 }
 
-func pureBundle(raw []byte, edition string, marked bool) ([]byte, error) {
-	if marked && len(raw) <= maxCompactBIR {
+func pureBundle(raw []byte, edition string, marked bool, requirements []string) ([]byte, error) {
+	if len(requirements) == 0 && marked && len(raw) <= maxCompactBIR {
 		return encodeCompact(raw)
 	}
 	hash := sha256.Sum256(raw)
 	digest := hex.EncodeToString(hash[:])
 	manifest := pureManifest(int64(len(raw)), digest, edition)
+	if len(requirements) > 0 {
+		slices.Sort(requirements)
+		manifest.ExternalRequirements = slices.Compact(requirements)
+	}
 	var out bytes.Buffer
 	archive := zip.NewWriter(&out)
 	header, err := archive.Create("bpack.json")

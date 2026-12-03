@@ -1,27 +1,37 @@
-# Sealed B programs
+# Hive: sealed Bee programs
 
-A `.bpack` carries a checked program and the local dependencies selected when it was sealed. Give the recipient the package and a matching standalone B engine. They can run it offline. Create a separate package when changing a provider so the owner can keep the earlier delivery and compare the results before switching.
+A `.hive` carries a checked program and the local dependencies captured by the selected builders at seal time. The archive preserves captured file contents byte for byte; it does not freeze the host's whole disk, process state, kernel or anything a live service returns. Give the recipient the archive and a matching standalone Bee engine. Make a separate Hive when changing a provider so the previous delivery remains available. Older `.bpack` files use the same format and still work.
 
 ## Build and run
 
 For a pure B project, the standalone engine builds and runs the portable package, including on machines without Python, Node or Go:
 
 ```sh
-bvm build app.bee --target bpack -o app.bpack
-bvm run app.bpack
+bvm build app.bee --target hive -o app.hive
+bvm run app.hive
 ```
 
 For a B client with foreign imports, install the builder in the Python environment containing the intended library versions and install the toolchains needed by the selected providers. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
 
 ```sh
 python -m pip install '.[bpack]'
-b build app.bee --target bpack -o app.bpack
-bvm inspect app.bpack
-bvm verify app.bpack
-bvm run app.bpack
+b build app.bee --target hive -o app.hive
+bvm inspect app.hive
+bvm verify app.hive
+bvm run app.hive
 ```
 
 `inspect` prints the edition, target, external requirements and file inventory. `verify` reads and checks the archived payloads without running the client. A checksum detects changes to bytes relative to the manifest. Distribute the hash of the complete package through a trusted channel when recipients need to establish who supplied it.
+
+Use `bvm verify --no-declared-externals app.hive` in CI to reject any Hive that
+lists external requirements. Hosted Hives always declare a compatible system ABI;
+in CI, use `bvm verify --allow-requirement "A compatible linux/amd64 system ABI" app.hive`
+for a Linux x86-64 delivery to allow that one requirement and reject others.
+`--allow-requirement` may be repeated. The check verifies the payload and declarations,
+not actual independence from external systems. On a new deployment, also run with
+networking disabled, a fresh cache, and no original toolchains or project directory.
+For native builds, `bvm build app.bee --target hive --requires "smart card"` records
+the requirement without changing the execution rules.
 
 Use `--include-python acme.plugins.csv` for a plugin selected dynamically. Use `--include-npm package-name` for an installed package loaded by name. Both flags are repeatable. Use `--requires "reachable rates service"` to record an external requirement. A package that accesses a live service, device or database still needs that resource to perform the operation. Testing on a fresh machine with representative inputs helps identify dependencies selected only at runtime.
 

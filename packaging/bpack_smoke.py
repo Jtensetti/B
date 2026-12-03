@@ -1,5 +1,6 @@
-"""Build and relocate two .bpack deliveries, removing their source and local providers."""
+"""Build and relocate two .hive deliveries, removing their source and local providers."""
 import argparse
+import platform
 import os
 from pathlib import Path
 import shutil
@@ -45,8 +46,8 @@ def main():
         project = Path(folder)
         pure = project / "scale.bee"
         shutil.copyfile(ROOT / "tests/native_fixtures/scale.bee", pure)
-        subprocess.run([*cli, "build", pure, "--edition", "0.20.1", "--target", "bpack",
-                        "-o", delivery / "pure.bpack"], check=True, env=env)
+        subprocess.run([*cli, "build", pure, "--edition", "0.20.1", "--target", "hive",
+                        "-o", delivery / "pure.hive"], check=True, env=env)
         if not args.pure_only:
             fixture = ROOT / "experiments/node-interop"
             shutil.copytree(fixture / "node_modules", project / "node_modules")
@@ -57,7 +58,7 @@ def main():
             (project / "legacy_tariff.py").write_text(
                 "def price(n: int) -> int:\n    return 3 * n\n", encoding="utf-8")
             check_output([*cli, "run", source], EXPECTED, env=env)
-            subprocess.run([*cli, "build", source, "--target", "bpack", "-o", delivery / "mixed.bpack"],
+            subprocess.run([*cli, "build", source, "--target", "hive", "-o", delivery / "mixed.hive"],
                            check=True, env=env)
     # None of the input files, project modules, or original node_modules exist now.
     with tempfile.TemporaryDirectory(prefix="bpack-target-") as folder:
@@ -68,10 +69,17 @@ def main():
         (fake / "index.js").write_text("throw new Error('wrong provider')\n", encoding="utf-8")
         isolated = {**env, "PATH": str(target / "no-system-tools"), "BPACK_CACHE": str(target / "cache"),
                     "PYTHONPATH": str(target), "NODE_PATH": str(target / "node_modules")}
-        check_output([engine, "run", delivery / "pure.bpack"], ["2.0"], cwd=target, env=isolated)
+        check_output([engine, "run", delivery / "pure.hive"], ["2.0"], cwd=target, env=isolated)
         if not args.pure_only:
+            package = delivery / "mixed.hive"
+            abi_arch = {"x86_64": "amd64", "amd64": "amd64", "x64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+            expected_abi = f"A compatible {platform.system().lower()}/{abi_arch[platform.machine().lower()]} system ABI"
+            subprocess.run([engine, "verify", "--allow-requirement", expected_abi, package],
+                           check=True, cwd=target, env=isolated)
             for _ in range(2):
-                check_output([engine, "run", delivery / "mixed.bpack"], EXPECTED, cwd=target, env=isolated)
+                check_output([engine, "run", package], EXPECTED, cwd=target, env=isolated)
+            shutil.rmtree(target / "cache")
+            check_output([engine, "run", package], EXPECTED, cwd=target, env=isolated)
 
 
 if __name__ == "__main__":

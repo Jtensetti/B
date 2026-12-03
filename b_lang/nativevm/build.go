@@ -153,6 +153,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		fail("E_USAGE: %s requires an input file", action)
 	}
 	var file, edition, output, examples string
+	var requirements []string
 	target := "native"
 	paths := map[string]string{}
 	links := map[string]string{}
@@ -160,7 +161,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		arg := args[i]
 		key, val, inline := strings.Cut(arg, "=")
 		switch key {
-		case "-o", "--output", "--edition", "--target", "--library", "--bind", "--examples":
+		case "-o", "--output", "--edition", "--target", "--library", "--bind", "--examples", "--requires":
 			if !inline {
 				i++
 				if i >= len(args) {
@@ -175,6 +176,11 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 				edition = val
 			case "--examples":
 				examples = val
+			case "--requires":
+				if strings.TrimSpace(val) == "" {
+					fail("E_USAGE: --requires needs a non-empty external requirement")
+				}
+				requirements = append(requirements, val)
 			case "--target":
 				target = val
 			case "--library":
@@ -207,6 +213,9 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		fail("E_USAGE: expected target comb, native, hive, bir or bpack")
 	}
 	sealed := action == "build" && (target == "bpack" || target == "hive")
+	if len(requirements) > 0 && !sealed {
+		fail("E_USAGE: --requires is a Hive build option")
+	}
 	if sealed {
 		refuseForeignLock(file)
 		if output == "" {
@@ -315,7 +324,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		if rules == "" {
 			rules = edition
 		}
-		raw, err = pureBundle(raw, rules, p.Edition != "")
+		raw, err = pureBundle(raw, rules, p.Edition != "", requirements)
 		if err != nil {
 			fail("E_BPACK: %v", err)
 		}
@@ -345,5 +354,5 @@ func bundlePath(file string) bool {
 }
 
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb EXECUTABLE")
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--requires REQUIREMENT] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb EXECUTABLE\n       bvm inspect PROGRAM.hive | bvm verify [--no-declared-externals | --allow-requirement REQUIREMENT ...] PROGRAM.hive")
 }

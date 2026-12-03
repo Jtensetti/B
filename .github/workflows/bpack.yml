@@ -56,14 +56,14 @@ jobs:
         shell: bash
         run: |
           cp tests/native_fixtures/scale.bee delivery/scale.bee
-          printf 'FROM scratch\nCOPY bvm pure.bpack scale.bee /\n' | docker build -t bpack-pure -f - delivery
+          printf 'FROM scratch\nCOPY bvm pure.hive scale.bee /\n' | docker build -t bpack-pure -f - delivery
           mkdir -p "$RUNNER_TEMP/offline-build"
-          docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out" bpack-pure /bvm build /scale.bee --edition 0.20.1 --target bpack -o /out/scale.bpack
-          test "$(docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out:ro" bpack-pure /bvm run /out/scale.bpack)" = '2.0'
-          test "$(docker run --rm --read-only --network none --tmpfs /cache:mode=0700 -e BPACK_CACHE=/cache bpack-pure /bvm run /pure.bpack)" = '2.0'
-          printf 'FROM ubuntu:24.04\nCOPY bvm mixed.bpack /\n' | docker build -t bpack-mixed -f - delivery
+          docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out" bpack-pure /bvm build /scale.bee --edition 0.20.1 --target hive -o /out/scale.hive
+          test "$(docker run --rm --read-only --network none -v "$RUNNER_TEMP/offline-build:/out:ro" bpack-pure /bvm run /out/scale.hive)" = '2.0'
+          test "$(docker run --rm --read-only --network none --tmpfs /cache:mode=0700 -e BPACK_CACHE=/cache bpack-pure /bvm run /pure.hive)" = '2.0'
+          printf 'FROM ubuntu:24.04\nCOPY bvm mixed.hive /\n' | docker build -t bpack-mixed -f - delivery
           docker run --rm --read-only --network none bpack-mixed /bin/sh -ec 'for cmd in python python3 node npm; do if command -v "$cmd"; then exit 1; fi; done'
-          result=$(docker run --rm --read-only --network none --tmpfs /cache:exec,mode=0700 --tmpfs /tmp:exec -e BPACK_CACHE=/cache bpack-mixed /bvm run /mixed.bpack)
+          result=$(docker run --rm --read-only --network none --tmpfs /cache:exec,mode=0700 --tmpfs /tmp:exec -e BPACK_CACHE=/cache bpack-mixed /bvm run /mixed.hive)
           test "$result" = "$(printf '21\nTrue\nFalse')"
       - name: Check packaged dependency data, upgrades, storage and corruption
         if: matrix.os == 'ubuntu-24.04'
@@ -78,8 +78,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-user
           (cd b_lang/nativevm && CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -o "$RUNNER_TEMP/bvm-arm64" .)
-          test "$(BPACK_CACHE="$RUNNER_TEMP/arm-cache" qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/pure.bpack)" = '2.0'
-          if qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/mixed.bpack 2>"$RUNNER_TEMP/missing-target.log"; then exit 1; fi
+          test "$(BPACK_CACHE="$RUNNER_TEMP/arm-cache" qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/pure.hive)" = '2.0'
+          if qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/mixed.hive 2>"$RUNNER_TEMP/missing-target.log"; then exit 1; fi
           grep -F 'no bpack target for linux/arm64' "$RUNNER_TEMP/missing-target.log"
       - uses: actions/setup-python@v5
         if: matrix.os == 'ubuntu-24.04'
