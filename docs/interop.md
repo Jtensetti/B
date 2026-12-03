@@ -24,9 +24,11 @@ a compatible recipient runs the bundled engine without Python or workers.
 This supports only trusted C functions with one or two homogeneous
 `i32` or `f64` arguments and the same result type, or no arguments and a C
 `unsigned long` result (`u64` here). Export names are checked
-but the manifest must match the real calling convention. Private dynamic
-dependencies and custom loader paths are rejected; the ordinary system ABI
-is still required. This is not a sandbox or a portable public ABI.
+but the manifest must match the real calling convention. Declare private
+dynamic dependencies and their licenses in the manifest; Bee checks the
+recursive SONAME graph and loads its pinned files in a separate glibc
+namespace. Custom loader paths, cycles, implicit private dependencies,
+and back-references to symbols in libraries loaded later are rejected. This still requires the system ABI and isn't a sandbox.
 
 ### What strict checks
 
