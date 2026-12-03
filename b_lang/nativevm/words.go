@@ -53,6 +53,9 @@ func minmax(op string, values []any) any {
 	return best
 }
 func (m *machine) word(name string, args []any) any {
+	if value, ok := experimentalWord(name, args); ok {
+		return value
+	}
 	if name == "stdin_text" {
 		raw, err := io.ReadAll(m.in)
 		if err != nil {
