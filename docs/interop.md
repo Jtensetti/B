@@ -10,7 +10,8 @@ B's value proposition is reuse of existing software. The linked libraries execut
 | Sealed `--target hive` | Supported hosted dependencies may be shipped with their runtimes. This is snapshotting, not translation into Bee. |
 | Standalone `bvm` | Pure Bee and supported linked Comb (BIR). The standalone source reader does not import foreign hosts. |
 | `--target js` / `--target web` | The JavaScript target supports direct npm calls. The web target emits standalone HTML, CSS and JavaScript for supported Bee UI and does not import external hosts. |
-| Not implemented | Direct C ABI, JVM/Java, shell-command and WebAssembly component adapters. Calling them through a supported wrapper does not make the wrapped code statically verified. |
+| Compiled libraries with a C ABI | `b bind-c` generates a typed Python provider for an existing shared library. |
+| Not implemented | Direct JVM/Java, shell-command and WebAssembly component adapters. Calling them through a supported wrapper does not make the wrapped code statically verified. |
 
 ### What strict checks
 
@@ -112,11 +113,25 @@ For installed npm packages, Bee can read one declaration file selected from pack
 
 **Known mismatch:** declaration discovery maps `string | undefined` (and similar nullable unions) to `Option[Text]`, but the Node return guard currently treats only `null` as `none`. An actual `undefined` return can pass static checking and then fail at the runtime boundary. The direct JS target's `Option` guard has the same limitation. A package wrapper can normalize this return to `null` before it crosses the boundary.
 
+## Compiled C libraries
+
+`b bind-c rates.toml -o rates` creates a provider next to your Bee source; import it with `use py:rates as c`.
+The manifest goes next to the library:
+
+```toml
+library = "librates.so"
+[functions.scale]
+args = ["i32"]
+returns = "i32"
+```
+
+This uses the Python host and works with Hive. Supported types are `i32`, `u32`, `i64`, `u64`, `f64`, and `bool`. There is no header or ABI inference: declarations must match a trusted library. No pointers, strings, structs, callbacks, or variadic calls.
+
 ## Planned other ecosystems
 
 | Runtime | Proposed entry point | Major unresolved problem |
 | --- | --- | --- |
-| C (and a lower-level Rust ABI) | C ABI or WebAssembly/WIT | Ownership/lifetime and unsafe pointers |
+| Broader native types | C ABI or WebAssembly/WIT | Ownership/lifetime and unsafe pointers |
 | Java | JVM metadata and isolated adapter | Object handles, overloads and concurrency |
 | WebAssembly | Component Model/WIT | Full component ABI/runtime and resource transfer |
 | Arbitrary .NET | Versioned metadata, generated permission-scoped adapter | General overloads, properties, object lifetimes and side effects |
