@@ -1,0 +1,121 @@
+"""Exploratory Hive launch comparison; not a permanence/cost study runner."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import platform
+import random
+import signal
+import statistics
+import subprocess
+import tempfile
+from time import perf_counter_ns
+
+
+def measure(command, env, cwd, ready, expected, timeout):
+    with tempfile.TemporaryFile() as errors, ThreadPoolExecutor(max_workers=1) as pool:
+        start = perf_counter_ns()
+        with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=errors, start_new_session=True) as process:
+            try:
+                line, ready_at = pool.submit(
+                    lambda: (process.stdout.readline(), perf_counter_ns())
+                ).result(timeout=timeout)
+                if line.rstrip(b"\r\n") != ready:
+                    raise RuntimeError(f"Unexpected readiness marker: {line!r}")
+                send_at = perf_counter_ns()
+                output, _ = process.communicate(b"go\n", timeout=timeout)
+                end = perf_counter_ns()
+                if process.returncode or output.rstrip(b"\r\n") != expected:
+                    raise RuntimeError(f"Exit {process.returncode}, unexpected output: {output!r}")
+                return {"startup_ms": (ready_at - start) / 1e6,
+                        "work_ms": (end - send_at) / 1e6}
+            except (TimeoutError, subprocess.TimeoutExpired, RuntimeError) as error:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+                errors.seek(0)
+                raise RuntimeError(f"{error}: {errors.read(4096).decode(errors='replace')}") from error
+
+
+def native_command(engine, hive, cache, env, cwd, timeout):
+    cmd = [engine, "inspect", hive]
+    manifest = json.loads(subprocess.check_output(cmd, env=env, cwd=cwd, timeout=timeout))
+    os_name, machine = platform.system().lower(), platform.machine().lower()
+    arch = {"x86_64": "amd64", "x64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+    target = next((t for t in manifest["targets"] if (t["os"], t["arch"]) == (os_name, arch)), None)
+    if not target or target["entry"] == "@bir":
+        raise RuntimeError("The diagnostic requires a hosted target for this computer")
+    subprocess.run([engine, "prepare", hive], cwd=cwd, env=env, stdout=subprocess.DEVNULL,
+                   check=True, timeout=timeout)
+    roots = [p for p in (cache / "targets").iterdir() if p.is_dir()]
+    if len(roots) != 1:
+        raise RuntimeError("Expected exactly one target in the new private diagnostic cache")
+    root, = roots
+    args = [str(root / item[6:]) if item.startswith("@file:") else item
+            for item in (target["args"] or [])]
+    return [str(root / target["entry"]), *args], {
+        **env, "BPACK_ROOT": str(root), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"
+    }
+
+
+def compare(args):
+    with tempfile.TemporaryDirectory(prefix="hive-paired-launch-") as directory:
+        root = Path(directory)
+        cache = root / "warm"
+        env = {"HOME": str(root), "PATH": str(root), "BPACK_CACHE": str(cache)}
+        engine, hive = args.engine.resolve(), args.hive.resolve()
+        direct = native_command(engine, hive, cache, env, root, args.timeout)
+        wrapped = ([str(engine), "run", str(hive)], env)
+        rng = random.Random(args.seed)
+        ready, expected = args.ready.encode(), args.expected.encode()
+        cases = []
+        for i in range(args.pairs):
+            groups = [("wrapped", [direct, wrapped]), ("direct_control", [direct, direct])]
+            rng.shuffle(groups)
+            record = {"pair": i + 1}
+            for label, commands in groups:
+                order = [0, 1]
+                rng.shuffle(order)
+                results = {j: measure(*commands[j], root, ready, expected, args.timeout) for j in order}
+                record[label] = {"reference_first": order[0] == 0,
+                                 "reference": results[0], "comparison": results[1]}
+            if i < args.cold:
+                cold_env = {**env, "BPACK_CACHE": str(root / f"cold-{i}")}
+                record["cold"] = measure(wrapped[0], cold_env, root, ready, expected, args.timeout)
+            cases.append(record)
+        medians = {}
+        for label in ("wrapped", "direct_control"):
+            medians[label] = {metric: {role: statistics.median(
+                pair[label][role][metric] for pair in cases
+            ) for role in ("reference", "comparison")} for metric in ("startup_ms", "work_ms")}
+        if args.cold:
+            medians["cold"] = {metric: statistics.median(
+                pair["cold"][metric] for pair in cases if "cold" in pair
+            ) for metric in ("startup_ms", "work_ms")}
+        return {"platform": platform.platform(), "seed": args.seed, "medians": medians, "pairs": cases}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine", type=Path)
+    parser.add_argument("hive", type=Path)
+    parser.add_argument("--ready", required=True, help="exact first stdout line before reading stdin")
+    parser.add_argument("--expected", required=True, help="expected stdout after readiness")
+    parser.add_argument("--pairs", type=int, default=14)
+    parser.add_argument("--cold", type=int, default=3, help="number of separate empty-cache launches")
+    parser.add_argument("--seed", type=int, default=20261203)
+    parser.add_argument("--timeout", type=float, default=60, help="timeout per subprocess phase")
+    args = parser.parse_args()
+    if os.name != "posix":
+        parser.error("this diagnostic currently requires a POSIX host")
+    if args.pairs < 1 or not 0 <= args.cold <= args.pairs or args.timeout <= 0:
+        parser.error("require pairs >= 1, 0 <= cold <= pairs, and timeout > 0")
+    print(json.dumps(compare(args), indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,244 @@
+{
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "seed": 20261203,
+  "medians": {
+    "wrapped": {
+      "startup_ms": {
+        "reference": 119.739265,
+        "comparison": 125.432827
+      },
+      "work_ms": {
+        "reference": 409.3633595,
+        "comparison": 389.9676905
+      }
+    },
+    "direct_control": {
+      "startup_ms": {
+        "reference": 122.849244,
+        "comparison": 122.81576899999999
+      },
+      "work_ms": {
+        "reference": 405.4194485,
+        "comparison": 385.7595025
+      }
+    },
+    "cold": {
+      "startup_ms": 283.991086,
+      "work_ms": 376.76329
+    }
+  },
+  "pairs": [
+    {
+      "pair": 1,
+      "direct_control": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 122.28588,
+          "work_ms": 357.294287
+        },
+        "comparison": {
+          "startup_ms": 122.712887,
+          "work_ms": 375.194094
+        }
+      },
+      "wrapped": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 131.827472,
+          "work_ms": 352.780344
+        },
+        "comparison": {
+          "startup_ms": 133.436472,
+          "work_ms": 447.39292
+        }
+      },
+      "cold": {
+        "startup_ms": 258.889239,
+        "work_ms": 393.759693
+      }
+    },
+    {
+      "pair": 2,
+      "wrapped": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 120.48698,
+          "work_ms": 407.74601
+        },
+        "comparison": {
+          "startup_ms": 118.306044,
+          "work_ms": 387.495352
+        }
+      },
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 110.43221,
+          "work_ms": 425.521244
+        },
+        "comparison": {
+          "startup_ms": 122.918651,
+          "work_ms": 433.551615
+        }
+      },
+      "cold": {
+        "startup_ms": 283.991086,
+        "work_ms": 376.76329
+      }
+    },
+    {
+      "pair": 3,
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 174.566778,
+          "work_ms": 405.116359
+        },
+        "comparison": {
+          "startup_ms": 122.383586,
+          "work_ms": 329.143755
+        }
+      },
+      "wrapped": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 127.983646,
+          "work_ms": 454.338098
+        },
+        "comparison": {
+          "startup_ms": 119.666319,
+          "work_ms": 421.564495
+        }
+      },
+      "cold": {
+        "startup_ms": 285.221078,
+        "work_ms": 373.496785
+      }
+    },
+    {
+      "pair": 4,
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 123.412608,
+          "work_ms": 405.722538
+        },
+        "comparison": {
+          "startup_ms": 131.418501,
+          "work_ms": 418.680052
+        }
+      },
+      "wrapped": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 118.99155,
+          "work_ms": 410.980709
+        },
+        "comparison": {
+          "startup_ms": 127.955294,
+          "work_ms": 377.312722
+        }
+      }
+    },
+    {
+      "pair": 5,
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 116.13817,
+          "work_ms": 411.383836
+        },
+        "comparison": {
+          "startup_ms": 123.130819,
+          "work_ms": 396.324911
+        }
+      },
+      "wrapped": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 123.459348,
+          "work_ms": 461.169238
+        },
+        "comparison": {
+          "startup_ms": 121.288088,
+          "work_ms": 392.440029
+        }
+      }
+    },
+    {
+      "pair": 6,
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 117.073957,
+          "work_ms": 403.703076
+        },
+        "comparison": {
+          "startup_ms": 112.915834,
+          "work_ms": 349.183344
+        }
+      },
+      "wrapped": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 117.023496,
+          "work_ms": 446.468274
+        },
+        "comparison": {
+          "startup_ms": 123.03766,
+          "work_ms": 356.602623
+        }
+      }
+    },
+    {
+      "pair": 7,
+      "direct_control": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 140.048084,
+          "work_ms": 462.378832
+        },
+        "comparison": {
+          "startup_ms": 112.100067,
+          "work_ms": 341.936434
+        }
+      },
+      "wrapped": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 117.843174,
+          "work_ms": 346.308704
+        },
+        "comparison": {
+          "startup_ms": 131.461277,
+          "work_ms": 418.747271
+        }
+      }
+    },
+    {
+      "pair": 8,
+      "wrapped": {
+        "reference_first": true,
+        "reference": {
+          "startup_ms": 110.966594,
+          "work_ms": 380.690745
+        },
+        "comparison": {
+          "startup_ms": 127.827994,
+          "work_ms": 382.394782
+        }
+      },
+      "direct_control": {
+        "reference_first": false,
+        "reference": {
+          "startup_ms": 126.232494,
+          "work_ms": 366.881365
+        },
+        "comparison": {
+          "startup_ms": 128.144144,
+          "work_ms": 428.300292
+        }
+      }
+    }
+  ]
+}
