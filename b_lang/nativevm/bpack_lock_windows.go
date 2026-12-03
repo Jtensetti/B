@@ -22,16 +22,31 @@ func lockTargetFile(file *os.File) error {
 	return nil
 }
 
+const (
+	sharingViolation = syscall.Errno(32)
+	lockViolation    = syscall.Errno(33)
+)
+
 // A filesystem filter or another reader may briefly hold a private cache file
 // without delete sharing. Only finish the pending filesystem operation.
 func finishCacheOperation(operation func() error) error {
-	const sharingViolation = syscall.Errno(32)
-	const lockViolation = syscall.Errno(33)
 	for attempt := 0; ; attempt++ {
 		err := operation()
 		if err == nil || attempt == 7 || !(errors.Is(err, syscall.ERROR_ACCESS_DENIED) ||
 			errors.Is(err, sharingViolation) || errors.Is(err, lockViolation)) {
 			return err
+		}
+		time.Sleep(min(15*time.Millisecond<<attempt, 250*time.Millisecond))
+	}
+}
+
+// The cached object stays subject to the same size and digest checks; retry
+// opening only transient sharing failures, not ordinary permission errors.
+func openVerifiedCacheFile(path string) (*os.File, error) {
+	for attempt := 0; ; attempt++ {
+		f, err := os.Open(path)
+		if err == nil || attempt == 7 || !(errors.Is(err, sharingViolation) || errors.Is(err, lockViolation)) {
+			return f, err
 		}
 		time.Sleep(min(15*time.Millisecond<<attempt, 250*time.Millisecond))
 	}
