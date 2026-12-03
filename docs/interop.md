@@ -32,6 +32,11 @@ recursive SONAME graph and loads its pinned files in a separate glibc
 namespace. Custom loader paths, cycles, implicit private dependencies,
 and back-references to symbols in libraries loaded later are rejected. This still requires the system ABI and isn't a sandbox.
 
+Instead of enumerating files in `dependencies`, set `dependency_dir` to a
+local folder of pinned shared libraries. In `dependency_licenses`, map each
+private SONAME (for example `libstdc++.so.6`) to its license filename in
+that folder. Bee walks the dependency graph without searching the host.
+
 ### What strict checks
 
 `b check --strict` rejects static errors and unresolved compiler warnings, such as a dynamic Python call without a signature. A known signature gives the checker arity and type information, and boundary guards validate supported values at runtime. A declaration or metadata file is an assumption about the library: a call may still fail if the export is absent, its implementation returns the wrong shape or its behavior changes. For example, a nonexistent npm export with an explicit signature can pass strict checking. API locks and examples can detect drift in recorded cases; they do not prove general behavior. `--require-proofs` separately rejects reported obligations still needing a static proof. None of these modes isolates imported code from the caller’s OS permissions.
