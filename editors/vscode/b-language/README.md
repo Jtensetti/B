@@ -1,5 +1,17 @@
-# B syntax highlighting for VS Code
+# Bee Syntax (Jtensetti/B)
 
-A local, unpublished extension with basic highlighting for `.bee` files. It intentionally does **not** claim the `.b` extension, because that is already used by the original B language and other formats.
+Syntax highlighting for the Bee language in [Jtensetti/B](https://github.com/Jtensetti/B).
 
-To test it during development, open this directory in VS Code and press F5 (Run Extension development host). It does not provide a language server, B compiler integration, code completion or code verification. Use `b check` in a terminal for those functions.
+When two installed VS Code extensions both recognize .bee files, use
+**Change Language Mode** and select **Bee (Jtensetti/B)**. To make that choice
+for the whole workspace, add this association in .vscode/settings.json:
+
+    {
+      "files.associations": {
+        "*.bee": "b-language"
+      }
+    }
+
+The stable language ID remains b-language. The TextMate grammar has its own
+scope, source.bee.jtensetti, so it can be loaded alongside an unrelated
+source.bee grammar. No change to source files or to Hive archives is needed.

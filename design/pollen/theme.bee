@@ -1,0 +1,95 @@
+let ink = hex_color("#21182F")
+let paper = hex_color("#FEFAF6")
+let night = hex_color("#191523")
+let starlight = hex_color("#F8F1FF")
+let white_ink = hex_color("#FFFFFF")
+let violet = hex_color("#5623AA")
+let honey = hex_color("#FFCA42")
+let mint = hex_color("#6EE5BE")
+let rose = hex_color("#FF9DB9")
+let lilac = hex_color("#ECDDFF")
+let plum = hex_color("#302046")
+let night_card = hex_color("#292135")
+
+let space_s = 8 as px
+let space_m = 16 as px
+let space_l = 24 as px
+let space_xl = 32 as px
+let radius_control = 16 as px
+let radius_panel = 24 as px
+let radius_pill = 99 as px
+
+style Day { bg: paper, color: ink, padding: space_m, size: 1.0 as rem }
+style Night extends Day { bg: night, color: starlight }
+style AlignPage { align: "center" }
+style Layout { width: 100 as pct, max_width: 1192 as px, gap: space_xl }
+style Masthead { justify: "between", align: "center", gap: space_m }
+style GapSmall { gap: space_s }
+style GapMedium { gap: space_m }
+style Display { size: 3.35 as rem, weight: "bold" }
+style Headline { size: 1.8 as rem, weight: "bold" }
+style Title { size: 1.25 as rem, weight: "bold" }
+style BodyLarge { size: 1.1 as rem }
+style Label { size: 0.875 as rem, weight: "bold" }
+style Hero extends GapMedium {
+    bg: lilac, color: ink, padding: space_l, radius: radius_panel
+}
+style HeroNight extends Hero { bg: plum, color: starlight }
+style HeroCells { gap: space_l, align: "center" }
+style Artwork {
+    bg: night, color: starlight, padding: space_m, radius: radius_panel, align: "center"
+}
+style Panel {
+    bg: white_ink, color: ink, padding: space_l, radius: radius_panel,
+    gap: space_m, border_color: hex_color("#C9B9D2")
+}
+style PanelNight extends Panel {
+    bg: night_card, color: starlight, border_color: hex_color("#70647D")
+}
+style Swatch extends Label { padding_x: 12 as px, padding_y: 6 as px, radius: radius_pill }
+style Honey extends Swatch { bg: honey, color: ink }
+style Iris extends Swatch { bg: violet, color: white_ink }
+style Clover extends Swatch { bg: mint, color: ink }
+style Rosette extends Swatch { bg: rose, color: ink }
+style Action extends Iris {
+    size: 1.0 as rem, padding_x: space_m, min_height: 48 as px, radius: radius_control
+}
+style Field extends Action {
+    bg: white_ink, color: ink, border_color: hex_color("#766285"), border_width: 1 as px
+}
+style FieldNight extends Field {
+    bg: night, color: starlight, border_color: hex_color("#AB9ABB")
+}
+style Tile extends Panel { min_height: 132 as px, border_width: 0 as px, justify: "between" }
+style HoneyTile extends Tile { bg: honey, color: ink }
+style IrisTile extends Tile { bg: violet, color: white_ink }
+style CloverTile extends Tile { bg: mint, color: ink }
+style RosetteTile extends Tile { bg: rose, color: ink }
+
+view sample(name: Text, detail: Text, surface: Style) = card(style: surface, [
+    heading(3, name, style: Title),
+    text(detail, style: Label)
+])
+
+view state_label(message: Text, tint: Style) = badge(message, style: tint)
+
+view poster(signal: Color) = svg(
+    label: "Colourful cells arranged in orbit",
+    width: 360 as px, height: 212 as px, [
+        svg_line(x1: 19, y1: 129, x2: 335, y2: 70, stroke: hex_color("#716289"), stroke_width: 1),
+        svg_line(x1: 31, y1: 73, x2: 324, y2: 152, stroke: hex_color("#716289"), stroke_width: 1),
+        svg_circle(cx: 180, cy: 110, r: 64, fill: signal),
+        svg_circle(cx: 180, cy: 110, r: 25, fill: night),
+        svg_circle(cx: 116, cy: 55, r: 29, fill: rose),
+        svg_circle(cx: 86, cy: 117, r: 16, fill: mint),
+        svg_circle(cx: 114, cy: 175, r: 25, fill: lilac),
+        svg_circle(cx: 254, cy: 66, r: 38, fill: mint),
+        svg_circle(cx: 269, cy: 146, r: 28, fill: rose),
+        svg_circle(cx: 237, cy: 182, r: 12, fill: lilac),
+        svg_circle(cx: 44, cy: 78, r: 5, fill: lilac),
+        svg_circle(cx: 319, cy: 111, r: 6, fill: honey),
+        svg_circle(cx: 307, cy: 29, r: 4, fill: rose),
+        svg_circle(cx: 50, cy: 158, r: 4, fill: mint),
+        svg_circle(cx: 176, cy: 24, r: 4, fill: lilac)
+    ]
+)

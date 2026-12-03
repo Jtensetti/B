@@ -1,0 +1,91 @@
+import "./theme.bee" as t
+
+state {
+    appearance: Text = "Daylight",
+    specimen: Text = "Attention"
+}
+
+action set_appearance(value: Text) {
+    appearance = value
+}
+
+action set_specimen(value: Text) {
+    specimen = value
+}
+
+let dark = appearance == "After dark"
+let signal = if specimen == "Needs review" then t.rose else (
+    if specimen == "In progress" then t.lilac else (if specimen == "Ready" then t.mint else t.honey)
+)
+let signal_style = if specimen == "Needs review" then t.Rosette else (
+    if specimen == "In progress" then t.Iris else (if specimen == "Ready" then t.Clover else t.Honey)
+)
+
+view app() = page(
+    title: "Bee Pollen / Design system",
+    style: if dark then t.Night else t.Day,
+    [
+        main(style: t.AlignPage, [
+            col(style: t.Layout, [
+                header([
+                    row(style: t.Masthead, [
+                        row(style: t.GapSmall, [
+                            text("🐝 Bee Pollen", style: t.Title),
+                            badge("DESIGN SYSTEM", style: t.Clover)
+                        ]),
+                        select(id: "pollen-theme", label: "Appearance", value: appearance,
+                            options: ["Daylight", "After dark"], on_change: set_appearance,
+                            style: if dark then t.FieldNight else t.Field)
+                    ])
+                ]),
+                section(style: if dark then t.HeroNight else t.Hero, [
+                    grid(style: t.HeroCells, [
+                        col(style: t.GapMedium, [
+                            badge("MADE IN BEE", style: t.Iris),
+                            heading(1, "A little louder.", style: t.Display),
+                            text("Clear type. Soft corners. Colour with a job to do.", style: t.BodyLarge)
+                        ]),
+                        col(style: t.Artwork, [
+                            t.poster(signal),
+                            text("BEE / POLLEN 0.1", style: t.Label)
+                        ])
+                    ])
+                ]),
+                section([
+                    heading(2, "A palette with a purpose", style: t.Headline),
+                    text("Use one strong accent per area. Keep the rest calm and readable."),
+                    grid(style: t.GapMedium, [
+                        t.sample("Honey", "ATTENTION  /  #FFCA42", t.HoneyTile),
+                        t.sample("Iris", "PRIMARY  /  #5623AA", t.IrisTile),
+                        t.sample("Clover", "SUCCESS  /  #6EE5BE", t.CloverTile),
+                        t.sample("Rosette", "REVIEW  /  #FF9DB9", t.RosetteTile)
+                    ])
+                ]),
+                section([
+                    heading(2, "Try a component", style: t.Headline),
+                    grid(style: t.GapMedium, [
+                        card(style: if dark then t.PanelNight else t.Panel, [
+                            heading(3, "Status", style: t.Title),
+                            text("Change the state. The label and poster change together."),
+                            select(id: "pollen-state", label: "Specimen status", value: specimen,
+                                options: ["Attention", "In progress", "Ready", "Needs review"], on_change: set_specimen,
+                                style: if dark then t.FieldNight else t.Field),
+                            t.state_label(specimen, signal_style)
+                        ]),
+                        card(style: if dark then t.PanelNight else t.Panel, [
+                            heading(3, "Shape and spacing", style: t.Title),
+                            text("Compact controls sit inside larger surfaces. Rounded corners show what belongs together."),
+                            row(style: t.GapSmall, [
+                                badge("8 px / small", style: t.Clover),
+                                badge("16 px / control", style: t.Iris),
+                                badge("24 px / panel", style: t.Honey)
+                            ]),
+                            text("Pick a 48 px control height. Reserve bright, full fills for a single clear action.")
+                        ])
+                    ])
+                ]),
+                text("Pollen 0.1   /   Typed tokens and native controls   /   No external assets", style: t.Label)
+            ])
+        ])
+    ]
+)

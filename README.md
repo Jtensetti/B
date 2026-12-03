@@ -2,6 +2,8 @@
 
 **New source edition:** [Bee 0.38 uses .bee, Comb and Hive](docs/vocabulary-038.md). The reference below also documents the frozen 0.37 release.
 
+**Web design:** [Bee Pollen](design/pollen/README.md) is Bee’s expressive design language, with typed colour roles and a runnable component gallery.
+
 **Bee is an independent experimental programming language.** Its grammar, compiler and intermediate representation (BIR) define how programs behave. In B, an example can define a rule, `keeping` can protect one decision when another changes, and quantities retain their physical dimensions through calculations. Static checks and type inference are part of B's own semantics.
 
 **Earlier source edition (0.37).** Pin the source rules with `edition = "0.37"` in the `[language]` section of `b.toml`. Historical releases have their own frozen readers. Unmarked code keeps the defaults of its original build or run command. [Source edition selection](docs/compatibility.md) Programs normally use `.bee`. The compiler also accepts `.b4`, `.bsrc` and `.b`. [Unified B 0.37 guide](docs/B_UNIFIED_GUIDE.md) · [Start with a complete program](docs/for-models.md) · [Language reference](docs/language.md) · [Research goals and evidence](docs/vision.md) · [Results for all six permanence conditions](experiments/permanence/GOAL.md).
