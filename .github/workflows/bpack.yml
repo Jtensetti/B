@@ -66,6 +66,20 @@ jobs:
             --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-direct-zlib /bin/sh -ec \
             'for cmd in python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /bvm /native-zlib.hive')
           test "$result" = '3421780262'
+      - name: Build and replay a multi-provider native ABI Hive offline
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          (cd b_lang/nativevm && CGO_ENABLED=1 go build -tags bee_native_cabi -o "$RUNNER_TEMP/bvm-native" .)
+          box="$RUNNER_TEMP/native-abi-smoke"
+          mkdir "$box"
+          bash packaging/native_abi_smoke.sh "$RUNNER_TEMP/bvm-native" ./bvm "$box/native.hive"
+          cp bvm "$box/"
+          printf 'FROM ubuntu:24.04\nCOPY bvm native.hive /\n' | docker build -t bpack-native-abi -f - "$box"
+          result=$(docker run --rm --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-abi /bin/sh -ec \
+            'for cmd in python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /bvm /native.hive')
+          test "$result" = "$(printf '1000\n1.0\n5.0\n1')"
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:

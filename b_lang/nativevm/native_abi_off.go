@@ -1,0 +1,19 @@
+//go:build !bee_native_cabi || !linux || !amd64 || !cgo
+
+package main
+
+import "os"
+
+func invokeNativeCall(*expr, []any) any {
+	fail("E_NATIVE_ABI: a Bee engine built with the native C ABI feature is required")
+	return nil
+}
+
+func checkNativeCall(*expr) {
+	fail("E_NATIVE_ABI: a Bee engine built with the native C ABI feature is required")
+}
+
+func buildNativeHive(*os.File, []string) int {
+	fail("E_NATIVE_ABI: build bvm with bee_native_cabi, cgo, and Linux x86-64")
+	return 1
+}

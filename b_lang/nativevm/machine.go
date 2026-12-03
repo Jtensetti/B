@@ -134,6 +134,8 @@ func (m *machine) eval(e *expr, s *scope) any {
 	}
 	name, _ := e.Value.(string)
 	switch e.Op {
+	case "native_cabi_v1":
+		return invokeNativeCall(e, args(0))
 	case "literal":
 		if n, ok := e.Value.(json.Number); ok {
 			return number(n)

@@ -13,6 +13,21 @@ B's value proposition is reuse of existing software. The linked libraries execut
 | Compiled libraries with a C ABI | `b bind-c` generates a typed Python provider for an existing shared library. |
 | Not implemented | Direct JVM/Java, shell-command and WebAssembly component adapters. Calling them through a supported wrapper does not make the wrapped code statically verified. |
 
+### Direct native Hive (opt-in)
+
+On Linux x86-64 with cgo, build `bvm` with `-tags bee_native_cabi`, then run
+`bvm build-native-hive app.bee -o app.hive --provider alias=provider.json`.
+Repeat `--provider` for several libraries. The [smoke test](../packaging/native_abi_smoke.sh)
+shows the manifest and a two-library client. A normal `bvm run app.hive` on
+a compatible recipient runs the bundled engine without Python or workers.
+
+This supports only trusted C functions with one or two homogeneous
+`i32` or `f64` arguments and the same result type, or no arguments and a C
+`unsigned long` result (`u64` here). Export names are checked
+but the manifest must match the real calling convention. Private dynamic
+dependencies and custom loader paths are rejected; the ordinary system ABI
+is still required. This is not a sandbox or a portable public ABI.
+
 ### What strict checks
 
 `b check --strict` rejects static errors and unresolved compiler warnings, such as a dynamic Python call without a signature. A known signature gives the checker arity and type information, and boundary guards validate supported values at runtime. A declaration or metadata file is an assumption about the library: a call may still fail if the export is absent, its implementation returns the wrong shape or its behavior changes. For example, a nonexistent npm export with an explicit signature can pass strict checking. API locks and examples can detect drift in recorded cases; they do not prove general behavior. `--require-proofs` separately rejects reported obligations still needing a static proof. None of these modes isolates imported code from the caller’s OS permissions.
