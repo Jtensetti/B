@@ -69,6 +69,15 @@ cp wrapper.json libbee_wrap.so libbee_side.so license-fixture.txt other/
 printf 'int leaf(void) { return 20; }\n' > other/leaf.c
 cc -fPIC -shared other/leaf.c -Wl,-soname,libbee_leaf.so -o other/libbee_leaf.so
 
+mkdir backward
+printf 'extern int callback(void); int supplier(void) { return callback(); }\n' > backward/side.c
+printf 'extern int supplier(void); int callback(void) { return 7; } int wrap(int x) { return supplier() + x; }\n' > backward/wrap.c
+cc -fPIC -shared backward/side.c -Wl,-soname,libbee_side.so -o backward/libbee_side.so
+cc -fPIC -shared backward/wrap.c -Lbackward -lbee_side -o backward/libbee_wrap.so
+cp wrapper-missing.json backward/provider.json
+cp license-fixture.txt backward/
+expect_fail 'references callback from a later-loaded library' backref.hive "$compiler" build-native-hive app.bee --provider packing=backward/provider.json -o backref.hive
+
 printf 'print scalar.given(2147483648)\n' > app.bee
 "${command[@]}" -o ../clean/range.hive
 printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\nprint wrap_a.wrap(10)\nprint wrap_b.wrap(10)\n' > app.bee

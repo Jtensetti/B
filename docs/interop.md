@@ -29,8 +29,8 @@ This supports only trusted C functions with one or two homogeneous
 but the manifest must match the real calling convention. Declare private
 dynamic dependencies and their licenses in the manifest; Bee checks the
 recursive SONAME graph and loads its pinned files in a separate glibc
-namespace. Custom loader paths, cycles and implicit private dependencies
-are rejected. This still requires the system ABI and isn't a sandbox.
+namespace. Custom loader paths, cycles, implicit private dependencies,
+and back-references to symbols in libraries loaded later are rejected. This still requires the system ABI and isn't a sandbox.
 
 ### What strict checks
 

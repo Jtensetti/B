@@ -73,6 +73,8 @@ type nativeELF struct {
 	hash, soname string
 	needs        []string
 	exports      map[string]bool
+	provides     map[string]bool
+	required     map[string]bool
 }
 
 func nativeSystemLibrary(name string) bool {
@@ -114,7 +116,10 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 	if len(rpath)+len(runpath) != 0 {
 		fail("E_NATIVE_ABI: library-specific loader paths are not supported")
 	}
-	x := nativeELF{hash: fmt.Sprintf("%x", sha256.Sum256(data)), needs: needed, exports: map[string]bool{}}
+	x := nativeELF{
+		hash: fmt.Sprintf("%x", sha256.Sum256(data)), needs: needed,
+		exports: map[string]bool{}, provides: map[string]bool{}, required: map[string]bool{},
+	}
 	if len(sonames) == 1 {
 		x.soname = sonames[0]
 	}
@@ -124,7 +129,25 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 		}
 	}
 	for _, s := range symbols {
-		if s.Section != elf.SHN_UNDEF && (elf.ST_TYPE(s.Info) == elf.STT_FUNC || elf.ST_TYPE(s.Info) == elf.STT_GNU_IFUNC) {
+		if s.Name == "" {
+			continue
+		}
+		binding := elf.ST_BIND(s.Info)
+		if s.Section == elf.SHN_UNDEF {
+			if binding == elf.STB_GLOBAL {
+				x.required[s.Name] = true
+			}
+			continue
+		}
+		if binding != elf.STB_GLOBAL && binding != elf.STB_WEAK {
+			continue
+		}
+		visibility := elf.ST_VISIBILITY(s.Other)
+		if visibility != elf.STV_DEFAULT && visibility != elf.STV_PROTECTED {
+			continue
+		}
+		x.provides[s.Name] = true
+		if elf.ST_TYPE(s.Info) == elf.STT_FUNC || elf.ST_TYPE(s.Info) == elf.STT_GNU_IFUNC {
 			x.exports[s.Name] = true
 		}
 	}
@@ -132,7 +155,7 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 }
 
 func resolveNativeGraph(root nativeELF, dependencies map[string]nativeELF) []string {
-	var order []string
+	var order []nativeELF
 	finished := map[string]bool{}
 	visiting := map[string]bool{}
 	var visit func(nativeELF)
@@ -151,7 +174,7 @@ func resolveNativeGraph(root nativeELF, dependencies map[string]nativeELF) []str
 				fail("E_NATIVE_ABI: declare private dependency %s", name)
 			}
 			visit(dep)
-			order = append(order, dep.hash)
+			order = append(order, dep)
 			finished[name] = true
 		}
 	}
@@ -159,7 +182,26 @@ func resolveNativeGraph(root nativeELF, dependencies map[string]nativeELF) []str
 	if len(finished) != len(dependencies) {
 		fail("E_NATIVE_ABI: provider contains an unused private dependency")
 	}
-	return order
+	// Private dependencies are loaded eagerly before their consumers.
+	// An unresolved symbol supplied only by a later library cannot work
+	// with that loader. Refuse rather than write an unusable Hive.
+	hashes := make([]string, 0, len(order))
+	order = append(order, root)
+	already := map[string]bool{}
+	for i, dep := range order[:len(order)-1] {
+		for _, later := range order[i+1:] {
+			for _, symbol := range sortedModuleNames(dep.required) {
+				if !already[symbol] && later.provides[symbol] {
+					fail("E_NATIVE_ABI: private dependency %s references %s from a later-loaded library", dep.soname, symbol)
+				}
+			}
+		}
+		for symbol := range dep.provides {
+			already[symbol] = true
+		}
+		hashes = append(hashes, dep.hash)
+	}
+	return hashes
 }
 
 func nativeFile(path string) []byte {
