@@ -302,7 +302,13 @@ func (c *checker) word(name string, kids []*expr) string {
 			fail("E_TYPE: text requires a scalar")
 		}
 		return "Text"
-	case "to_text", "json_encode", "to_json":
+	case "to_json":
+		if sourceProfiles()[c.parser.edition]["json_typed_output"] &&
+			(arg == "Any" || arg == "Function" || arg == "Module") {
+			fail("E_TYPE: to_json needs a typed value, got %s", arg)
+		}
+		return "Text"
+	case "to_text", "json_encode":
 		return "Text"
 	case "upper", "lower", "trim", "str_lower", "str_upper", "str_trim":
 		expectType("Text", arg)
