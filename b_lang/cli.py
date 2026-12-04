@@ -126,6 +126,8 @@ def _dispatch(argv: list[str]) -> int:
         if cmd in ("check", "build"):
             p.add_argument("--native-provider", action="append", default=[], metavar="ALIAS=MANIFEST",
                            help="Use a typed native library directly, without a separate language process")
+            p.add_argument("--native-examples", type=Path, metavar="EXAMPLES.bee",
+                           help="Explicitly execute native library examples before accepting or sealing a candidate")
         if cmd == "check":
             p.add_argument("--joint", action="append", default=[], type=Path, metavar="REQUEST",
                            help="Check a relation on pairs of native calls in an explicit grid (repeatable)")
@@ -242,6 +244,8 @@ def _dispatch(argv: list[str]) -> int:
         args.target = "bir"
     if getattr(args, "self_contained", False) and not getattr(args, "native_provider", None):
         parser.error("--self-contained requires --native-provider and --target hive")
+    if getattr(args, "native_examples", None) is not None and not args.native_provider:
+        parser.error("--native-examples requires --native-provider")
     if getattr(args, "native_provider", None):
         if args.strict:
             parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
@@ -260,7 +264,8 @@ def _dispatch(argv: list[str]) -> int:
             parser.error("native provider checks do not yet support hosted reports, proofs or locks")
         try:
             status = native.provider_command(args.file, args.native_provider, output=output,
-                                             self_contained=getattr(args, "self_contained", False))
+                                             self_contained=getattr(args, "self_contained", False),
+                                             examples=args.native_examples)
         except (BError, OSError) as exc:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1
