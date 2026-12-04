@@ -92,6 +92,19 @@ function _b_b_round_even(x) {
   if (diff > 0.5) return f + 1;
   return f % 2 === 0 ? f : f + 1;
 }
+function _b_round_int_places(x, d) {
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(d))
+    throw new Error('Int outside JavaScript exact range');
+  if (d >= 0) return x;
+  if (d < -16) return 0;
+  const n = BigInt(x), scale = 10n ** BigInt(-d);
+  let q = n / scale;
+  const r = n % scale, twice = 2n * (r < 0n ? -r : r);
+  if (twice > scale || (twice === scale && q % 2n !== 0n)) q += n < 0n ? -1n : 1n;
+  const out = Number(q * scale);
+  if (!Number.isSafeInteger(out)) throw new Error('Int outside JavaScript exact range');
+  return out;
+}
 function _b_b_round_away(x) {
   if (!Number.isFinite(x)) throw new Error('Non-finite Float');
   return x >= 0 ? Math.floor(x + 0.5) : Math.ceil(x - 0.5);
@@ -371,6 +384,8 @@ class JavaScriptLowerer:
                 return f"(((_xs) => _xs.length ? _xs.reduce((_a, _b) => _b_cmp(_a, _b) >= 0 ? _a : _b) : null)({args[0]}))"
             if data == "round":
                 if len(args) == 2:
+                    if e.typ == INT:
+                        return f"_b_round_int_places({args[0]}, {args[1]})"
                     return f"(((_x, _d) => {{ const _p = Math.pow(10, _d); return _b_b_round_even(_x * _p) / _p; }})({args[0]}, {args[1]}))"
                 return f"_b_b_round_even({args[0]})"
             if data == "ceil":

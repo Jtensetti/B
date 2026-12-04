@@ -397,6 +397,8 @@ for _b_pos, _b_item in _b_enumerate(_b_source):
             if data in ("upper", "lower", "trim"):
                 method = "strip" if data == "trim" else data
                 return ast.Call(func=ast.Attribute(value=args[0], attr=method, ctx=ast.Load()), args=[], keywords=[])
+            if data == "round" and len(args) == 2 and e.typ == INT:
+                return ast.Call(func=_load("_b_round_int_places"), args=args, keywords=[])
             if data in ("round", "sum", "min", "max", "abs"):
                 return ast.Call(func=_load("_b_" + data), args=args, keywords=[])
             if data == "to_json":
@@ -604,6 +606,7 @@ for _b_pos, _b_item in _b_enumerate(_b_source):
             ast.alias(name="repr", asname="_b_repr"),
         ], level=0)
         rt_names = [
+            ast.alias(name="b_round_int_places", asname="_b_round_int_places"),
             ast.alias(name="py_module", asname="_b_py"),
             ast.alias(name="net_module", asname="_b_net"),
             ast.alias(name="guard", asname="_b_guard"),

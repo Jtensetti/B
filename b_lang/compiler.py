@@ -409,7 +409,8 @@ class Compiler:
         if word == "round":
             if not numeric or (len(args) == 2 and args[1].type != INT):
                 raise BError("E_TYPE", "round needs a number and an optional Int of decimals")
-            return self.val(INT if len(args) == 1 else FLOAT, "core", *(a.node for a in args), data=word)
+            result = INT if len(args) == 1 or first.type == INT else FLOAT
+            return self.val(result, "core", *(a.node for a in args), data=word)
         if word == "abs":
             if not is_numeric(first.type):
                 raise BError("E_TYPE", f"abs needs a number, got {first.type}")
