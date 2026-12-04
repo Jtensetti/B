@@ -120,6 +120,9 @@ func run() (status int) {
 		return runEmbeddedNativeHive(path, os.Args[1:])
 	}
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == nativeExampleCommand {
+		return runNativeExample(args[1:])
+	}
 	if len(args) > 0 && args[0] == "build-native-hive" {
 		return buildNativeHive(exe, args[1:])
 	}

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -424,6 +425,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	source := args[0]
 	var output, examples, baseline string
 	var selfContained, checkOnly bool
+	jobs := 0
 	manifests := map[string]string{}
 	for i := 1; i < len(args); i++ {
 		flag := args[i]
@@ -461,6 +463,12 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			baseline = args[i]
+		case "--example-jobs":
+			n, err := strconv.Atoi(args[i])
+			if err != nil || n < 1 || n > 8 || jobs != 0 {
+				fail("E_USAGE: --example-jobs must be an integer from 1 to 8")
+			}
+			jobs = n
 		case "--provider":
 			alias, path, ok := strings.Cut(args[i], "=")
 			if !ok || !ident(alias) || path == "" || manifests[alias] != "" {
@@ -477,6 +485,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	if baseline != "" && (examples != "" || checkOnly) {
 		fail("E_NATIVE_BASELINE: a replacement must use the sealed examples, not --examples")
+	}
+	if jobs == 0 {
+		jobs = 1
+	} else if examples == "" && baseline == "" {
+		fail("E_USAGE: --example-jobs requires native examples or a baseline")
 	}
 	refuseForeignLock(source)
 	project, projectRoot := projectFor(source, true)
@@ -561,7 +574,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail("E_NATIVE_BASELINE: application source differs from the accepted build")
 		}
 		contract.ApplicationSHA256 = digest
-		verifyNativeExamples(exe, label, contract.Examples, packages, files)
+		verifyNativeExamples(exe, label, contract.Examples, packages, files, jobs)
 	}
 	if checkOnly {
 		return 0

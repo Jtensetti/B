@@ -33,6 +33,8 @@ program. For example, put `example alias.hypot(3.0, 4.0) == 5.0` in the
 file. This supports numeric literals and optional `within` tolerance.
 A failed example leaves any existing output untouched. This opt-in executes
 trusted native code with your permissions; it is not a sandbox or a proof.
+Examples run in order by default. Use `--native-example-jobs 4` only if
+the examples are independent and do not depend on shared state.
 
 To test a replacement against a trusted existing Hive or standalone app,
 build with `--native-baseline OLD -o NEW` instead of `--native-examples`.

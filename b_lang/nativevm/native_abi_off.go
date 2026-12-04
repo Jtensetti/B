@@ -24,3 +24,10 @@ func runEmbeddedNativeHive(string, []string) int {
 	fail("E_NATIVE_ABI: a Bee engine built with the native C ABI feature is required")
 	return 1
 }
+
+const nativeExampleCommand = "__bee_native_example"
+
+func runNativeExample([]string) int {
+	fail("E_NATIVE_ABI: a Bee engine built with the native C ABI feature is required")
+	return 1
+}
