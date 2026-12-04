@@ -13,7 +13,7 @@ from .cabi import _identifier, _RESERVED_PACKAGES
 from .types import BError
 
 
-_TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "String": "str"}
+_TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "String": "str", "byte[]": "list[int]"}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 
 

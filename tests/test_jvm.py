@@ -61,28 +61,38 @@ def test_seal_jvm_with_its_runtime_and_transitive_jar(tmp_path):
     folder = project / "sample"
     folder.mkdir()
     (folder / "Dep.java").write_text(
-        "package sample; public class Dep { static int twice(int x) {return 2 * x;} }")
+        "package sample; public class Dep { static int twice(int x) {return 2 * x;} "
+        "static byte[] decode(String x) {return java.util.Base64.getDecoder().decode(x);} }")
     (folder / "Entry.java").write_text(
         "package sample; public class Entry { public static int twice(int x) {return Dep.twice(x);} "
-        "public static boolean empty() {return false;} }")
+        "public static boolean empty() {return false;} "
+        "public static byte[] decode(String x) {return Dep.decode(x);} }")
     subprocess.run(["javac", "sample/Dep.java", "sample/Entry.java"], cwd=project, check=True)
     for jar, name in (("first.jar", "Dep"), ("second.jar", "Entry")):
         path = f"sample/{name}.class"
         with ZipFile(project / jar, "w") as archive:
             archive.write(project / path, path)
     manifest = project / "provider.toml"
-    manifest.write_text(MANIFEST)
+    manifest.write_text(MANIFEST + '''
+[functions.decode]
+class = "sample.Entry"
+method = "decode"
+args = ["String"]
+returns = "byte[]"
+''')
     subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "sample_lib"], cwd=project, env=ENV, check=True)
-    (project / "client.bee").write_text(CLIENT)
+    client = CLIENT + 'print j.decode("AH+A/w==")\n'
+    (project / "client.bee").write_text(client)
     common = ["--strict", "--edition", "0.38", "client.bee"]
     run = subprocess.check_output([*CLI, "run", *common], cwd=project, env=ENV, text=True)
-    assert run == "42\nFalse\n"
+    assert run == "42\nFalse\n[0, 127, 128, 255]\n"
     # The Bee client mentions only a Python wrapper, not the Java provider.
     (project / "bridge.py").write_text(
-        "from sample_lib import empty as _empty, twice as _twice\n"
+        "from sample_lib import empty as _empty, twice as _twice, decode as _decode\n"
         "def empty() -> bool: return _empty()\n"
-        "def twice(x: int) -> int: return _twice(x)\n")
-    (project / "client.bee").write_text(CLIENT.replace("py:sample_lib", "py:bridge"))
+        "def twice(x: int) -> int: return _twice(x)\n"
+        "def decode(x: str) -> list[int]: return _decode(x)\n")
+    (project / "client.bee").write_text(client.replace("py:sample_lib", "py:bridge"))
     command = [*CLI, "build", "--target", "hive", *common, "-o", str(tmp_path / "app.hive")]
     missing = subprocess.run(command, cwd=project, env=ENV, capture_output=True, text=True)
     assert missing.returncode and "Pass --jvm-runtime" in missing.stderr
@@ -100,8 +110,7 @@ def test_seal_jvm_with_its_runtime_and_transitive_jar(tmp_path):
     assert result == run
 
 
-def test_bind_jvm_can_verify_signatures_before_publishing(tmp_path):
-    pytest.importorskip("jpype")
+def _javac():
     javac = shutil.which("javac")
     java = shutil.which("java")
     if javac:
@@ -110,6 +119,12 @@ def test_bind_jvm_can_verify_signatures_before_publishing(tmp_path):
         compiler = [java, "com.sun.tools.javac.Main"]
     else:
         pytest.skip("fixture requires the Java compiler module")
+    return compiler
+
+
+def test_bind_jvm_can_verify_signatures_before_publishing(tmp_path):
+    pytest.importorskip("jpype")
+    compiler = _javac()
     source = tmp_path / "Fee.java"
     source.write_text(
         "package sample; public class Fee {"
@@ -162,3 +177,57 @@ def test_bind_jvm_can_verify_signatures_before_publishing(tmp_path):
         assert failed.returncode == 1 and not failed.stdout, failed
         assert "E_JVM" in failed.stderr and diagnostic in failed.stderr, failed.stderr
         assert "Traceback" not in failed.stderr and not failed_output.exists()
+
+
+def test_jvm_byte_arrays_preserve_unsigned_bytes(tmp_path):
+    pytest.importorskip("jpype")
+    compiler = _javac()
+    source = tmp_path / "ByteCodec.java"
+    source.write_text(
+        "package sample; import java.util.Base64; public class ByteCodec {"
+        "public static String encode(byte[] b) {return Base64.getEncoder().encodeToString(b);}"
+        "public static byte[] decode(String s) {return Base64.getDecoder().decode(s);}"
+        "public static byte[] copy(byte[] b) {return b.clone();}"
+        "public static byte[] missing() {return null;} }"
+    )
+    subprocess.run([*compiler, "-d", tmp_path, source], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/ByteCodec.class"
+    with ZipFile(tmp_path / "codec.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "provider.toml"
+    header = 'jars = ["codec.jar"]\n'
+    methods = {
+        "encode": ('"byte[]"', "String"), "decode": ('"String"', "byte[]"),
+        "copy": ('"byte[]"', "byte[]"), "missing": ("", "byte[]"),
+    }
+    declarations = header + "".join(
+        f'[functions.{name}]\nclass = "sample.ByteCodec"\nmethod = "{name}"\n'
+        f'args = [{argument}]\nreturns = "{result}"\n'
+        for name, (argument, result) in methods.items()
+    )
+    manifest.write_text(declarations)
+    subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "codec_lib"],
+                   cwd=tmp_path, env=ENV, check=True, timeout=30)
+    client = tmp_path / "client.bee"
+    import_ = "use py:codec_lib as c\n"
+    command = [*CLI, "run", "--strict", "--edition", "0.38", client]
+    client.write_text(import_ + 'print c.encode([0, 127, 128, 255])\n'
+                      'print c.decode("AH+A/w==")\n'
+                      'print c.copy(c.decode(""))\nprint c.copy([255])\n')
+    observed = subprocess.check_output(command, cwd=tmp_path, env=ENV, text=True, timeout=30)
+    assert observed == "AH+A/w==\n[0, 127, 128, 255]\n[]\n[255]\n"
+    for expr, diagnostic in (
+        ('c.encode("plain text")', "E_TYPE"),
+        ('c.encode([true])', "E_TYPE"),
+        ("c.encode([256])", "values from 0 to 255"),
+        ("c.encode([-1])", "values from 0 to 255"),
+        ("c.missing()", "Null is not a Bee byte[] value"),
+    ):
+        client.write_text(import_ + f"print {expr}\n")
+        failed = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert failed.returncode and diagnostic in failed.stderr, failed.stderr
+    manifest.write_text(declarations.replace('args = ["byte[]"]', 'args = ["String"]', 1))
+    failed = subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "wrong_codec"],
+                            cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert failed.returncode and "no matching public static JVM method" in failed.stderr, failed.stderr
+    assert not (tmp_path / "wrong_codec").exists()
