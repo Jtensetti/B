@@ -116,3 +116,60 @@ def test_preview_python_artifact_runs_with_current_runtime(tmp_path, source_text
                             env={**os.environ, "PYTHONPATH": str(root)}, capture_output=True,
                             text=True, timeout=30)
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+
+def test_preview_json_agrees_with_or_without_a_target_type(tmp_path, frontends):
+    path = tmp_path / "json.bee"
+    path.write_text(
+        "fn count(values: List[Int]) -> Int = tally(values)\n"
+        'print read_json("[2,3]")\n'
+        r'let row = read_json("{\"z\":[true,null],\"id\":9007199254740993}")' "\n"
+        "print row\n"
+        'let checked: List[Int] = read_json("[4,5]")\n'
+        "print write_typed_json(checked)\n"
+        'print count(read_json("[1,2,3]"))\n',
+        encoding="utf-8",
+    )
+    expected = "[2, 3]\n{'z': [True, None], 'id': 9007199254740993}\n[4, 5]\n3\n"
+    for command in frontends:
+        run = invoke(command, path, "run")
+        assert (run.returncode, run.stdout, run.stderr) == (0, expected, ""), run
+    frozen = invoke(frontends[1], path, "check", "0.38")
+    assert frozen.returncode == 1 and "needs one input and a target type" in frozen.stderr
+
+
+@pytest.mark.parametrize("expr, diagnostic", [
+    ("read_json()", "E_ARITY:"),
+    ('read_json("1", "2")', "E_ARITY:"),
+    ("read_json(42)", "E_TYPE:"),
+])
+def test_preview_json_check_agrees_on_bad_calls(tmp_path, frontends, expr, diagnostic):
+    path = tmp_path / "bad-json-call.bee"
+    path.write_text(f"print {expr}\n", encoding="utf-8")
+    for command in frontends:
+        checked = invoke(command, path, "check")
+        assert checked.returncode == 1 and not checked.stdout and diagnostic in checked.stderr, checked
+
+
+def test_preview_json_type_annotation_still_checks_the_decoded_value(tmp_path, frontends):
+    path = tmp_path / "bad-json-boundary.bee"
+    path.write_text('let value: List[Int] = read_json("[1.2]")\nprint value\n', encoding="utf-8")
+    for command in frontends:
+        checked = invoke(command, path, "check")
+        run = invoke(command, path, "run")
+        assert checked.returncode == 0, checked
+        assert run.returncode == 1 and not run.stdout and "expected int" in run.stderr.lower(), run
+
+
+def test_preview_json_runs_from_hive_without_source(tmp_path, frontends):
+    source = tmp_path / "json.bee"
+    source.write_text('print read_json("[2,3]")\n', encoding="utf-8")
+    outputs = [tmp_path / f"json-{i}.hive" for i in range(len(frontends))]
+    for command, output in zip(frontends, outputs, strict=True):
+        built = invoke(command, source, "build", PREVIEW, "--target", "hive", "-o", output)
+        assert built.returncode == 0, built
+    source.unlink()
+    engine = frontends[1]
+    for output in outputs:
+        run = subprocess.run([*engine, "run", output], capture_output=True, text=True, timeout=30)
+        assert (run.returncode, run.stdout, run.stderr) == (0, "[2, 3]\n", ""), run

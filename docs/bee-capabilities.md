@@ -32,6 +32,7 @@ frozen source to close this gap. Agree on the rules in a future edition and
 compare the two frontends on both positive and negative conformance cases.
 
 Opt in with `--edition 0.39-preview` to check two-argument `round_number` consistently: an Int input produces an exact Int, ties to even. This does not change 0.38 or the default.
+The preview also lets the standalone compiler read JSON without an explicit target, matching the reference checker. A typed target still checks the decoded value.
 
 The [six-condition ledger](../experiments/permanence/GOAL.md) is the source
 of record for the broader claim. Cost, independent blind validation and

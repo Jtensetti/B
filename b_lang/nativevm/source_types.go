@@ -636,7 +636,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		if name == "from_json" {
 			c.parser.feature("word_from_json")
-			if len(k) != 2 || hint == "" {
+			if sourceProfiles()[c.parser.edition]["json_context_optional"] {
+				if len(k) != 2 {
+					fail("E_ARITY: from_json expects 1 argument, got %d", len(k)-1)
+				}
+				if hint == "" {
+					hint = "Any"
+				}
+			} else if len(k) != 2 || hint == "" {
 				fail("E_TYPE: from_json needs one input and a target type")
 			}
 			v := c.check(k[1], env, "Text")
