@@ -13,38 +13,46 @@ from . import editions
 from .types import BError
 
 
-def engine(program=None):
+def engine(program=None, *, cabi=False):
+    if cabi and platform.system() != 'Linux':
+        raise BError('E_NATIVE_ABI', 'Direct native Hive builds require a supported Linux system with glibc.')
     configured = os.environ.get('BVM')
     if configured:
         binary = shutil.which(configured)
         if not binary:
             raise BError('E_BACKEND', f'BVM executable was not found: {configured}')
         return binary
-    binary = shutil.which('bvm')
+    binary = None if cabi else shutil.which('bvm')
     if binary:
         if program is None or subprocess.run([binary, 'check', str(program)], capture_output=True).returncode == 0:
             return binary
     go = shutil.which('go')
     if not go:
+        if cabi:
+            raise BError('E_NATIVE_ABI', 'Install Go and a C compiler, or set BVM to a Bee engine built with bee_native_cabi.')
         raise BError('E_BACKEND', 'Install bvm on PATH or set BVM to the standalone engine executable.')
     src = Path(__file__).resolve().parent / 'nativevm'
     digest = hashlib.sha256()
+    source_suffixes = ('.go', '.json', '.mod', '.sum', '.c', '.h') if cabi else ('.go', '.json', '.mod', '.sum')
     for f in sorted(src.rglob("*")):
-        if f.is_file() and (f.suffix in ('.go', '.json', '.mod', '.sum') or f.name == 'modules.txt') and not f.name.endswith('_test.go'):
+        if f.is_file() and (f.suffix in source_suffixes or f.name == 'modules.txt') and not f.name.endswith('_test.go'):
             digest.update(f.relative_to(src).as_posix().encode() + b'\0' + f.read_bytes())
     root = Path(os.getenv('B_CACHE_DIR') or Path.home() / '.cache' / 'b')
-    directory = root / 'native' / (platform.system() + '-' + platform.machine()) / digest.hexdigest()
+    directory = root / ('native-cabi' if cabi else 'native') / (platform.system() + '-' + platform.machine()) / digest.hexdigest()
     directory.mkdir(exist_ok=True, parents=True)
     dest = directory / ('bvm.exe' if os.name == 'nt' else 'bvm')
     if not dest.is_file():
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             output = Path(tmp) / dest.name
-            env = {**os.environ, 'CGO_ENABLED': '0', 'GOFLAGS': '', 'GOWORK': 'off', 'GOTOOLCHAIN': 'local'}
+            env = {**os.environ, 'CGO_ENABLED': ('1' if cabi else '0'), 'GOFLAGS': '', 'GOWORK': 'off', 'GOTOOLCHAIN': 'local'}
             for key in ('GOOS', 'GOARCH'):
                 env.pop(key, None)
-            built = subprocess.run([go, 'build', '-buildvcs=false', '-trimpath', '-o', str(output), '.'], cwd=src, env=env,
+            flags = ['-tags', 'bee_native_cabi', '-mod=vendor'] if cabi else []
+            built = subprocess.run([go, 'build', '-buildvcs=false', '-trimpath', *flags, '-o', str(output), '.'], cwd=src, env=env,
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             if built.returncode:
+                if cabi:
+                    raise BError('E_NATIVE_ABI', 'Could not build the native Hive engine with Go and cgo: ' + built.stdout.strip())
                 raise BError('E_BACKEND', 'Install bvm or build it with Go 1.22+. ' + built.stdout.strip())
             try:
                 os.replace(output, dest)
@@ -52,6 +60,19 @@ def engine(program=None):
                 if not dest.is_file():
                     raise
     return str(dest)
+
+
+def provider_command(source, providers, *, output=None, self_contained=False):
+    command = [engine(cabi=True), 'build-native-hive', str(source)]
+    for declaration in providers:
+        command.extend(('--provider', declaration))
+    if output is None:
+        command.append('--check')
+    else:
+        command.extend(('-o', str(output)))
+        if self_contained:
+            command.append('--self-contained')
+    return subprocess.run(command).returncode
 
 
 def clean(artifact):

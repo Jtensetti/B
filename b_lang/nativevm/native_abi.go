@@ -412,12 +412,12 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File) 
 
 func buildNativeHive(exe *os.File, args []string) int {
 	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained]"
-	if len(args) < 5 || !sourcePath(args[0]) {
+	if len(args) < 1 || !sourcePath(args[0]) {
 		fail(usage)
 	}
 	source := args[0]
 	var output string
-	var selfContained bool
+	var selfContained, checkOnly bool
 	manifests := map[string]string{}
 	for i := 1; i < len(args); i++ {
 		flag := args[i]
@@ -426,6 +426,13 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			selfContained = true
+			continue
+		}
+		if flag == "--check" {
+			if checkOnly {
+				fail(usage)
+			}
+			checkOnly = true
 			continue
 		}
 		if i+1 == len(args) {
@@ -448,7 +455,8 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail(usage)
 		}
 	}
-	if output == "" || len(manifests) == 0 || (!selfContained && filepath.Ext(output) != ".hive") {
+	if len(manifests) == 0 || (checkOnly && (output != "" || selfContained)) ||
+		(!checkOnly && (output == "" || (!selfContained && filepath.Ext(output) != ".hive"))) {
 		fail(usage)
 	}
 	refuseForeignLock(source)
@@ -503,6 +511,9 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	p, links := compileSource(source, string(readFile(source)), "0.38", packages)
 	attach(p, packages, links)
+	if checkOnly {
+		return 0
+	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		fail("E_BIR: %v", err)

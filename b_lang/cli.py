@@ -123,6 +123,9 @@ def _dispatch(argv: list[str]) -> int:
         p.add_argument("--strict", action="store_true", help="Reject unresolved static checks")
         p.add_argument("--with", dest="delta", type=Path, metavar="DELTA.bee",
                        help="Compile with a file of executable also declarations")
+        if cmd in ("check", "build"):
+            p.add_argument("--native-provider", action="append", default=[], metavar="ALIAS=MANIFEST",
+                           help="Use a typed native library directly, without a separate language process")
         if cmd == "check":
             p.add_argument("--joint", action="append", default=[], type=Path, metavar="REQUEST",
                            help="Check a relation on pairs of native calls in an explicit grid (repeatable)")
@@ -140,6 +143,7 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--target", choices=("py", "js", "comb", "bir", "native", "web", *BUNDLE_TARGETS), default="py",
                            help="Build Python, JavaScript, Web (HTML+CSS+JS), portable Comb, a standalone executable, or a sealed .hive (or .bpack)")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
+            p.add_argument("--self-contained", action="store_true", help="Produce one executable with the native Hive and Bee engine inside")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
@@ -236,6 +240,33 @@ def _dispatch(argv: list[str]) -> int:
         args.command = "ir"
     if args.command == "build" and args.target == "comb":
         args.target = "bir"
+    if getattr(args, "self_contained", False) and not getattr(args, "native_provider", None):
+        parser.error("--self-contained requires --native-provider and --target hive")
+    if getattr(args, "native_provider", None):
+        if args.strict:
+            parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
+                         "the native compiler checks types but does not check unresolved assertions or contracts")
+        output = None
+        if args.edition not in (None, "0.38", "0.38.0") or args.delta:
+            parser.error("native providers require Bee 0.38 without --with")
+        if args.command == "build":
+            if args.jvm_runtime is not None:
+                parser.error("--jvm-runtime cannot be used with --native-provider")
+            if args.target != "hive" or args.include_python or args.include_npm or args.requires or args.storage not in (None, "fast-start"):
+                parser.error("--native-provider builds require --target hive, without hosted library, storage or external-service overrides")
+            output = args.output or args.file.with_suffix("" if args.self_contained else ".hive")
+        elif any((args.json, args.joint, args.explain, args.lock, args.require_proofs,
+                  args.no_conditional_guarantees, args.library_examples)):
+            parser.error("native provider checks do not yet support hosted reports, proofs or locks")
+        try:
+            status = native.provider_command(args.file, args.native_provider, output=output,
+                                             self_contained=getattr(args, "self_contained", False))
+        except (BError, OSError) as exc:
+            print(f"Bee {args.command}: {exc}", file=sys.stderr)
+            return 1
+        if not status:
+            print(f"Sealed {args.file} -> {output}" if output else f"Checked {args.file}")
+        return status
     if args.command in {"bind-c", "bind-jvm"}:
         if args.command == "bind-c":
             from .cabi import generate
