@@ -1,0 +1,66 @@
+name: Node-only Hive engineering probe
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hive-node-only.yml'
+      - 'experiments/bpack/diagnostics/node_only.py'
+      - 'experiments/bpack/diagnostics/compare_node_only.py'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          architecture: arm64
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.5'
+          architecture: arm64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          architecture: arm64
+      - name: Seal the same Bee source with both runtimes
+        run: |
+          test "$(go env GOARCH)" = arm64
+          test "$(node -p 'process.arch')" = arm64
+          python -m pip install '.[bpack]'
+          npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
+          export BVM="$RUNNER_TEMP/bvm.exe"
+          (cd b_lang/nativevm && CGO_ENABLED=0 go build -trimpath -o "$BVM" .)
+          box="$RUNNER_TEMP/node-only"
+          mkdir -p "$box/source" samples
+          cp -R experiments/node-interop/node_modules "$box/source/"
+          grep -v -E '^(use py:signal_ready|let (announced|command) =)' experiments/bpack-series8/fixtures/npm.bee > "$box/source/npm.bee"
+          b build "$box/source/npm.bee" --strict --edition 0.37 --target hive -o "$box/hosted.hive"
+          python experiments/bpack/diagnostics/node_only.py "$box/source/npm.bee" "$box/node.hive"
+          "$BVM" verify "$box/hosted.hive"
+          "$BVM" verify "$box/node.hive"
+          rm -rf "$box/source"
+      - name: Pair completion times from isolated cold and warm caches
+        run: |
+          box="$RUNNER_TEMP/node-only"
+          python experiments/bpack/diagnostics/compare_node_only.py "$RUNNER_TEMP/bvm.exe" "$box/hosted.hive" "$box/node.hive" \
+            --expected 2135 --pairs 9 > samples/node-only.json
+          python -c 'import json; result=json.load(open("samples/node-only.json")); print(result["archives"],result["medians_ms"])'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: node-only-hive-windows-arm
+          path: samples/
+          if-no-files-found: ignore
