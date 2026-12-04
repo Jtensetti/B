@@ -1,0 +1,85 @@
+package main
+
+/*
+#include <stdint.h>
+#include <stddef.h>
+
+struct bee_scalar_result { int64_t number; const char *text; size_t length; };
+int bee_scalar(const int64_t *args, size_t count, struct bee_scalar_result *out);
+*/
+import "C"
+
+import (
+	_ "embed"
+	"fmt"
+	"math/big"
+	"os"
+	"reflect"
+)
+
+// This kernel and its exact semantic seed are generated together in a fresh
+// engine build. The Hive cannot provide, replace or select executable code.
+//
+//go:embed prelinked_seed.comb
+var labSeed []byte
+
+var labExpected *stmt
+var labKnown = map[*stmt]bool{}
+var labNative, labFallback int
+
+func labAOTCall(m *machine, f *stmt, args []any) (any, bool) {
+	if m.rules != 1 || !m.guardParameters || m.work != nil || len(args) != 6 ||
+		f.Requires != nil || f.Ensures != nil || f.Type != "Text" {
+		return nil, false
+	}
+	if _, linked := m.links[f.Name]; linked {
+		return nil, false
+	}
+	matches, known := labKnown[f]
+	if !known {
+		if labExpected == nil {
+			labExpected = functionIn(loadProgram(labSeed), "classify")
+		}
+		// The name can differ after a source import is inlined. The ordered
+		// typed parameters and entire effect-free expression must be identical.
+		matches = reflect.DeepEqual(f.Parameters, labExpected.Parameters) &&
+			reflect.DeepEqual(f.Expression, labExpected.Expression)
+		labKnown[f] = matches
+	}
+	if !matches {
+		return nil, false
+	}
+	var raw [6]C.int64_t
+	for i, v := range args {
+		if i == 5 {
+			flag, ok := v.(bool)
+			if !ok {
+				labFallback++
+				return nil, false
+			}
+			if flag {
+				raw[i] = 1
+			}
+			continue
+		}
+		n, ok := v.(*big.Int)
+		if !ok || n == nil || !n.IsInt64() {
+			labFallback++
+			return nil, false
+		}
+		raw[i] = C.int64_t(n.Int64())
+	}
+	var out C.struct_bee_scalar_result
+	if C.bee_scalar(&raw[0], C.size_t(len(raw)), &out) != 1 || out.text == nil || out.length > 4096 {
+		labFallback++
+		return nil, false
+	}
+	labNative++
+	return C.GoStringN(out.text, C.int(out.length)), true
+}
+
+func labAOTReport() {
+	if os.Getenv("BEE_AOT_LAB_TRACE") == "1" {
+		fmt.Fprintf(os.Stderr, "bee-aot-lab native=%d fallback=%d\n", labNative, labFallback)
+	}
+}
