@@ -48,7 +48,8 @@ without sealed examples, first seal the trusted old library with
 
 On Linux amd64 or arm64 with glibc and cgo, build `bvm` with `-tags bee_native_cabi`, then run
 `bvm build-native-hive app.bee -o app.hive --provider alias=provider.json`.
-Repeat `--provider` for several libraries. The [smoke test](../packaging/native_abi_smoke.sh)
+Repeat `--provider` for several libraries. The standalone command uses
+`--examples` and `--baseline` for native checks and replacements. The [smoke test](../packaging/native_abi_smoke.sh)
 shows the manifest and a two-library client. A normal `bvm run app.hive` on
 a compatible recipient runs the bundled engine without Python or workers. Add
 `--self-contained -o app` instead to ship a single executable that includes

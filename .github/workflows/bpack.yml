@@ -95,6 +95,8 @@ jobs:
         env:
           BEE_REQUIRE_NATIVE_PROVIDER_TEST: '1'
         run: python -m pytest -q -rs tests/test_native_provider_cli.py tests/test_native_import_graph.py tests/test_native_text_examples.py
+      - name: Verify that cache deletion waits for a temporary file lock
+        run: python -m pytest -q tests/test_bpack_smoke.py
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
@@ -131,6 +133,33 @@ jobs:
           BVM: ${{ github.workspace }}/bvm
         run: |
           python -m pytest -q tests/test_bpack_python.py tests/test_bpack_writer.py tests/test_bpack_node.py tests/test_bpack_compact.py tests/test_bpack_deflate.py
+      - name: Seal a native SQLite library and qualify its replacement
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          box="$RUNNER_TEMP/native-sqlite-smoke"
+          mkdir "$box"
+          sources="$RUNNER_TEMP/sqlite-fixture-releases"
+          bash packaging/sqlite_fixture_releases.sh "$sources"
+          old="$sources/3450100"
+          new="$sources/3460100"
+          bash packaging/native_sqlite_smoke.sh "$RUNNER_TEMP/bvm-native" \
+            "$old/libsqlite3.so.0" "$old/copyright.txt" "$box/approved" \
+            "$new/libsqlite3.so.0" "$new/copyright.txt" "$box/upgraded"
+          printf '%s\n' '[{"status":"settled","amount_cents":240},{"status":"pending","amount_cents":5}]' > "$box/input.json"
+          printf 'FROM ubuntu:24.04\nRUN rm -f /usr/lib/x86_64-linux-gnu/libsqlite3.so.0*\nCOPY approved upgraded input.json /\n' | docker build -t bpack-native-sqlite -f - "$box"
+          for entry in approved:3045001 upgraded:3046001; do
+            app=${entry%%:*}
+            expected=${entry#*:}
+            result=$(docker run --rm --read-only --network none \
+              --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-sqlite /bin/sh -ec \
+              'test ! -e /usr/lib/x86_64-linux-gnu/libsqlite3.so.0; exec "/$1" </input.json' sh "$app")
+            mapfile -t output <<< "$result"
+            test "${#output[@]}" = 3
+            test "${output[0]}" = 240
+            test "${output[1]}" = "$expected"
+            test "${output[2]}" = 1
+          done
       - name: Replay the portable pure package under an ARM64 engine on x86-64
         if: matrix.os == 'ubuntu-24.04'
         shell: bash

@@ -302,7 +302,13 @@ func (c *checker) word(name string, kids []*expr) string {
 			fail("E_TYPE: text requires a scalar")
 		}
 		return "Text"
-	case "to_text", "json_encode", "to_json":
+	case "to_json":
+		if sourceProfiles()[c.parser.edition]["json_typed_output"] &&
+			(arg == "Any" || arg == "Function" || arg == "Module") {
+			fail("E_TYPE: to_json needs a typed value, got %s", arg)
+		}
+		return "Text"
+	case "to_text", "json_encode":
 		return "Text"
 	case "upper", "lower", "trim", "str_lower", "str_upper", "str_trim":
 		expectType("Text", arg)
@@ -636,7 +642,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		if name == "from_json" {
 			c.parser.feature("word_from_json")
-			if len(k) != 2 || hint == "" {
+			if sourceProfiles()[c.parser.edition]["json_context_optional"] {
+				if len(k) != 2 {
+					fail("E_ARITY: from_json expects 1 argument, got %d", len(k)-1)
+				}
+				if hint == "" {
+					hint = "Any"
+				}
+			} else if len(k) != 2 || hint == "" {
 				fail("E_TYPE: from_json needs one input and a target type")
 			}
 			v := c.check(k[1], env, "Text")
