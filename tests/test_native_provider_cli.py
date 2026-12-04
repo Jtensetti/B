@@ -42,20 +42,35 @@ def test_native_provider_check_build_and_run(tmp_path):
         ("maths", "libm.so.6", "hypot", "f64", 2),
     ):
         shutil.copyfile(native / file, project / file)
+        functions = [{"name": function, "symbol": function, "type": kind, "arity": arity}]
+        if alias == "maths":
+            functions += [
+                {"name": "ldexp", "symbol": "ldexp", "type": "f64_f64_i32", "arity": 2},
+                {"name": "jn", "symbol": "jn", "type": "f64_i32_f64", "arity": 2},
+            ]
         (project / f"{alias}.json").write_text(json.dumps({
-            "library": file, "license": "licenses.txt",
-            "functions": [{"name": function, "symbol": function, "type": kind, "arity": arity}],
+            "library": file, "license": "licenses.txt", "functions": functions,
         }))
     app = project / "app.bee"
     flags = ["--native-provider", "compression=compression.json", "--native-provider", "maths=maths.json"]
     env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "bee-cache"),
            "BPACK_CACHE": str(tmp_path / "run-cache")}
     env.pop("BVM", None)
-    good = "print maths.hypot(3.0, 4.0)\nprint compression.zlibCompileFlags()\n"
+    good = (
+        "print maths.hypot(3.0, 4.0)\n"
+        "print compression.zlibCompileFlags()\n"
+        "print maths.ldexp(1.25, 3)\n"
+        "print maths.jn(0, 0.0)\n"
+    )
     app.write_text(good.replace("3.0", '"three"'))
     wrong = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
                            capture_output=True, text=True, timeout=120)
     assert wrong.returncode and "E_TYPE" in wrong.stderr, wrong.stderr
+    for invalid in ("maths.ldexp(1.25, 3.5)", "maths.jn(0.5, 0.0)"):
+        app.write_text(f"print {invalid}\n")
+        rejected = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
+                                  capture_output=True, text=True, timeout=60)
+        assert rejected.returncode and "E_TYPE" in rejected.stderr, rejected.stderr
     app.write_text(good + "assert maths.hypot(3.0, 4.0) == 6.0\n")
     for action, extra in (
         ("check", []),
@@ -82,6 +97,9 @@ def test_native_provider_check_build_and_run(tmp_path):
     assert not hive.exists()
     subprocess.run([*common, "-o", hive], cwd=project, env=env, check=True, timeout=60)
     subprocess.run([*common, "--self-contained", "-o", exe], cwd=project, env=env, check=True, timeout=60)
+    overflow = tmp_path / "overflow"
+    app.write_text("let exponent: Int = read_json(read_input())\nprint maths.ldexp(1.25, exponent)\n")
+    subprocess.run([*common, "--self-contained", "-o", overflow], cwd=project, env=env, check=True, timeout=60)
     shutil.rmtree(project)
     ordinary = subprocess.check_output([*CLI, "run", hive], cwd=tmp_path, env=env, text=True, timeout=120)
     standalone = subprocess.check_output([exe], cwd=tmp_path, text=True, timeout=60,
@@ -89,6 +107,14 @@ def test_native_provider_check_build_and_run(tmp_path):
     assert ordinary == standalone
     assert ordinary.splitlines()[0] == "5.0"
     assert int(ordinary.splitlines()[1]) > 0
+    assert ordinary.splitlines()[2:] == ["10.0", "1.0"]
+    clean = {"PATH": "", "BPACK_CACHE": str(tmp_path / "overflow-cache")}
+    assert subprocess.check_output([overflow], input="3", cwd=tmp_path, env=clean,
+                                   text=True, timeout=30) == "10.0\n"
+    bad_number = subprocess.run([overflow], input="2147483648", cwd=tmp_path, env=clean,
+                                capture_output=True, text=True, timeout=30)
+    assert bad_number.returncode == 1 and not bad_number.stdout
+    assert "argument does not fit i32" in bad_number.stderr
 
 
 @pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"),
