@@ -278,6 +278,9 @@ func (m *machine) eval(e *expr, s *scope) any {
 			return ok
 		}
 	case "core", "builtin":
+		if plan := e.delete; plan != nil && m.work == nil {
+			return plan.apply(m.eval(plan.input, s).(string))
+		}
 		// Core words take at most three operands. Their argument storage
 		// does not outlive the call; collection values still use args.
 		var operands [3]any

@@ -10,13 +10,14 @@ import (
 )
 
 type expr struct {
-	site     *callSite // source-only; never serialized in Comb
-	exact    *big.Rat  // compile-time value of a folded physical quantity
-	Op       string    `json:"op"`
-	Type     string    `json:"type,omitempty"`
-	Value    any       `json:"value,omitempty"`
-	Operands []*expr   `json:"operands,omitempty"`
-	Foreign  string    `json:"foreign,omitempty"`
+	delete   *asciiDeletePlan // private execution plan, never serialized
+	site     *callSite        // source-only; never serialized in Comb
+	exact    *big.Rat         // compile-time value of a folded physical quantity
+	Op       string           `json:"op"`
+	Type     string           `json:"type,omitempty"`
+	Value    any              `json:"value,omitempty"`
+	Operands []*expr          `json:"operands,omitempty"`
+	Foreign  string           `json:"foreign,omitempty"`
 }
 type field struct {
 	Name string `json:"name"`
@@ -153,4 +154,5 @@ func validate(e *expr) {
 	for _, child := range e.Operands {
 		validate(child)
 	}
+	e.delete = planASCIIDeletes(e)
 }
