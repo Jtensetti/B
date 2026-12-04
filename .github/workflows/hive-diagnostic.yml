@@ -102,6 +102,7 @@ jobs:
           (cd b_lang/nativevm && CGO_ENABLED=0 go build -trimpath -o "$BVM" .)
           cp -R experiments/node-interop/node_modules "$RUNNER_TEMP/diagnostics/"
           cp experiments/bpack-series8/fixtures/{signal_ready.py,npm.bee} "$RUNNER_TEMP/diagnostics/"
+          python experiments/bpack/diagnostics/instrument_npm.py "$RUNNER_TEMP/diagnostics/npm.bee"
           b build "$RUNNER_TEMP/diagnostics/npm.bee" --edition 0.37 --target hive -o "$RUNNER_TEMP/diagnostics/npm.hive"
           "$BVM" verify "$RUNNER_TEMP/diagnostics/npm.hive"
           rm -rf "$RUNNER_TEMP/diagnostics/node_modules"
@@ -110,7 +111,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/diagnostics"
           script="$GITHUB_WORKSPACE/experiments/bpack/diagnostics/paired_launch.py"
-          python "$script" ./bvm.exe npm.hive --ready npm-ready --expected 2135 --pairs 8 --cold 3 --cold-phases > "$GITHUB_WORKSPACE/samples/npm.json"
+          python "$script" ./bvm.exe npm.hive --ready npm-ready --before-call npm-before-call --expected 2135 --pairs 8 --cold 8 --cold-phases > "$GITHUB_WORKSPACE/samples/npm.json"
           python -c 'import json,sys; print(json.load(open(sys.argv[1]))["medians"])' "$GITHUB_WORKSPACE/samples/npm.json"
       - uses: actions/upload-artifact@v4
         if: always()

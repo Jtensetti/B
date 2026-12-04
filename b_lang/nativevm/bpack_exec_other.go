@@ -7,13 +7,14 @@ import (
 	"os/exec"
 )
 
-func launchBundleEntry(entry string, args, env []string) (int, error) {
+func launchBundleEntry(entry string, args, env []string, timing *hiveTiming) (int, error) {
 	cmd := exec.Command(entry, args...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return 1, err
 	}
+	timing.mark("child_started")
 	// The launcher only waits from here on; return its heap to the system.
 	releaseWaitingMemory()
 	if err := cmd.Wait(); err != nil {
