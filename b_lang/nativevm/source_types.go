@@ -234,6 +234,11 @@ func (c *checker) word(name string, kids []*expr) string {
 		return "Text"
 	}
 	arg := kids[0].Type
+	if name == "round" && sourceProfiles()[c.parser.edition]["round_preserve_int"] {
+		if (arg != "Int" && arg != "Float") || (len(kids) == 2 && kids[1].Type != "Int") {
+			fail("E_TYPE: round_number needs a number and an optional Int of decimals")
+		}
+	}
 	switch name {
 	case "abs", "round", "ceil", "floor", "round_even", "round_away", "to_float", "to_int", "scalar":
 		if (name == "to_int" || name == "to_float") && arg == "Text" {

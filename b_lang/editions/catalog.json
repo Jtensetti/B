@@ -183,5 +183,10 @@
     "commit": "e6a4f78f98b0bf979335cacdccde1ad2efa33fe2",
     "parent": "0.37",
     "sha256": "cb8f32d391e61bcc464cce6ec3233f9c63370559ed16d17c6139621087be293a"
+  },
+  "0.39-preview": {
+    "commit": "db80db46b81ebe9c2e710d156576df54c6658741",
+    "parent": "0.38",
+    "sha256": "2f0c86b99eb86b9f5d018a96b32f2fb7540bc6b83a8fe61412df99d2e0c7f230"
   }
 }
