@@ -74,6 +74,10 @@ def test_native_provider_check_build_and_run(tmp_path):
     hive = tmp_path / "sealed.hive"
     exe = tmp_path / "standalone"
     common = [*CLI, "build", app, "--target", "hive", *flags]
+    jvm = subprocess.run([*common, "--jvm-runtime", "runtime", "-o", hive],
+                         cwd=project, env=env, capture_output=True, text=True, timeout=60)
+    assert jvm.returncode and "--jvm-runtime cannot be used with --native-provider" in jvm.stderr
+    assert not hive.exists()
     subprocess.run([*common, "-o", hive], cwd=project, env=env, check=True, timeout=60)
     subprocess.run([*common, "--self-contained", "-o", exe], cwd=project, env=env, check=True, timeout=60)
     shutil.rmtree(project)

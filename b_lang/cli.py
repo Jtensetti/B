@@ -150,6 +150,7 @@ def _dispatch(argv: list[str]) -> int:
                            help="Include a dynamically loaded npm package in a Hive (repeatable)")
             p.add_argument("--storage", choices=("compact", "fast-start", "zstd", "zstd-small-window"),
                            help="Hive storage profile (default: fast-start, which stores large native binaries uncompressed; compact uses DEFLATE; zstd uses Python 3.14+; zstd-small-window trades sealing time for lower decoder memory)")
+            p.add_argument("--jvm-runtime", type=Path, help="Pin this Linux JRE for JVM providers in Hive")
             p.add_argument("--requires", action="append", default=[], metavar="REQUIREMENT",
                            help="Record an external service or hardware requirement in a Hive (repeatable)")
         elif cmd == "run":
@@ -157,6 +158,9 @@ def _dispatch(argv: list[str]) -> int:
     bind_c = sub.add_parser("bind-c", help="Generate a typed package for a compiled C library")
     bind_c.add_argument("manifest", type=Path)
     bind_c.add_argument("-o", "--output", type=Path, required=True, help="New Python package directory")
+    bind_jvm = sub.add_parser("bind-jvm", help="Generate a typed package for Java static methods")
+    bind_jvm.add_argument("manifest", type=Path)
+    bind_jvm.add_argument("-o", "--output", type=Path, required=True, help="New Python provider package")
     qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
     qualify_cmd.add_argument("file", type=Path)
     qualify_cmd.add_argument("--cases", type=Path, required=True, help="JSON inputs by fully qualified dependency operation")
@@ -246,6 +250,8 @@ def _dispatch(argv: list[str]) -> int:
         if args.edition not in (None, "0.38", "0.38.0") or args.delta:
             parser.error("native providers require Bee 0.38 without --with")
         if args.command == "build":
+            if args.jvm_runtime is not None:
+                parser.error("--jvm-runtime cannot be used with --native-provider")
             if args.target != "hive" or args.include_python or args.include_npm or args.requires or args.storage not in (None, "fast-start"):
                 parser.error("--native-provider builds require --target hive, without hosted library, storage or external-service overrides")
             output = args.output or args.file.with_suffix("" if args.self_contained else ".hive")
@@ -261,12 +267,15 @@ def _dispatch(argv: list[str]) -> int:
         if not status:
             print(f"Sealed {args.file} -> {output}" if output else f"Checked {args.file}")
         return status
-    if args.command == "bind-c":
-        from .cabi import generate
+    if args.command in {"bind-c", "bind-jvm"}:
+        if args.command == "bind-c":
+            from .cabi import generate
+        else:
+            from .jvm import generate
         try:
             generate(args.manifest, args.output)
         except (BError, OSError, ValueError) as exc:
-            print(f"Bee bind-c: {exc}", file=sys.stderr)
+            print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1
         print(f"Created {args.output}")
         return 0
@@ -361,14 +370,14 @@ def _dispatch(argv: list[str]) -> int:
                 output = args.output or program.with_suffix("." + args.target)
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
-                      external_requirements=args.requires, storage=args.storage or "fast-start")
+                      external_requirements=args.requires, jvm_runtime=args.jvm_runtime, storage=args.storage or "fast-start")
                 print(f"Sealed {program} -> {output}")
                 return 0
             except (BError, OSError, ValueError, RuntimeError) as exc:
                 print(f"B build: {exc}", file=sys.stderr)
                 return 1
-        if args.include_python or args.include_npm or args.requires or args.storage:
-            parser.error("--include-python, --include-npm, --requires and --storage are Hive build options")
+        if args.include_python or args.include_npm or args.requires or args.storage or args.jvm_runtime:
+            parser.error("--include-python, --include-npm, --jvm-runtime, --requires and --storage are Hive build options")
     if isinstance(program, Path) and args.command in ("qualify", "verify-api", "check", "run", "build"):
         from .qualification import for_edition, sidecar, write_lock
         try:

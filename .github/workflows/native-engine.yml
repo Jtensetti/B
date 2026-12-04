@@ -89,7 +89,9 @@ jobs:
         if: matrix.platform == 'linux-amd64'
         env:
           BVM: ${{ github.workspace }}/bvm
-        run: python -m scripts.replay_native_source_cases
+        run: |
+          python -m scripts.replay_native_source_cases
+          python -m pytest -q tests/test_frozen_frontends.py
       - name: Build from the installed wheel outside the checkout
         if: matrix.platform == 'linux-amd64'
         shell: bash
