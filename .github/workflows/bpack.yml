@@ -89,7 +89,7 @@ jobs:
         if: runner.os == 'Linux'
         env:
           BEE_REQUIRE_NATIVE_PROVIDER_TEST: '1'
-        run: python -m pytest -q -rs tests/test_native_provider_cli.py
+        run: python -m pytest -q -rs tests/test_native_provider_cli.py tests/test_native_import_graph.py
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:

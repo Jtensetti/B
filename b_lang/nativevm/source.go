@@ -933,25 +933,42 @@ func (p *sourceParser) read() *program {
 	return pr
 }
 
-func prefixTypeStr(t string, renamed map[string]string) string {
+func prefixTypeStr(t string, renamed, aliases map[string]string) string {
 	if r, ok := renamed[t]; ok {
 		return r
 	}
 	base, args := descriptor(t)
-	if len(args) == 0 {
-		return t
-	}
 	if r, ok := renamed[base]; ok {
 		base = r
+	} else if head, rest, ok := strings.Cut(base, "."); ok && aliases[head] != "" {
+		base = aliases[head] + "." + rest
+	}
+	if len(args) == 0 {
+		if len(aliases) == 0 {
+			return t
+		}
+		return base
 	}
 	for i, a := range args {
-		args[i] = prefixTypeStr(a, renamed)
+		args[i] = prefixTypeStr(a, renamed, aliases)
 	}
 	return base + "[" + strings.Join(args, ", ") + "]"
 }
 
 func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 	renamed := map[string]string{}
+	var aliases map[string]string
+	if parent.readImport != nil {
+		// Native-provider builds flatten the compiled imports, but a module's
+		// private import aliases must not resolve in the importing file's scope.
+		// Use names the source cannot spell and map them to the new prefixes.
+		aliases = map[string]string{}
+		for _, alias := range sortedModuleNames(child.imports) {
+			internal := fmt.Sprintf("@bee_import_%d", len(parent.imports))
+			aliases[alias] = internal
+			parent.imports[internal] = prefix + child.imports[alias]
+		}
+	}
 	for i := range part.Records {
 		old := part.Records[i].Name
 		renamed[old] = prefix + old
@@ -990,13 +1007,13 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 	}
 	for i := range part.Records {
 		for j := range part.Records[i].Fields {
-			part.Records[i].Fields[j].Type = prefixTypeStr(part.Records[i].Fields[j].Type, renamed)
+			part.Records[i].Fields[j].Type = prefixTypeStr(part.Records[i].Fields[j].Type, renamed, aliases)
 		}
 	}
 	for i := range part.Enums {
 		for j := range part.Enums[i].Variants {
 			for k := range part.Enums[i].Variants[j].Fields {
-				part.Enums[i].Variants[j].Fields[k].Type = prefixTypeStr(part.Enums[i].Variants[j].Fields[k].Type, renamed)
+				part.Enums[i].Variants[j].Fields[k].Type = prefixTypeStr(part.Enums[i].Variants[j].Fields[k].Type, renamed, aliases)
 			}
 		}
 	}
@@ -1006,9 +1023,18 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 			return
 		}
 		if e.Type != "" {
-			e.Type = prefixTypeStr(e.Type, renamed)
+			e.Type = prefixTypeStr(e.Type, renamed, aliases)
 		}
 		switch e.Op {
+		case "attribute":
+			head := e.Operands[0]
+			if head.Op == "name" {
+				alias := head.Value.(string)
+				if internal := aliases[alias]; internal != "" && !locals[alias] {
+					head.Value = internal
+					return
+				}
+			}
 		case "name":
 			if s, ok := e.Value.(string); ok && !locals[s] {
 				if r, found := renamed[s]; found {
@@ -1024,6 +1050,30 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 			nextLoc[e.Value.(string)] = true
 			rewriteExpr(e.Operands[1], nextLoc)
 			return
+		case "each", "summarize", "history_count":
+			if len(aliases) != 0 {
+				rewriteExpr(e.Operands[0], locals)
+				nextLoc := map[string]bool{}
+				for k, v := range locals {
+					nextLoc[k] = v
+				}
+				d := e.Value.(map[string]any)
+				switch e.Op {
+				case "each":
+					for _, binder := range d["binders"].([]string) {
+						nextLoc[binder] = true
+					}
+				case "summarize":
+					nextLoc[d["binder"].(string)] = true
+				case "history_count":
+					nextLoc[d["past"].(string)] = true
+					nextLoc[d["current"].(string)] = true
+				}
+				for _, operand := range e.Operands[1:] {
+					rewriteExpr(operand, nextLoc)
+				}
+				return
+			}
 		case "match_raw":
 			rewriteExpr(e.Operands[0], locals)
 			arms := e.Value.([][]any)
@@ -1031,7 +1081,9 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 				pat := arm[0].(string)
 				if dot := strings.IndexByte(pat, '.'); dot > 0 {
 					head := pat[:dot]
-					if r, found := renamed[head]; found {
+					if internal := aliases[head]; internal != "" {
+						arm[0] = internal + pat[dot:]
+					} else if r, found := renamed[head]; found {
 						arm[0] = r + pat[dot:]
 					}
 				}
@@ -1052,14 +1104,17 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 	}
 	for i := range part.Statements {
 		s := &part.Statements[i]
-		s.Type = prefixTypeStr(s.Type, renamed)
+		s.Type = prefixTypeStr(s.Type, renamed, aliases)
 		loc := map[string]bool{}
 		for j := range s.Parameters {
-			s.Parameters[j].Type = prefixTypeStr(s.Parameters[j].Type, renamed)
+			s.Parameters[j].Type = prefixTypeStr(s.Parameters[j].Type, renamed, aliases)
 			loc[s.Parameters[j].Name] = true
 		}
 		rewriteExpr(s.Requires, loc)
 		rewriteExpr(s.Expression, loc)
+		if len(aliases) != 0 && s.Op == "fn" {
+			loc["result"] = true
+		}
 		rewriteExpr(s.Ensures, loc)
 	}
 }
