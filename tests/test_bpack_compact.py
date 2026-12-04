@@ -233,3 +233,57 @@ def test_standalone_inspection_does_not_execute_the_program(tmp_path):
     rejected = subprocess.run([vm, "inspect", "--standalone", archive], capture_output=True,
                               text=True, timeout=30)
     assert rejected.returncode == 1 and not rejected.stdout and "not a supported standalone" in rejected.stderr
+
+
+def test_recover_preserves_comb_after_losing_source_and_hive(tmp_path):
+    import shutil
+    vm = str(Path(native.engine()).resolve())
+    src = tmp_path / "invoice.bee"
+    src.write_text(
+        "record Invoice { cents: Int }\n"
+        "let rows: List[Invoice] = read_json(read_input())\n"
+        "assert tally(rows) > 0\n"
+        "print total([row.cents for row in rows])\n"
+    )
+    old_hive = tmp_path / "original.hive"
+    saved = tmp_path / ("saved.exe" if os.name == "nt" else "saved")
+    restored = tmp_path / "restored.hive"
+    subprocess.run([vm, "build", src, "--target", "hive", "--edition", "0.38", "-o", old_hive], check=True)
+    subprocess.run([vm, "pack", old_hive, saved], check=True)
+    manifest = json.loads(subprocess.check_output([vm, "inspect", old_hive]))
+    raw = zlib.decompress(old_hive.read_bytes()[6:], wbits=-15)
+    src.unlink()
+    old_hive.unlink()
+    binary_digest = hashlib.sha256(saved.read_bytes()).hexdigest()
+    cmd = [vm, "recover", saved, "-o", restored, "--expect-sha256", binary_digest]
+    env = {"PATH": ""}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    subprocess.run(cmd, check=True, input=b"not JSON", cwd=tmp_path, env=env, timeout=30)
+    assert hashlib.sha256(saved.read_bytes()).hexdigest() == binary_digest
+    assert json.loads(subprocess.check_output([vm, "inspect", restored])) == manifest
+    restored_data = restored.read_bytes()
+    assert zlib.decompress(restored_data[6:], wbits=-15) == raw
+    for target in (saved, restored):
+        args = [vm, "run", target] if target == restored else [target]
+        received = subprocess.run(args, input=b'[{"cents":125},{"cents":48}]',
+                                  check=True, capture_output=True, env=env)
+        assert received.stdout == b"173\n"
+    # A bad receipt, wrong artifact, and changed embedded payload leave prior output intact.
+    damaged = tmp_path / "damaged"
+    edited = bytearray(saved.read_bytes())
+    edited[-49] ^= 1
+    damaged.write_bytes(edited)
+    for args, diagnostic in (
+        ([*cmd[:-1], "0" * 64], b"SHA-256 mismatch"),
+        ([vm, "recover", damaged, "-o", restored], b"embedded program checksum mismatch"),
+        ([vm, "recover", restored, "-o", tmp_path / "other.hive"], b"not a supported standalone"),
+    ):
+        result = subprocess.run(args, capture_output=True, timeout=30)
+        assert result.returncode and not result.stdout and diagnostic in result.stderr, result.stderr
+        assert restored.read_bytes() == restored_data
+    collision = tmp_path / "same.hive"
+    shutil.copyfile(saved, collision)
+    failed = subprocess.run([vm, "recover", collision, "-o", collision], capture_output=True)
+    assert failed.returncode and b"output would overwrite" in failed.stderr, failed.stderr
+    assert collision.read_bytes() == saved.read_bytes()
