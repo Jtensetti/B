@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Verify a real same-signature upstream behavior change with an identical adapter.
+set -euo pipefail
+
+compiler=$(realpath "${1:?native ABI compiler}")
+sources=$(realpath "${2:?pinned SQLite release directory}")
+delivery=$(realpath -m "${3:?output directory}")
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$delivery" "$scratch/source/vendor"
+cd "$scratch/source"
+cp "$repo"/experiments/sqlite-hive/window/* .
+cp "$repo/LICENSE" adapter-license.txt
+
+# Independently observe both upstream results before applying the Bee contract.
+for item in 3450100:3045001:1 3460100:3046001:0; do
+  IFS=: read -r release version empty <<<"$item"
+  library="$sources/$release/libsqlite3.so.0"
+  cc -std=c11 -O2 -Wall -Wextra -Werror probe.c adapter.c \
+    "$library" -Wl,-rpath,"$sources/$release" -o probe
+  observed=$(env -i PATH= ./probe)
+  test "$observed" = "$version: $empty 1 0"
+  printf '%s\n' "$observed"
+done
+
+pin() {
+  cp "$sources/$1/libsqlite3.so.0" vendor/libsqlite3.so.0
+  cp "$sources/$1/copyright.txt" vendor/sqlite-license.txt
+}
+pin 3450100
+cc -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared adapter.c \
+  vendor/libsqlite3.so.0 -Wl,--no-undefined -o adapter.so
+if ! readelf -d adapter.so | grep -q 'Shared library: \[libsqlite3.so.0\]'; then
+  echo 'fixture did not link to the expected SQLite SONAME' >&2
+  exit 1
+fi
+cat > provider.json <<'JSON'
+{"library":"adapter.so","license":"adapter-license.txt","dependency_dir":"vendor","dependency_licenses":{"libsqlite3.so.0":"sqlite-license.txt"},"functions":[{"name":"window_is_null","symbol":"bee_window_is_null","type":"u64_text","arity":2}]}
+JSON
+
+base=("$compiler" build-native-hive app.bee --provider sql=provider.json --self-contained)
+export BPACK_CACHE="$scratch/build-cache"
+adapter=$(sha256sum adapter.so)
+"${base[@]}" --examples old-examples.bee -o "$scratch/old"
+approved=$(sha256sum "$scratch/old")
+pin 3460100
+test "$adapter" = "$(sha256sum adapter.so)"
+if "${base[@]}" --baseline "$scratch/old" -o "$scratch/blocked" >out.log 2>err.log; then
+  echo 'the changed upstream behavior was accepted against the old contract' >&2
+  exit 1
+fi
+grep -F 'E_LIBRARY_BEHAVIOR' err.log
+grep -F 'window_is_null' err.log
+test ! -e "$scratch/blocked"
+test "$approved" = "$(sha256sum "$scratch/old")"
+
+# A newly approved consumer can deliberately choose the fixed behavior.
+"${base[@]}" --examples new-examples.bee -o "$scratch/new"
+cd "$scratch"
+rm -rf source
+old=$(env -i PATH= BPACK_CACHE="$scratch/old-cache" ./old)
+new=$(env -i PATH= BPACK_CACHE="$scratch/new-cache" ./new)
+test "$old" = "$(printf '1\n1\n0')"
+test "$new" = "$(printf '0\n1\n0')"
+test "$approved" = "$(sha256sum "$scratch/old")"
+cp old "$delivery/window-old"
+cp new "$delivery/window-new"
+printf 'SQLite upgrade rejected for the old contract; both explicitly approved contracts replayed\n'
