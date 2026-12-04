@@ -36,7 +36,9 @@ func nativeCall(e *expr) nativeCallSpec {
 	require(validHash(parts[0]) && nativeSymbol.MatchString(parts[1]), "invalid native C ABI descriptor")
 	count := len(e.Operands)
 	kind := parts[2]
-	require((kind == "u64" && count == 0 && e.Type == "Int") ||
+	textShape := kind == "u64_text" && count == 2 && e.Type == "Int" &&
+		e.Operands[0] != nil && e.Operands[0].Type == "Int" && e.Operands[1] != nil && e.Operands[1].Type == "Text"
+	require(textShape || (kind == "u64" && count == 0 && e.Type == "Int") ||
 		((count == 1 || count == 2) && ((kind == "i32" && e.Type == "Int") || (kind == "f64" && e.Type == "Float"))),
 		"unsupported C ABI signature")
 	call := nativeCallSpec{hash: parts[0], symbol: parts[1], kind: kind}
@@ -258,6 +260,10 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 			if f.Arity != 0 {
 				fail("E_NATIVE_ABI: u64 requires zero arguments")
 			}
+		case "u64_text":
+			if f.Arity != 2 {
+				fail("E_NATIVE_ABI: u64_text requires two arguments, Int and Text")
+			}
 		default:
 			fail("E_NATIVE_ABI: unsupported type %q", f.Type)
 		}
@@ -266,8 +272,12 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 		operands := []*expr{}
 		for j := 0; j < f.Arity; j++ {
 			n := fmt.Sprintf("a%d", j)
-			params = append(params, field{Name: n, Type: typ})
-			operands = append(operands, &expr{Op: "name", Value: n, Type: typ})
+			argType := typ
+			if f.Type == "u64_text" && j == 1 {
+				argType = "Text"
+			}
+			params = append(params, field{Name: n, Type: argType})
+			operands = append(operands, &expr{Op: "name", Value: n, Type: argType})
 		}
 		descriptor := hash + ":" + f.Symbol + ":" + f.Type
 		if len(deps) != 0 {

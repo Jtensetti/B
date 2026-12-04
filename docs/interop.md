@@ -30,7 +30,8 @@ compiler can also check unresolved assertions and contracts.
 With `--native-examples examples.bee`, check or build first runs explicit
 consumer examples against the exact captured libraries, not the main
 program. For example, put `example alias.hypot(3.0, 4.0) == 5.0` in the
-file. This supports numeric literals and optional `within` tolerance.
+file. Arguments may be numeric or Text literals; expected results are numeric
+with optional `within` tolerance.
 A failed example leaves any existing output untouched. This opt-in executes
 trusted native code with your permissions; it is not a sandbox or a proof.
 Examples run in order by default. Use `--native-example-jobs 4` only if
@@ -55,7 +56,10 @@ the starter and can run without a separate `bvm` installation.
 
 This supports only trusted C functions with one or two homogeneous
 `i32` or `f64` arguments and the same result type, or no arguments and a C
-`unsigned long` result (`u64` here). Export names are checked
+`unsigned long` result (`u64` here). The `u64_text` signature also binds
+C `unsigned long(unsigned long, const unsigned char *, size_t)` as Bee
+`(Int, Text) -> Int`. The library may read the UTF-8 bytes during the
+call, but must not write or retain their address. Export names are checked
 but the manifest must match the real calling convention. Declare private
 dynamic dependencies and their licenses in the manifest; Bee checks the
 recursive SONAME graph and loads its pinned files in a separate glibc

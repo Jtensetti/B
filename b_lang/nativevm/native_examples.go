@@ -55,8 +55,20 @@ func readNativeExamples(path string) []byte {
 	return data
 }
 
-// An explicit test file can only call a declared provider with numeric
-// literals. It is not the application and cannot contain arbitrary Bee code.
+func (p *sourceParser) nativeExampleArgument() string {
+	if strings.HasPrefix(p.peek(), "\"") {
+		raw := p.pop()
+		var value string
+		if err := json.Unmarshal([]byte(raw), &value); err != nil {
+			p.problem("invalid Text literal")
+		}
+		return raw
+	}
+	return p.nativeExampleNumber(true)
+}
+
+// An explicit test file can only call a declared provider with numeric or
+// Text literals. It is not the application and cannot contain arbitrary Bee code.
 func nativeExamplePrograms(path string, data []byte, providers map[string]*program) []nativeExample {
 	p := sourceParser{tokens: lex(string(data), path, "0.38"), file: path, edition: "0.38"}
 	var examples []nativeExample
@@ -87,7 +99,7 @@ func nativeExamplePrograms(path string, data []byte, providers map[string]*progr
 		var args []string
 		if !p.accept(")") {
 			for {
-				args = append(args, p.nativeExampleNumber(true))
+				args = append(args, p.nativeExampleArgument())
 				if p.accept(")") {
 					break
 				}
