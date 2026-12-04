@@ -8,13 +8,14 @@ license=$(realpath "${3:?SQLite license}")
 sqlite_hash=$(sha256sum "$library" | cut -d' ' -f1)
 output_path=""
 if [[ -n ${4:-} ]]; then output_path=$(realpath -m "$4"); fi
-upgrade_library="" upgrade_license="" upgrade_output="" upgrade_hash=""
+upgrade_library="" upgrade_license="" upgrade_output="" upgrade_hash="" coexist_output=""
 if [[ -n ${5:-} ]]; then
   upgrade_library=$(realpath "$5")
   upgrade_license=$(realpath "${6:?license for the upgraded SQLite}")
   upgrade_hash=$(sha256sum "$upgrade_library" | cut -d' ' -f1)
   test "$sqlite_hash" != "$upgrade_hash"
   if [[ -n ${7:-} ]]; then upgrade_output=$(realpath -m "$7"); fi
+  if [[ -n ${8:-} ]]; then coexist_output=$(realpath -m "$8"); fi
 fi
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 scratch=$(mktemp -d)
@@ -22,7 +23,7 @@ trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch"/{source,deliver}
 cd "$scratch/source"
 mkdir vendor
-cp "$repo"/experiments/sqlite-hive/{rollup.c,app.bee,examples.bee} .
+cp "$repo"/experiments/sqlite-hive/{rollup.c,app.bee,examples.bee,coexist.bee} .
 cp "$repo/LICENSE" fixture-license.txt
 cp "$library" vendor/libsqlite3.so.0
 cp "$license" vendor/sqlite-license.txt
@@ -65,11 +66,18 @@ deliveries=(approved compatible)
 if [[ -n $upgrade_library ]]; then
   # Only SQLite changes in this candidate, not the C adapter or Bee code.
   mv untouched-rollup.so rollup.so
+  mkdir -p legacy/vendor
+  cp provider.json rollup.so fixture-license.txt legacy/
+  cp vendor/{libsqlite3.so.0,sqlite-license.txt} legacy/vendor/
   cp "$upgrade_library" vendor/libsqlite3.so.0
   cp "$upgrade_license" vendor/sqlite-license.txt
   "${base[@]}" --baseline ../deliver/approved -o ../deliver/upgraded
   test "$baseline" = "$(sha256sum ../deliver/approved)"
   deliveries+=(upgraded)
+  # The root and dependency basenames are the same, and adapter bytes are identical.
+  cmp legacy/rollup.so rollup.so
+  "$compiler" build-native-hive coexist.bee --provider legacy=legacy/provider.json \
+    --provider upgraded=provider.json --self-contained -o ../deliver/coexist
 fi
 
 cd "$scratch/deliver"
@@ -98,6 +106,26 @@ for app in "${deliveries[@]}"; do
   test -n "$cached"
   test "$(sha256sum "$cached" | cut -d' ' -f1)" = "$expected_hash"
 done
+if [[ -n $upgrade_library ]]; then
+  env -i PATH= BPACK_CACHE="$scratch/cold-coexist" ./coexist <input.json >result.txt &
+  child=$!
+  wait "$child"
+  mapfile -t output <result.txt
+  test "${#output[@]}" = 7
+  test "${output[0]}" = 240
+  test "${output[1]}" = 240
+  test "${output[2]}" = "$original_version"
+  test "${output[3]}" = "$upgraded_version"
+  test "${output[4]}" = "$original_version"
+  test "${output[5]}" = "$child"
+  test "${output[6]}" = "$child"
+  for hash in "$sqlite_hash" "$upgrade_hash"; do
+    cached=$(find "$scratch/cold-coexist" -type f -name "$hash.so" -print -quit)
+    test -n "$cached"
+    test "$(sha256sum "$cached" | cut -d' ' -f1)" = "$hash"
+  done
+  deliveries+=(coexist)
+fi
 for bad in '[' '{"status":"settled","amount_cents":240}' \
   '[{"status":"settled","amount_cents":"240"}]' \
   '[{"status":"settled","status":"pending","amount_cents":240}]' \
@@ -119,5 +147,7 @@ if [[ -n $output_path ]]; then cp approved "$output_path"; fi
 printf 'SQLite %s executed in Bee process; missing library and changed behavior rejected before delivery\n' "$original_version"
 if [[ -n $upgrade_library ]]; then
   if [[ -n $upgrade_output ]]; then cp upgraded "$upgrade_output"; fi
+  if [[ -n $coexist_output ]]; then cp coexist "$coexist_output"; fi
+  printf 'SQLite %s and %s ran behind identical adapter bytes in the same process\n' "$original_version" "$upgraded_version"
   printf 'SQLite %s -> %s: both pinned executables replayed in-process\n' "$original_version" "$upgraded_version"
 fi
