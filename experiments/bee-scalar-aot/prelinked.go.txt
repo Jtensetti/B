@@ -1,0 +1,190 @@
+package main
+
+/*
+#include <stdint.h>
+#include <stddef.h>
+
+struct bee_scalar_result { int64_t number; const char *text; size_t length; };
+int bee_scalar(const int64_t *args, size_t count, struct bee_scalar_result *out);
+static int bee_lab_batch(const int64_t *args, size_t rows, struct bee_scalar_result *out) {
+    for (size_t i = 0; i < rows; ++i) {
+        if (!bee_scalar(args + 6 * i, 6, out + i)) return 0;
+    }
+    return 1;
+}
+*/
+import "C"
+
+import (
+	_ "embed"
+	"fmt"
+	"math/big"
+	"os"
+	"reflect"
+)
+
+// This kernel and its exact semantic seed are generated together in a fresh
+// engine build. The Hive cannot provide, replace or select executable code.
+//
+//go:embed prelinked_seed.comb
+var labSeed []byte
+
+var labExpected *stmt
+var labKnown = map[*stmt]bool{}
+var labNative, labFallback, labBatches int
+
+func labMatches(m *machine, f *stmt) bool {
+	if m.rules != 1 || !m.guardParameters || m.work != nil || len(f.Parameters) != 6 ||
+		f.Requires != nil || f.Ensures != nil || f.Type != "Text" {
+		return false
+	}
+	if _, linked := m.links[f.Name]; linked {
+		return false
+	}
+	matches, known := labKnown[f]
+	if !known {
+		if labExpected == nil {
+			labExpected = functionIn(loadProgram(labSeed), "classify")
+		}
+		// Import qualification can change the name, never the typed body.
+		matches = reflect.DeepEqual(f.Parameters, labExpected.Parameters) &&
+			reflect.DeepEqual(f.Expression, labExpected.Expression)
+		labKnown[f] = matches
+	}
+	return matches
+}
+
+func labAOTCall(m *machine, f *stmt, args []any) (any, bool) {
+	if len(args) != 6 || !labMatches(m, f) {
+		return nil, false
+	}
+	var raw [6]C.int64_t
+	for i, v := range args {
+		if i == 5 {
+			flag, ok := v.(bool)
+			if !ok {
+				labFallback++
+				return nil, false
+			}
+			if flag {
+				raw[i] = 1
+			}
+			continue
+		}
+		n, ok := v.(*big.Int)
+		if !ok || n == nil || !n.IsInt64() {
+			labFallback++
+			return nil, false
+		}
+		raw[i] = C.int64_t(n.Int64())
+	}
+	var out C.struct_bee_scalar_result
+	if C.bee_scalar(&raw[0], C.size_t(len(raw)), &out) != 1 || out.text == nil || out.length > 4096 {
+		labFallback++
+		return nil, false
+	}
+	labNative++
+	return C.GoStringN(out.text, C.int(out.length)), true
+}
+
+// Recognize only an unfiltered list map whose expressions are direct field
+// reads followed by the pinned pure function. Unsupported or out-of-range
+// data returns to the ordinary evaluator with the already evaluated input.
+func labAOTEach(m *machine, scope *scope, source any, names []any, call *expr) ([]any, bool) {
+	rows, ok := source.([]any)
+	if os.Getenv("BEE_AOT_LAB_BATCH") != "1" || !ok || len(rows) == 0 ||
+		len(names) != 1 || call.Op != "call" || len(call.Operands) != 7 {
+		return nil, false
+	}
+	binder, ok := names[0].(string)
+	if !ok || binder == "" {
+		return nil, false
+	}
+	target := call.Operands[0]
+	name, ok := target.Value.(string)
+	if !ok || name == binder || target.Op != "name" || len(target.Operands) != 0 {
+		return nil, false
+	}
+	var fun *stmt
+	for s := scope; s != nil; s = s.parent {
+		if v, found := s.values[name]; found {
+			fun, _ = v.(*stmt)
+			break
+		}
+	}
+	if fun == nil || !labMatches(m, fun) {
+		return nil, false
+	}
+	var fields [6]string
+	for i, arg := range call.Operands[1:] {
+		if arg.Op != "field" || arg.Type != fun.Parameters[i].Type || len(arg.Operands) != 1 {
+			return nil, false
+		}
+		base := arg.Operands[0]
+		if base.Op != "name" || base.Value != binder || len(base.Operands) != 0 {
+			return nil, false
+		}
+		fields[i], ok = arg.Value.(string)
+		if !ok {
+			return nil, false
+		}
+	}
+	const chunk = 4096
+	args := make([]C.int64_t, min(chunk, len(rows))*6)
+	outs := make([]C.struct_bee_scalar_result, min(chunk, len(rows)))
+	results := make([]any, len(rows))
+	cached := map[C.struct_bee_scalar_result]any{}
+	batches := 0
+	for base := 0; base < len(rows); base += chunk {
+		part := rows[base:min(base+chunk, len(rows))]
+		for i, row := range part {
+			o, ok := row.(*object)
+			if !ok || o == nil {
+				return nil, false
+			}
+			for j, k := range fields {
+				v := o.data[k]
+				if j == 5 {
+					flag, valid := v.(bool)
+					if !valid {
+						return nil, false
+					}
+					args[i*6+j] = 0
+					if flag {
+						args[i*6+j] = 1
+					}
+				} else {
+					n, valid := v.(*big.Int)
+					if !valid || n == nil || !n.IsInt64() {
+						return nil, false
+					}
+					args[i*6+j] = C.int64_t(n.Int64())
+				}
+			}
+		}
+		if C.bee_lab_batch(&args[0], C.size_t(len(part)), &outs[0]) != 1 {
+			return nil, false
+		}
+		batches++
+		for i, res := range outs[:len(part)] {
+			if res.text == nil || res.length > 4096 {
+				return nil, false
+			}
+			v, ok := cached[res]
+			if !ok {
+				v = C.GoStringN(res.text, C.int(res.length))
+				cached[res] = v
+			}
+			results[base+i] = v
+		}
+	}
+	labBatches += batches
+	labNative += len(results)
+	return results, true
+}
+
+func labAOTReport() {
+	if os.Getenv("BEE_AOT_LAB_TRACE") == "1" {
+		fmt.Fprintf(os.Stderr, "bee-aot-lab native=%d fallback=%d batches=%d\n", labNative, labFallback, labBatches)
+	}
+}
