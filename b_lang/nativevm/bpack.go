@@ -715,7 +715,7 @@ func runBundle(filename string, extra []string) (int, error) {
 		return 1, err
 	}
 	timing.mark("launch_handoff")
-	return launchBundle(root, entry, append(args, extra...))
+	return launchBundle(root, entry, append(args, extra...), timing)
 }
 
 // Installation and a first launch publish the same verified command. Only
@@ -741,7 +741,7 @@ func (b *bundle) prepareHostedLaunch(t *bundleTarget, files map[string]bundleFil
 	return root, entry, args, nil
 }
 
-func launchBundle(root, entry string, args []string) (int, error) {
+func launchBundle(root, entry string, args []string, timing *hiveTiming) (int, error) {
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {
 		k, _, _ := strings.Cut(item, "=")
@@ -752,5 +752,5 @@ func launchBundle(root, entry string, args []string) (int, error) {
 		env = append(env, item)
 	}
 	env = append(env, "BPACK_ROOT="+root, "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1")
-	return launchBundleEntry(entry, args, env)
+	return launchBundleEntry(entry, args, env, timing)
 }

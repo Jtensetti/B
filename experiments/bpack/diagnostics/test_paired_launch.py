@@ -47,3 +47,45 @@ def test_archive_digest_detects_changes(tmp_path):
     initial = archive_digest(archive)
     archive.write_bytes(b"same size, modified")
     assert len(initial) == 64 and initial != archive_digest(archive)
+
+
+def test_measure_two_markers(tmp_path):
+    payload = "print('before', flush=True); print('ready', flush=True); input(); print('answer')"
+    result = measure([sys.executable, "-c", payload], os.environ, tmp_path,
+                     b"ready", b"answer", 10, before_call=b"before")
+    assert result["to_pre_call_ms"] > 0
+    assert result["pre_call_to_ready_ms"] >= 0
+    assert result["startup_ms"] == pytest.approx(
+        result["to_pre_call_ms"] + result["pre_call_to_ready_ms"]
+    )
+    with pytest.raises(RuntimeError, match="Unexpected pre-call marker"):
+        measure([sys.executable, "-c", payload], os.environ, tmp_path,
+                b"ready", b"answer", 10, before_call=b"missing")
+
+
+def test_windows_trace_includes_successful_start():
+    phases = (*PHASES, "child_started")
+    log = b"".join(
+        f"BEE_HIVE_TIMING\t{phase}\t{i * 1_000_000}\n".encode()
+        for i, phase in enumerate(phases, start=1)
+    )
+    assert cold_phases(log, 12, child_started=True) == {
+        **dict.fromkeys(phases, 1), "outside_trace_ms": 3,
+    }
+
+
+def test_instrument_only_the_first_semver_call(tmp_path):
+    from pathlib import Path
+    from instrument_npm import instrument
+
+    original = Path(__file__).resolve().parents[2] / "bpack-series8" / "fixtures" / "npm.bee"
+    source = original.read_text(encoding="utf-8")
+    copy = tmp_path / "npm.bee"
+    copy.write_text(source, encoding="utf-8")
+    instrument(copy)
+    marker = 'let starting = signal.ready("npm-before-call")\n'
+    actual = copy.read_text(encoding="utf-8")
+    assert actual.replace(marker, "") == source
+    assert actual.index(marker) < actual.index("let initialized = compatible(0)")
+    with pytest.raises(ValueError, match="uninst"):
+        instrument(copy)
