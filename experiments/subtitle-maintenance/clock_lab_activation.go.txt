@@ -1,0 +1,58 @@
+package main
+
+import (
+	"bytes"
+	"math/big"
+	"os"
+	"testing"
+)
+
+func TestLaboratoryClockActivatesOnlyForExactComb(t *testing.T) {
+	path := os.Getenv("BEE_AOT_COMB")
+	if path == "" {
+		t.Skip("local lab input not configured")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := loadProgram(raw)
+	if !p.labClock {
+		t.Fatal("selected Comb did not activate compiler output")
+	}
+
+	f := &stmt{Name: "__m_vtt__clock_value", Parameters: []field{{Name: "t", Type: "Text"}},
+		Expression: &expr{Op: "literal", Type: "Text", Value: "interpreter was called"}}
+	m := machine{labClock: p.labClock, global: (&scope{}).child()}
+	if answer, ok := m.call(f, []any{"01:02.003"}).(*big.Int); !ok || answer.Int64() != 62003 {
+		t.Fatalf("compiled call did not run: %v", answer)
+	}
+
+	altered := bytes.Replace(raw, []byte(`"value":3600000`), []byte(`"value":3600001`), 1)
+	if bytes.Equal(raw, altered) || loadProgram(altered).labClock {
+		t.Fatal("altered code activated native kernel")
+	}
+	delivered, err := os.Open(os.Getenv("BEE_AOT_DELIVERED"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer delivered.Close()
+	embeddedRaw, ok := embedded(delivered)
+	if !ok || !loadProgram(embeddedRaw).labClock {
+		t.Fatal("standalone delivery did not activate native kernel")
+	}
+
+	hive, _, err := readCompact(os.Getenv("BEE_AOT_HIVE"))
+	if err != nil || hive == nil || !hive.labClock {
+		t.Fatalf("compact Hive did not activate compiler output: %v", err)
+	}
+
+	const sample = "WEBVTT\n\n00:00.010 --> 00:01.010\nJa!\n"
+	var fast, slow bytes.Buffer
+	execute(p, bytes.NewBufferString(sample), &fast)
+	p.labClock = false
+	execute(p, bytes.NewBufferString(sample), &slow)
+	if !bytes.Equal(fast.Bytes(), slow.Bytes()) {
+		t.Fatalf("fast and fallback differ: %q, %q", fast.String(), slow.String())
+	}
+}

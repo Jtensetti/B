@@ -1,0 +1,5 @@
+# Structured timestamp compilation experiment
+
+A lab-only Go overlay compiles three typed Bee timestamp functions from Comb. No installed reader or archive is altered. Only the exact validated test program activates prelinked code; other programs use the interpreter.
+
+Run `python clock_aot_trial.py /path/to/B /path/to/raw_vtt --json results.json` with Go, a C compiler and repository objects including the #72 tree. Run the entire command in a network-denied Linux environment for offline proof. The Rust executable is a separate comparison, not included in either Bee delivery.

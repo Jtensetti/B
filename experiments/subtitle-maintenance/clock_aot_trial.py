@@ -1,0 +1,164 @@
+"""Reproduce the exact-seed native timestamp experiment without changing a Bee installation."""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import random
+import statistics
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+from clock_lower import lower
+from raw_vtt_trial import HERE, generated, load_policy, verify, want
+
+ENGINE = "885b1f799aa1436d64f6d22de6be6e5307fe6e8a"  # Exact #72 tree.
+RAW = "016000affbebf5b4bb9d990eefb477b264459695cc5015629188e546accd4327"
+PREFIX = "__m_vtt__"
+
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def patch(src, old, new):
+    if src.count(old) != 1:
+        raise ValueError(f"engine patch did not find exactly one {old!r}")
+    return src.replace(old, new)
+
+
+def without_prefix(value):
+    if isinstance(value, dict):
+        return {key: (val.removeprefix(PREFIX)
+                      if key in ("name", "value") and isinstance(val, str) else without_prefix(val))
+                for key, val in value.items()}
+    if isinstance(value, list):
+        return [without_prefix(item) for item in value]
+    return value
+
+
+def prepare(engine, root):
+    snapshot = subprocess.check_output(
+        ["git", "-C", engine, "archive", ENGINE, "b_lang/nativevm"], timeout=45)
+    with tarfile.open(fileobj=io.BytesIO(snapshot)) as archive:
+        archive.extractall(root, filter="data")
+    vm = root / "b_lang/nativevm"
+    base, lab = root / "base-bvm", root / "aot-bvm"
+    go = ["go", "build", "-buildvcs=false", "-trimpath"]
+    subprocess.run([*go, "-o", base, "."], cwd=vm, check=True, timeout=120)
+    raw, profile = root / "application.comb", root / "profile.comb"
+    for src, out in (("raw-vtt-audit.bee", raw), ("vtt_profile.bee", profile)):
+        subprocess.run([base, "build", HERE / src, "--edition", "0.38", "--target", "comb", "-o", out],
+                       check=True, timeout=30)
+    if digest(raw.read_bytes().strip()) != RAW:
+        raise ValueError("the checked raw application is not the fixed laboratory input")
+    app, module = json.loads(raw.read_bytes()), json.loads(profile.read_bytes())
+    all_fns = {node["name"]: node for node in app["statements"] if node["op"] == "fn"}
+    local = {node["name"]: node for node in module["statements"] if node["op"] == "fn"}
+    for name in ("clock_value", "minute", "digits"):
+        if without_prefix(all_fns[PREFIX + name]) != local[name]:
+            raise ValueError(f"linked function {name} differs from the lowered function")
+    kernel = root / "clock_kernel.go"
+    kernel.write_text(lower(module), encoding="utf-8")
+    ir = (vm / "ir.go").read_text()
+    ir = patch(ir, 'import (\n', 'import (\n\t"crypto/sha256"\n')
+    ir = patch(ir, 'type program struct {\n', 'type program struct {\n\tlabClock bool\n')
+    ir = patch(ir, '\tcheckProgram(&p)\n',
+               f'\tcheckProgram(&p)\n\tp.labClock = fmt.Sprintf("%x", sha256.Sum256(bytes.TrimSpace(raw))) == "{RAW}"\n')
+    machine = (vm / "machine.go").read_text()
+    machine = patch(machine, 'type machine struct {\n', 'type machine struct {\n\tlabClock bool\n')
+    machine = patch(machine, 'm := machine{global:', 'm := machine{labClock: p.labClock, global:')
+    guard = '\trequire(len(args) == len(f.Parameters), "wrong function arity")\n'
+    machine = patch(machine, guard, guard + '''
+    if m.labClock && m.work == nil && f.Name == "__m_vtt__clock_value" && len(args) == 1 {
+        if s, ok := args[0].(string); ok {
+            if n, ok := compiledClock(s); ok { return big.NewInt(n) }
+        }
+    }
+''')
+    overlays = {}
+    for filename, code in {"ir.go": ir, "machine.go": machine, "lab_clock_kernel.go": kernel.read_text()}.items():
+        edited = root / filename
+        edited.write_text(code, encoding="utf-8")
+        overlays[str(vm / filename)] = str(edited)
+    overlay = root / "overlay.json"
+    overlay.write_text(json.dumps({"Replace": overlays}), encoding="utf-8")
+    subprocess.run([*go, "-overlay", overlay, "-o", lab, "."], cwd=vm, check=True, timeout=120)
+    return vm, raw, base, lab, overlays
+
+
+def compare(engine, rust, pairs, rows):
+    with tempfile.TemporaryDirectory(prefix="bee-clock-aot-") as work:
+        root = Path(work)
+        vm, raw, base, lab, overlays = prepare(engine, root)
+        meter = root / "meter"
+        subprocess.run(["cc", "-std=c11", "-O2", HERE / "resource_meter.c",
+                        "-o", meter], check=True, timeout=30)
+        verify(base, rust, 0, rows)
+        verify(lab, rust, 0, rows)
+        commands = {"rust": [rust]}
+        for name, reader in (("base", base), ("aot", lab)):
+            for kind in ("native", "hive"):
+                dest = root / f"{name}.{kind}"
+                subprocess.run([reader, "build", HERE / "raw-vtt-audit.bee", "--edition", "0.38",
+                                "--target", kind, "-o", dest], check=True, timeout=30)
+                commands[f"{name}/{kind}"] = [dest] if kind == "native" else [reader, "run", dest]
+        archives = {name: (root / f"{name}.hive").read_bytes() for name in ("base", "aot")}
+        assert archives["base"] == archives["aot"]
+        print("Identical Hive SHA-256:", digest(archives["aot"]))
+
+        test_code = (HERE / "clock_lab_activation.go.txt").read_text()
+        test_file = root / "activation.go"
+        test_file.write_text(test_code, encoding="utf-8")
+        overlays[str(vm / "lab_clock_kernel_test.go")] = str(test_file)
+        overlay = root / "tests.json"
+        overlay.write_text(json.dumps({"Replace": overlays}), encoding="utf-8")
+        subprocess.run(["go", "test", "-buildvcs=false", "-overlay", overlay,
+                        "-run", "^TestLaboratoryClockActivatesOnlyForExactComb$", "."],
+                       cwd=vm, check=True, timeout=120, env={**os.environ,
+                           "BEE_AOT_COMB": str(raw),
+                           "BEE_AOT_DELIVERED": str(root / "aot.native"),
+                           "BEE_AOT_HIVE": str(root / "aot.hive")})
+        policy = load_policy("python", 2)
+        rng = random.Random(243)
+        samples = {}
+        for label, payload in (("empty", b"WEBVTT\n"), ("262 raw cues", generated(262).encode()),
+                               (f"{rows:,} raw cues", generated(rows).encode())):
+            expected = want(payload, policy)
+            samples[label] = []
+            for i in range(pairs):
+                order = list(commands)
+                rng.shuffle(order)
+                run = {}
+                for name in order:
+                    cache = root / (name.replace("/", "-") + f"-{i}-" + label[:3])
+                    stats = root / "stats"
+                    done = subprocess.run([meter, stats, *commands[name]], capture_output=True,
+                                          input=payload, check=True, timeout=45, cwd=root,
+                                          env={"PATH": "", "BPACK_CACHE": str(cache), "HOME": work})
+                    assert not done.stderr and json.loads(done.stdout) == expected
+                    ms, rss = stats.read_text().split()
+                    run[name] = {"ms": float(ms), "rss_kib": int(rss)}
+                samples[label].append(run)
+            print(label, "median ms:", {name: round(statistics.median(r[name]["ms"]
+                   for r in samples[label]), 2) for name in commands}, flush=True)
+        return samples
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("engine_repo", type=Path)
+    p.add_argument("rust_comparator", type=Path)
+    p.add_argument("--pairs", type=int, default=7)
+    p.add_argument("--rows", type=int, default=25000)
+    p.add_argument("--json", type=Path)
+    args = p.parse_args()
+    if sys.platform != "linux" or args.pairs < 1 or args.rows < 1:
+        p.error("Linux, a positive pair count and a positive cue count are required")
+    result = compare(args.engine_repo.resolve(strict=True), args.rust_comparator.resolve(strict=True),
+                     args.pairs, args.rows)
+    if args.json:
+        args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
