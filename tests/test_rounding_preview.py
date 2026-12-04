@@ -173,3 +173,42 @@ def test_preview_json_runs_from_hive_without_source(tmp_path, frontends):
     for output in outputs:
         run = subprocess.run([*engine, "run", output], capture_output=True, text=True, timeout=30)
         assert (run.returncode, run.stdout, run.stderr) == (0, "[2, 3]\n", ""), run
+
+
+@pytest.mark.parametrize("program", [
+    'let value = read_json("[2,3]")\nprint write_typed_json(value)\n',
+    'let value: Any = read_json("[2,3]")\nprint write_typed_json(value)\n',
+    'fn encode(value: Any) -> Text = write_typed_json(value)\nprint encode(3)\n',
+])
+def test_preview_typed_json_output_rejects_any_before_build(tmp_path, frontends, program):
+    source, hive = tmp_path / "bad-output.bee", tmp_path / "bad-output.hive"
+    source.write_text(program, encoding="utf-8")
+    for command in frontends:
+        for action, extra in (("check", ()), ("build", ("--target", "hive", "-o", hive))):
+            result = invoke(command, source, action, PREVIEW, *extra)
+            assert result.returncode == 1 and not result.stdout, result
+            assert "E_TYPE:" in result.stderr and "needs a typed value, got Any" in result.stderr, result
+            assert not hive.exists()
+
+
+def test_preview_keeps_the_dynamic_json_writer_and_typed_output(tmp_path, frontends):
+    source = tmp_path / "output.bee"
+    source.write_text(
+        'let value = read_json("[2,3]")\nprint write_json(value)\n'
+        'let verified: List[Int] = read_json("[4,5]")\nprint write_typed_json(verified)\n',
+        encoding="utf-8",
+    )
+    for command in frontends:
+        run = invoke(command, source, "run")
+        assert (run.returncode, run.stdout, run.stderr) == (0, "[2,3]\n[4, 5]\n", ""), run
+
+
+def test_preview_output_restriction_does_not_change_frozen_native_038(tmp_path, frontends):
+    source, hive = tmp_path / "old-output.bee", tmp_path / "old-output.hive"
+    source.write_text('let value: Any = read_json("[2,3]")\nprint write_typed_json(value)\n', encoding="utf-8")
+    engine = frontends[1]
+    result = invoke(engine, source, "build", "0.38", "--target", "hive", "-o", hive)
+    assert result.returncode == 0, result
+    source.unlink()
+    run = subprocess.run([*engine, "run", hive], capture_output=True, text=True, timeout=30)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "[2, 3]\n", ""), run
