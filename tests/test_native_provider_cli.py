@@ -45,11 +45,22 @@ def test_native_provider_check_build_and_run(tmp_path):
     env.pop("BVM", None)
     good = "print maths.hypot(3.0, 4.0)\nprint compression.zlibCompileFlags()\n"
     app.write_text(good.replace("3.0", '"three"'))
-    wrong = subprocess.run([*CLI, "check", app, *flags, "--strict"], cwd=project, env=env,
+    wrong = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
                            capture_output=True, text=True, timeout=120)
     assert wrong.returncode and "E_TYPE" in wrong.stderr, wrong.stderr
+    app.write_text(good + "assert maths.hypot(3.0, 4.0) == 6.0\n")
+    for action, extra in (
+        ("check", []),
+        ("build", ["--target", "hive", "-o", str(project / "strict.hive")]),
+        ("build", ["--target", "hive", "--self-contained", "-o", str(project / "strict-app")]),
+    ):
+        rejected = subprocess.run([*CLI, action, app, *flags, "--strict", *extra],
+                                  cwd=project, env=env, capture_output=True, text=True, timeout=60)
+        assert rejected.returncode and "E_STRICT_UNSUPPORTED" in rejected.stderr, rejected.stderr
+    assert not (project / "strict.hive").exists()
+    assert not (project / "strict-app").exists()
     app.write_text(good)
-    checked = subprocess.run([*CLI, "check", app, *flags, "--strict"], cwd=project, env=env,
+    checked = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
                              capture_output=True, text=True, check=True, timeout=60)
     assert "Checked" in checked.stdout
     assert not (project / "app.hive").exists()

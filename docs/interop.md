@@ -24,6 +24,8 @@ b build app.bee --target hive --native-provider alias=provider.json -o app.hive
 
 Repeat `--native-provider` to combine libraries; add `--self-contained` and
 use `-o app` for direct delivery. No Go or C compiler is needed to run it.
+Native provider commands check types but reject `--strict` until the native
+compiler can also check unresolved assertions and contracts.
 
 ### Direct native Hive (opt-in)
 

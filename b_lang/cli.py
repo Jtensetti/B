@@ -239,6 +239,9 @@ def _dispatch(argv: list[str]) -> int:
     if getattr(args, "self_contained", False) and not getattr(args, "native_provider", None):
         parser.error("--self-contained requires --native-provider and --target hive")
     if getattr(args, "native_provider", None):
+        if args.strict:
+            parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
+                         "the native compiler checks types but does not check unresolved assertions or contracts")
         output = None
         if args.edition not in (None, "0.38", "0.38.0") or args.delta:
             parser.error("native providers require Bee 0.38 without --with")
