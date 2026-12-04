@@ -48,3 +48,40 @@ def test_preview_still_rejects_ordering_records(tmp_path, frontends, word):
     for cmd in frontends:
         result = invoke(cmd, source, "check")
         assert result.returncode == 1 and "E_TYPE:" in result.stderr, result
+
+
+@pytest.mark.parametrize("word", ["pick_low", "pick_high"])
+@pytest.mark.parametrize("definitions, args", [
+    ("record Invoice { cents: Int }\n", "Invoice(20), Invoice(35)"),
+    ('let width: Any = read_json("20")\n', "width, 35"),
+    ("", "none, none"),
+])
+def test_preview_rejects_an_unorderable_pair_before_artifact_creation(tmp_path, frontends, word, definitions, args):
+    source = tmp_path / "not-orderable.bee"
+    binary = tmp_path / "kept.hive"
+    binary.write_bytes(b"prior output")
+    source.write_text(f"{definitions}print {word}({args})\n", encoding="utf-8")
+    for cmd in frontends:
+        issue = invoke(cmd, source, "check")
+        assert issue.returncode == 1 and "E_TYPE:" in issue.stderr, issue
+        build = invoke(cmd, source, "build", PREVIEW, "--target", "hive", "-o", binary)
+        assert build.returncode == 1 and "E_TYPE:" in build.stderr, build
+        assert binary.read_bytes() == b"prior output"
+
+
+def test_preview_still_orders_known_pairs_and_preserves_frozen_decision(tmp_path, frontends):
+    source = tmp_path / "pairs.bee"
+    source.write_text(
+        "print pick_low(10, 12.5)\n"
+        'print pick_high("b", "a")\n'
+        "print pick_high([false, true], [true])\n",
+        encoding="utf-8",
+    )
+    for cmd in frontends:
+        out = invoke(cmd, source, "run")
+        assert (out.returncode, out.stdout, out.stderr) == (0, "10.0\nb\n[True]\n", ""), out
+    source.write_text("record Invoice { cents: Int }\nprint pick_low(Invoice(20), Invoice(35))\n")
+    frozen = invoke(frontends[1], source, "check", "0.38")
+    assert frozen.returncode == 0, frozen
+    run = invoke(frontends[1], source, "run", "0.38")
+    assert run.returncode == 1 and "cannot be ordered" in run.stderr, run

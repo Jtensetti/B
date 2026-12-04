@@ -324,7 +324,22 @@ func (c *checker) word(name string, kids []*expr) string {
 		}
 		return "Int"
 	case "min", "max":
-		return unify(arg, kids[1].Type)
+		other := kids[1].Type
+		if sourceProfiles()[c.parser.edition]["order_pair_checks"] {
+			if arg == "Any" || other == "Any" {
+				fail("E_TYPE: %s of two values requires known ordered types", name)
+			}
+			result := unify(arg, other)
+			leaf := result
+			for strings.HasPrefix(leaf, "List[") {
+				leaf = itemType(leaf)
+			}
+			if !isNumericType(leaf) && !slices.Contains([]string{"Bool", "Text", "Any"}, leaf) {
+				fail("E_TYPE: %s cannot order values of type %s", name, result)
+			}
+			return result
+		}
+		return unify(arg, other)
 	case "sorted", "sum", "min_of", "max_of":
 		if !strings.HasPrefix(arg, "List[") {
 			fail("E_TYPE: %s expects a list", name)
