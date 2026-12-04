@@ -232,6 +232,9 @@ and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
 with an exact `int`, `long`, `double`, `boolean` or `String` signature.
 Supply every required JAR explicitly. JAR code must be trusted.
+Add `--verify` to check the actual signatures against the copied JARs before
+creating a usable provider. This needs a local JVM; it checks signatures
+without invoking methods and does not prove library behavior.
 
 For Linux Hive builds, add `--jvm-runtime PATH` with a self-contained Linux
 JRE for your architecture. Hive contains the JARs and Java runtime; the
