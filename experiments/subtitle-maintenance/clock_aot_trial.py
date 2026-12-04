@@ -40,7 +40,7 @@ def without_prefix(value):
     return value
 
 
-def prepare(engine, root, markup, cues=False):
+def prepare(engine, root, markup, cues=False, report=False):
     snapshot = subprocess.check_output(
         ["git", "-C", engine, "archive", ENGINE, "b_lang/nativevm"], timeout=45)
     with tarfile.open(fileobj=io.BytesIO(snapshot)) as archive:
@@ -62,7 +62,7 @@ def prepare(engine, root, markup, cues=False):
         if without_prefix(all_fns[PREFIX + name]) != local[name]:
             raise ValueError(f"linked function {name} differs from the lowered function")
     kernel = root / "clock_kernel.go"
-    kernel.write_text(lower(app if markup else module, markup=markup, cues=cues), encoding="utf-8")
+    kernel.write_text(lower(app if markup else module, markup=markup, cues=cues, report=report), encoding="utf-8")
     ir = (vm / "ir.go").read_text()
     ir = patch(ir, 'import (\n', 'import (\n\t"crypto/sha256"\n')
     ir = patch(ir, 'type program struct {\n', 'type program struct {\n\tlabClock bool\n')
@@ -130,6 +130,13 @@ def prepare(engine, root, markup, cues=False):
             }
         }
         ''')
+    if report:
+        machine = patch(machine, guard, guard + '''
+        if m.labClock && m.work == nil && f.Name == "scan" && len(args) == 4 {
+            if state, ok := m.labCompiledReport(args); ok { return state }
+        }
+        ''')
+        kernel.write_text(kernel.read_text().replace('"math"','"math"\n"math/big"') + REPORT_BRIDGE)
     overlays = {}
     for filename, code in {"ir.go": ir, "machine.go": machine, "lab_clock_kernel.go": kernel.read_text()}.items():
         edited = root / filename
@@ -140,17 +147,62 @@ def prepare(engine, root, markup, cues=False):
     subprocess.run([*go, "-overlay", overlay, "-o", lab, "."], cwd=vm, check=True, timeout=120)
     return vm, raw, base, lab, overlays
 
+REPORT_BRIDGE = '''
+func bridgeSmallInt(value any) (int64, bool) {
+ n, yes := value.(*big.Int)
+ if !yes || !n.IsInt64() { return 0,false }
+ return n.Int64(),true
+}
+func (m *machine) labCompiledReport(params []any) (*object,bool) {
+ var a [4]int64
+ for i,v:=range params {
+  n,ok:=bridgeSmallInt(v); if !ok { return nil,false }
+  a[i]=n
+ }
+ values,ok:=m.global.get("cues").([]any)
+ if !ok { return nil,false }
+ cues:=make([]beeCue,len(values))
+ for i,value:=range values {
+  obj,yes:=value.(*object)
+  if !yes { return nil,false }
+  line,a:=bridgeSmallInt(obj.data["line"])
+  id,b:=obj.data["id"].(string)
+  start,c:=bridgeSmallInt(obj.data["start"])
+  end,d:=bridgeSmallInt(obj.data["end"])
+  words,e:=bridgeSmallInt(obj.data["words"])
+  effect,f:=obj.data["effect"].(bool)
+  if !(a&&b&&c&&d&&e&&f) { return nil,false }
+  cues[i]=beeCue{line,id,start,end,words,effect}
+ }
+ state,ok:=compiledScan(a[0],a[1],a[2],a[3],cues)
+ if !ok { return nil,false }
+ findings:=make([]any,len(state.findings))
+ for i,n:=range state.findings {
+  obj:=newObject()
+  obj.set("line",big.NewInt(n.line))
+  obj.set("id",n.id)
+  obj.set("issue",n.issue)
+  findings[i]=obj
+ }
+ value:=newObject()
+ value.set("speech",big.NewInt(state.speech))
+ value.set("sound",big.NewInt(state.sound))
+ value.set("findings",findings)
+ return value,true
+}
+'''
 
-def compare(engine, rust, pairs, rows, markup, cues):
+
+def compare(engine, rust, pairs, rows, markup, cues, report):
     with tempfile.TemporaryDirectory(prefix="bee-clock-aot-") as work:
         root = Path(work)
-        vm, raw, base, lab, overlays = prepare(engine, root, markup, cues)
+        vm, raw, base, lab, overlays = prepare(engine, root, markup, cues, report)
         readers = {"base": base, "aot": lab}
         if markup:
-            control_name = "markup-only" if cues else "clock-only"
+            control_name = "cue-only" if report else "markup-only" if cues else "clock-only"
             control = root / control_name
             control.mkdir()
-            _, _, _, intermediate, _ = prepare(engine, control, cues)
+            _, _, _, intermediate, _ = prepare(engine, control, cues, report)
             readers[control_name] = intermediate
         meter = root / "meter"
         subprocess.run(["cc", "-std=c11", "-O2", HERE / "resource_meter.c",
@@ -180,7 +232,7 @@ def compare(engine, rust, pairs, rows, markup, cues):
                            "BEE_AOT_COMB": str(raw),
                            "BEE_AOT_DELIVERED": str(root / "aot.native"),
                            "BEE_AOT_HIVE": str(root / "aot.hive"),
-                           "BEE_TEST_MARKUP": str(int(markup)), "BEE_TEST_CUES": str(int(cues))})
+                           "BEE_TEST_MARKUP": str(int(markup)), "BEE_TEST_CUES": str(int(cues)), "BEE_TEST_REPORT": str(int(report))})
         policy = load_policy("python", 2)
         rng = random.Random(243)
         samples = {}
@@ -216,10 +268,11 @@ if __name__ == "__main__":
     p.add_argument("--json", type=Path)
     p.add_argument("--markup", action="store_true")
     p.add_argument("--cues", action="store_true")
+    p.add_argument("--report", action="store_true")
     args = p.parse_args()
     if sys.platform != "linux" or args.pairs < 1 or args.rows < 1:
         p.error("Linux, a positive pair count and a positive cue count are required")
     result = compare(args.engine_repo.resolve(strict=True), args.rust_comparator.resolve(strict=True),
-                     args.pairs, args.rows, args.markup or args.cues, args.cues)
+                     args.pairs, args.rows, args.markup or args.cues or args.report, args.cues or args.report, args.report)
     if args.json:
         args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

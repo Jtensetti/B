@@ -112,6 +112,53 @@ func TestLaboratoryClockActivatesOnlyForExactComb(t *testing.T) {
 		}
 	}
 
+	if os.Getenv("BEE_TEST_REPORT") == "1" {
+		evaluator := instantiate(p, bufio.NewReader(bytes.NewBufferString("WEBVTT\n")), io.Discard)
+		scan := evaluator.global.get("scan").(*stmt)
+		stub := *scan
+		stub.Expression = &expr{Op: "literal", Type: "Text", Value: "interpreter was called"}
+		seed := rand.New(rand.NewSource(2026))
+		cues := make([]any, 97)
+		for i := range cues {
+			c := newObject()
+			start := int64(i * 55)
+			c.set("line", big.NewInt(int64(i)+1))
+			id := "cue"
+			if i%7 == 0 {
+				id = ""
+			}
+			c.set("id", id)
+			c.set("start", big.NewInt(start))
+			c.set("end", big.NewInt(start+int64(seed.Intn(2500)-50)))
+			c.set("words", big.NewInt(int64(seed.Intn(7))))
+			c.set("effect", i%5 == 1)
+			cues[i] = c
+		}
+		evaluator.global.values["cues"] = cues
+		arg := func(first, stop, speech, sound int64) []any {
+			return []any{big.NewInt(first), big.NewInt(stop), big.NewInt(speech), big.NewInt(sound)}
+		}
+		if got := evaluator.call(&stub, arg(0, int64(len(cues)), 0, 0)); got == "interpreter was called" {
+			t.Fatal("report compiler output did not activate")
+		}
+		check := func(args []any) {
+			evaluator.labClock = true
+			fast := evaluator.call(scan, args)
+			evaluator.labClock = false
+			slow := evaluator.call(scan, args)
+			if render(fast, "json") != render(slow, "json") {
+				t.Fatalf("report order or state diverged: %s vs %s", render(fast, "json"), render(slow, "json"))
+			}
+		}
+		for i := 0; i < 1000; i++ {
+			first := seed.Intn(len(cues) + 1)
+			stop := first + seed.Intn(len(cues)+1-first)
+			check(arg(int64(first), int64(stop), int64(seed.Intn(11000)), int64(seed.Intn(11000))))
+		}
+		cues[0].(*object).set("start", new(big.Int).Lsh(big.NewInt(1), 80))
+		check(arg(0, int64(len(cues)), 0, 0))
+	}
+
 	const sample = "WEBVTT\n\n00:00.010 --> 00:01.010\nJa!\n"
 	var fast, slow bytes.Buffer
 	execute(p, bytes.NewBufferString(sample), &fast)

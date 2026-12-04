@@ -4,9 +4,22 @@ from pathlib import Path
 import sys
 
 TYPES = {"Text": "string", "Bool": "bool", "Int": "int64", "List[Text]": "[]string", "List[Int]": "[]int64",
-         "Option[Text]": "*string", "None": "*string", "RawCue": "beeRawCue", "List[Any]": "[]string"}
+         "Option[Text]": "*string", "None": "*string", "RawCue": "beeRawCue", "List[Any]": "[]string", "Cue": "beeCue", "State": "beeState",
+         "Finding": "beeFinding", "List[Cue]": "[]beeCue", "List[Finding]": "[]beeFinding"}
 SCALAR = {"Text", "Bool", "Int"}
-CUE = (("line","Int"),("id","Text"),("start","Int"),("end","Int"),("text","Text"),("valid","Bool"))
+RAW_CUE = (("line","Int"),("id","Text"),("start","Int"),("end","Int"),("text","Text"),("valid","Bool"))
+
+RECORDS = {
+    "RawCue": RAW_CUE,
+    "Cue": RAW_CUE[:-2] + (("words","Int"),("effect","Bool")),
+    "State": (("speech","Int"),("sound","Int"),("findings","List[Finding]")),
+    "Finding": (("line","Int"),("id","Text"),("issue","Text")),
+}
+CAPTURES = {
+    "make_raw_cue": ("lines","List[Text]"),
+    "scan": ("cues","List[Cue]"),
+    "one": ("cues","List[Cue]"),
+}
 
 class Reject(ValueError):
     pass
@@ -28,18 +41,22 @@ class Lower:
         self.records = {r["name"]: r["fields"] for r in p.get("records", [])}
 
     def function(self, name):
-        need(name in self.funcs and name not in self.visiting, f"unknown or recursive function {name}")
+        need(name in self.funcs, f"unknown function {name}")
         label, fn = self.funcs[name]
+        if name in self.visiting:
+            need(name == "scan", f"unsupported recursion: {name}")
+            return label, fn
         if name in self.done:
             return label, fn
         need(not fn.get("requires") and not fn.get("ensures"), "contracts need the interpreter")
         params = fn.get("parameters", [])
-        need(fn["type"] in SCALAR | {"Option[Text]", "List[Text]", "RawCue"} and all(p["type"] in SCALAR for p in params), "primitive kernel signature only")
+        need(fn["type"] in SCALAR | {"Option[Text]", "List[Text]", "RawCue", "State"} and all(p["type"] in SCALAR for p in params), "primitive kernel signature only")
         args = {p["name"]: (f"p{i}", p["type"]) for i, p in enumerate(params)}
         need(len(args) == len(params), "duplicate parameters")
-        if name == "make_raw_cue":
-            need("lines" not in args, "captured lines shadow a parameter")
-            args["lines"] = ("capturedLines", "List[Text]")
+        if name in CAPTURES:
+            slot, kind = CAPTURES[name]
+            need(slot not in args, "capture shadows a parameter")
+            args[slot] = ("capture", kind)
         self.visiting.add(name)
         code, result = self.expr(fn["expression"], args)
         self.visiting.remove(name)
@@ -51,8 +68,8 @@ class Lower:
     def convert(self, code, actual, wanted):
         if wanted == actual or (wanted == "Option[Text]" and actual == "None"):
             return code
-        if wanted == "List[Text]" and actual == "List[Any]" and code == "[]string(nil)":
-            return code
+        if wanted in ("List[Text]", "List[Finding]") and actual == "List[Any]" and code == "[]string(nil)":
+            return f"{TYPES[wanted]}(nil)"
         if wanted == "Option[Text]" and actual == "Text":
             return f"bee_some({code})"
         raise Reject(f"cannot lower {actual} as {wanted}")
@@ -112,14 +129,21 @@ class Lower:
             return f"({left} + {right})", t
         if op == "list" and t == "List[Any]" and not a:
             return "[]string(nil)", t
-        if op == "list" and t == "List[Text]":
-            xs = children(("Text",)*len(a))
-            return "[]string{" + ", ".join(xs) + "}", t
-        if op == "record" and t == "RawCue":
-            fields = self.records.get(t, [])
-            need(tuple((f["name"], f["type"]) for f in fields) == CUE and list(v) == [k for k,_ in CUE], "record shape changed")
-            xs = children(tuple(kind for _,kind in CUE))
-            return "beeRawCue{" + ", ".join(xs) + "}", t
+        if op == "list" and t in ("List[Text]", "List[Finding]"):
+            xs = children((t[5:-1],)*len(a))
+            return TYPES[t] + "{" + ", ".join(xs) + "}", t
+        if op == "record" and t in RECORDS:
+            fields, shape = self.records.get(t, []), RECORDS[t]
+            need(tuple((f["name"], f["type"]) for f in fields) == shape and list(v) == [k for k,_ in shape], "record shape changed")
+            xs = [self.convert(*self.expr(item, env), kind) for item, (_, kind) in zip(a, shape, strict=True)]
+            return TYPES[t] + "{" + ", ".join(xs) + "}", t
+        if op == "field" and len(a) == 1:
+            val, kind = self.expr(a[0], env)
+            need(kind in RECORDS and dict(RECORDS[kind]).get(v) == t, "unsupported record field")
+            return f"({val}).{v}", t
+        if op == "add" and t == "List[Finding]":
+            x,y = children((t,t))
+            return f"bee_findings({x}, {y})", t
         if op == "each" and t in ("List[Int]", "List[Text]"):
             need(isinstance(v, dict) and v.get("shape") == "list" and len(v.get("binders", [])) == 1
                  and len(a) in (2,3), "unsupported comprehension")
@@ -150,22 +174,26 @@ class Lower:
         if op in ("neg", "add", "sub", "mul") and t == "Int":
             xs = children(("Int",) if op == "neg" else ("Int", "Int"))
             return f"bee_{op}({', '.join(xs)})", t
-        if op == "coalesce" and t == "Text" and len(a) == 2:
+        if op == "coalesce" and t in ("Text","Cue") and len(a) == 2:
             index, otherwise = a
-            need(index["op"] == "index" and index.get("type") == "Option[Text]" and len(index["operands"]) == 2, "unsupported option")
+            need(index["op"] == "index" and index.get("type") == f"Option[{t}]" and len(index["operands"]) == 2, "unsupported option")
             ls, ix = index["operands"]
             xs, first = self.expr(ls, env)
             i, second = self.expr(ix, env)
             fallback, ft = self.expr(otherwise, env)
-            need((first, second, ft) == ("List[Text]", "Int", "Text"), "bad index")
-            return f"bee_at({xs}, {i}, func() string {{ return {fallback} }})", t
+            need((first, second, ft) == (f"List[{t}]", "Int", t), "bad index")
+            return f"bee_at({xs}, {i}, func() {TYPES[t]} {{ return {fallback} }})", t
         if op == "call" and a and a[0]["op"] == "name" and a[0].get("type") == "Function":
             name = a[0]["value"]
-            need(name not in env and name != "make_raw_cue", "local or captured function value")
+            need(name not in env, "local function value")
             label, fn = self.function(name)
             need(fn["type"] == t, "call return type mismatch")
             values = [self.expr(c, env) for c in a[1:]]
             need([kind for _,kind in values] == [p["type"] for p in fn.get("parameters", [])], "call argument type mismatch")
+            if name in CAPTURES:
+                slot, kind = CAPTURES[name]
+                need(slot in env and env[slot] == ("capture", kind), "missing verified caller capture")
+                values.append(env[slot])
             return label + "(" + ", ".join(code for code,_ in values) + ")", t
         if op in ("core", "builtin"):
             words = {
@@ -178,6 +206,7 @@ class Lower:
                 "str_join": ("strings.Join", ("List[Text]", "Text"), "Text"),
                 "str_trim": ("bee_trim", ("Text",), "Text"),
                 "max": ("max", ("Int", "Int"), "Int"),
+                "div_euclid": ("bee_divide", ("Int", "Int"), "Int"),
             }
             if v == "len" and t == "Int" and len(a) == 1:
                 kind = a[0].get("type")
@@ -222,7 +251,7 @@ func bee_mul(a,b int64) int64 {
 func bee_split(s, delim string) []string {
  if delim=="" { panic(beeKernelBail{}) }; return strings.Split(s,delim)
 }
-func bee_at(s []string, i int64, fallback func() string) string {
+func bee_at[T any](s []T, i int64, fallback func() T) T {
  if i < 0 { i += int64(len(s)) }
  if i < 0 || i >= int64(len(s)) { return fallback() }
  return s[int(i)]
@@ -233,7 +262,7 @@ func bee_int(s string) int64 {
 }
 '''
 
-def lower(program, markup=False, cues=False):
+def lower(program, markup=False, cues=False, report=False):
     emit = Lower(program)
     label, fn = emit.function("__m_vtt__clock_value" if markup else "clock_value")
     need(fn["type"] == "Int" and [p["type"] for p in fn["parameters"]] == ["Text"], "entry must take Text and return Int")
@@ -272,7 +301,7 @@ func compiledEffect(s string) (answer bool) {{ return {sound}(s) }}
         label, declaration = emit.function("make_raw_cue")
         need(declaration["type"] == "RawCue" and [p["type"] for p in declaration["parameters"]] == ["Int","Int"],
              "cue must have the known type")
-        fields = "; ".join(f"{name} {TYPES[kind]}" for name,kind in CUE)
+        fields = "; ".join(f"{name} {TYPES[kind]}" for name,kind in RAW_CUE)
         helpers += f"""
 type beeRawCue struct {{ {fields} }}
 func compiledCue(lo, hi int64, lines []string) (value beeRawCue, ok bool) {{
@@ -281,6 +310,35 @@ func compiledCue(lo, hi int64, lines []string) (value beeRawCue, ok bool) {{
    ok = false
  }} }}()
  return {label}(lo,hi,lines), true
+}}
+"""
+    if report:
+        need(cues, "report lowering requires the previous stages")
+        label, declaration = emit.function("scan")
+        need(declaration["type"] == "State" and [p["type"] for p in declaration["parameters"]] == ["Int"]*4, "bad scan signature")
+        for record in ("Cue","State","Finding"):
+            fields = "; ".join(f"{name} {TYPES[kind]}" for name,kind in RECORDS[record])
+            helpers += f"type {TYPES[record]} struct {{ {fields} }}\n"
+        helpers += f"""
+func bee_findings(a,b []beeFinding) []beeFinding {{
+ if len(a)==0 {{ return b }}
+ if len(b)==0 {{ return a }}
+ out:=make([]beeFinding,0,len(a)+len(b))
+ return append(append(out,a...),b...)
+}}
+func bee_divide(a,b int64) int64 {{
+ if b<=0 {{ panic(beeKernelBail{{}}) }}
+ q:=a/b
+ if a%b<0 {{ q-- }}
+ return q
+}}
+func compiledScan(first,stop,speech,sound int64, cues []beeCue) (state beeState, ok bool) {{
+ if first<0 || stop<first || stop>int64(len(cues)) {{ return state,false }}
+ defer func() {{ if p:=recover(); p!=nil {{
+   if _, matched := p.(beeKernelBail); !matched {{ panic(p) }}
+   ok = false
+ }} }}()
+ return {label}(first,stop,speech,sound,cues), true
 }}
 """
     return PRELUDE + "\n".join(emit.done.values()) + adapter + helpers

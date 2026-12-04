@@ -7,3 +7,5 @@ Run `python clock_aot_trial.py /path/to/B /path/to/raw_vtt --json results.json` 
 Pass `--markup` to also lower basic markup handling and sound-effect detection. This compares that reader, the timestamp-only reader, and the stock reader on identical files.
 
 Pass `--cues` to also lower cue boundaries and records with one verified capture of the input lines. This compares against the markup-only reader and stock reader.
+
+Pass `--report` to also lower the stateful findings pass. The comparison keeps parsing and packaging the same and uses the cue-only reader as the intermediate control.
