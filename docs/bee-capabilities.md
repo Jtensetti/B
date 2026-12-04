@@ -22,6 +22,8 @@ specific cases, not a promise that an arbitrary application works offline.
 With `bvm pack program.hive program`, a compact pure Bee Hive can become one
 executable for the current platform, without the original source. ZIP-based
 Hive archives, including ones with hosted dependencies, are not converted.
+Run `bvm verify --expect-sha256 HEX program.hive` to check the archive
+against a separately saved, trusted hash as well as its internal payloads.
 
 ## Known compiler differences
 
