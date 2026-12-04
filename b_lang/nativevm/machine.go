@@ -423,11 +423,14 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		key, op      string
 		value, guard int
 		empty        any
+		count        int64
+		intSum       *big.Int
 	}
 	rows := make([]reduction, len(fields))
+	uniqueKeys := true
 	for i, field := range fields {
 		f := field.([]any)
-		r := reduction{f[0].(string), f[1].(string), -1, -1, f[4]}
+		r := reduction{key: f[0].(string), op: f[1].(string), value: -1, guard: -1, empty: f[4]}
 		if n, ok := r.empty.(json.Number); ok {
 			r.empty = number(n)
 		}
@@ -440,29 +443,49 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		var initial any
 		if r.op == "sum" || r.op == "count" {
 			initial = integer(0)
-			if r.op == "sum" && strings.HasPrefix(e.Operands[r.value].Type, "Float") {
-				initial = 0.0
+			if r.op == "sum" {
+				if strings.HasPrefix(e.Operands[r.value].Type, "Float") {
+					initial = 0.0
+				} else {
+					r.intSum = initial.(*big.Int)
+				}
 			}
+		}
+		if _, exists := out.data[r.key]; exists {
+			// Old Comb with duplicate labels shares the same accumulator.
+			uniqueKeys = false
 		}
 		out.set(r.key, initial)
 		rows[i] = r
 	}
 	for _, x := range xs {
 		local.values[binder] = x
-		for _, r := range rows {
+		for i := range rows {
+			r := &rows[i]
 			if r.guard >= 0 && !m.eval(e.Operands[r.guard], local).(bool) {
 				continue
 			}
-			old := out.data[r.key]
 			if r.op == "count" {
-				out.set(r.key, arithmetic("add", old, integer(1)))
+				if uniqueKeys {
+					// A count is bounded by the length of the input slice.
+					r.count++
+				} else {
+					out.set(r.key, arithmetic("add", out.data[r.key], integer(1)))
+				}
 				continue
 			}
 			v := m.eval(e.Operands[r.value], local)
 			switch r.op {
 			case "sum":
-				out.set(r.key, arithmetic("add", old, v))
+				if n, ok := v.(*big.Int); uniqueKeys && r.intSum != nil && ok && n != nil {
+					// This zero was created for the summary, never taken from an input row.
+					r.intSum.Add(r.intSum, n)
+					continue
+				}
+				out.set(r.key, arithmetic("add", out.data[r.key], v))
+				r.intSum = nil
 			case "min", "max":
+				old := out.data[r.key]
 				if old == nil {
 					out.set(r.key, v)
 				} else {
@@ -474,7 +497,9 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		}
 	}
 	for _, r := range rows {
-		if out.data[r.key] == nil {
+		if uniqueKeys && r.op == "count" {
+			out.set(r.key, big.NewInt(r.count))
+		} else if out.data[r.key] == nil {
 			out.set(r.key, r.empty)
 		}
 	}
