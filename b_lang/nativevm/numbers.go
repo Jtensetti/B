@@ -94,9 +94,9 @@ func equal(a, b any) bool {
 		if !ok || len(x.keys) != len(y.keys) {
 			return false
 		}
-		for _, k := range x.keys {
-			v, ok := y.data[k]
-			if !ok || !equal(x.data[k], v) {
+		for i, k := range x.keys {
+			v, ok := y.get(k)
+			if !ok || !equal(x.at(i), v) {
 				return false
 			}
 		}
