@@ -35,6 +35,8 @@ type machine struct {
 	rules           int
 	guardParameters bool
 	links           map[string]boundFunction
+	scalarPlans     map[*stmt]*scalarPlan
+	planCalls       bool
 }
 
 func execute(p *program, input io.Reader, output io.Writer) {
@@ -47,7 +49,7 @@ type boundFunction struct {
 }
 
 func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
-	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, links: map[string]boundFunction{}}
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, links: map[string]boundFunction{}, planCalls: true}
 	modules := map[string]*machine{}
 	for alias, module := range p.Modules {
 		modules[alias] = instantiate(module, input, output)
@@ -92,6 +94,25 @@ func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
 }
 func (m *machine) call(f *stmt, args []any) any {
 	require(len(args) == len(f.Parameters), "wrong function arity")
+	if m.work == nil {
+		plan, known := m.scalarPlans[f]
+		if !known && m.planCalls {
+			if _, linked := m.links[f.Name]; !linked {
+				plan = compileScalar(f)
+			}
+			if m.scalarPlans == nil {
+				m.scalarPlans = map[*stmt]*scalarPlan{}
+			}
+			// Record failures as well; unsupported bodies stay on the
+			// interpreter without doing repeated planning work.
+			m.scalarPlans[f] = plan
+		}
+		if plan != nil {
+			if result, ok := plan.run(args); ok {
+				return result
+			}
+		}
+	}
 	local := m.global.child()
 	for i, p := range f.Parameters {
 		local.values[p.Name] = args[i]
