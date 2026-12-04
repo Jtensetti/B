@@ -103,9 +103,17 @@ def test_native_example_rejects_replacement_before_publication(tmp_path):
     (project / "LICENSE").write_text("Local test fixture.\n")
     (project / "provider.json").write_text(json.dumps({
         "library": "libtariff.so", "license": "LICENSE",
+        "dependencies": [{"library": "libbee_probe_dep.so", "license": "LICENSE"}],
         "functions": [{"name": "vat", "symbol": "vat", "type": "f64", "arity": 1}],
     }))
-    (project / "app.bee").write_text('print "main entry"\nprint tariff.vat(100.0)\n')
+    (project / "app.bee").write_text(
+        'import "./helper.bee" as helper\nprint "main entry"\nprint helper.result()\nprint tariff.vat(100.0)\n'
+    )
+    helper = project / "helper.bee"
+    helper_source = 'import "./leaf.bee" as leaf\nfn result() -> Int = 1\n'
+    helper.write_text(helper_source)
+    leaf = project / "leaf.bee"
+    leaf.write_text("fn value() -> Int = 1\n")
     examples_file = project / "expected.bee"
     contracts = ("example tariff.vat(100.0) == 25.0\n"
                  "example tariff.vat(-100.0) == -25.0001 within 0.001\n")
@@ -116,22 +124,27 @@ def test_native_example_rejects_replacement_before_publication(tmp_path):
            "BPACK_CACHE": str(tmp_path / "hive-cache"), "BEE_TEST_MARKER": str(marker)}
     env.pop("BVM", None)
 
+    (project / "dependency.c").write_text("double normalize(double x) { return x; }\n")
+    subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-soname,libbee_probe_dep.so",
+                    "-o", "libbee_probe_dep.so", "dependency.c"], cwd=project, check=True, timeout=30)
+
     def candidate(rate, revision):
         (project / "tariff.c").write_text(f"""
 #include <stdio.h>
 #include <stdlib.h>
+extern double normalize(double);
 double vat(double x) {{
     const char *path = getenv("BEE_TEST_MARKER");
     if (path) {{
         FILE *marker = fopen(path, "w");
         if (marker) fclose(marker);
     }}
-    return x * {rate};
+    return normalize(x) * {rate};
 }}
 int revision(void) {{ return {revision}; }}
 """)
-        subprocess.run(["cc", "-shared", "-fPIC", "-o", str(module), "tariff.c"],
-                       cwd=project, check=True, timeout=30)
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", str(module), "tariff.c",
+                        "-L.", "-lbee_probe_dep"], cwd=project, check=True, timeout=30)
 
     def call(action, *args, checked=True, examples=True):
         command = [*CLI, action, "app.bee", "--native-provider", "tariff=provider.json", *args]
@@ -209,6 +222,20 @@ int revision(void) {{ return {revision}; }}
                            "-o", tmp_path / "no.hive", checked=False, examples=False)
     assert rejected_legacy.returncode and "no sealed native examples" in rejected_legacy.stderr
     candidate(0.25, 3)
+    marker.unlink(missing_ok=True)
+    leaf.write_text("fn value() -> Int = 999\n")
+    changed_import = call("build", *args, checked=False, examples=False)
+    assert changed_import.returncode and "source differs" in changed_import.stderr
+    assert not marker.exists() and not new.exists()
+    leaf.write_text("fn value() -> Int = 1\n")
+    helper.write_text(helper_source.replace(" = 1", " = 2"))
+    changed_helper = call("build", *args, checked=False, examples=False)
+    assert changed_helper.returncode and "source differs" in changed_helper.stderr
+    assert not marker.exists() and not new.exists()
+    helper.write_text(helper_source)
+    moved = project.with_name("relocated")
+    project.rename(moved)
+    project = moved
     call("build", *args, examples=False)
     assert new.read_bytes() != original[1]
     second = call("build", *args, checked=False, examples=False)
@@ -219,4 +246,4 @@ int revision(void) {{ return {revision}; }}
     shutil.rmtree(project)
     commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new], [*CLI, "run", again]]
     for cmd in commands:
-        assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n25.0\n"
+        assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n1\n25.0\n"

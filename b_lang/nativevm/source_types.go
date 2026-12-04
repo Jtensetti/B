@@ -1102,8 +1102,12 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 }
 
 func compileSource(file, source, edition string, libs map[string]*program) (*program, map[string]string) {
+	return compileSourceWithImports(file, source, edition, libs, nil)
+}
+
+func compileSourceWithImports(file, source, edition string, libs map[string]*program, readImport func(string) ([]byte, error)) (*program, map[string]string) {
 	units, dims, currencies := sourceUnits()
-	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}}
+	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}, readImport: readImport}
 	p.tagged = map[string]bool{"codepoints": true, "utf16_units": true, "utf8_bytes": true}
 	for feature := range sourceProfiles()[edition] {
 		if name, ok := strings.CutPrefix(feature, "visual_tag_"); ok {

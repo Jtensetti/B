@@ -141,9 +141,17 @@ func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[
 		fail("E_LIBRARY_EXAMPLE: %v", err)
 	}
 	defer os.RemoveAll(stage)
-	payload := make(map[string][]byte, len(files)+1)
+	// Keep one private copy of each already captured native blob. The normal
+	// direct loader still verifies its digest in every fresh example process.
+	if err := os.Mkdir(filepath.Join(stage, "native-libraries"), 0700); err != nil {
+		fail("E_LIBRARY_EXAMPLE: %v", err)
+	}
 	for name, data := range files {
-		payload[name] = data
+		if strings.HasPrefix(name, "native-libraries/") {
+			if err := os.WriteFile(filepath.Join(stage, name), data, 0400); err != nil {
+				fail("E_LIBRARY_EXAMPLE: %v", err)
+			}
+		}
 	}
 	app := filepath.Join(stage, "check-example")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -152,12 +160,12 @@ func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[
 		if ctx.Err() != nil {
 			fail("E_LIBRARY_EXAMPLE: exceeded the replay time limit")
 		}
-		payload["app.comb"] = example.raw
-		writeNativeHive(app, payload, exe, false)
+		if err := pack(exe, example.raw, app); err != nil {
+			fail("E_LIBRARY_EXAMPLE: %v", err)
+		}
 		trial, done := context.WithTimeout(ctx, 5*time.Second)
 		cmd := exec.CommandContext(trial, app)
 		cmd.Dir = stage
-		cmd.Env = append(os.Environ(), "BPACK_CACHE="+filepath.Join(stage, "cache"))
 		cmd.WaitDelay = time.Second
 		var stdout, stderr exampleOutput
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr

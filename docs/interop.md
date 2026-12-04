@@ -37,7 +37,7 @@ trusted native code with your permissions; it is not a sandbox or a proof.
 To test a replacement against a trusted existing Hive or standalone app,
 build with `--native-baseline OLD -o NEW` instead of `--native-examples`.
 Bee replays the sealed examples against the new provider, requires identical
-app source, and never overwrites an existing output. For an older artifact
+app source (including imported Bee files), and never overwrites an existing output. For an older artifact
 without sealed examples, first seal the trusted old library with
 `--native-examples`. Changing the examples means creating a new baseline.
 

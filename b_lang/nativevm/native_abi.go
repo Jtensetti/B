@@ -490,7 +490,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 	protectInput(source, output)
 	protectInput(exe.Name(), output)
 	sourceBytes := readFile(source)
-	sourceHash := fmt.Sprintf("%x", sha256.Sum256(sourceBytes))
 	var contract nativeContract
 	label := examples
 	if baseline != "" {
@@ -498,13 +497,10 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail("E_OUTPUT: a native replacement requires a new output path")
 		}
 		contract = nativeBaseline(baseline)
-		if contract.SourceSHA256 != sourceHash {
-			fail("E_NATIVE_BASELINE: application source differs from the accepted build")
-		}
 		label = baseline + ":" + nativeContractPath
 	} else if examples != "" {
 		protectInput(examples, output)
-		contract = nativeContract{SourceSHA256: sourceHash, Examples: readNativeExamples(examples)}
+		contract = nativeContract{Examples: readNativeExamples(examples)}
 	}
 	packages := map[string]*program{}
 	files := map[string][]byte{}
@@ -545,9 +541,26 @@ func buildNativeHive(exe *os.File, args []string) int {
 		}
 		packages[alias] = nativeFunctions(config, root.hash, order)
 	}
-	p, links := compileSource(source, string(sourceBytes), "0.38", packages)
+	imports := map[string][]byte{}
+	readImport := func(path string) ([]byte, error) {
+		protectInput(path, output)
+		if data, ok := imports[path]; ok {
+			return data, nil
+		}
+		data, err := os.ReadFile(path)
+		if err == nil && label != "" {
+			imports[path] = data
+		}
+		return data, err
+	}
+	p, links := compileSourceWithImports(source, string(sourceBytes), "0.38", packages, readImport)
 	attach(p, packages, links)
 	if label != "" {
+		digest := nativeApplicationHash(source, sourceBytes, imports)
+		if baseline != "" && contract.ApplicationSHA256 != digest {
+			fail("E_NATIVE_BASELINE: application source differs from the accepted build")
+		}
+		contract.ApplicationSHA256 = digest
 		verifyNativeExamples(exe, label, contract.Examples, packages, files)
 	}
 	if checkOnly {
