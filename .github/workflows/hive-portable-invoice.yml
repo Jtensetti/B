@@ -1,0 +1,79 @@
+name: Portable Bee invoice Hive
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hive-portable-invoice.yml'
+      - 'experiments/bee-rust-replacement/rollup.bee'
+      - 'experiments/bee-rust-replacement/replay_hive.py'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - name: Seal a single portable Hive on Linux
+        shell: bash
+        run: |
+          (cd b_lang/nativevm && CGO_ENABLED=0 go build -mod=vendor -trimpath -o "$RUNNER_TEMP/bvm" .)
+          dir=experiments/bee-rust-replacement
+          mkdir artifact
+          "$RUNNER_TEMP/bvm" build "$dir/rollup.bee" --edition 0.38 --target hive -o artifact/invoice.hive
+          "$RUNNER_TEMP/bvm" verify artifact/invoice.hive
+          sha256sum artifact/invoice.hive | cut -d ' ' -f1 > artifact/sha256.txt
+          cp "$dir/replay_hive.py" artifact/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pure-invoice-hive
+          path: artifact/
+          if-no-files-found: error
+
+  replay:
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: amd64, binary: bvm}
+          - {os: ubuntu-24.04-arm, arch: arm64, binary: bvm}
+          - {os: windows-latest, arch: amd64, binary: bvm.exe}
+          - {os: windows-11-arm, arch: arm64, binary: bvm.exe}
+          - {os: macos-15, arch: arm64, binary: bvm}
+          - {os: macos-15-intel, arch: amd64, binary: bvm}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: b_lang/nativevm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+          architecture: ${{ matrix.arch == 'arm64' && 'arm64' || 'x64' }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: ${{ runner.os == 'Windows' && 'x64' || (matrix.arch == 'arm64' && 'arm64' || 'x64') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pure-invoice-hive
+          path: deliver
+      - name: Restore one exact delivery without its source or external runtime
+        shell: bash
+        run: |
+          test "$(go env GOARCH)" = "${{ matrix.arch }}"
+          test ! -f experiments/bee-rust-replacement/rollup.bee
+          bin="$RUNNER_TEMP/${{ matrix.binary }}"
+          (cd b_lang/nativevm && CGO_ENABLED=0 go build -mod=vendor -trimpath -o "$bin" .)
+          python deliver/replay_hive.py "$bin" deliver/invoice.hive deliver/sha256.txt
