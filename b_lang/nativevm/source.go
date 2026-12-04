@@ -37,6 +37,7 @@ type sourceParser struct {
 	tagged        map[string]bool
 	importing     map[string]bool
 	imports       map[string]string
+	readImport    func(string) ([]byte, error)
 }
 
 var decimalLiteral = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
@@ -778,7 +779,11 @@ func (p *sourceParser) read() *program {
 			if p.importing[absPath] {
 				fail("E_IMPORT_CYCLE: circular .bee import involving %s", relPath)
 			}
-			rawBytes, err := os.ReadFile(absPath)
+			read := p.readImport
+			if read == nil {
+				read = os.ReadFile
+			}
+			rawBytes, err := read(absPath)
 			if err != nil {
 				fail("E_IMPORT: cannot read %s: %v", relPath, err)
 			}
@@ -792,6 +797,7 @@ func (p *sourceParser) read() *program {
 				acquired: map[string]bool{}, additions: map[string][][]*expr{},
 				keeping: map[string][]string{}, guarded: map[string][][]*expr{},
 				tagged: map[string]bool{}, importing: p.importing, imports: map[string]string{},
+				readImport: p.readImport,
 			}
 			for k, v := range p.units {
 				child.units[k] = v

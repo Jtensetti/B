@@ -34,6 +34,13 @@ file. This supports numeric literals and optional `within` tolerance.
 A failed example leaves any existing output untouched. This opt-in executes
 trusted native code with your permissions; it is not a sandbox or a proof.
 
+To test a replacement against a trusted existing Hive or standalone app,
+build with `--native-baseline OLD -o NEW` instead of `--native-examples`.
+Bee replays the sealed examples against the new provider, requires identical
+app source (including imported Bee files), and never overwrites an existing output. For an older artifact
+without sealed examples, first seal the trusted old library with
+`--native-examples`. Changing the examples means creating a new baseline.
+
 ### Direct native Hive (opt-in)
 
 On Linux amd64 or arm64 with glibc and cgo, build `bvm` with `-tags bee_native_cabi`, then run

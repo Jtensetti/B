@@ -1,4 +1,5 @@
 """One ordinary Bee CLI flow from type checks to native, sealed delivery."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from zipfile import ZipFile
 
 import pytest
 
@@ -101,9 +103,17 @@ def test_native_example_rejects_replacement_before_publication(tmp_path):
     (project / "LICENSE").write_text("Local test fixture.\n")
     (project / "provider.json").write_text(json.dumps({
         "library": "libtariff.so", "license": "LICENSE",
+        "dependencies": [{"library": "libbee_probe_dep.so", "license": "LICENSE"}],
         "functions": [{"name": "vat", "symbol": "vat", "type": "f64", "arity": 1}],
     }))
-    (project / "app.bee").write_text('print "main entry"\nprint tariff.vat(100.0)\n')
+    (project / "app.bee").write_text(
+        'import "./helper.bee" as helper\nprint "main entry"\nprint helper.result()\nprint tariff.vat(100.0)\n'
+    )
+    helper = project / "helper.bee"
+    helper_source = 'import "./leaf.bee" as leaf\nfn result() -> Int = 1\n'
+    helper.write_text(helper_source)
+    leaf = project / "leaf.bee"
+    leaf.write_text("fn value() -> Int = 1\n")
     examples_file = project / "expected.bee"
     contracts = ("example tariff.vat(100.0) == 25.0\n"
                  "example tariff.vat(-100.0) == -25.0001 within 0.001\n")
@@ -114,22 +124,27 @@ def test_native_example_rejects_replacement_before_publication(tmp_path):
            "BPACK_CACHE": str(tmp_path / "hive-cache"), "BEE_TEST_MARKER": str(marker)}
     env.pop("BVM", None)
 
+    (project / "dependency.c").write_text("double normalize(double x) { return x; }\n")
+    subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-soname,libbee_probe_dep.so",
+                    "-o", "libbee_probe_dep.so", "dependency.c"], cwd=project, check=True, timeout=30)
+
     def candidate(rate, revision):
         (project / "tariff.c").write_text(f"""
 #include <stdio.h>
 #include <stdlib.h>
+extern double normalize(double);
 double vat(double x) {{
     const char *path = getenv("BEE_TEST_MARKER");
     if (path) {{
         FILE *marker = fopen(path, "w");
         if (marker) fclose(marker);
     }}
-    return x * {rate};
+    return normalize(x) * {rate};
 }}
 int revision(void) {{ return {revision}; }}
 """)
-        subprocess.run(["cc", "-shared", "-fPIC", "-o", str(module), "tariff.c"],
-                       cwd=project, check=True, timeout=30)
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", str(module), "tariff.c",
+                        "-L.", "-lbee_probe_dep"], cwd=project, check=True, timeout=30)
 
     def call(action, *args, checked=True, examples=True):
         command = [*CLI, action, "app.bee", "--native-provider", "tariff=provider.json", *args]
@@ -156,6 +171,10 @@ int revision(void) {{ return {revision}; }}
     for flags, output in outputs:
         assert "main entry" not in call("build", *flags, "-o", output).stdout
     original = [output.read_bytes() for _, output in outputs]
+    source = project / "app.bee"
+    accepted_source = source.read_bytes()
+    legacy = tmp_path / "legacy.hive"
+    call("build", "--target", "hive", "-o", legacy, examples=False)
 
     candidate(0.12, 2)
     assert call("check", examples=False).returncode == 0
@@ -168,11 +187,63 @@ int revision(void) {{ return {revision}; }}
         assert "main entry" not in failed.stdout
         assert output.read_bytes() == old
 
-    candidate(0.25, 3)
+    for (flags, output), old in zip(outputs, original):
+        examples_file.write_text("example tariff.vat(100.0) == 12.0\n")
+        new = output.with_name("next-" + output.name)
+        args = [*flags, "--native-baseline", output, "-o", new]
+        edited = call("build", *args, checked=False)
+        assert edited.returncode and "sealed examples" in edited.stderr
+        examples_file.unlink(missing_ok=True)
+        absent = call("build", *args, checked=False, examples=False)
+        assert absent.returncode and "E_LIBRARY_BEHAVIOR" in absent.stderr, absent.stderr
+        assert "25.0" in absent.stderr and "12.0" in absent.stderr
+        assert not new.exists() and output.read_bytes() == old
+    tampered = tmp_path / "tampered.hive"
+    with ZipFile(outputs[0][1]) as old, ZipFile(tampered, "w") as archive:
+        manifest = json.loads(old.read("bpack.json"))
+        row = next(r for r in manifest["targets"][0]["files"] if r["path"] == "native-contract/v1.json")
+        member = "blobs/" + row["sha256"]
+        for info in old.infolist():
+            data = old.read(info)
+            if info.filename == member:
+                data = data.replace(base64.b64encode(contracts.encode()),
+                                    base64.b64encode(contracts.replace("25.0", "12.0").encode()))
+            archive.writestr(info, data)
+    rejected_tampered = call("build", "--target", "hive", "--native-baseline", tampered,
+                             "-o", tmp_path / "no.hive", checked=False, examples=False)
+    assert rejected_tampered.returncode and "checksum mismatch" in rejected_tampered.stderr
+    source.write_bytes(accepted_source + b'print "changed"\n')
     new = tmp_path / "compatible"
-    call("build", "--target", "hive", "--self-contained", "-o", new)
+    args = ["--target", "hive", "--self-contained", "--native-baseline", outputs[1][1], "-o", new]
+    changed = call("build", *args, checked=False, examples=False)
+    assert changed.returncode and "source differs" in changed.stderr
+    source.write_bytes(accepted_source)
+    rejected_legacy = call("build", "--target", "hive", "--native-baseline", legacy,
+                           "-o", tmp_path / "no.hive", checked=False, examples=False)
+    assert rejected_legacy.returncode and "no sealed native examples" in rejected_legacy.stderr
+    candidate(0.25, 3)
+    marker.unlink(missing_ok=True)
+    leaf.write_text("fn value() -> Int = 999\n")
+    changed_import = call("build", *args, checked=False, examples=False)
+    assert changed_import.returncode and "source differs" in changed_import.stderr
+    assert not marker.exists() and not new.exists()
+    leaf.write_text("fn value() -> Int = 1\n")
+    helper.write_text(helper_source.replace(" = 1", " = 2"))
+    changed_helper = call("build", *args, checked=False, examples=False)
+    assert changed_helper.returncode and "source differs" in changed_helper.stderr
+    assert not marker.exists() and not new.exists()
+    helper.write_text(helper_source)
+    moved = project.with_name("relocated")
+    project.rename(moved)
+    project = moved
+    call("build", *args, examples=False)
     assert new.read_bytes() != original[1]
+    second = call("build", *args, checked=False, examples=False)
+    assert second.returncode and "new output path" in second.stderr
+    again = tmp_path / "again.hive"
+    call("build", "--target", "hive", "--native-baseline", new, "-o", again, examples=False)
+    assert [output.read_bytes() for _, output in outputs] == original
     shutil.rmtree(project)
-    commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new]]
+    commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new], [*CLI, "run", again]]
     for cmd in commands:
-        assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n25.0\n"
+        assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n1\n25.0\n"
