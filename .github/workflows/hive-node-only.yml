@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/hive-node-only.yml'
+      - 'b_lang/bpack_node_only.py'
+      - 'b_lang/cli.py'
+      - 'b_lang/nativevm/bpack.go'
       - 'experiments/bpack/diagnostics/node_only.py'
       - 'experiments/bpack/diagnostics/compare_node_only.py'
       - 'experiments/bpack/diagnostics/test_node_only_acceptance.py'

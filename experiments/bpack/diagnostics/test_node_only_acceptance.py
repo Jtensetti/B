@@ -28,11 +28,12 @@ print versions.coerce("v1.2")
 '''
 
 
+@pytest.mark.parametrize("route", ["probe", "cli"])
 @pytest.mark.parametrize("source,expected", [
     (ACCEPT, ["Trelleborg", "1", "1.2.3", "invalid"]),
     (BAD_RETURN, None),
 ], ids=["two-packages-and-option", "wrong-foreign-return"])
-def test_node_only_matches_hosted_boundary(tmp_path, source, expected):
+def test_node_only_matches_hosted_boundary(tmp_path, source, expected, route):
     modules = Path(os.environ.get(
         "BEE_TEST_NODE_MODULES", ROOT / "experiments" / "node-interop" / "node_modules"
     ))
@@ -47,12 +48,14 @@ def test_node_only_matches_hosted_boundary(tmp_path, source, expected):
     path = project / "app.bee"
     path.write_text(source, encoding="utf-8")
     hosted, node = tmp_path / "hosted.hive", tmp_path / "node.hive"
-    subprocess.run(
-        [sys.executable, "-m", "b_lang.cli", "build", path, "--edition", "0.37",
-         "--strict", "--target", "hive", "-o", hosted],
-        check=True, timeout=150,
-    )
-    seal(path, node)
+    cmd = [sys.executable, "-m", "b_lang.cli", "build", path, "--target", "hive"]
+    edition = "0.37" if route == "probe" else "0.38"
+    subprocess.run([*cmd, "--edition", edition, "--strict", "-o", hosted],
+                   check=True, timeout=150)
+    if route == "probe":
+        seal(path, node)
+    else:
+        subprocess.run([*cmd, "--node-only", "-o", node], check=True, timeout=150)
     hosted_files, hosted_python = dependency_hashes(hosted)
     node_files, node_python = dependency_hashes(node)
     assert hosted_files == node_files and hosted_python and not node_python
@@ -63,13 +66,19 @@ def test_node_only_matches_hosted_boundary(tmp_path, source, expected):
 
     for archive in (hosted, node):
         env = isolated_env(tmp_path, tmp_path / archive.stem)
+        forced_cache = tmp_path / "host-node-cache"
+        env["NODE_COMPILE_CACHE"] = str(forced_cache)
+        env["NODE_OPTIONS"] = "--require=host-module-that-does-not-exist"
         subprocess.run([engine, "verify", archive], env=env, check=True, timeout=30)
         run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=env,
                              capture_output=True, text=True, timeout=30)
+        assert not forced_cache.exists()
         if expected is None:
             assert run.returncode != 0 and not run.stdout
             diagnostic = ("Export did not return the declared Text value" if archive == hosted
                           else "Expected Text at B boundary")
+            if archive == node and route == "cli":
+                diagnostic = "Expected Text at Bee boundary"
             assert diagnostic in run.stderr, run.stderr
         else:
             assert (run.returncode, run.stdout.splitlines(), run.stderr) == (0, expected, "")
@@ -84,3 +93,26 @@ def test_rejects_unhandled_project_contracts(tmp_path, name):
     with pytest.raises(ValueError, match="project manifests or checked API locks"):
         seal(source, output)
     assert not output.exists()
+    result = subprocess.run(
+        [sys.executable, "-m", "b_lang.cli", "build", source, "--target", "hive",
+         "--node-only", "-o", output], capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode and "Project manifests and API locks" in result.stderr
+    assert not output.exists()
+
+@pytest.mark.parametrize("extra, suffix, diagnostic", [
+    ([], "print 9007199254740993\n", "Int literal exceeds"),
+    ([], "print to_json([1, 2])\n", "Unsupported expression"),
+    ([], "print 1 + 2\n", "Unsupported expression add"),
+    (["--storage", "compact"], "", "without provider, delta, storage"),
+])
+def test_cli_rejects_without_replacing_output(tmp_path, extra, suffix, diagnostic):
+    source, output = tmp_path / "app.bee", tmp_path / "app.hive"
+    source.write_text('use js:semver as versions\n' + suffix, encoding="utf-8")
+    output.write_bytes(b"previous")
+    result = subprocess.run(
+        [sys.executable, "-m", "b_lang.cli", "build", source, "--target", "hive",
+         "--node-only", "-o", output, *extra], capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode and diagnostic in result.stderr, result.stderr
+    assert output.read_bytes() == b"previous"

@@ -746,7 +746,7 @@ func launchBundle(root, entry string, args []string, timing *hiveTiming) (int, e
 	for _, item := range os.Environ() {
 		k, _, _ := strings.Cut(item, "=")
 		k = strings.ToUpper(k)
-		if strings.HasPrefix(k, "PYTHON") || strings.HasPrefix(k, "_PYI_") || strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "BPACK_ROOT" || k == "B_PROGRAM_DIR" || k == "BEE_HIVE_TIMING" {
+		if strings.HasPrefix(k, "PYTHON") || strings.HasPrefix(k, "_PYI_") || strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "NODE_COMPILE_CACHE" || k == "BPACK_ROOT" || k == "B_PROGRAM_DIR" || k == "BEE_HIVE_TIMING" {
 			continue
 		}
 		env = append(env, item)

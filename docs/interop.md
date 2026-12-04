@@ -160,6 +160,8 @@ The Node process resolves packages from the B source's directory on `b run`. A g
 
 The installed-package tests use two independently published packages and an uncurated named export. The three-runtime example uses Python to decode an artifact path, .NET to check its release channel and JavaScript to check the version range. [Examples and measured coverage](../experiments/node-interop/README.md).
 
+**Node-only Hive preview:** `b build app.bee --target hive --node-only` seals a strictly checked npm-only subset with Node and no Python at runtime. It accepts synchronous named calls, scalar results, text-list arguments, and simple bindings, coalescing, prints and assertions. Project manifests and API locks fall outside the preview. It runs trusted packages in the application process, without the hosted worker's output separation or timeout. Leave the flag out for the standard Hive route.
+
 ### TypeScript package metadata and limits
 
 For installed npm packages, Bee can read one declaration file selected from package metadata, an `index.d.ts`, or a local `@types` package. This static scan can register simple named function signatures without loading the package. It does not run the TypeScript compiler or validate general re-exports, overloads, or generics. There is no `ts:` backend or direct `.ts` source import; packages still run via Node and must expose functions the worker can load.
