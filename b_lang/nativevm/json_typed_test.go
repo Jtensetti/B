@@ -55,7 +55,7 @@ func TestOrderedTypedJSONFastAndFallback(t *testing.T) {
 		{"[{\"amount\":1,\"status\":\"\xff\"}]", false},
 	}
 	for _, c := range cases {
-		if _, ok := m.tryOrderedJSONRecords(c.input, "List[Entry]"); ok != c.fast {
+		if _, _, ok := m.scanOrderedJSONRecords(c.input, "List[Entry]"); ok != c.fast {
 			t.Errorf("unexpected fast-path eligibility for %q", c.input)
 		}
 		assertTypedJSONMatches(t, m, c.input)
@@ -66,6 +66,8 @@ func FuzzOrderedTypedJSON(f *testing.F) {
 	for _, seed := range []string{
 		`[{"amount":0,"status":"settled"}]`, `[]`,
 		`[{"status":"pågår🐝","amount":0}]`, `[{"amount":1,"status":"\u0061"}]`,
+		`[{"amount":7,"status":"settled"},{"status":"pending","amount":42}]`,
+		`[{"amount":7,"status":"settled"},]`,
 	} {
 		f.Add(seed)
 	}
@@ -73,4 +75,25 @@ func FuzzOrderedTypedJSON(f *testing.F) {
 	f.Fuzz(func(t *testing.T, input string) {
 		assertTypedJSONMatches(t, m, input)
 	})
+}
+
+func TestOrderedTypedJSONResumesWithCanonicalSuffix(t *testing.T) {
+	m := typedJSONTestMachine()
+	const first = `[{"amount":7,"status":"settled"},`
+	for _, tail := range []string{
+		`{"status":"pending","amount":42}]`,
+		`{"amount":11,"amount":42,"status":"settled"}]`,
+		`{"amount":9223372036854775808,"status":"escaped text"}]`,
+		`{"amount":"wrong type","status":"pending"},`,
+		`{"amount":"wrong type","status":"pending"}]`,
+		`{"status":"pending","amount":42}] []`,
+		`]`,
+	} {
+		input := first + tail
+		rows, suffix, complete := m.scanOrderedJSONRecords(input, "List[Entry]")
+		if complete || len(rows) != 1 || suffix != tail {
+			t.Errorf("wrong continuation for %q: rows=%d suffix=%q complete=%t", input, len(rows), suffix, complete)
+		}
+		assertTypedJSONMatches(t, m, input)
+	}
 }

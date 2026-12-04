@@ -12,92 +12,116 @@ import (
 // canonical JSON parser. The shortcut handles only lists of ordered records
 // of Int (within int64) and unescaped Text. It never makes a rejection decision.
 func (m *machine) decodeTypedJSON(input, typ string) any {
-	if rows, ok := m.tryOrderedJSONRecords(input, typ); ok {
+	rows, suffix, ok := m.scanOrderedJSONRecords(input, typ)
+	if ok {
 		return rows
+	}
+	if len(rows) != 0 && suffix != "" {
+		// The previous rows were already validated. Parse the remaining
+		// array from its next element instead of rebuilding that prefix.
+		if rest, valid := m.tryCanonicalJSONSuffix(suffix, typ); valid {
+			return append(rows, rest...)
+		}
+		// Report errors against the original input, not a rewritten suffix.
 	}
 	return m.guardOwnedJSON(parseJSON(input), typ)
 }
 
-func (m *machine) tryOrderedJSONRecords(input, typ string) ([]any, bool) {
+func (m *machine) tryCanonicalJSONSuffix(suffix, typ string) (rows []any, ok bool) {
+	defer func() {
+		if p := recover(); p != nil {
+			if _, expected := p.(fault); !expected {
+				panic(p)
+			}
+			rows, ok = nil, false
+		}
+	}()
+	rows = m.guardOwnedJSON(parseJSON("["+suffix), typ).([]any)
+	// An empty suffix would turn an original trailing comma into [].
+	return rows, len(rows) != 0
+}
+
+func (m *machine) scanOrderedJSONRecords(input, typ string) ([]any, string, bool) {
 	base, args := descriptor(typ)
 	if base != "List" || len(args) != 1 {
-		return nil, false
+		return nil, "", false
 	}
 	name := args[0]
 	switch name {
 	case "Any", "None", "Int", "Float", "Bool", "Text", "Option", "List", "Dict", "Record":
-		return nil, false
+		return nil, "", false
 	}
 	if strings.ContainsRune(name, '[') {
-		return nil, false
+		return nil, "", false
 	}
 	if _, isEnum := m.enums[name]; isEnum {
-		return nil, false
+		return nil, "", false
 	}
 	fields := m.records[name]
 	if len(fields) == 0 || len(fields) > 32 {
-		return nil, false
+		return nil, "", false
 	}
 	// The shared key order is read-only. Appends by object.set must allocate
 	// separate storage, which is enforced by len(keys) == cap(keys).
 	keys := make([]string, len(fields))
 	for i, field := range fields {
 		if field.Type != "Int" && field.Type != "Text" {
-			return nil, false
+			return nil, "", false
 		}
 		if slices.Contains(keys[:i], field.Name) {
-			return nil, false
+			return nil, "", false
 		}
 		keys[i] = field.Name
 	}
 	p := orderedJSONCursor{rest: input}
 	if !p.take('[') {
-		return nil, false
+		return nil, "", false
 	}
 	rows := []any{}
 	if p.take(']') {
-		return rows, p.atEnd()
+		return rows, "", p.atEnd()
 	}
 	for {
+		rowStart := p.rest
 		if !p.take('{') {
-			return nil, false
+			return rows, rowStart, false
 		}
 		obj := &object{keys: keys, data: make(map[string]any, len(keys))}
 		for i, f := range fields {
 			if i != 0 && !p.take(',') {
-				return nil, false
+				return rows, rowStart, false
 			}
 			key, ok := p.text()
 			if !ok || key != f.Name || !p.take(':') {
-				return nil, false
+				return rows, rowStart, false
 			}
 			if f.Type == "Int" {
 				value, ok := p.int64()
 				if !ok {
-					return nil, false
+					return rows, rowStart, false
 				}
 				obj.data[f.Name] = big.NewInt(value)
 			} else {
 				value, ok := p.text()
 				if !ok {
-					return nil, false
+					return rows, rowStart, false
 				}
 				// Don't retain the entire input via a surviving field.
 				obj.data[f.Name] = strings.Clone(value)
 			}
 		}
 		if !p.take('}') {
-			return nil, false
+			return rows, rowStart, false
 		}
 		rows = append(rows, obj)
 		if p.take(']') {
 			if !p.atEnd() {
-				return nil, false
+				return nil, "", false
 			}
-			return rows, true
+			return rows, "", true
 		}
 		if !p.take(',') {
-			return nil, false
+			return nil, "", false
 		}
 	}
 }
