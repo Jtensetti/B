@@ -5,6 +5,7 @@ on:
       - '.github/workflows/hive-node-only.yml'
       - 'experiments/bpack/diagnostics/node_only.py'
       - 'experiments/bpack/diagnostics/compare_node_only.py'
+      - 'experiments/bpack/diagnostics/test_node_only_acceptance.py'
 
 permissions:
   contents: read
@@ -39,7 +40,7 @@ jobs:
         run: |
           test "$(go env GOARCH)" = arm64
           test "$(node -p 'process.arch')" = arm64
-          python -m pip install '.[bpack]'
+          python -m pip install '.[bpack]' 'pytest>=8,<10'
           npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
           export BVM="$RUNNER_TEMP/bvm.exe"
           (cd b_lang/nativevm && CGO_ENABLED=0 go build -trimpath -o "$BVM" .)
@@ -58,6 +59,10 @@ jobs:
           python experiments/bpack/diagnostics/compare_node_only.py "$RUNNER_TEMP/bvm.exe" "$box/hosted.hive" "$box/node.hive" \
             --expected 2135 --pairs 9 > samples/node-only.json
           python -c 'import json; result=json.load(open("samples/node-only.json")); print(result["archives"],result["medians_ms"])'
+      - name: Check both packaged routes across the npm value boundary
+        run: |
+          export BVM="$RUNNER_TEMP/bvm.exe"
+          python -m pytest -q experiments/bpack/diagnostics/test_node_only_acceptance.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
