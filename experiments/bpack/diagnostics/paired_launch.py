@@ -109,7 +109,7 @@ def measure(command, env, cwd, ready, expected, timeout, *, phases=False, before
                 raise RuntimeError(f"{error}: {errors.read(4096).decode(errors='replace')}") from error
 
 
-def native_command(engine, hive, cache, env, cwd, timeout):
+def inspect_target(engine, hive, env, cwd, timeout):
     cmd = [engine, "inspect", hive]
     manifest = json.loads(subprocess.check_output(cmd, env=env, cwd=cwd, timeout=timeout))
     os_name, machine = platform.system().lower(), platform.machine().lower()
@@ -117,17 +117,24 @@ def native_command(engine, hive, cache, env, cwd, timeout):
     target = next((t for t in manifest["targets"] if (t["os"], t["arch"]) == (os_name, arch)), None)
     if not target or target["entry"] == "@bir":
         raise RuntimeError("The diagnostic requires a hosted target for this computer")
+    return target
+
+
+def native_command(engine, hive, target, env, cwd, timeout):
+    start = perf_counter_ns()
     subprocess.run([engine, "prepare", hive], cwd=cwd, env=env, stdout=subprocess.DEVNULL,
                    check=True, timeout=timeout)
+    prepare_ms = (perf_counter_ns() - start) / 1e6
+    cache = Path(env["BPACK_CACHE"])
     roots = [p for p in (cache / "targets").iterdir() if p.is_dir()]
     if len(roots) != 1:
         raise RuntimeError("Expected exactly one target in the new private diagnostic cache")
     root, = roots
     args = [str(root / item[6:]) if item.startswith("@file:") else item
             for item in (target["args"] or [])]
-    return [str(root / target["entry"]), *args], {
+    return ([str(root / target["entry"]), *args], {
         **env, "BPACK_ROOT": str(root), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"
-    }
+    }), prepare_ms
 
 
 def compare(args):
@@ -137,9 +144,11 @@ def compare(args):
         env = isolated_env(root, cache)
         engine, hive = args.engine.resolve(), args.hive.resolve()
         digest = archive_digest(hive)
-        direct = native_command(engine, hive, cache, env, root, args.timeout)
+        target = inspect_target(engine, hive, env, root, args.timeout)
+        direct, _ = native_command(engine, hive, target, env, root, args.timeout)
         wrapped = ([str(engine), "run", str(hive)], env)
         rng = random.Random(args.seed)
+        cold_rng = random.Random(args.seed ^ 0xBEE)
         ready, expected = args.ready.encode(), args.expected.encode()
         before_call = args.before_call.encode() if args.before_call else None
         metrics = ("startup_ms", "work_ms")
@@ -158,11 +167,31 @@ def compare(args):
                 record[label] = {"reference_first": order[0] == 0,
                                  "reference": results[0], "comparison": results[1]}
             if i < args.cold:
-                cold_env = {**env, "BPACK_CACHE": str(root / f"cold-{i}")}
-                if args.cold_phases:
-                    cold_env["BEE_HIVE_TIMING"] = "1"
-                record["cold"] = measure(wrapped[0], cold_env, root, ready, expected, args.timeout,
-                                         phases=args.cold_phases, before_call=before_call)
+                order = ["cold", "fresh_direct"] if args.fresh_direct else ["cold"]
+                cold_rng.shuffle(order)
+                if args.fresh_direct:
+                    record["cold_order"] = order
+                for arm in order:
+                    if arm == "cold":
+                        cold_env = {**env, "BPACK_CACHE": str(root / f"cold-{i}")}
+                        if args.cold_phases:
+                            cold_env["BEE_HIVE_TIMING"] = "1"
+                        record[arm] = measure(
+                            wrapped[0], cold_env, root, ready, expected, args.timeout,
+                            phases=args.cold_phases, before_call=before_call,
+                        )
+                    else:
+                        # Both arms have a new cache, not just a new target in a
+                        # prepopulated object cache. Count preparation separately.
+                        fresh_env = {**env, "BPACK_CACHE": str(root / f"prep-{i}")}
+                        command, prepare_ms = native_command(
+                            engine, hive, target, fresh_env, root, args.timeout,
+                        )
+                        row = measure(*command, root, ready, expected, args.timeout,
+                                      before_call=before_call)
+                        row["prepare_ms"] = prepare_ms
+                        row["prepare_plus_startup_ms"] = prepare_ms + row["startup_ms"]
+                        record[arm] = row
             cases.append(record)
         medians = {}
         for label in ("wrapped", "direct_control"):
@@ -174,6 +203,16 @@ def compare(args):
             medians["cold"] = {metric: statistics.median(
                 pair["cold"][metric] for pair in cases if "cold" in pair
             ) for metric in cold_metrics}
+        if args.fresh_direct:
+            fresh_pairs = [pair for pair in cases if "fresh_direct" in pair]
+            medians["fresh_direct"] = {metric: statistics.median(
+                pair["fresh_direct"][metric] for pair in fresh_pairs
+            ) for metric in (*metrics, "prepare_ms", "prepare_plus_startup_ms")}
+            # Pair within the same iteration, not across the two arm medians.
+            medians["cold_minus_fresh_total_ms"] = statistics.median(
+                pair["cold"]["startup_ms"] - pair["fresh_direct"]["prepare_plus_startup_ms"]
+                for pair in fresh_pairs
+            )
         if args.cold_phases:
             phase_names = next(pair["cold"]["phases_ms"] for pair in cases if "cold" in pair)
             medians["cold_phases_ms"] = {name: statistics.median(
@@ -194,14 +233,15 @@ def main():
     parser.add_argument("--expected", required=True, help="expected stdout after readiness")
     parser.add_argument("--pairs", type=int, default=14)
     parser.add_argument("--cold", type=int, default=3, help="number of separate empty-cache launches")
+    parser.add_argument("--fresh-direct", action="store_true", help="pair cold launches with freshly prepared payloads launched directly")
     parser.add_argument("--cold-phases", action="store_true", help="trace launcher phases in cold runs only")
     parser.add_argument("--seed", type=int, default=20261203)
     parser.add_argument("--timeout", type=float, default=60, help="timeout per subprocess phase")
     args = parser.parse_args()
     if args.pairs < 1 or not 0 <= args.cold <= args.pairs or args.timeout <= 0:
         parser.error("require pairs >= 1, 0 <= cold <= pairs, and timeout > 0")
-    if args.cold_phases and args.cold == 0:
-        parser.error("--cold-phases needs at least one cold launch")
+    if (args.cold_phases or args.fresh_direct) and args.cold == 0:
+        parser.error("--cold-phases and --fresh-direct need at least one cold launch")
     print(json.dumps(compare(args), indent=2))
 
 

@@ -111,7 +111,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/diagnostics"
           script="$GITHUB_WORKSPACE/experiments/bpack/diagnostics/paired_launch.py"
-          python "$script" ./bvm.exe npm.hive --ready npm-ready --before-call npm-before-call --expected 2135 --pairs 8 --cold 8 --cold-phases > "$GITHUB_WORKSPACE/samples/npm.json"
+          python "$script" ./bvm.exe npm.hive --ready npm-ready --before-call npm-before-call --expected 2135 --pairs 8 --cold 8 --cold-phases --fresh-direct > "$GITHUB_WORKSPACE/samples/npm.json"
           python -c 'import json,sys; print(json.load(open(sys.argv[1]))["medians"])' "$GITHUB_WORKSPACE/samples/npm.json"
       - uses: actions/upload-artifact@v4
         if: always()
