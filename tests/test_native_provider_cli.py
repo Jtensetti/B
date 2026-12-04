@@ -15,19 +15,25 @@ CLI = [sys.executable, "-m", "b_lang.cli"]
 
 
 def test_native_provider_check_build_and_run(tmp_path):
-    if platform.system() != "Linux" or platform.machine() != "x86_64":
-        pytest.skip("direct native fixture targets Linux x86-64")
+    def unavailable(reason):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
+
+    machine = platform.machine()
+    if platform.system() != "Linux" or machine not in ("x86_64", "aarch64"):
+        unavailable("direct native fixture targets Linux x86-64 or ARM64")
     if not shutil.which("go") or not shutil.which("cc"):
-        pytest.skip("the normal Bee build needs Go and a C compiler")
-    native = Path("/lib/x86_64-linux-gnu")
+        unavailable("the normal Bee build needs Go and a C compiler")
+    native = Path(f"/lib/{machine}-linux-gnu")
     if not all((native / name).is_file() for name in ("libz.so.1", "libm.so.6")):
-        pytest.skip("fixture requires zlib and glibc libm")
+        unavailable("fixture requires zlib and glibc libm")
     project = tmp_path / "project"
     project.mkdir()
     docs = Path("/usr/share/doc")
     copyright_files = [docs / name / "copyright" for name in ("zlib1g", "libc6")]
     if not all(path.is_file() for path in copyright_files):
-        pytest.skip("fixture requires the license files for its shared libraries")
+        unavailable("fixture requires the license files for its shared libraries")
     (project / "licenses.txt").write_bytes(b"\n".join(path.read_bytes() for path in copyright_files))
     for alias, file, function, kind, arity in (
         ("compression", "libz.so.1", "zlibCompileFlags", "u64", 0),

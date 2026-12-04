@@ -1,4 +1,4 @@
-//go:build bee_native_cabi && linux && amd64 && cgo
+//go:build bee_native_cabi && linux && (amd64 || arm64) && cgo
 
 package main
 
@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -79,10 +80,11 @@ type nativeELF struct {
 
 func nativeSystemLibrary(name string) bool {
 	switch name {
-	case "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2":
+	case "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1":
 		return true
 	}
-	return false
+	return (runtime.GOARCH == "amd64" && name == "ld-linux-x86-64.so.2") ||
+		(runtime.GOARCH == "arm64" && name == "ld-linux-aarch64.so.1")
 }
 
 func readNativeELF(output, providerFile string, item nativeDependency) (nativeELF, []byte, []byte) {
@@ -99,7 +101,12 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 		fail("E_NATIVE_ABI: expected an ELF shared library: %v", err)
 	}
 	defer check.Close()
-	compatible := check.Type == elf.ET_DYN && check.Machine == elf.EM_X86_64 && check.Class == elf.ELFCLASS64
+	machine := elf.EM_X86_64
+	if runtime.GOARCH == "arm64" {
+		machine = elf.EM_AARCH64
+	}
+	compatible := check.Type == elf.ET_DYN && check.Machine == machine &&
+		check.Class == elf.ELFCLASS64 && check.Data == elf.ELFDATA2LSB
 	for _, header := range check.Progs {
 		if header.Type == elf.PT_INTERP {
 			compatible = false
@@ -111,7 +118,7 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 	runpath, runpathErr := check.DynString(elf.DT_RUNPATH)
 	sonames, sonameErr := check.DynString(elf.DT_SONAME)
 	if !compatible || symErr != nil || depErr != nil || rpathErr != nil || runpathErr != nil || sonameErr != nil || len(sonames) > 1 {
-		fail("E_NATIVE_ABI: expected a Linux x86-64 shared library with exports")
+		fail("E_NATIVE_ABI: expected a Linux %s shared library with exports", runtime.GOARCH)
 	}
 	if len(rpath)+len(runpath) != 0 {
 		fail("E_NATIVE_ABI: library-specific loader paths are not supported")
@@ -304,8 +311,8 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	if err != nil {
 		fail("E_BPACK: %v", err)
 	}
-	if target.OS != "linux" || target.Arch != "amd64" || target.Entry != "@bir" {
-		fail("E_BPACK: expected a Linux x86-64 native Comb entry")
+	if target.OS != runtime.GOOS || target.Arch != runtime.GOARCH || target.Entry != "@bir" {
+		fail("E_BPACK: expected a Linux %s native Comb entry", runtime.GOARCH)
 	}
 	files, err := b.validateFiles(target)
 	if err != nil {
@@ -352,8 +359,8 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File) 
 	z := zip.NewWriter(pending)
 	z.SetOffset(offset)
 	manifest := bundleManifest{Format: "bpack", Version: 1, Edition: "0.38",
-		ExternalRequirements: []string{"A compatible linux/amd64 system ABI"},
-		Targets:              []bundleTarget{{OS: "linux", Arch: "amd64", Entry: "app", Args: []string{}}}}
+		ExternalRequirements: []string{"A compatible linux/" + runtime.GOARCH + " system ABI"},
+		Targets:              []bundleTarget{{OS: runtime.GOOS, Arch: runtime.GOARCH, Entry: "app", Args: []string{}}}}
 	if launcher != nil {
 		manifest.Targets[0].Entry = "@bir"
 		manifest.Targets[0].Args = []string{"app.comb"}
