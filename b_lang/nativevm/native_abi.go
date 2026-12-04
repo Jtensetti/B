@@ -428,7 +428,7 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	return 0
 }
 
-func writeNativeHive(output string, files map[string][]byte, launcher *os.File, newOnly bool) {
+func writeNativeHive(output string, files map[string][]byte, launcher *os.File, method uint16, newOnly bool) {
 	pending, err := os.CreateTemp(filepath.Dir(output), ".bee-native-hive-*")
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -466,7 +466,7 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 			continue
 		}
 		seen[digest] = true
-		member, err := z.CreateHeader(&zip.FileHeader{Name: "blobs/" + digest, Method: zip.Store})
+		member, err := z.CreateHeader(&zip.FileHeader{Name: "blobs/" + digest, Method: method})
 		if err != nil {
 			fail("E_IO: %v", err)
 		}
@@ -507,12 +507,12 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 }
 
 func buildNativeHive(exe *os.File, args []string) int {
-	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained]"
+	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained] [--storage fast-start|compact] [--examples FILE | --baseline APP]"
 	if len(args) < 1 || !sourcePath(args[0]) {
 		fail(usage)
 	}
 	source := args[0]
-	var output, examples, baseline string
+	var output, examples, baseline, storage string
 	var selfContained, checkOnly bool
 	jobs := 0
 	manifests := map[string]string{}
@@ -542,6 +542,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			output = args[i]
+		case "--storage":
+			if storage != "" || (args[i] != "fast-start" && args[i] != "compact") {
+				fail(usage)
+			}
+			storage = args[i]
 		case "--examples":
 			if examples != "" || args[i] == "" {
 				fail(usage)
@@ -568,7 +573,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail(usage)
 		}
 	}
-	if len(manifests) == 0 || (checkOnly && (output != "" || selfContained)) ||
+	if len(manifests) == 0 || (checkOnly && (output != "" || selfContained || storage != "")) ||
 		(!checkOnly && (output == "" || (!selfContained && filepath.Ext(output) != ".hive"))) {
 		fail(usage)
 	}
@@ -667,9 +672,13 @@ func buildNativeHive(exe *os.File, args []string) int {
 	if err != nil {
 		fail("E_BIR: %v", err)
 	}
+	method := uint16(zip.Store)
+	if storage == "compact" {
+		method = zip.Deflate
+	}
 	if selfContained {
 		files["app.comb"] = raw
-		writeNativeHive(output, files, exe, baseline != "")
+		writeNativeHive(output, files, exe, method, baseline != "")
 		return 0
 	}
 	stage, err := os.MkdirTemp("", "bee-native-hive-")
@@ -682,6 +691,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail("E_NATIVE_ABI: %v", err)
 	}
 	files["app"] = nativeFile(embeddedApp)
-	writeNativeHive(output, files, nil, baseline != "")
+	writeNativeHive(output, files, nil, method, baseline != "")
 	return 0
 }

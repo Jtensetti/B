@@ -94,6 +94,12 @@ printf 'print scalar.given(2147483648)\n' > app.bee
 printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\nprint wrap_a.wrap(10)\nprint wrap_b.wrap(10)\n' > app.bee
 "${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json -o ../clean/demo.hive
 "${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --self-contained -o ../clean/demo
+"${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --storage compact -o ../clean/compact.hive
+"${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --storage compact --self-contained -o ../clean/compact
+"${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --storage fast-start -o ../clean/explicit-fast.hive
+cmp ../clean/demo.hive ../clean/explicit-fast.hive
+expect_fail E_USAGE invalid-storage.hive "${command[@]}" --storage unknown -o invalid-storage.hive
+
 cd ../clean
 if [[ -n ${3:-} ]]; then
   cp demo.hive "$3"
@@ -121,6 +127,14 @@ for i in 1 2; do
     exit 1
   fi
 done
+"$launcher" verify --allow-requirement "A compatible linux/$arch system ABI" compact.hive
+cmp <("$launcher" inspect demo.hive) <("$launcher" inspect compact.hive)
+test "$(stat -c %s compact.hive)" -lt "$(stat -c %s demo.hive)"
+test "$(stat -c %s compact)" -lt "$(stat -c %s demo)"
+printf 'Hive stored/compact: %s/%s bytes; single executable stored/compact: %s/%s bytes\n' \
+  "$(stat -c %s demo.hive)" "$(stat -c %s compact.hive)" "$(stat -c %s demo)" "$(stat -c %s compact)"
+test "$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/compact-hive" "$launcher" compact.hive)" = "$result"
+test "$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/compact-single" ./compact)" = "$result"
 if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
   echo 'i32 overflow was accepted' >&2
   exit 1
