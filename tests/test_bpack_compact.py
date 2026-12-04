@@ -1,6 +1,7 @@
 """Both writers preserve the same compact wire contract; malformed capsules never start."""
 import hashlib
 import json
+import os
 import struct
 from pathlib import Path
 import subprocess
@@ -124,3 +125,51 @@ def test_oversized_compact_extent_rejected_before_decompression(tmp_path):
         stream.truncate((256 << 20) + 37)
     result = subprocess.run([vm, "verify", path], capture_output=True)
     assert result.returncode and b"oversized" in result.stderr
+
+
+def test_pack_compact_hive_as_an_executable_without_source(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "answer.bee"
+    src.write_text("let amount: Int = read_json(read_input())\nprint amount + 7\n")
+    capsule = src.with_suffix(".hive")
+    build = [vm, "build", src, "--target", "hive", "--edition", "0.38"]
+    subprocess.run(build, check=True, timeout=30)
+    raw_hive = capsule.read_bytes()
+    assert raw_hive.startswith(b"B2")
+    raw_comb = zlib.decompress(raw_hive[6:], wbits=-15)
+    legacy = tmp_path / "legacy.bpack"
+    legacy.write_bytes(b"BPB1" + hashlib.sha256(raw_hive[6:]).digest() + raw_hive[6:])
+    required = tmp_path / "needs-service.hive"
+    subprocess.run([*build, "--requires", "rates service", "-o", required], check=True, timeout=30)
+    damaged = tmp_path / "damaged.hive"
+    changed = bytearray(raw_hive)
+    changed[2] ^= 1
+    damaged.write_bytes(changed)
+    src.unlink()
+
+    recipient = tmp_path / "recipient"
+    recipient.mkdir()
+    env = {"PATH": "", "HOME": str(recipient)}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    for i, archive in enumerate((capsule, legacy)):
+        binary = recipient / (f"answer{i}.exe" if os.name == "nt" else f"answer{i}")
+        original = archive.read_bytes()
+        subprocess.run([vm, "pack", archive, binary], check=True, timeout=30)
+        packed = binary.read_bytes()
+        offset = len(packed) - (8 + 32 + 8)
+        assert packed[-8:] == b"BIRAPP01" and packed[offset - len(raw_comb):offset] == raw_comb
+        replay = subprocess.run([binary], input=b"35", cwd=recipient, env=env,
+                                capture_output=True, timeout=30)
+        assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"42\n", b"")
+        assert archive.read_bytes() == original
+
+    before = capsule.read_bytes()
+    same = subprocess.run([vm, "pack", capsule, capsule], capture_output=True, text=True, timeout=30)
+    assert same.returncode == 1 and "input and output must differ" in same.stderr
+    assert capsule.read_bytes() == before
+    for invalid, diagnostic in [(required, "only compact pure Bee Hive"), (damaged, "checksum mismatch")]:
+        prior = binary.read_bytes()
+        rejected = subprocess.run([vm, "pack", invalid, binary], capture_output=True, text=True, timeout=30)
+        assert rejected.returncode == 1 and diagnostic in rejected.stderr and not rejected.stdout
+        assert binary.read_bytes() == prior

@@ -19,6 +19,10 @@ Docker. Separately, the registered package series 8 passed 54/54 offline runs
 across six targets after replacing the original dependencies. These are
 specific cases, not a promise that an arbitrary application works offline.
 
+With `bvm pack program.hive program`, a compact pure Bee Hive can become one
+executable for the current platform, without the original source. ZIP-based
+Hive archives, including ones with hosted dependencies, are not converted.
+
 ## Known compiler differences
 
 The frozen 0.38 frontends disagree on some pure sources outside the replay
