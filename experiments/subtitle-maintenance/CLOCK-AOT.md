@@ -9,3 +9,5 @@ Pass `--markup` to also lower basic markup handling and sound-effect detection. 
 Pass `--cues` to also lower cue boundaries and records with one verified capture of the input lines. This compares against the markup-only reader and stock reader.
 
 Pass `--report` to also lower the stateful findings pass. The comparison keeps parsing and packaging the same and uses the cue-only reader as the intermediate control.
+
+The separate invoice reduction uses the same typed expression lowerer. Run `python invoice_aot_trial.py /path/to/B /path/to/rollup-summary.bee /path/to/invoice-rollup-reference --json invoice.json` with the fixed source and baseline from #59. The ordinary Bee JSON decoder and checks still run.
