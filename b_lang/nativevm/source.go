@@ -14,9 +14,33 @@ import (
 )
 
 type token struct {
-	text string
-	line int
+	text         string
+	line, column int
 }
+
+type callSite struct {
+	file, callee string
+	line, column int
+}
+
+func sourceCallee(e *expr) string {
+	switch e.Op {
+	case "name":
+		return e.Value.(string)
+	case "attribute":
+		if prefix := sourceCallee(e.Operands[0]); prefix != "" {
+			return prefix + "." + e.Value.(string)
+		}
+	}
+	return ""
+}
+
+func (p *sourceParser) invokeAt(at token, target *expr, args ...*expr) *expr {
+	call := expression("invoke", nil, append([]*expr{target}, args...)...)
+	call.site = &callSite{p.file, sourceCallee(target), at.line, at.column}
+	return call
+}
+
 type sourceParser struct {
 	currencies    map[string]bool
 	precedents    []precedent
@@ -57,7 +81,7 @@ func lex(source, file, edition string) []token {
 	for {
 		r := s.Scan()
 		t := s.TokenText()
-		line := s.Position.Line
+		line, column := s.Position.Line, s.Position.Column
 		if r == scanner.Ident {
 			var prev rune
 			for _, c := range t {
@@ -74,7 +98,7 @@ func lex(source, file, edition string) []token {
 			continue
 		}
 		if r == scanner.EOF {
-			tokens = append(tokens, token{"<eof>", line})
+			tokens = append(tokens, token{"<eof>", line, column})
 			break
 		}
 		if r >= '0' && r <= '9' {
@@ -104,7 +128,7 @@ func lex(source, file, edition string) []token {
 				delimiters = delimiters[:len(delimiters)-1]
 			}
 		}
-		tokens = append(tokens, token{t, line})
+		tokens = append(tokens, token{t, line, column})
 	}
 	filtered := make([]token, 0, len(tokens))
 	for i := 0; i < len(tokens); i++ {
@@ -253,10 +277,11 @@ func (p *sourceParser) binary(min int, noIn bool) *expr {
 		if op == "??" {
 			next = level
 		}
+		rightAt := p.tokens[p.pos]
 		right := p.binary(next, noIn)
 		if op == "|>" {
 			if right.Op != "invoke" {
-				right = expression("invoke", nil, right)
+				right = p.invokeAt(rightAt, right)
 			}
 			right.Operands = append([]*expr{right.Operands[0], left}, right.Operands[1:]...)
 			left = right
@@ -298,6 +323,7 @@ func (p *sourceParser) recordEntries(end string, eq bool) ([]string, []*expr) {
 }
 func (p *sourceParser) atom() *expr { return p.primary(false) }
 func (p *sourceParser) primary(noIn bool) *expr {
+	start := p.tokens[p.pos]
 	t := p.pop()
 	var e *expr
 	switch {
@@ -517,7 +543,7 @@ func (p *sourceParser) primary(noIn bool) *expr {
 		switch {
 		case p.accept("("):
 			args := p.list(")")
-			e = expression("invoke", nil, append([]*expr{e}, args...)...)
+			e = p.invokeAt(start, e, args...)
 		case p.accept("."):
 			e = expression("attribute", p.id(), e)
 		case p.accept("["):
