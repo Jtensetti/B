@@ -100,6 +100,17 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: python packaging/bpack_smoke.py delivery --engine "./${{ matrix.binary }}"
+      - name: Run C++ with its pinned private runtime dependencies offline
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          box="$RUNNER_TEMP/native-cxx-smoke"
+          mkdir "$box"
+          bash packaging/native_cxx_vendor_smoke.sh "$RUNNER_TEMP/bvm-native" "$box/app" LICENSE
+          printf 'FROM ubuntu:24.04\nCOPY app /app\n' | docker build -t bpack-native-cxx -f - "$box"
+          result=$(docker run --rm --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-cxx /app)
+          test "$result" = "$(printf '1\n0\n1')"
       - name: Verify the two packages with networking disabled and no system Python or Node
         if: runner.os == 'Linux'
         shell: bash

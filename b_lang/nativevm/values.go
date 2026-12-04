@@ -308,7 +308,18 @@ func descriptor(s string) (string, []string) {
 	parts = append(parts, strings.TrimSpace(body[start:]))
 	return s[:i], parts
 }
+
 func (m *machine) guard(v any, typ string) any {
+	return m.guardValue(v, typ, false)
+}
+
+// Only fresh parser-owned values may be updated in place. Normal guards
+// can receive aliased values, so they still make defensive copies.
+func (m *machine) guardOwnedJSON(v any, typ string) any {
+	return m.guardValue(v, typ, true)
+}
+
+func (m *machine) guardValue(v any, typ string, owned bool) any {
 	name, args := descriptor(typ)
 	switch name {
 	case "Any":
@@ -344,12 +355,15 @@ func (m *machine) guard(v any, typ string) any {
 		if v == nil {
 			return nil
 		}
-		return m.guard(v, args[0])
+		return m.guardValue(v, args[0], owned)
 	case "List":
 		if a, ok := v.([]any); ok {
-			out := make([]any, len(a))
+			out := a
+			if !owned {
+				out = make([]any, len(a))
+			}
 			for i, x := range a {
-				out[i] = m.guard(x, args[0])
+				out[i] = m.guardValue(x, args[0], owned)
 			}
 			return out
 		}
@@ -358,7 +372,7 @@ func (m *machine) guard(v any, typ string) any {
 			out := newObject()
 			for _, k := range o.keys {
 				m.guard(k, args[0])
-				out.set(k, m.guard(o.value(k), args[1]))
+				out.set(k, m.guardValue(o.value(k), args[1], owned))
 			}
 			return out
 		}
@@ -371,7 +385,7 @@ func (m *machine) guard(v any, typ string) any {
 					if vfields, exists := variants[tag]; exists && len(rawArgs) == len(vfields) {
 						checked := make([]any, len(rawArgs))
 						for i, f := range vfields {
-							checked[i] = m.guard(rawArgs[i], f.Type)
+							checked[i] = m.guardValue(rawArgs[i], f.Type, owned)
 						}
 						out := newObject()
 						out.set("__tag", tag)
@@ -392,13 +406,27 @@ func (m *machine) guard(v any, typ string) any {
 		}
 		if ok {
 			if o, ok := v.(*object); ok {
-				out := newObject()
+				// Use the parsed object only if its keys already match the
+				// record declaration exactly and in order.
+				reuse := owned && len(o.keys) == len(fields)
+				if reuse {
+					for i, f := range fields {
+						if o.keys[i] != f.Name {
+							reuse = false
+							break
+						}
+					}
+				}
+				out := o
+				if !reuse {
+					out = newObject()
+				}
 				for _, f := range fields {
 					x, exists := o.get(f.Name)
 					if !exists && !strings.HasPrefix(f.Type, "Option[") {
 						fail("E_TYPE: missing field %s", f.Name)
 					}
-					out.set(f.Name, m.guard(x, f.Type))
+					out.set(f.Name, m.guardValue(x, f.Type, owned))
 				}
 				return out
 			}

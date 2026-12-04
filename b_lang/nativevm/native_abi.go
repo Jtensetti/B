@@ -69,8 +69,10 @@ type nativeDependency struct {
 
 type nativeProvider struct {
 	nativeDependency
-	Dependencies []nativeDependency `json:"dependencies,omitempty"`
-	Functions    []nativeFunction   `json:"functions"`
+	Dependencies       []nativeDependency `json:"dependencies,omitempty"`
+	DependencyDir      string             `json:"dependency_dir,omitempty"`
+	DependencyLicenses map[string]string  `json:"dependency_licenses,omitempty"`
+	Functions          []nativeFunction   `json:"functions"`
 }
 
 type nativeELF struct {
@@ -90,15 +92,15 @@ func nativeSystemLibrary(name string) bool {
 		(runtime.GOARCH == "arm64" && name == "ld-linux-aarch64.so.1")
 }
 
-func readNativeELF(output, providerFile string, item nativeDependency) (nativeELF, []byte, []byte) {
+func readNativeELF(output, directory string, item nativeDependency) (nativeELF, []byte, []byte) {
 	for _, name := range []string{item.Library, item.License} {
 		if !localBundlePath(name) || filepath.Base(name) != name {
 			fail("E_NATIVE_ABI: expected a local library and license filename")
 		}
-		protectInput(filepath.Join(filepath.Dir(providerFile), name), output)
+		protectInput(filepath.Join(directory, name), output)
 	}
-	data := nativeFile(filepath.Join(filepath.Dir(providerFile), item.Library))
-	license := nativeFile(filepath.Join(filepath.Dir(providerFile), item.License))
+	data := nativeFile(filepath.Join(directory, item.Library))
+	license := nativeFile(filepath.Join(directory, item.License))
 	check, err := elf.NewFile(bytes.NewReader(data))
 	if err != nil {
 		fail("E_NATIVE_ABI: expected an ELF shared library: %v", err)
@@ -162,6 +164,69 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 		}
 	}
 	return x, data, license
+}
+
+// Discover only dependencies reachable from the root, using the exact
+// needed names under one explicitly supplied directory. The host loader
+// search path is never used to locate private input files.
+func collectNativeDependencies(output, alias, directory string, config nativeProvider, root nativeELF, files map[string][]byte) map[string]nativeELF {
+	dependencies := map[string]nativeELF{}
+	licenses := config.DependencyLicenses
+
+	add := func(dir string, item nativeDependency, expected string) nativeELF {
+		dep, content, license := readNativeELF(output, dir, item)
+		if dep.soname == "" || !localBundlePath(dep.soname) || filepath.Base(dep.soname) != dep.soname ||
+			nativeSystemLibrary(dep.soname) || dep.soname == root.soname || dep.hash == root.hash ||
+			dependencies[dep.soname].hash != "" || (expected != "" && dep.soname != expected) {
+			fail("E_NATIVE_ABI: invalid, reserved, or duplicate dependency SONAME %q", dep.soname)
+		}
+		files["native-libraries/"+dep.hash+".so"] = content
+		files[fmt.Sprintf("licenses/%s-deps/%d.txt", alias, len(dependencies))] = license
+		dependencies[dep.soname] = dep
+		return dep
+	}
+	if len(config.Dependencies) > maxNativePrivate || len(licenses) > maxNativePrivate {
+		fail("E_NATIVE_ABI: too many private native dependencies")
+	}
+	if config.DependencyDir == "" {
+		if len(licenses) != 0 {
+			fail("E_NATIVE_ABI: dependency_licenses requires dependency_dir")
+		}
+		for _, item := range config.Dependencies {
+			add(directory, item, "")
+		}
+		return dependencies
+	}
+	if len(config.Dependencies) != 0 || !localBundlePath(config.DependencyDir) || filepath.Base(config.DependencyDir) != config.DependencyDir {
+		fail("E_NATIVE_ABI: dependency_dir must name one local directory and cannot be combined with dependencies")
+	}
+	dir := filepath.Join(directory, config.DependencyDir)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		fail("E_NATIVE_ABI: dependency_dir must be a regular directory: %s", dir)
+	}
+	names := append([]string(nil), root.needs...)
+	for i := 0; i < len(names); i++ {
+		name := names[i]
+		if nativeSystemLibrary(name) || dependencies[name].hash != "" {
+			continue
+		}
+		license := licenses[name]
+		if license == "" || !localBundlePath(license) || filepath.Base(license) != license {
+			fail("E_NATIVE_ABI: declare a local license for private dependency %s", name)
+		}
+		for _, path := range []string{name, license} {
+			info, err := os.Lstat(filepath.Join(dir, path))
+			if err != nil || !info.Mode().IsRegular() {
+				fail("E_NATIVE_ABI: expected a regular file in dependency_dir: %s", path)
+			}
+		}
+		dep := add(dir, nativeDependency{Library: name, License: license}, name)
+		names = append(names, dep.needs...)
+	}
+	if len(dependencies) != len(licenses) {
+		fail("E_NATIVE_ABI: provider contains an unused private dependency license")
+	}
+	return dependencies
 }
 
 func resolveNativeGraph(root nativeELF, dependencies map[string]nativeELF) []string {
@@ -553,23 +618,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 		if decoder.Decode(new(any)) != io.EOF {
 			fail("E_NATIVE_ABI: unexpected data after provider manifest")
 		}
-		if len(config.Dependencies) > maxNativePrivate {
-			fail("E_NATIVE_ABI: too many private native dependencies")
-		}
-		root, data, license := readNativeELF(output, path, config.nativeDependency)
+		directory := filepath.Dir(path)
+		root, data, license := readNativeELF(output, directory, config.nativeDependency)
 		files["native-libraries/"+root.hash+".so"] = data
 		files["licenses/"+alias+".txt"] = license
-		dependencies := map[string]nativeELF{}
-		for j, item := range config.Dependencies {
-			dep, data, license := readNativeELF(output, path, item)
-			if dep.soname == "" || !localBundlePath(dep.soname) || filepath.Base(dep.soname) != dep.soname || nativeSystemLibrary(dep.soname) ||
-				dep.soname == root.soname || dep.hash == root.hash || dependencies[dep.soname].hash != "" {
-				fail("E_NATIVE_ABI: invalid, reserved, or duplicate dependency SONAME %q", dep.soname)
-			}
-			dependencies[dep.soname] = dep
-			files["native-libraries/"+dep.hash+".so"] = data
-			files[fmt.Sprintf("licenses/%s-deps/%d.txt", alias, j)] = license
-		}
+		dependencies := collectNativeDependencies(output, alias, directory, config, root, files)
 		order := resolveNativeGraph(root, dependencies)
 		for _, f := range config.Functions {
 			if !root.exports[f.Symbol] {

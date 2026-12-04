@@ -179,7 +179,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 	case "guard":
 		return m.guard(arg(0), e.Type)
 	case "builtin_from_json":
-		return m.guard(parseJSON(arg(0).(string)), name)
+		return m.guardOwnedJSON(parseJSON(arg(0).(string)), name)
 	case "bind", "let_expr":
 		local := s.child()
 		local.values[name] = arg(0)
