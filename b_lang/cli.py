@@ -8,8 +8,6 @@ import sys
 from pathlib import Path
 
 from . import __version__, editions, native, clarify_cli, comment_migration, handoff_cli, register_view
-from .compiler import compile_b
-from .impact import compare
 from .types import BError
 
 
@@ -27,6 +25,8 @@ def read_source(path: Path, *, newline: str | None = None) -> str:
 
 
 def compile_file(path: Path, *, conditional_guarantees: bool = True, delta_path: Path | None = None):
+    from .compiler import compile_b
+
     source = read_source(path)
     if delta_path is not None:
         from .revisions import attach_delta
@@ -56,6 +56,8 @@ def show_revision(args) -> int:
 
 
 def show_impact(args) -> int:
+    from .impact import compare
+
     revisions = []
     for revision, path in (("before", args.before), ("after", args.after)):
         try:
@@ -128,6 +130,8 @@ def _dispatch(argv: list[str]) -> int:
                            help="Use a typed native library directly, without a separate language process")
             p.add_argument("--native-examples", type=Path, metavar="EXAMPLES.bee",
                            help="Explicitly execute native library examples before accepting or sealing a candidate")
+            p.add_argument("--native-example-jobs", type=int, choices=range(1, 9), metavar="N",
+                           help="Run independent native examples in up to N concurrent processes (default: 1)")
         if cmd == "check":
             p.add_argument("--joint", action="append", default=[], type=Path, metavar="REQUEST",
                            help="Check a relation on pairs of native calls in an explicit grid (repeatable)")
@@ -254,6 +258,9 @@ def _dispatch(argv: list[str]) -> int:
             parser.error("--native-baseline requires --native-provider and an explicit new output (-o)")
         if args.native_examples is not None:
             parser.error("--native-baseline uses the sealed examples; do not supply --native-examples")
+    jobs = getattr(args, "native_example_jobs", None)
+    if jobs is not None and not (args.native_provider and (args.native_examples is not None or baseline is not None)):
+        parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
     if getattr(args, "native_provider", None):
         if args.strict:
             parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
@@ -273,7 +280,7 @@ def _dispatch(argv: list[str]) -> int:
         try:
             status = native.provider_command(args.file, args.native_provider, output=output,
                                              self_contained=getattr(args, "self_contained", False),
-                                             examples=args.native_examples, baseline=baseline)
+                                             examples=args.native_examples, baseline=baseline, example_jobs=jobs)
         except (BError, OSError) as exc:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1

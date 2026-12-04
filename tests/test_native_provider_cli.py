@@ -134,6 +134,8 @@ def test_native_example_rejects_replacement_before_publication(tmp_path):
 #include <stdlib.h>
 extern double normalize(double);
 double vat(double x) {{
+    static int calls = 0;
+    if (calls++ != 0) return -999.0;
     const char *path = getenv("BEE_TEST_MARKER");
     if (path) {{
         FILE *marker = fopen(path, "w");
@@ -164,7 +166,7 @@ int revision(void) {{ return {revision}; }}
     assert invalid.returncode and "expected \"example\"" in invalid.stderr
     assert not marker.exists()
     examples_file.write_text(contracts)
-    assert "main entry" not in call("check").stdout
+    assert "main entry" not in call("check", "--native-example-jobs", "4").stdout
     assert marker.exists()
     outputs = [(["--target", "hive"], tmp_path / "old.hive"),
                (["--target", "hive", "--self-contained"], tmp_path / "old-app")]
@@ -178,7 +180,7 @@ int revision(void) {{ return {revision}; }}
 
     candidate(0.12, 2)
     assert call("check", examples=False).returncode == 0
-    failed = call("check", checked=False)
+    failed = call("check", "--native-example-jobs", "4", checked=False)
     assert failed.returncode and "E_LIBRARY_BEHAVIOR" in failed.stderr, failed.stderr
     assert "tariff.vat(100.0) == 25.0" in failed.stderr and "12.0" in failed.stderr
     for (flags, output), old in zip(outputs, original):
@@ -247,3 +249,14 @@ int revision(void) {{ return {revision}; }}
     commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new], [*CLI, "run", again]]
     for cmd in commands:
         assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n1\n25.0\n"
+
+
+def test_native_cli_does_not_import_hosted_compiler():
+    script = """
+import sys
+from b_lang import cli
+cli.native.provider_command = lambda *a, **kw: 0
+assert cli.main(["check", "app.bee", "--native-provider", "sample=provider.json"]) == 0
+assert "b_lang.compiler" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", script], cwd=ROOT, check=True, timeout=30)

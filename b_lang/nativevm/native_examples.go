@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -134,13 +135,96 @@ func (b *exampleOutput) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
-func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[string]*program, files map[string][]byte) {
+func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[string]*program, files map[string][]byte, jobs int) {
 	cases := nativeExamplePrograms(path, data, providers)
+	hashes, descriptors := exampleSealedFiles(files)
+	defer func() {
+		for _, f := range descriptors {
+			f.Close()
+		}
+	}()
 	stage, err := os.MkdirTemp("", "bee-native-examples-")
 	if err != nil {
 		fail("E_LIBRARY_EXAMPLE: %v", err)
 	}
 	defer os.RemoveAll(stage)
+	app := filepath.Join(stage, "check-example")
+	if len(descriptors) == 0 {
+		stageExampleFiles(exe, stage, app, files)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for first := 0; first < len(cases); first += jobs {
+		if ctx.Err() != nil {
+			fail("E_LIBRARY_EXAMPLE: exceeded the replay time limit")
+		}
+		batch := cases[first:min(first+jobs, len(cases))]
+		if len(batch) == 1 {
+			if err := replayNativeExample(ctx, path, batch[0], stage, app, hashes, descriptors); err != nil {
+				fail("%s", err)
+			}
+			continue
+		}
+		results := make([]error, len(batch))
+		var group sync.WaitGroup
+		for i, example := range batch {
+			group.Add(1)
+			go func() {
+				defer group.Done()
+				results[i] = replayNativeExample(ctx, path, example, stage, app, hashes, descriptors)
+			}()
+		}
+		group.Wait()
+		// In parallel mode report the first failing example in source order.
+		for _, err := range results {
+			if err != nil {
+				fail("%s", err)
+			}
+		}
+	}
+}
+
+func replayNativeExample(ctx context.Context, path string, example nativeExample, stage, app string, hashes []string, descriptors []*os.File) error {
+	trial, done := context.WithTimeout(ctx, 5*time.Second)
+	defer done()
+	var cmd *exec.Cmd
+	if len(descriptors) != 0 {
+		cmd = exec.CommandContext(trial, "/proc/self/exe", append([]string{nativeExampleCommand}, hashes...)...)
+		cmd.Stdin = bytes.NewReader(example.raw)
+		cmd.ExtraFiles = descriptors
+	} else {
+		entry := filepath.Join(stage, fmt.Sprintf("example-%d.comb", example.line))
+		if err := os.WriteFile(entry, example.raw, 0600); err != nil {
+			return fmt.Errorf("E_LIBRARY_EXAMPLE: %v", err)
+		}
+		cmd = exec.CommandContext(trial, app, "run", entry)
+	}
+	cmd.Dir = stage
+	cmd.WaitDelay = time.Second
+	var stdout, stderr exampleOutput
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	where := fmt.Sprintf("%s:%d: %s", path, example.line, example.name)
+	if trial.Err() != nil {
+		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s timed out", where)
+	}
+	if stdout.overflow || stderr.overflow {
+		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s exceeded the output limit", where)
+	}
+	if err != nil {
+		if strings.Contains(stderr.buffer.String(), "E_ASSERT: B assertion failed") {
+			return fmt.Errorf("E_LIBRARY_BEHAVIOR: %s no longer holds; library returned %q", where, strings.TrimSpace(stdout.buffer.String()))
+		}
+		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s failed: %v (%q)", where, err, strings.TrimSpace(stderr.buffer.String()))
+	}
+	got := strings.TrimSpace(stdout.buffer.String())
+	if got == "" || strings.ContainsAny(got, "\r\n") || stderr.buffer.Len() != 0 {
+		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s produced unexpected output", where)
+	}
+	return nil
+}
+
+func stageExampleFiles(exe *os.File, stage, app string, files map[string][]byte) {
 	// Keep one private copy of each already captured native blob. The normal
 	// direct loader still verifies its digest in every fresh example process.
 	if err := os.Mkdir(filepath.Join(stage, "native-libraries"), 0700); err != nil {
@@ -153,41 +237,18 @@ func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[
 			}
 		}
 	}
-	app := filepath.Join(stage, "check-example")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	for _, example := range cases {
-		if ctx.Err() != nil {
-			fail("E_LIBRARY_EXAMPLE: exceeded the replay time limit")
-		}
-		if err := pack(exe, example.raw, app); err != nil {
-			fail("E_LIBRARY_EXAMPLE: %v", err)
-		}
-		trial, done := context.WithTimeout(ctx, 5*time.Second)
-		cmd := exec.CommandContext(trial, app)
-		cmd.Dir = stage
-		cmd.WaitDelay = time.Second
-		var stdout, stderr exampleOutput
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		err := cmd.Run()
-		timedOut := trial.Err() != nil
-		done()
-		where := fmt.Sprintf("%s:%d: %s", path, example.line, example.name)
-		if timedOut {
-			fail("E_LIBRARY_EXAMPLE: %s timed out", where)
-		}
-		if stdout.overflow || stderr.overflow {
-			fail("E_LIBRARY_EXAMPLE: %s exceeded the output limit", where)
-		}
-		if err != nil {
-			if strings.Contains(stderr.buffer.String(), "E_ASSERT: B assertion failed") {
-				fail("E_LIBRARY_BEHAVIOR: %s no longer holds; library returned %q", where, strings.TrimSpace(stdout.buffer.String()))
-			}
-			fail("E_LIBRARY_EXAMPLE: %s failed: %v (%q)", where, err, strings.TrimSpace(stderr.buffer.String()))
-		}
-		got := strings.TrimSpace(stdout.buffer.String())
-		if got == "" || strings.ContainsAny(got, "\r\n") || stderr.buffer.Len() != 0 {
-			fail("E_LIBRARY_EXAMPLE: %s produced unexpected output", where)
-		}
+	engine, err := os.OpenFile(app, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0700)
+	if err != nil {
+		fail("E_LIBRARY_EXAMPLE: %v", err)
+	}
+	size, err := exe.Stat()
+	if err != nil {
+		engine.Close()
+		fail("E_LIBRARY_EXAMPLE: %v", err)
+	}
+	_, err = io.Copy(engine, io.NewSectionReader(exe, 0, size.Size()))
+	closeErr := engine.Close()
+	if err != nil || closeErr != nil {
+		fail("E_LIBRARY_EXAMPLE: could not stage the runner: %v %v", err, closeErr)
 	}
 }

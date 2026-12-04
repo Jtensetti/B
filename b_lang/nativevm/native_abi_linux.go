@@ -47,6 +47,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"unsafe"
 )
 
@@ -57,6 +58,18 @@ var nativeHandles = struct {
 }{handles: map[string]unsafe.Pointer{}, symbols: map[[2]string]unsafe.Pointer{}}
 
 func openPinnedNative(hash, dir string) *os.File {
+	if nativeExampleFDs != nil {
+		fd, ok := nativeExampleFDs[hash]
+		if !ok {
+			fail("E_LIBRARY_EXAMPLE: missing captured native library %s", hash)
+		}
+		owned, err := syscall.Dup(fd)
+		if err != nil {
+			fail("E_LIBRARY_EXAMPLE: %v", err)
+		}
+		syscall.CloseOnExec(owned)
+		return os.NewFile(uintptr(owned), hash)
+	}
 	file, err := os.Open(filepath.Join(dir, hash+".so"))
 	if err != nil {
 		fail("E_NATIVE_ABI: bundled library %s is missing", hash)
