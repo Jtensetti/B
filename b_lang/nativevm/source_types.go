@@ -175,12 +175,21 @@ func (c *checker) resolve(t string) string {
 	return ""
 }
 func guardAs(e *expr, t string) *expr {
+	return guardArgument(e, t, nil, 0)
+}
+func guardArgument(e *expr, t string, site *callSite, argument int) *expr {
 	if zeroQuantity(e, t) {
 		out := floatNode(rat("0"))
 		out.Type = t
 		return out
 	}
-	expectType(t, e.Type)
+	if !assignable(t, e.Type) {
+		if site != nil {
+			fail("E_TYPE: expected %s, found %s (argument %d to %s at %s:%d:%d)",
+				t, e.Type, argument, site.callee, site.file, site.line, site.column)
+		}
+		fail("E_TYPE: expected %s, found %s", t, e.Type)
+	}
 	if t == e.Type {
 		return e
 	}
@@ -645,7 +654,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			args := []*expr{target}
 			for i, v := range k[1:] {
 				want := f.Parameters[i].Type
-				args = append(args, guardAs(c.check(v, env, want), want))
+				args = append(args, guardArgument(c.check(v, env, want), want, e.site, i+1))
 			}
 			c.verifyCall(f, args[1:])
 			if f.Type == "" {
