@@ -66,3 +66,7 @@ python native_trial.py cue-audit "$(command -v bvm)" cue.hive native-baseline/ta
 ```
 
 Fetch Cargo dependencies before the offline build. The trial copies only the deliveries and comparison binary, checks the frozen boundary grid and malformed inputs, then times the same batch in interleaved order. Use a network-denied Linux environment to verify offline execution.
+
+## Timing preservation across edits
+
+Build `vtt-times.bee` with `bvm build --edition 0.38 --target native` to read raw WebVTT from stdin and print its ordered start/end tokens. `vtt-compare.bee` accepts a JSON record containing the original and edited WebVTT texts and reports changed timestamps by cue number. It handles the supported lecture profile, including BOM/CRLF, notes, cue IDs and settings; hour fields are limited to nine digits. This check is separate from editorial timing rules. It deliberately ignores wording, cue IDs and settings when comparing the timestamps. To run the standalone and Hive acceptance tests, use `python vtt_preservation.py /path/to/bvm`.

@@ -1,0 +1,4 @@
+import "./vtt_profile.bee" as vtt
+let timeline = vtt.profile(read_input())
+assert timeline.valid
+print write_typed_json(timeline.pairs)
