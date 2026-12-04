@@ -131,6 +131,28 @@ jobs:
           BVM: ${{ github.workspace }}/bvm
         run: |
           python -m pytest -q tests/test_bpack_python.py tests/test_bpack_writer.py tests/test_bpack_node.py tests/test_bpack_compact.py tests/test_bpack_deflate.py
+      - name: Seal a native SQLite library and qualify its replacement
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          box="$RUNNER_TEMP/native-sqlite-smoke"
+          mkdir "$box"
+          path=/usr/lib/x86_64-linux-gnu/libsqlite3.so.0
+          if [[ ! -e $path ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libsqlite3-0
+          fi
+          bash packaging/native_sqlite_smoke.sh "$RUNNER_TEMP/bvm-native" "$path" /usr/share/doc/libsqlite3-0/copyright "$box/app"
+          printf '%s\n' '[{"status":"settled","amount_cents":240},{"status":"pending","amount_cents":5}]' > "$box/input.json"
+          printf 'FROM ubuntu:24.04\nRUN rm -f /usr/lib/x86_64-linux-gnu/libsqlite3.so.0*\nCOPY app input.json /\n' | docker build -t bpack-native-sqlite -f - "$box"
+          result=$(docker run --rm --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-sqlite /bin/sh -ec \
+            'test ! -e /usr/lib/x86_64-linux-gnu/libsqlite3.so.0; exec /app </input.json')
+          mapfile -t output <<< "$result"
+          test "${#output[@]}" = 3
+          test "${output[0]}" = 240
+          test "${output[1]}" -ge 3038000
+          test "${output[2]}" = 1
       - name: Replay the portable pure package under an ARM64 engine on x86-64
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
