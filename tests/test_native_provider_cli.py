@@ -87,3 +87,92 @@ def test_native_provider_check_build_and_run(tmp_path):
     assert ordinary == standalone
     assert ordinary.splitlines()[0] == "5.0"
     assert int(ordinary.splitlines()[1]) > 0
+
+
+@pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"),
+                    reason="native examples require supported Linux")
+def test_native_example_rejects_replacement_before_publication(tmp_path):
+    if not shutil.which("go") or not shutil.which("cc"):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("the normal Bee build needs Go and a C compiler")
+        pytest.skip("the normal Bee build needs Go and a C compiler")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "LICENSE").write_text("Local test fixture.\n")
+    (project / "provider.json").write_text(json.dumps({
+        "library": "libtariff.so", "license": "LICENSE",
+        "functions": [{"name": "vat", "symbol": "vat", "type": "f64", "arity": 1}],
+    }))
+    (project / "app.bee").write_text('print "main entry"\nprint tariff.vat(100.0)\n')
+    examples_file = project / "expected.bee"
+    contracts = ("example tariff.vat(100.0) == 25.0\n"
+                 "example tariff.vat(-100.0) == -25.0001 within 0.001\n")
+    examples_file.write_text(contracts)
+    module = project / "libtariff.so"
+    marker = tmp_path / "provider-ran"
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "bee-cache"),
+           "BPACK_CACHE": str(tmp_path / "hive-cache"), "BEE_TEST_MARKER": str(marker)}
+    env.pop("BVM", None)
+
+    def candidate(rate, revision):
+        (project / "tariff.c").write_text(f"""
+#include <stdio.h>
+#include <stdlib.h>
+double vat(double x) {{
+    const char *path = getenv("BEE_TEST_MARKER");
+    if (path) {{
+        FILE *marker = fopen(path, "w");
+        if (marker) fclose(marker);
+    }}
+    return x * {rate};
+}}
+int revision(void) {{ return {revision}; }}
+""")
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", str(module), "tariff.c"],
+                       cwd=project, check=True, timeout=30)
+
+    def call(action, *args, checked=True, examples=True):
+        command = [*CLI, action, "app.bee", "--native-provider", "tariff=provider.json", *args]
+        if examples:
+            command.extend(["--native-examples", "expected.bee"])
+        result = subprocess.run(command, cwd=project, env=env, text=True, capture_output=True,
+                                timeout=120)
+        if checked:
+            assert result.returncode == 0, result.stderr
+        return result
+
+    candidate(0.25, 1)
+    call("check", examples=False)
+    assert not marker.exists()
+    examples_file.write_text(contracts + "print 1\n")
+    invalid = call("check", checked=False)
+    assert invalid.returncode and "expected \"example\"" in invalid.stderr
+    assert not marker.exists()
+    examples_file.write_text(contracts)
+    assert "main entry" not in call("check").stdout
+    assert marker.exists()
+    outputs = [(["--target", "hive"], tmp_path / "old.hive"),
+               (["--target", "hive", "--self-contained"], tmp_path / "old-app")]
+    for flags, output in outputs:
+        assert "main entry" not in call("build", *flags, "-o", output).stdout
+    original = [output.read_bytes() for _, output in outputs]
+
+    candidate(0.12, 2)
+    assert call("check", examples=False).returncode == 0
+    failed = call("check", checked=False)
+    assert failed.returncode and "E_LIBRARY_BEHAVIOR" in failed.stderr, failed.stderr
+    assert "tariff.vat(100.0) == 25.0" in failed.stderr and "12.0" in failed.stderr
+    for (flags, output), old in zip(outputs, original):
+        failed = call("build", *flags, "-o", output, checked=False)
+        assert failed.returncode and "E_LIBRARY_BEHAVIOR" in failed.stderr, failed.stderr
+        assert "main entry" not in failed.stdout
+        assert output.read_bytes() == old
+
+    candidate(0.25, 3)
+    new = tmp_path / "compatible"
+    call("build", "--target", "hive", "--self-contained", "-o", new)
+    assert new.read_bytes() != original[1]
+    shutil.rmtree(project)
+    commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new]]
+    for cmd in commands:
+        assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n25.0\n"

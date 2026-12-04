@@ -27,6 +27,13 @@ use `-o app` for direct delivery. No Go or C compiler is needed to run it.
 Native provider commands check types but reject `--strict` until the native
 compiler can also check unresolved assertions and contracts.
 
+With `--native-examples examples.bee`, check or build first runs explicit
+consumer examples against the exact captured libraries, not the main
+program. For example, put `example alias.hypot(3.0, 4.0) == 5.0` in the
+file. This supports numeric literals and optional `within` tolerance.
+A failed example leaves any existing output untouched. This opt-in executes
+trusted native code with your permissions; it is not a sandbox or a proof.
+
 ### Direct native Hive (opt-in)
 
 On Linux amd64 or arm64 with glibc and cgo, build `bvm` with `-tags bee_native_cabi`, then run

@@ -416,7 +416,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail(usage)
 	}
 	source := args[0]
-	var output string
+	var output, examples string
 	var selfContained, checkOnly bool
 	manifests := map[string]string{}
 	for i := 1; i < len(args); i++ {
@@ -445,6 +445,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			output = args[i]
+		case "--examples":
+			if examples != "" || args[i] == "" {
+				fail(usage)
+			}
+			examples = args[i]
 		case "--provider":
 			alias, path, ok := strings.Cut(args[i], "=")
 			if !ok || !ident(alias) || path == "" || manifests[alias] != "" {
@@ -511,6 +516,9 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	p, links := compileSource(source, string(readFile(source)), "0.38", packages)
 	attach(p, packages, links)
+	if examples != "" {
+		verifyNativeExamples(exe, examples, output, packages, files)
+	}
 	if checkOnly {
 		return 0
 	}
