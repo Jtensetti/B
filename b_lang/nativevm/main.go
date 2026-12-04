@@ -16,6 +16,10 @@ const magic = "BIRAPP01"
 const footerSize = 8 + sha256.Size + len(magic)
 
 func embedded(exe *os.File) ([]byte, bool) {
+	return readEmbedded(exe, 0)
+}
+
+func readEmbedded(exe *os.File, limit uint64) ([]byte, bool) {
 	info, err := exe.Stat()
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -33,6 +37,7 @@ func embedded(exe *os.File) ([]byte, bool) {
 	}
 	n := binary.LittleEndian.Uint64(footer)
 	require(n > 0 && n <= uint64(size-int64(footerSize)), "invalid embedded program length")
+	require(limit == 0 || n <= limit, "embedded program exceeds inspection size limit")
 	raw := make([]byte, n)
 	if _, err = exe.ReadAt(raw, size-int64(footerSize)-int64(n)); err != nil {
 		fail("E_IO: %v", err)
@@ -136,14 +141,23 @@ func run() (status int) {
 	}
 	if len(args) > 0 && (args[0] == "inspect" || args[0] == "verify") {
 		verify := args[0] == "verify"
-		if len(args) < 2 || !bundlePath(args[len(args)-1]) || (!verify && len(args) != 2) {
+		if len(args) < 2 {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
-		allowed, digest, ok := verifyOptions(args[1 : len(args)-1])
+		file := args[len(args)-1]
+		options := args[1 : len(args)-1]
+		standalone := len(options) > 0 && options[0] == "--standalone"
+		if standalone {
+			options = options[1:]
+		}
+		if (!standalone && !bundlePath(file)) || (!verify && len(options) != 0) {
+			fail("E_USAGE: %s", verifyHiveUsage)
+		}
+		allowed, digest, ok := verifyOptions(options)
 		if !ok {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
-		if err := inspectBundle(args[len(args)-1], verify, allowed, digest); err != nil {
+		if err := inspectBundle(file, verify, standalone, allowed, digest); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
