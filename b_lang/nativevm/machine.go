@@ -35,6 +35,7 @@ type machine struct {
 	rules           int
 	guardParameters bool
 	links           map[string]boundFunction
+	recordShapes    map[*expr][]string
 }
 
 func execute(p *program, input io.Reader, output io.Writer) {
@@ -116,6 +117,38 @@ func (m *machine) call(f *stmt, args []any) any {
 	}
 	return v
 }
+
+// recordShape caches only small, unique field layouts. Duplicate keys,
+// which can occur in legacy Comb, retain their original ordering semantics.
+func (m *machine) recordShape(e *expr, names []any) []string {
+	if len(names) == 0 || len(names) > 8 {
+		return nil
+	}
+	if keys, known := m.recordShapes[e]; known {
+		return keys
+	}
+	if m.recordShapes == nil {
+		m.recordShapes = map[*expr][]string{}
+	}
+	keys := make([]string, len(names))
+	for i, name := range names {
+		key, ok := name.(string)
+		if !ok {
+			m.recordShapes[e] = nil
+			return nil
+		}
+		for j := 0; j < i; j++ {
+			if keys[j] == key {
+				m.recordShapes[e] = nil
+				return nil
+			}
+		}
+		keys[i] = key
+	}
+	m.recordShapes[e] = keys
+	return keys
+}
+
 func (m *machine) eval(e *expr, s *scope) any {
 	if m.work != nil {
 		*m.work--
@@ -201,23 +234,29 @@ func (m *machine) eval(e *expr, s *scope) any {
 		if e.Op == "lookup" {
 			name = arg(1).(string)
 		}
-		v, found := o.data[name]
+		v, found := o.get(name)
 		if !found && e.Op != "lookup" && !strings.HasPrefix(e.Type, "Option[") {
 			fail("E_VALUE: missing field %q", name)
 		}
 		return v
 	case "record", "record_make", "record_with":
-		o := newObject()
-		keys := e.Value
-		start := 0
+		keys, start := e.Value, 0
+		var o *object
 		if e.Op == "record_make" {
 			keys = e.Value.(map[string]any)["fields"]
-		}
-		if e.Op == "record_with" {
+		} else if e.Op == "record_with" {
 			o = arg(0).(*object).copy()
 			start = 1
 		}
 		names := keys.([]any)
+		if start == 0 && len(names)+start == len(a) {
+			if layout := m.recordShape(e, names); layout != nil {
+				return &object{keys: layout, slots: args(0)}
+			}
+		}
+		if o == nil {
+			o = newObject()
+		}
 		require(len(names)+start == len(a), "record field count")
 		for i, k := range names {
 			o.set(k.(string), arg(start+i))
@@ -231,8 +270,8 @@ func (m *machine) eval(e *expr, s *scope) any {
 		return o
 	case "match":
 		scrut := arg(0).(*object)
-		tag := scrut.data["__tag"].(string)
-		payload := scrut.data["__args"].([]any)
+		tag := scrut.value("__tag").(string)
+		payload := scrut.value("__args").([]any)
 		d := e.Value.(map[string]any)
 		arms := d["arms"].([]any)
 		for i, rawArm := range arms {
@@ -274,7 +313,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 			}
 			return false
 		case *object:
-			_, ok := v.data[needle.(string)]
+			_, ok := v.get(needle.(string))
 			return ok
 		}
 	case "core", "builtin":
@@ -338,8 +377,8 @@ func (m *machine) each(e *expr, s *scope) any {
 			visit(x, nil)
 		}
 	case *object:
-		for _, k := range v.keys {
-			visit(k, v.data[k])
+		for i, k := range v.keys {
+			visit(k, v.at(i))
 		}
 	default:
 		fail("E_TYPE: expected collection")
@@ -441,7 +480,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 			if r.guard >= 0 && !m.eval(e.Operands[r.guard], local).(bool) {
 				continue
 			}
-			old := out.data[r.key]
+			old := out.value(r.key)
 			if r.op == "count" {
 				out.set(r.key, arithmetic("add", old, integer(1)))
 				continue
@@ -462,7 +501,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		}
 	}
 	for _, r := range rows {
-		if out.data[r.key] == nil {
+		if out.value(r.key) == nil {
 			out.set(r.key, r.empty)
 		}
 	}

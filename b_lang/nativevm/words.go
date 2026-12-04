@@ -240,7 +240,7 @@ func (m *machine) word(name string, args []any) any {
 			if name == "keys" {
 				out[i] = k
 			} else {
-				out[i] = o.data[k]
+				out[i] = o.at(i)
 			}
 		}
 		return out

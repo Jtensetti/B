@@ -11,23 +11,65 @@ import (
 	"unicode"
 )
 
-// An object keeps source/JSON insertion order, including after key replacement.
+// An object keeps insertion order. Small fixed-layout records share their
+// immutable key sequence and store values directly, without a per-record map.
 type object struct {
-	keys []string
-	data map[string]any
+	keys  []string
+	data  map[string]any
+	slots []any
 }
 
 func newObject() *object { return &object{data: map[string]any{}} }
+func (o *object) at(i int) any {
+	if o.data == nil {
+		return o.slots[i]
+	}
+	return o.data[o.keys[i]]
+}
+func (o *object) get(k string) (any, bool) {
+	if o.data != nil {
+		v, ok := o.data[k]
+		return v, ok
+	}
+	for i, key := range o.keys {
+		if key == k {
+			return o.slots[i], true
+		}
+	}
+	return nil, false
+}
+func (o *object) value(k string) any {
+	v, _ := o.get(k)
+	return v
+}
 func (o *object) set(k string, v any) {
+	if o.data == nil {
+		for i, key := range o.keys {
+			if key == k {
+				o.slots[i] = v
+				return
+			}
+		}
+		// A new key changes the layout; never append to a shared key slice.
+		o.data = make(map[string]any, len(o.keys)+1)
+		for i, key := range o.keys {
+			o.data[key] = o.slots[i]
+		}
+		o.slots = nil
+		o.keys = append([]string(nil), o.keys...)
+	}
 	if _, ok := o.data[k]; !ok {
 		o.keys = append(o.keys, k)
 	}
 	o.data[k] = v
 }
 func (o *object) copy() *object {
+	if o.data == nil {
+		return &object{keys: o.keys, slots: append([]any(nil), o.slots...)}
+	}
 	v := newObject()
-	for _, k := range o.keys {
-		v.set(k, o.data[k])
+	for i, k := range o.keys {
+		v.set(k, o.at(i))
 	}
 	return v
 }
@@ -185,7 +227,7 @@ func render(v any, mode string) string {
 	case *object:
 		parts := make([]string, len(x.keys))
 		for i, k := range x.keys {
-			parts[i] = quote(k, !isJSON) + colon + render(x.data[k], child)
+			parts[i] = quote(k, !isJSON) + colon + render(x.at(i), child)
 		}
 		return "{" + strings.Join(parts, sep) + "}"
 	}
@@ -316,15 +358,15 @@ func (m *machine) guard(v any, typ string) any {
 			out := newObject()
 			for _, k := range o.keys {
 				m.guard(k, args[0])
-				out.set(k, m.guard(o.data[k], args[1]))
+				out.set(k, m.guard(o.value(k), args[1]))
 			}
 			return out
 		}
 	default:
 		if variants, isEnum := m.enums[name]; isEnum {
 			if o, ok := v.(*object); ok {
-				tag, tok := o.data["__tag"].(string)
-				rawArgs, aok := o.data["__args"].([]any)
+				tag, tok := o.value("__tag").(string)
+				rawArgs, aok := o.value("__args").([]any)
 				if tok && aok {
 					if vfields, exists := variants[tag]; exists && len(rawArgs) == len(vfields) {
 						checked := make([]any, len(rawArgs))
@@ -352,7 +394,7 @@ func (m *machine) guard(v any, typ string) any {
 			if o, ok := v.(*object); ok {
 				out := newObject()
 				for _, f := range fields {
-					x, exists := o.data[f.Name]
+					x, exists := o.get(f.Name)
 					if !exists && !strings.HasPrefix(f.Type, "Option[") {
 						fail("E_TYPE: missing field %s", f.Name)
 					}
