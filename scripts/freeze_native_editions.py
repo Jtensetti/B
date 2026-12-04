@@ -93,8 +93,10 @@ def snapshot():
         with reader(edition) as path:
             output = subprocess.check_output([sys.executable, "-I", __file__, "--words", str(path)], text=True)
         names.update(json.loads(output))
-        if edition == "0.38":
+        if edition in {"0.38", "0.39-preview"}:
             names.add("renamed_core_words")
+        if edition == "0.39-preview":
+            names.add("round_preserve_int")
         profile = " ".join(sorted(names))
         editions[edition] = rules.setdefault(profile, len(rules))
     return {"editions": editions, "profiles": list(rules)}
