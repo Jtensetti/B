@@ -40,7 +40,7 @@ def without_prefix(value):
     return value
 
 
-def prepare(engine, root):
+def prepare(engine, root, markup):
     snapshot = subprocess.check_output(
         ["git", "-C", engine, "archive", ENGINE, "b_lang/nativevm"], timeout=45)
     with tarfile.open(fileobj=io.BytesIO(snapshot)) as archive:
@@ -62,7 +62,7 @@ def prepare(engine, root):
         if without_prefix(all_fns[PREFIX + name]) != local[name]:
             raise ValueError(f"linked function {name} differs from the lowered function")
     kernel = root / "clock_kernel.go"
-    kernel.write_text(lower(module), encoding="utf-8")
+    kernel.write_text(lower(app if markup else module, markup=markup), encoding="utf-8")
     ir = (vm / "ir.go").read_text()
     ir = patch(ir, 'import (\n', 'import (\n\t"crypto/sha256"\n')
     ir = patch(ir, 'type program struct {\n', 'type program struct {\n\tlabClock bool\n')
@@ -79,6 +79,22 @@ def prepare(engine, root):
         }
     }
 ''')
+    if markup:
+        machine = patch(machine, guard, guard + '''
+        if m.labClock && m.work == nil && len(args) == 1 {
+            if s, ok := args[0].(string); ok {
+                switch f.Name {
+                case "plain":
+                    if result, ok := compiledPlain(s); ok {
+                        if result == nil { return nil }
+                        return *result
+                    }
+                case "sound_effect":
+                    return compiledEffect(s)
+                }
+            }
+        }
+        ''')
     overlays = {}
     for filename, code in {"ir.go": ir, "machine.go": machine, "lab_clock_kernel.go": kernel.read_text()}.items():
         edited = root / filename
@@ -90,24 +106,30 @@ def prepare(engine, root):
     return vm, raw, base, lab, overlays
 
 
-def compare(engine, rust, pairs, rows):
+def compare(engine, rust, pairs, rows, markup):
     with tempfile.TemporaryDirectory(prefix="bee-clock-aot-") as work:
         root = Path(work)
-        vm, raw, base, lab, overlays = prepare(engine, root)
+        vm, raw, base, lab, overlays = prepare(engine, root, markup)
+        readers = {"base": base, "aot": lab}
+        if markup:
+            control = root / "clock-only"
+            control.mkdir()
+            _, _, _, clock, _ = prepare(engine, control, False)
+            readers["clock-only"] = clock
         meter = root / "meter"
         subprocess.run(["cc", "-std=c11", "-O2", HERE / "resource_meter.c",
                         "-o", meter], check=True, timeout=30)
         verify(base, rust, 0, rows)
         verify(lab, rust, 0, rows)
         commands = {"rust": [rust]}
-        for name, reader in (("base", base), ("aot", lab)):
+        for name, reader in readers.items():
             for kind in ("native", "hive"):
                 dest = root / f"{name}.{kind}"
                 subprocess.run([reader, "build", HERE / "raw-vtt-audit.bee", "--edition", "0.38",
                                 "--target", kind, "-o", dest], check=True, timeout=30)
                 commands[f"{name}/{kind}"] = [dest] if kind == "native" else [reader, "run", dest]
-        archives = {name: (root / f"{name}.hive").read_bytes() for name in ("base", "aot")}
-        assert archives["base"] == archives["aot"]
+        archives = {name: (root / f"{name}.hive").read_bytes() for name in readers}
+        assert all(archive == archives["base"] for archive in archives.values())
         print("Identical Hive SHA-256:", digest(archives["aot"]))
 
         test_code = (HERE / "clock_lab_activation.go.txt").read_text()
@@ -121,7 +143,8 @@ def compare(engine, rust, pairs, rows):
                        cwd=vm, check=True, timeout=120, env={**os.environ,
                            "BEE_AOT_COMB": str(raw),
                            "BEE_AOT_DELIVERED": str(root / "aot.native"),
-                           "BEE_AOT_HIVE": str(root / "aot.hive")})
+                           "BEE_AOT_HIVE": str(root / "aot.hive"),
+                           "BEE_TEST_MARKUP": str(int(markup))})
         policy = load_policy("python", 2)
         rng = random.Random(243)
         samples = {}
@@ -155,10 +178,11 @@ if __name__ == "__main__":
     p.add_argument("--pairs", type=int, default=7)
     p.add_argument("--rows", type=int, default=25000)
     p.add_argument("--json", type=Path)
+    p.add_argument("--markup", action="store_true")
     args = p.parse_args()
     if sys.platform != "linux" or args.pairs < 1 or args.rows < 1:
         p.error("Linux, a positive pair count and a positive cue count are required")
     result = compare(args.engine_repo.resolve(strict=True), args.rust_comparator.resolve(strict=True),
-                     args.pairs, args.rows)
+                     args.pairs, args.rows, args.markup)
     if args.json:
         args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")

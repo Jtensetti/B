@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+ "bufio"
+ "io"
 	"math/big"
+ "math/rand"
+ "strings"
 	"os"
 	"testing"
 )
@@ -46,6 +50,33 @@ func TestLaboratoryClockActivatesOnlyForExactComb(t *testing.T) {
 	if err != nil || hive == nil || !hive.labClock {
 		t.Fatalf("compact Hive did not activate compiler output: %v", err)
 	}
+
+ if os.Getenv("BEE_TEST_MARKUP") == "1" {
+    probes := []string{"<i>[skratt]</i>", "bad < markup", "<<x>", "", "[a]", "[[a]]",
+        "a&amp;b", "u0085", "\x1cGå\u00a0", "\ufffd", "\xff", "[][]",
+        strings.Repeat("<a>x", 50)}
+    if got := m.call(&stmt{Name:"plain",Parameters:f.Parameters,Expression:f.Expression}, []any{"<i>ja</i>"}); got != "ja" {
+        t.Fatalf("markup compiler output did not activate: %v", got)
+    }
+    seed:=rand.New(rand.NewSource(2026))
+    bag:=[]rune("<>i/v&a- []\n\tÅá\u00a0☀")
+    for sample:=0;sample<8000;sample++ {
+        var b strings.Builder
+        for i:=0;i<sample%53;i++ { b.WriteRune(bag[seed.Intn(len(bag))]) }
+        probes=append(probes,b.String())
+    }
+    evaluator:=instantiate(p,bufio.NewReader(bytes.NewBufferString("WEBVTT\n")),io.Discard)
+    for _, name:=range []string{"plain","sound_effect"} {
+        function:=evaluator.global.get(name).(*stmt)
+        for _, input:=range probes {
+            evaluator.labClock=true
+            fast:=evaluator.call(function,[]any{input})
+            evaluator.labClock=false
+            slow:=evaluator.call(function,[]any{input})
+            if fast!=slow { t.Fatalf("%s diverged for %q: %v != %v",name,input,fast,slow) }
+        }
+    }
+ }
 
 	const sample = "WEBVTT\n\n00:00.010 --> 00:01.010\nJa!\n"
 	var fast, slow bytes.Buffer
