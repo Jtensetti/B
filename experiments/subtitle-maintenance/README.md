@@ -51,3 +51,18 @@ On one Linux host with Python 3.12.14, launching a fresh process for the eight-c
 ```sh
 python experiments/subtitle-maintenance/timing.py
 ```
+
+## Standalone policy trial
+
+`native-audit.bee` imports the released policy directly and checks batches of normalized cue records (including the two previous end times). It is not a WebVTT parser. Inputs for comparison have unique required field names, signed 64-bit integers, and nonnegative word counts. Rust is a separate baseline; neither Bee delivery runs or links it.
+
+```sh
+cd experiments/subtitle-maintenance
+bvm build native-audit.bee --edition 0.38 --target native -o cue-audit
+bvm build native-audit.bee --edition 0.38 --target hive -o cue.hive
+bvm verify --no-declared-externals cue.hive
+cargo build --manifest-path native-baseline/Cargo.toml --release --locked --offline
+python native_trial.py cue-audit "$(command -v bvm)" cue.hive native-baseline/target/release/subtitle-audit-reference
+```
+
+Fetch Cargo dependencies before the offline build. The trial copies only the deliveries and comparison binary, checks the frozen boundary grid and malformed inputs, then times the same batch in interleaved order. Use a network-denied Linux environment to verify offline execution.
