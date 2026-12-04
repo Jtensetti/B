@@ -1,0 +1,262 @@
+"""One ordinary Bee CLI flow from type checks to native, sealed delivery."""
+import base64
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+from zipfile import ZipFile
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CLI = [sys.executable, "-m", "b_lang.cli"]
+
+
+def test_native_provider_check_build_and_run(tmp_path):
+    def unavailable(reason):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
+
+    machine = platform.machine()
+    if platform.system() != "Linux" or machine not in ("x86_64", "aarch64"):
+        unavailable("direct native fixture targets Linux x86-64 or ARM64")
+    if not shutil.which("go") or not shutil.which("cc"):
+        unavailable("the normal Bee build needs Go and a C compiler")
+    native = Path(f"/lib/{machine}-linux-gnu")
+    if not all((native / name).is_file() for name in ("libz.so.1", "libm.so.6")):
+        unavailable("fixture requires zlib and glibc libm")
+    project = tmp_path / "project"
+    project.mkdir()
+    docs = Path("/usr/share/doc")
+    copyright_files = [docs / name / "copyright" for name in ("zlib1g", "libc6")]
+    if not all(path.is_file() for path in copyright_files):
+        unavailable("fixture requires the license files for its shared libraries")
+    (project / "licenses.txt").write_bytes(b"\n".join(path.read_bytes() for path in copyright_files))
+    for alias, file, function, kind, arity in (
+        ("compression", "libz.so.1", "zlibCompileFlags", "u64", 0),
+        ("maths", "libm.so.6", "hypot", "f64", 2),
+    ):
+        shutil.copyfile(native / file, project / file)
+        (project / f"{alias}.json").write_text(json.dumps({
+            "library": file, "license": "licenses.txt",
+            "functions": [{"name": function, "symbol": function, "type": kind, "arity": arity}],
+        }))
+    app = project / "app.bee"
+    flags = ["--native-provider", "compression=compression.json", "--native-provider", "maths=maths.json"]
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "bee-cache"),
+           "BPACK_CACHE": str(tmp_path / "run-cache")}
+    env.pop("BVM", None)
+    good = "print maths.hypot(3.0, 4.0)\nprint compression.zlibCompileFlags()\n"
+    app.write_text(good.replace("3.0", '"three"'))
+    wrong = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
+                           capture_output=True, text=True, timeout=120)
+    assert wrong.returncode and "E_TYPE" in wrong.stderr, wrong.stderr
+    app.write_text(good + "assert maths.hypot(3.0, 4.0) == 6.0\n")
+    for action, extra in (
+        ("check", []),
+        ("build", ["--target", "hive", "-o", str(project / "strict.hive")]),
+        ("build", ["--target", "hive", "--self-contained", "-o", str(project / "strict-app")]),
+    ):
+        rejected = subprocess.run([*CLI, action, app, *flags, "--strict", *extra],
+                                  cwd=project, env=env, capture_output=True, text=True, timeout=60)
+        assert rejected.returncode and "E_STRICT_UNSUPPORTED" in rejected.stderr, rejected.stderr
+    assert not (project / "strict.hive").exists()
+    assert not (project / "strict-app").exists()
+    app.write_text(good)
+    checked = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
+                             capture_output=True, text=True, check=True, timeout=60)
+    assert "Checked" in checked.stdout
+    assert not (project / "app.hive").exists()
+    assert not (project / "app").exists()
+    hive = tmp_path / "sealed.hive"
+    exe = tmp_path / "standalone"
+    common = [*CLI, "build", app, "--target", "hive", *flags]
+    jvm = subprocess.run([*common, "--jvm-runtime", "runtime", "-o", hive],
+                         cwd=project, env=env, capture_output=True, text=True, timeout=60)
+    assert jvm.returncode and "--jvm-runtime cannot be used with --native-provider" in jvm.stderr
+    assert not hive.exists()
+    subprocess.run([*common, "-o", hive], cwd=project, env=env, check=True, timeout=60)
+    subprocess.run([*common, "--self-contained", "-o", exe], cwd=project, env=env, check=True, timeout=60)
+    shutil.rmtree(project)
+    ordinary = subprocess.check_output([*CLI, "run", hive], cwd=tmp_path, env=env, text=True, timeout=120)
+    standalone = subprocess.check_output([exe], cwd=tmp_path, text=True, timeout=60,
+                                         env={"PATH": "", "BPACK_CACHE": str(tmp_path / "standalone-cache")})
+    assert ordinary == standalone
+    assert ordinary.splitlines()[0] == "5.0"
+    assert int(ordinary.splitlines()[1]) > 0
+
+
+@pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"),
+                    reason="native examples require supported Linux")
+def test_native_example_rejects_replacement_before_publication(tmp_path):
+    if not shutil.which("go") or not shutil.which("cc"):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("the normal Bee build needs Go and a C compiler")
+        pytest.skip("the normal Bee build needs Go and a C compiler")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "LICENSE").write_text("Local test fixture.\n")
+    (project / "provider.json").write_text(json.dumps({
+        "library": "libtariff.so", "license": "LICENSE",
+        "dependencies": [{"library": "libbee_probe_dep.so", "license": "LICENSE"}],
+        "functions": [{"name": "vat", "symbol": "vat", "type": "f64", "arity": 1}],
+    }))
+    (project / "app.bee").write_text(
+        'import "./helper.bee" as helper\nprint "main entry"\nprint helper.result()\nprint tariff.vat(100.0)\n'
+    )
+    helper = project / "helper.bee"
+    helper_source = 'import "./leaf.bee" as leaf\nfn result() -> Int = 1\n'
+    helper.write_text(helper_source)
+    leaf = project / "leaf.bee"
+    leaf.write_text("fn value() -> Int = 1\n")
+    examples_file = project / "expected.bee"
+    contracts = ("example tariff.vat(100.0) == 25.0\n"
+                 "example tariff.vat(-100.0) == -25.0001 within 0.001\n")
+    examples_file.write_text(contracts)
+    module = project / "libtariff.so"
+    marker = tmp_path / "provider-ran"
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "bee-cache"),
+           "BPACK_CACHE": str(tmp_path / "hive-cache"), "BEE_TEST_MARKER": str(marker)}
+    env.pop("BVM", None)
+
+    (project / "dependency.c").write_text("double normalize(double x) { return x; }\n")
+    subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-soname,libbee_probe_dep.so",
+                    "-o", "libbee_probe_dep.so", "dependency.c"], cwd=project, check=True, timeout=30)
+
+    def candidate(rate, revision):
+        (project / "tariff.c").write_text(f"""
+#include <stdio.h>
+#include <stdlib.h>
+extern double normalize(double);
+double vat(double x) {{
+    static int calls = 0;
+    if (calls++ != 0) return -999.0;
+    const char *path = getenv("BEE_TEST_MARKER");
+    if (path) {{
+        FILE *marker = fopen(path, "w");
+        if (marker) fclose(marker);
+    }}
+    return normalize(x) * {rate};
+}}
+int revision(void) {{ return {revision}; }}
+""")
+        subprocess.run(["cc", "-shared", "-fPIC", "-o", str(module), "tariff.c",
+                        "-L.", "-lbee_probe_dep"], cwd=project, check=True, timeout=30)
+
+    def call(action, *args, checked=True, examples=True):
+        command = [*CLI, action, "app.bee", "--native-provider", "tariff=provider.json", *args]
+        if examples:
+            command.extend(["--native-examples", "expected.bee"])
+        result = subprocess.run(command, cwd=project, env=env, text=True, capture_output=True,
+                                timeout=120)
+        if checked:
+            assert result.returncode == 0, result.stderr
+        return result
+
+    candidate(0.25, 1)
+    call("check", examples=False)
+    assert not marker.exists()
+    examples_file.write_text(contracts + "print 1\n")
+    invalid = call("check", checked=False)
+    assert invalid.returncode and "expected \"example\"" in invalid.stderr
+    assert not marker.exists()
+    examples_file.write_text(contracts)
+    assert "main entry" not in call("check", "--native-example-jobs", "4").stdout
+    assert marker.exists()
+    outputs = [(["--target", "hive"], tmp_path / "old.hive"),
+               (["--target", "hive", "--self-contained"], tmp_path / "old-app")]
+    for flags, output in outputs:
+        assert "main entry" not in call("build", *flags, "-o", output).stdout
+    original = [output.read_bytes() for _, output in outputs]
+    source = project / "app.bee"
+    accepted_source = source.read_bytes()
+    legacy = tmp_path / "legacy.hive"
+    call("build", "--target", "hive", "-o", legacy, examples=False)
+
+    candidate(0.12, 2)
+    assert call("check", examples=False).returncode == 0
+    failed = call("check", "--native-example-jobs", "4", checked=False)
+    assert failed.returncode and "E_LIBRARY_BEHAVIOR" in failed.stderr, failed.stderr
+    assert "tariff.vat(100.0) == 25.0" in failed.stderr and "12.0" in failed.stderr
+    for (flags, output), old in zip(outputs, original):
+        failed = call("build", *flags, "-o", output, checked=False)
+        assert failed.returncode and "E_LIBRARY_BEHAVIOR" in failed.stderr, failed.stderr
+        assert "main entry" not in failed.stdout
+        assert output.read_bytes() == old
+
+    for (flags, output), old in zip(outputs, original):
+        examples_file.write_text("example tariff.vat(100.0) == 12.0\n")
+        new = output.with_name("next-" + output.name)
+        args = [*flags, "--native-baseline", output, "-o", new]
+        edited = call("build", *args, checked=False)
+        assert edited.returncode and "sealed examples" in edited.stderr
+        examples_file.unlink(missing_ok=True)
+        absent = call("build", *args, checked=False, examples=False)
+        assert absent.returncode and "E_LIBRARY_BEHAVIOR" in absent.stderr, absent.stderr
+        assert "25.0" in absent.stderr and "12.0" in absent.stderr
+        assert not new.exists() and output.read_bytes() == old
+    tampered = tmp_path / "tampered.hive"
+    with ZipFile(outputs[0][1]) as old, ZipFile(tampered, "w") as archive:
+        manifest = json.loads(old.read("bpack.json"))
+        row = next(r for r in manifest["targets"][0]["files"] if r["path"] == "native-contract/v1.json")
+        member = "blobs/" + row["sha256"]
+        for info in old.infolist():
+            data = old.read(info)
+            if info.filename == member:
+                data = data.replace(base64.b64encode(contracts.encode()),
+                                    base64.b64encode(contracts.replace("25.0", "12.0").encode()))
+            archive.writestr(info, data)
+    rejected_tampered = call("build", "--target", "hive", "--native-baseline", tampered,
+                             "-o", tmp_path / "no.hive", checked=False, examples=False)
+    assert rejected_tampered.returncode and "checksum mismatch" in rejected_tampered.stderr
+    source.write_bytes(accepted_source + b'print "changed"\n')
+    new = tmp_path / "compatible"
+    args = ["--target", "hive", "--self-contained", "--native-baseline", outputs[1][1], "-o", new]
+    changed = call("build", *args, checked=False, examples=False)
+    assert changed.returncode and "source differs" in changed.stderr
+    source.write_bytes(accepted_source)
+    rejected_legacy = call("build", "--target", "hive", "--native-baseline", legacy,
+                           "-o", tmp_path / "no.hive", checked=False, examples=False)
+    assert rejected_legacy.returncode and "no sealed native examples" in rejected_legacy.stderr
+    candidate(0.25, 3)
+    marker.unlink(missing_ok=True)
+    leaf.write_text("fn value() -> Int = 999\n")
+    changed_import = call("build", *args, checked=False, examples=False)
+    assert changed_import.returncode and "source differs" in changed_import.stderr
+    assert not marker.exists() and not new.exists()
+    leaf.write_text("fn value() -> Int = 1\n")
+    helper.write_text(helper_source.replace(" = 1", " = 2"))
+    changed_helper = call("build", *args, checked=False, examples=False)
+    assert changed_helper.returncode and "source differs" in changed_helper.stderr
+    assert not marker.exists() and not new.exists()
+    helper.write_text(helper_source)
+    moved = project.with_name("relocated")
+    project.rename(moved)
+    project = moved
+    call("build", *args, examples=False)
+    assert new.read_bytes() != original[1]
+    second = call("build", *args, checked=False, examples=False)
+    assert second.returncode and "new output path" in second.stderr
+    again = tmp_path / "again.hive"
+    call("build", "--target", "hive", "--native-baseline", new, "-o", again, examples=False)
+    assert [output.read_bytes() for _, output in outputs] == original
+    shutil.rmtree(project)
+    commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new], [*CLI, "run", again]]
+    for cmd in commands:
+        assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n1\n25.0\n"
+
+
+def test_native_cli_does_not_import_hosted_compiler():
+    script = """
+import sys
+from b_lang import cli
+cli.native.provider_command = lambda *a, **kw: 0
+assert cli.main(["check", "app.bee", "--native-provider", "sample=provider.json"]) == 0
+assert "b_lang.compiler" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", script], cwd=ROOT, check=True, timeout=30)

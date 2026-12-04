@@ -308,7 +308,7 @@ func fileDigestOK(file string, s bundleFile) (bool, error) {
 	if runtime.GOOS != "windows" && st.Mode().Perm() != s.mode() {
 		return false, nil
 	}
-	f, err := os.Open(file)
+	f, err := openVerifiedCacheFile(file)
 	if err != nil {
 		return false, err
 	}

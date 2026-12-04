@@ -8,8 +8,6 @@ import sys
 from pathlib import Path
 
 from . import __version__, editions, native, clarify_cli, comment_migration, handoff_cli, register_view
-from .compiler import compile_b
-from .impact import compare
 from .types import BError
 
 
@@ -27,6 +25,8 @@ def read_source(path: Path, *, newline: str | None = None) -> str:
 
 
 def compile_file(path: Path, *, conditional_guarantees: bool = True, delta_path: Path | None = None):
+    from .compiler import compile_b
+
     source = read_source(path)
     if delta_path is not None:
         from .revisions import attach_delta
@@ -56,6 +56,8 @@ def show_revision(args) -> int:
 
 
 def show_impact(args) -> int:
+    from .impact import compare
+
     revisions = []
     for revision, path in (("before", args.before), ("after", args.after)):
         try:
@@ -123,6 +125,13 @@ def _dispatch(argv: list[str]) -> int:
         p.add_argument("--strict", action="store_true", help="Reject unresolved static checks")
         p.add_argument("--with", dest="delta", type=Path, metavar="DELTA.bee",
                        help="Compile with a file of executable also declarations")
+        if cmd in ("check", "build"):
+            p.add_argument("--native-provider", action="append", default=[], metavar="ALIAS=MANIFEST",
+                           help="Use a typed native library directly, without a separate language process")
+            p.add_argument("--native-examples", type=Path, metavar="EXAMPLES.bee",
+                           help="Explicitly execute native library examples before accepting or sealing a candidate")
+            p.add_argument("--native-example-jobs", type=int, choices=range(1, 9), metavar="N",
+                           help="Run independent native examples in up to N concurrent processes (default: 1)")
         if cmd == "check":
             p.add_argument("--joint", action="append", default=[], type=Path, metavar="REQUEST",
                            help="Check a relation on pairs of native calls in an explicit grid (repeatable)")
@@ -140,12 +149,16 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--target", choices=("py", "js", "comb", "bir", "native", "web", *BUNDLE_TARGETS), default="py",
                            help="Build Python, JavaScript, Web (HTML+CSS+JS), portable Comb, a standalone executable, or a sealed .hive (or .bpack)")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
+            p.add_argument("--self-contained", action="store_true", help="Produce one executable with the native Hive and Bee engine inside")
+            p.add_argument("--native-baseline", type=Path, metavar="OLD_HIVE",
+                           help="Test a replacement against the old delivery's sealed examples and write a new output")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
                            help="Include a dynamically loaded npm package in a Hive (repeatable)")
             p.add_argument("--storage", choices=("compact", "fast-start", "zstd", "zstd-small-window"),
                            help="Hive storage profile (default: fast-start, which stores large native binaries uncompressed; compact uses DEFLATE; zstd uses Python 3.14+; zstd-small-window trades sealing time for lower decoder memory)")
+            p.add_argument("--jvm-runtime", type=Path, help="Pin this Linux JRE for JVM providers in Hive")
             p.add_argument("--requires", action="append", default=[], metavar="REQUIREMENT",
                            help="Record an external service or hardware requirement in a Hive (repeatable)")
         elif cmd == "run":
@@ -153,6 +166,9 @@ def _dispatch(argv: list[str]) -> int:
     bind_c = sub.add_parser("bind-c", help="Generate a typed package for a compiled C library")
     bind_c.add_argument("manifest", type=Path)
     bind_c.add_argument("-o", "--output", type=Path, required=True, help="New Python package directory")
+    bind_jvm = sub.add_parser("bind-jvm", help="Generate a typed package for Java static methods")
+    bind_jvm.add_argument("manifest", type=Path)
+    bind_jvm.add_argument("-o", "--output", type=Path, required=True, help="New Python provider package")
     qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
     qualify_cmd.add_argument("file", type=Path)
     qualify_cmd.add_argument("--cases", type=Path, required=True, help="JSON inputs by fully qualified dependency operation")
@@ -232,12 +248,54 @@ def _dispatch(argv: list[str]) -> int:
         args.command = "ir"
     if args.command == "build" and args.target == "comb":
         args.target = "bir"
-    if args.command == "bind-c":
-        from .cabi import generate
+    if getattr(args, "self_contained", False) and not getattr(args, "native_provider", None):
+        parser.error("--self-contained requires --native-provider and --target hive")
+    if getattr(args, "native_examples", None) is not None and not args.native_provider:
+        parser.error("--native-examples requires --native-provider")
+    baseline = getattr(args, "native_baseline", None)
+    if baseline is not None:
+        if not args.native_provider or args.output is None:
+            parser.error("--native-baseline requires --native-provider and an explicit new output (-o)")
+        if args.native_examples is not None:
+            parser.error("--native-baseline uses the sealed examples; do not supply --native-examples")
+    jobs = getattr(args, "native_example_jobs", None)
+    if jobs is not None and not (args.native_provider and (args.native_examples is not None or baseline is not None)):
+        parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
+    if getattr(args, "native_provider", None):
+        if args.strict:
+            parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
+                         "the native compiler checks types but does not check unresolved assertions or contracts")
+        output = None
+        if args.edition not in (None, "0.38", "0.38.0") or args.delta:
+            parser.error("native providers require Bee 0.38 without --with")
+        if args.command == "build":
+            if args.jvm_runtime is not None:
+                parser.error("--jvm-runtime cannot be used with --native-provider")
+            if args.target != "hive" or args.include_python or args.include_npm or args.requires or args.storage not in (None, "fast-start"):
+                parser.error("--native-provider builds require --target hive, without hosted library, storage or external-service overrides")
+            output = args.output or args.file.with_suffix("" if args.self_contained else ".hive")
+        elif any((args.json, args.joint, args.explain, args.lock, args.require_proofs,
+                  args.no_conditional_guarantees, args.library_examples)):
+            parser.error("native provider checks do not yet support hosted reports, proofs or locks")
+        try:
+            status = native.provider_command(args.file, args.native_provider, output=output,
+                                             self_contained=getattr(args, "self_contained", False),
+                                             examples=args.native_examples, baseline=baseline, example_jobs=jobs)
+        except (BError, OSError) as exc:
+            print(f"Bee {args.command}: {exc}", file=sys.stderr)
+            return 1
+        if not status:
+            print(f"Sealed {args.file} -> {output}" if output else f"Checked {args.file}")
+        return status
+    if args.command in {"bind-c", "bind-jvm"}:
+        if args.command == "bind-c":
+            from .cabi import generate
+        else:
+            from .jvm import generate
         try:
             generate(args.manifest, args.output)
         except (BError, OSError, ValueError) as exc:
-            print(f"Bee bind-c: {exc}", file=sys.stderr)
+            print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1
         print(f"Created {args.output}")
         return 0
@@ -332,14 +390,14 @@ def _dispatch(argv: list[str]) -> int:
                 output = args.output or program.with_suffix("." + args.target)
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
-                      external_requirements=args.requires, storage=args.storage or "fast-start")
+                      external_requirements=args.requires, jvm_runtime=args.jvm_runtime, storage=args.storage or "fast-start")
                 print(f"Sealed {program} -> {output}")
                 return 0
             except (BError, OSError, ValueError, RuntimeError) as exc:
                 print(f"B build: {exc}", file=sys.stderr)
                 return 1
-        if args.include_python or args.include_npm or args.requires or args.storage:
-            parser.error("--include-python, --include-npm, --requires and --storage are Hive build options")
+        if args.include_python or args.include_npm or args.requires or args.storage or args.jvm_runtime:
+            parser.error("--include-python, --include-npm, --jvm-runtime, --requires and --storage are Hive build options")
     if isinstance(program, Path) and args.command in ("qualify", "verify-api", "check", "run", "build"):
         from .qualification import for_edition, sidecar, write_lock
         try:

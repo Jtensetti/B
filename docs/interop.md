@@ -13,9 +13,40 @@ B's value proposition is reuse of existing software. The linked libraries execut
 | Compiled libraries with a C ABI | `b bind-c` generates a typed Python provider for an existing shared library. |
 | Not implemented | Direct JVM/Java, shell-command and WebAssembly component adapters. Calling them through a supported wrapper does not make the wrapped code statically verified. |
 
+### Native providers from the Bee CLI
+
+On a supported Linux build machine with Go and a C compiler:
+
+```sh
+b check app.bee --native-provider alias=provider.json
+b build app.bee --target hive --native-provider alias=provider.json -o app.hive
+```
+
+Repeat `--native-provider` to combine libraries; add `--self-contained` and
+use `-o app` for direct delivery. No Go or C compiler is needed to run it.
+Native provider commands check types but reject `--strict` until the native
+compiler can also check unresolved assertions and contracts.
+
+With `--native-examples examples.bee`, check or build first runs explicit
+consumer examples against the exact captured libraries, not the main
+program. For example, put `example alias.hypot(3.0, 4.0) == 5.0` in the
+file. Arguments may be numeric or Text literals; expected results are numeric
+with optional `within` tolerance.
+A failed example leaves any existing output untouched. This opt-in executes
+trusted native code with your permissions; it is not a sandbox or a proof.
+Examples run in order by default. Use `--native-example-jobs 4` only if
+the examples are independent and do not depend on shared state.
+
+To test a replacement against a trusted existing Hive or standalone app,
+build with `--native-baseline OLD -o NEW` instead of `--native-examples`.
+Bee replays the sealed examples against the new provider, requires identical
+app source (including imported Bee files), and never overwrites an existing output. For an older artifact
+without sealed examples, first seal the trusted old library with
+`--native-examples`. Changing the examples means creating a new baseline.
+
 ### Direct native Hive (opt-in)
 
-On Linux x86-64 with cgo, build `bvm` with `-tags bee_native_cabi`, then run
+On Linux amd64 or arm64 with glibc and cgo, build `bvm` with `-tags bee_native_cabi`, then run
 `bvm build-native-hive app.bee -o app.hive --provider alias=provider.json`.
 Repeat `--provider` for several libraries. The [smoke test](../packaging/native_abi_smoke.sh)
 shows the manifest and a two-library client. A normal `bvm run app.hive` on
@@ -184,3 +215,16 @@ Separate from `use`, the `adopt py:MODULE.function as local` operation may stati
 ## Objects from another language
 
 `foreign type Date = dt.date` names a Python class as an opaque B type. `foreign Date.isocalendar() -> List[Int]` declares a method. B type checks every call to a declared method and guards its result at runtime. It never reads the object's attributes directly. Each method appears in the compiler's assumptions, because its signature is declared, not read. A Python tuple returned at the border becomes a `List`.
+
+### Java libraries (JVM)
+
+Install `b-language[jvm]`. Run `b bind-jvm provider.toml -o local_java`,
+then `use py:local_java as j`. Declare local filenames in `jars = [...]`
+and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
+`class`, `method`, `args` and `returns`. It must be a public static method
+with an exact `int`, `long`, `double`, `boolean` or `String` signature.
+Supply every required JAR explicitly. JAR code must be trusted.
+
+For Linux Hive builds, add `--jvm-runtime PATH` with a self-contained Linux
+JRE for your architecture. Hive contains the JARs and Java runtime; the
+recipient does not install Java or Python separately.

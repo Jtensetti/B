@@ -2,11 +2,6 @@
 from pathlib import Path
 import sys
 
-from lark import Tree
-from lark.exceptions import LarkError
-
-from .compiler import compile_b
-from .model import parser_input, positioned_parser
 from .types import BError
 
 
@@ -21,6 +16,8 @@ def _unwrap(tree):
 
 
 def _outer_tables(tree):
+    from lark import Tree
+
     pending = [tree]
     while pending:
         item = pending.pop()
@@ -96,6 +93,9 @@ def _cases(source, expr):
 
 def function_view(source: str, function: str, register: str) -> str:
     """Return the selected function declaration after rechecking it in context."""
+    from .compiler import compile_b
+    from .model import parser_input, positioned_parser
+
     if register not in ("ordinary", "cases"):
         raise BError("E_REGISTER_VIEW", f"Unknown register {register!r}")
     original = compile_b(source)
@@ -124,6 +124,8 @@ def add_command(sub):
 
 
 def run(args, read_source):
+    from lark.exceptions import LarkError
+
     try:
         print(function_view(read_source(args.file), args.function, args.register))
     except (BError, OSError, ValueError, LarkError, RecursionError) as exc:
