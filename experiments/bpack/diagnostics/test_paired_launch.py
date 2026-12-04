@@ -89,3 +89,36 @@ def test_instrument_only_the_first_semver_call(tmp_path):
     assert actual.index(marker) < actual.index("let initialized = compatible(0)")
     with pytest.raises(ValueError, match="uninst"):
         instrument(copy)
+
+
+def test_fresh_direct_counts_preparation_and_uses_distinct_cache(tmp_path, monkeypatch):
+    from argparse import Namespace
+    from pathlib import Path
+    import paired_launch as probe
+
+    hive = tmp_path / "test.hive"
+    hive.write_bytes(b"fixture")
+    prepared, cold = [], []
+
+    def prepare(engine, hive, target, env, cwd, timeout):
+        prepared.append(env["BPACK_CACHE"])
+        return (["direct"], env), 70
+
+    def observe(command, env, *args, **kwargs):
+        if command[0] == "direct":
+            return {"startup_ms": 35, "work_ms": 1}
+        if Path(env["BPACK_CACHE"]).name.startswith("cold-"):
+            cold.append(env["BPACK_CACHE"])
+        return {"startup_ms": 140, "work_ms": 1}
+
+    monkeypatch.setattr(probe, "inspect_target", lambda *args: {})
+    monkeypatch.setattr(probe, "native_command", prepare)
+    monkeypatch.setattr(probe, "measure", observe)
+    result = probe.compare(Namespace(
+        engine=tmp_path / "bvm", hive=hive, timeout=2, seed=3, cold=2, pairs=2,
+        ready="ready", expected="2135", before_call=None, cold_phases=False, fresh_direct=True,
+    ))
+    assert [Path(path).name for path in prepared] == ["warm", "prep-0", "prep-1"]
+    assert [Path(path).name for path in cold] == ["cold-0", "cold-1"]
+    assert result["medians"]["fresh_direct"]["prepare_plus_startup_ms"] == 105
+    assert result["medians"]["cold_minus_fresh_total_ms"] == 35
