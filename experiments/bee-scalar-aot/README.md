@@ -7,3 +7,5 @@ The experimental `bvm lab-scalar-asm input.comb function_name` emits GNU assembl
 `bench.py /path/to/bvm` compares the generated kernel with a separate Rust 1.87 implementation using the same measurement driver. It excludes input parsing, startup, and publication; it is not an end-to-end app benchmark.
 
 `hive_replay.py /path/to/bvm` builds a separate lab engine with the generated kernel linked in. It replays the unchanged original Hive, uses the VM for out-of-range values and for a different version of the policy, and never loads native code from the archive. Add `--pairs 13` for end-to-end timings. The production engine is unchanged.
+
+The lab can also apply the same compiled policy to unfiltered lists of direct record-field calls in chunks. It falls back for computed arguments, changed functions or unsupported data, including an out-of-range value in a late chunk. The standard engine still does not select native code.
