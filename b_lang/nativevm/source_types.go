@@ -344,7 +344,8 @@ func (c *checker) word(name string, kids []*expr) string {
 			for strings.HasPrefix(leaf, "List[") {
 				leaf = itemType(leaf)
 			}
-			if !slices.Contains([]string{"Int", "Float", "Text", "Any"}, leaf) {
+			boolLists := leaf == "Bool" && sourceProfiles()[c.parser.edition]["order_bool_lists"]
+			if !boolLists && !slices.Contains([]string{"Int", "Float", "Text", "Any"}, leaf) {
 				fail("E_TYPE: cannot sort %s", arg)
 			}
 			if name == "sorted" {
