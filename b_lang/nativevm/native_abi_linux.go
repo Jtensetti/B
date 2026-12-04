@@ -1,4 +1,4 @@
-//go:build bee_native_cabi && linux && amd64 && cgo
+//go:build bee_native_cabi && linux && (amd64 || arm64) && cgo
 
 package main
 

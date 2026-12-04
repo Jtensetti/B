@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux x86-64: two installed upstream libraries become explicit Hive inputs.
+# Linux amd64 and arm64: two installed upstream libraries become explicit Hive inputs.
 set -euo pipefail
 
 compiler=$(realpath "${1:?native ABI compiler}")
@@ -9,7 +9,12 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 mkdir source clean
 cd source
-cp -L /lib/x86_64-linux-gnu/libz.so.1 /lib/x86_64-linux-gnu/libm.so.6 .
+case "$(uname -m)" in
+  x86_64) arch=amd64; multiarch=x86_64-linux-gnu; foreign_machine='\267\000' ;;
+  aarch64) arch=arm64; multiarch=aarch64-linux-gnu; foreign_machine='\076\000' ;;
+  *) echo 'native ABI smoke requires Linux amd64 or arm64' >&2; exit 1 ;;
+esac
+cp -L "/lib/$multiarch/libz.so.1" "/lib/$multiarch/libm.so.6" .
 cp /usr/share/doc/zlib1g/copyright license-zlib.txt
 cp /usr/share/doc/libc6/copyright license-libm.txt
 printf 'int given(int x) { return x; }\n' > scalar.c
@@ -45,6 +50,12 @@ expect_fail E_EDITION old-edition.hive "${command[@]}" -o old-edition.hive
 printf '[language]\nedition = "0.38"\n[compatibility]\nexamples = "cases.json"\n' > b.toml
 expect_fail E_API_CONTRACT unchecked-examples.hive "${command[@]}" -o unchecked-examples.hive
 rm b.toml
+# e_machine in the little-endian ELF header must match the launcher target.
+cp scalar.so foreign.so
+printf '%b' "$foreign_machine" | dd of=foreign.so bs=1 seek=18 conv=notrunc status=none
+sed 's/"scalar.so"/"foreign.so"/' scalar.json > foreign.json
+expect_fail "expected a Linux $arch shared library" foreign.hive \
+  "$compiler" build-native-hive app.bee --provider scalar=foreign.json -o foreign.hive
 printf 'print scalar.given("1000")\n' > app.bee
 expect_fail E_TYPE wrong.hive "${command[@]}" -o wrong.hive
 sed 's/"symbol":"given"/"symbol":"no_such_symbol"/' scalar.json > absent.json
@@ -91,7 +102,7 @@ if [[ -n ${4:-} ]]; then
   cp demo "$4"
 fi
 rm -rf ../source
-"$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
+"$launcher" verify --allow-requirement "A compatible linux/$arch system ABI" demo.hive
 # The executable also has a standard inspectable ZIP inventory and no second engine.
 cp demo single.hive
 inventory=$("$launcher" inspect single.hive)

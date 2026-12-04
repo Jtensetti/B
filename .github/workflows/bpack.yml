@@ -67,7 +67,7 @@ jobs:
             'for cmd in python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /bvm /native-zlib.hive')
           test "$result" = '3421780262'
       - name: Build and replay a multi-provider native ABI Hive offline
-        if: matrix.os == 'ubuntu-24.04'
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           (cd b_lang/nativevm && CGO_ENABLED=1 go build -tags bee_native_cabi -o "$RUNNER_TEMP/bvm-native" .)
