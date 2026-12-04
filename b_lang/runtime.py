@@ -243,6 +243,16 @@ def b_money_mul(a: Any, b: Any) -> float:
     return float(_to_dec(a) * _to_dec(b))
 
 
+def b_round_int_places(value: int, places: int) -> int:
+    if places >= 0:
+        return value
+    # No power of ten with more digits than the input can affect the result.
+    # Bit length is a cheap upper bound, without converting large ints to text.
+    if -places >= abs(value).bit_length():
+        return 0
+    return round(value, places)
+
+
 def b_round_even(value: float) -> int:
     f = float(value)
     if not math.isfinite(f):

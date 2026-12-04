@@ -1,5 +1,7 @@
 """The opt-in preview closes the rounding type gap without changing 0.38."""
 import json
+import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -97,3 +99,20 @@ def test_preview_js_checks_the_exact_integer_range(tmp_path, value, accepted):
         assert (run.returncode, run.stdout, run.stderr) == (0, "20\n", ""), run
     else:
         assert run.returncode and "Int outside JavaScript exact range" in run.stderr, run
+
+
+@pytest.mark.parametrize("source_text, expected", [
+    ("print 1\n", "1\n"),
+    ("let n: Int = round_number(25, -1)\nprint n\n", "20\n"),
+])
+def test_preview_python_artifact_runs_with_current_runtime(tmp_path, source_text, expected):
+    source, output = tmp_path / "round.bee", tmp_path / "round.py"
+    source.write_text(source_text, encoding="utf-8")
+    built = invoke([sys.executable, "-m", "b_lang.cli"], source, "build",
+                   PREVIEW, "--target", "py", "-o", output)
+    assert built.returncode == 0, built
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, output], cwd=tmp_path,
+                            env={**os.environ, "PYTHONPATH": str(root)}, capture_output=True,
+                            text=True, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
