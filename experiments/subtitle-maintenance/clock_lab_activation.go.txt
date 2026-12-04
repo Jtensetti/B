@@ -51,6 +51,31 @@ func TestLaboratoryClockActivatesOnlyForExactComb(t *testing.T) {
 		t.Fatalf("compact Hive did not activate compiler output: %v", err)
 	}
 
+	if os.Getenv("BEE_TEST_NORMALIZE") == "1" {
+		evaluator := instantiate(p, bufio.NewReader(bytes.NewBufferString("WEBVTT\n")), io.Discard)
+		normalize := evaluator.global.get("normalize_words").(*stmt)
+		stub := *normalize
+		stub.Expression = &expr{Op: "literal", Type: "Text", Value: "interpreter was called"}
+		if result := evaluator.call(&stub, []any{"Hej världen!"}); result != "aaa aaaaaaa " {
+			t.Fatalf("normalization kernel did not activate: %q", result)
+		}
+		probes := []string{"", "l’enfant - det här", "x-y-z-z-y-x", "aaa--bbb", "\x1e", "\xff ", "☀—«Å»\t"}
+		rng := rand.New(rand.NewSource(2026))
+		bag := []rune("aAZl-–—'’… \t\nÅÉêäÆøß🧪☀/!?\x1e")
+		for sample := 0; sample < 2000; sample++ {
+			var b strings.Builder
+			for i := 0; i < sample%97; i++ { b.WriteRune(bag[rng.Intn(len(bag))]) }
+			probes = append(probes, b.String())
+		}
+		for _, input := range probes {
+			evaluator.labClock = true
+			fast := evaluator.call(normalize, []any{input})
+			evaluator.labClock = false
+			slow := evaluator.call(normalize, []any{input})
+			if fast != slow { t.Fatalf("normalization diverged for %q: %q != %q", input, fast, slow) }
+		}
+	}
+
 	if os.Getenv("BEE_TEST_MARKUP") == "1" {
 		probes := []string{"<i>[skratt]</i>", "bad < markup", "<<x>", "", "[a]", "[[a]]",
 			"a&amp;b", "u0085", "\x1cGå\u00a0", "\ufffd", "\xff", "[][]",

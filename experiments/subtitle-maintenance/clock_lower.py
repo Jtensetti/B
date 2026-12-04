@@ -29,11 +29,11 @@ def need(ok, note):
         raise Reject(note)
 
 class Lower:
-    def __init__(self, p):
+    def __init__(self, p, label_prefix="beeK"):
         need(p.get("schema") == "bir" and p.get("version") == 2, "expected ordinary checked Comb")
         need(not any(p.get(key) for key in ("foreign_symbols", "links", "modules")), "no foreign or linked code")
         functions = [s for s in p["statements"] if s["op"] == "fn"]
-        self.funcs = {s["name"]: (f"beeK{i}", s) for i, s in enumerate(functions)}
+        self.funcs = {s["name"]: (f"{label_prefix}{i}", s) for i, s in enumerate(functions)}
         need(len(self.funcs) == len(functions), "duplicate functions")
         self.done = {}
         self.visiting = set()

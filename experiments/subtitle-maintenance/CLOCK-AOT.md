@@ -10,4 +10,6 @@ Pass `--cues` to also lower cue boundaries and records with one verified capture
 
 Pass `--report` to also lower the stateful findings pass. The comparison keeps parsing and packaging the same and uses the cue-only reader as the intermediate control.
 
+Add `--normalize` to `--report` to compare one-pass scalar replacement tables with the report-only reader. On seven offline Linux pairs of 25,000 cues, this was faster in only two pairs for either delivery, so it remains off.
+
 The separate invoice reduction uses the same typed expression lowerer. Run `python invoice_aot_trial.py /path/to/B /path/to/rollup-summary.bee /path/to/invoice-rollup-reference --json invoice.json` with the fixed source and baseline from #59. The ordinary Bee JSON decoder and checks still run.

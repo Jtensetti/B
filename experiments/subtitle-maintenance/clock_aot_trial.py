@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 
 from clock_lower import lower
+from normalize_lower import lower_normalize
 from raw_vtt_trial import HERE, generated, load_policy, verify, want
 
 ENGINE = "885b1f799aa1436d64f6d22de6be6e5307fe6e8a"  # Exact #72 tree.
@@ -40,7 +41,7 @@ def without_prefix(value):
     return value
 
 
-def prepare(engine, root, markup, cues=False, report=False):
+def prepare(engine, root, markup, cues=False, report=False, normalize=False):
     snapshot = subprocess.check_output(
         ["git", "-C", engine, "archive", ENGINE, "b_lang/nativevm"], timeout=45)
     with tarfile.open(fileobj=io.BytesIO(snapshot)) as archive:
@@ -137,6 +138,15 @@ def prepare(engine, root, markup, cues=False, report=False):
         }
         ''')
         kernel.write_text(kernel.read_text().replace('"math"','"math"\n"math/big"') + REPORT_BRIDGE)
+    if normalize:
+        machine = patch(machine, guard, guard + """
+        if m.labClock && m.work == nil && f.Name == "normalize_words" && len(args) == 1 {
+            if s, ok := args[0].(string); ok {
+                if text, ok := compiledNormalize(s); ok { return text }
+            }
+        }
+        """)
+        kernel.write_text(kernel.read_text() + lower_normalize(app))
     overlays = {}
     for filename, code in {"ir.go": ir, "machine.go": machine, "lab_clock_kernel.go": kernel.read_text()}.items():
         edited = root / filename
@@ -193,7 +203,7 @@ func (m *machine) labCompiledReport(params []any) (*object,bool) {
 '''
 
 
-def compare(engine, rust, pairs, rows, markup, cues, report):
+def compare(engine, rust, pairs, rows, markup, cues, report, normalize=False):
     with tempfile.TemporaryDirectory(prefix="bee-clock-aot-") as work:
         root = Path(work)
         vm, raw, base, lab, overlays = prepare(engine, root, markup, cues, report)
@@ -204,11 +214,18 @@ def compare(engine, rust, pairs, rows, markup, cues, report):
             control.mkdir()
             _, _, _, intermediate, _ = prepare(engine, control, cues, report)
             readers[control_name] = intermediate
+        if normalize:
+            norm = root / "normalization"
+            norm.mkdir()
+            vm, raw, _, normalized, overlays = prepare(engine, norm, markup, cues, report, normalize=True)
+            readers["normalization"] = normalized
         meter = root / "meter"
         subprocess.run(["cc", "-std=c11", "-O2", HERE / "resource_meter.c",
                         "-o", meter], check=True, timeout=30)
         verify(base, rust, 0, rows)
         verify(lab, rust, 0, rows)
+        if normalize:
+            verify(normalized, rust, 0, rows)
         commands = {"rust": [rust]}
         for name, reader in readers.items():
             for kind in ("native", "hive"):
@@ -230,8 +247,9 @@ def compare(engine, rust, pairs, rows, markup, cues, report):
                         "-run", "^TestLaboratoryClockActivatesOnlyForExactComb$", "."],
                        cwd=vm, check=True, timeout=120, env={**os.environ,
                            "BEE_AOT_COMB": str(raw),
-                           "BEE_AOT_DELIVERED": str(root / "aot.native"),
+                           "BEE_AOT_DELIVERED": str(root / ("normalization.native" if normalize else "aot.native")),
                            "BEE_AOT_HIVE": str(root / "aot.hive"),
+                           "BEE_TEST_NORMALIZE": str(int(normalize)),
                            "BEE_TEST_MARKUP": str(int(markup)), "BEE_TEST_CUES": str(int(cues)), "BEE_TEST_REPORT": str(int(report))})
         policy = load_policy("python", 2)
         rng = random.Random(243)
@@ -269,10 +287,13 @@ if __name__ == "__main__":
     p.add_argument("--markup", action="store_true")
     p.add_argument("--cues", action="store_true")
     p.add_argument("--report", action="store_true")
+    p.add_argument("--normalize", action="store_true", help="compare scalar replacement lowering with report-only")
     args = p.parse_args()
     if sys.platform != "linux" or args.pairs < 1 or args.rows < 1:
         p.error("Linux, a positive pair count and a positive cue count are required")
+    if args.normalize and not args.report:
+        p.error("--normalize requires --report")
     result = compare(args.engine_repo.resolve(strict=True), args.rust_comparator.resolve(strict=True),
-                     args.pairs, args.rows, args.markup or args.cues or args.report, args.cues or args.report, args.report)
+                     args.pairs, args.rows, args.markup or args.cues or args.report, args.cues or args.report, args.report, args.normalize)
     if args.json:
         args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
