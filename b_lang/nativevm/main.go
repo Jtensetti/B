@@ -123,6 +123,33 @@ func run() (status int) {
 	if len(args) > 0 && args[0] == nativeExampleCommand {
 		return runNativeExample(args[1:])
 	}
+	if len(args) > 0 && args[0] == "lab-scalar-asm" {
+		if len(args) != 3 {
+			fail("E_USAGE: bvm lab-scalar-asm PROGRAM.comb FUNCTION")
+		}
+		p := loadProgram(readFile(args[1]))
+		var found *stmt
+		for i := range p.Statements {
+			f := &p.Statements[i]
+			if f.Op == "fn" && f.Name == args[2] {
+				if found != nil {
+					fail("E_AOT: more than one declaration for %s", args[2])
+				}
+				found = f
+			}
+		}
+		if found == nil || p.Links[args[2]] != "" {
+			fail("E_AOT: expected a local scalar function")
+		}
+		asm, ok := compileScalarAssembly(compileScalar(found))
+		if !ok {
+			fail("E_AOT: function is outside the experimental native subset")
+		}
+		if _, err := fmt.Print(asm); err != nil {
+			fail("E_IO: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "build-native-hive" {
 		return buildNativeHive(exe, args[1:])
 	}

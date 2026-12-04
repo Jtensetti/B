@@ -42,9 +42,10 @@ const (
 )
 
 type scalarInstruction struct {
-	op    scalarOp
-	index int
-	val   planValue
+	op          scalarOp
+	index       int
+	val         planValue
+	textLiteral bool
 }
 type scalarPlan struct {
 	params []scalarKind
@@ -125,6 +126,7 @@ func (p *scalarPlan) emit(e *expr, params map[string]int, depth int) scalarKind 
 			inst.val, kind = scalarTruth(v), scalarBool
 		case string:
 			inst.val, kind = planValue{s: v}, scalarText
+			inst.textLiteral = true
 		case json.Number:
 			n, err := v.Int64()
 			if err != nil || !smallScalar(n) {

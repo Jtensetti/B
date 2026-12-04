@@ -1,5 +1,6 @@
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -180,3 +181,11 @@ def test_public_word_table_is_unambiguous():
     names = aliases()
     assert len(names) == len(set(names.values()))
     assert not (set(names) & set(names.values()))
+
+
+@pytest.mark.skipif(sys.platform != "linux" or platform.machine() != "x86_64", reason="Linux x86-64 scalar assembler trial")
+def test_scalar_assembly_trial(vm):
+    if not shutil.which("cc") or not shutil.which("readelf"):
+        pytest.skip("cc and readelf needed to test the generated shared object")
+    trial = Path(__file__).resolve().parents[1] / "experiments" / "bee-scalar-aot" / "check.py"
+    assert "6144 policy cases match" in success(invoke([sys.executable, trial, vm]))
