@@ -13,13 +13,18 @@ from b_lang import bpack, bpack_node, editions
 def seal(source, output):
     source, output = source.resolve(strict=True), output.resolve()
     bpack._check_outputs(output, None, [source])
+    if bpack.package_link.manifest_data(source) or bpack.qualification.sidecar(source).exists():
+        raise ValueError("This probe does not replace project manifests or checked API locks")
     # Use the same frozen source edition as the hosted control. This probe is
     # not a new Bee backend or a replacement for the official Hive builder.
     edition = "0.37"
     checked = editions.invoke(source, edition, "ir", ["--strict"], capture=True)
     checked.check_returncode()
     program = json.loads(checked.stdout)
-    imports = [stmt for stmt in program["statements"] if stmt["op"] == "import"]
+    statements = program["statements"]
+    if {stmt["op"] for stmt in statements} - {"import", "foreign", "let", "fn", "print", "assert"}:
+        raise ValueError("This probe does not support all of this program's statements")
+    imports = [stmt for stmt in statements if stmt["op"] == "import"]
     if not imports or any(stmt["backend"] != "js" for stmt in imports):
         raise ValueError("This probe is only for npm-only Bee sources")
     with tempfile.TemporaryDirectory(prefix="bee-node-only-") as directory:
