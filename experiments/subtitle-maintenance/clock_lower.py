@@ -4,8 +4,9 @@ from pathlib import Path
 import sys
 
 TYPES = {"Text": "string", "Bool": "bool", "Int": "int64", "List[Text]": "[]string", "List[Int]": "[]int64",
-         "Option[Text]": "*string", "None": "*string"}
+         "Option[Text]": "*string", "None": "*string", "RawCue": "beeRawCue", "List[Any]": "[]string"}
 SCALAR = {"Text", "Bool", "Int"}
+CUE = (("line","Int"),("id","Text"),("start","Int"),("end","Int"),("text","Text"),("valid","Bool"))
 
 class Reject(ValueError):
     pass
@@ -24,6 +25,7 @@ class Lower:
         self.done = {}
         self.visiting = set()
         self.next_var = 0
+        self.records = {r["name"]: r["fields"] for r in p.get("records", [])}
 
     def function(self, name):
         need(name in self.funcs and name not in self.visiting, f"unknown or recursive function {name}")
@@ -32,9 +34,12 @@ class Lower:
             return label, fn
         need(not fn.get("requires") and not fn.get("ensures"), "contracts need the interpreter")
         params = fn.get("parameters", [])
-        need(fn["type"] in SCALAR | {"Option[Text]"} and all(p["type"] in SCALAR for p in params), "primitive kernel signature only")
+        need(fn["type"] in SCALAR | {"Option[Text]", "List[Text]", "RawCue"} and all(p["type"] in SCALAR for p in params), "primitive kernel signature only")
         args = {p["name"]: (f"p{i}", p["type"]) for i, p in enumerate(params)}
         need(len(args) == len(params), "duplicate parameters")
+        if name == "make_raw_cue":
+            need("lines" not in args, "captured lines shadow a parameter")
+            args["lines"] = ("capturedLines", "List[Text]")
         self.visiting.add(name)
         code, result = self.expr(fn["expression"], args)
         self.visiting.remove(name)
@@ -45,6 +50,8 @@ class Lower:
 
     def convert(self, code, actual, wanted):
         if wanted == actual or (wanted == "Option[Text]" and actual == "None"):
+            return code
+        if wanted == "List[Text]" and actual == "List[Any]" and code == "[]string(nil)":
             return code
         if wanted == "Option[Text]" and actual == "Text":
             return f"bee_some({code})"
@@ -103,6 +110,16 @@ class Lower:
         if op == "add" and t == "Text":
             left, right = children(("Text", "Text"))
             return f"({left} + {right})", t
+        if op == "list" and t == "List[Any]" and not a:
+            return "[]string(nil)", t
+        if op == "list" and t == "List[Text]":
+            xs = children(("Text",)*len(a))
+            return "[]string{" + ", ".join(xs) + "}", t
+        if op == "record" and t == "RawCue":
+            fields = self.records.get(t, [])
+            need(tuple((f["name"], f["type"]) for f in fields) == CUE and list(v) == [k for k,_ in CUE], "record shape changed")
+            xs = children(tuple(kind for _,kind in CUE))
+            return "beeRawCue{" + ", ".join(xs) + "}", t
         if op == "each" and t in ("List[Int]", "List[Text]"):
             need(isinstance(v, dict) and v.get("shape") == "list" and len(v.get("binders", [])) == 1
                  and len(a) in (2,3), "unsupported comprehension")
@@ -130,7 +147,7 @@ class Lower:
                 need(tt == "Bool", "bad comprehension condition")
                 condition = f"if !({test}) {{ continue }};"
             return f"(func() {TYPES[t]} {{ var out {TYPES[t]}; {prefix} {{ _ = {item}; {condition} out = append(out, {body}) }}; return out }})()", t
-        if op in ("neg", "add", "mul") and t == "Int":
+        if op in ("neg", "add", "sub", "mul") and t == "Int":
             xs = children(("Int",) if op == "neg" else ("Int", "Int"))
             return f"bee_{op}({', '.join(xs)})", t
         if op == "coalesce" and t == "Text" and len(a) == 2:
@@ -144,7 +161,7 @@ class Lower:
             return f"bee_at({xs}, {i}, func() string {{ return {fallback} }})", t
         if op == "call" and a and a[0]["op"] == "name" and a[0].get("type") == "Function":
             name = a[0]["value"]
-            need(name not in env, "local function value")
+            need(name not in env and name != "make_raw_cue", "local or captured function value")
             label, fn = self.function(name)
             need(fn["type"] == t, "call return type mismatch")
             values = [self.expr(c, env) for c in a[1:]]
@@ -160,6 +177,7 @@ class Lower:
                 "str_ends": ("strings.HasSuffix", ("Text", "Text"), "Bool"),
                 "str_join": ("strings.Join", ("List[Text]", "Text"), "Text"),
                 "str_trim": ("bee_trim", ("Text",), "Text"),
+                "max": ("max", ("Int", "Int"), "Int"),
             }
             if v == "len" and t == "Int" and len(a) == 1:
                 kind = a[0].get("type")
@@ -188,6 +206,11 @@ func bee_add(a, b int64) int64 {
  if (b>0 && c<a) || (b<0 && c>a) { panic(beeKernelBail{}) }
  return c
 }
+func bee_sub(a, b int64) int64 {
+ c := a-b
+ if (b>0 && c>a) || (b<0 && c<a) { panic(beeKernelBail{}) }
+ return c
+}
 func bee_neg(a int64) int64 {
  if a==math.MinInt64 { panic(beeKernelBail{}) }; return -a
 }
@@ -210,7 +233,7 @@ func bee_int(s string) int64 {
 }
 '''
 
-def lower(program, markup=False):
+def lower(program, markup=False, cues=False):
     emit = Lower(program)
     label, fn = emit.function("__m_vtt__clock_value" if markup else "clock_value")
     need(fn["type"] == "Int" and [p["type"] for p in fn["parameters"]] == ["Text"], "entry must take Text and return Int")
@@ -243,6 +266,22 @@ func compiledPlain(s string) (text *string, ok bool) {{
  return {plain}(s), true
 }}
 func compiledEffect(s string) (answer bool) {{ return {sound}(s) }}
+"""
+    if cues:
+        need(markup, "cue lowering requires previous stages")
+        label, declaration = emit.function("make_raw_cue")
+        need(declaration["type"] == "RawCue" and [p["type"] for p in declaration["parameters"]] == ["Int","Int"],
+             "cue must have the known type")
+        fields = "; ".join(f"{name} {TYPES[kind]}" for name,kind in CUE)
+        helpers += f"""
+type beeRawCue struct {{ {fields} }}
+func compiledCue(lo, hi int64, lines []string) (value beeRawCue, ok bool) {{
+ defer func() {{ if p:=recover(); p!=nil {{
+   if _, matched := p.(beeKernelBail); !matched {{ panic(p) }}
+   ok = false
+ }} }}()
+ return {label}(lo,hi,lines), true
+}}
 """
     return PRELUDE + "\n".join(emit.done.values()) + adapter + helpers
 

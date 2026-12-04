@@ -5,3 +5,5 @@ A lab-only Go overlay compiles three typed Bee timestamp functions from Comb. No
 Run `python clock_aot_trial.py /path/to/B /path/to/raw_vtt --json results.json` with Go, a C compiler and repository objects including the #72 tree. Run the entire command in a network-denied Linux environment for offline proof. The Rust executable is a separate comparison, not included in either Bee delivery.
 
 Pass `--markup` to also lower basic markup handling and sound-effect detection. This compares that reader, the timestamp-only reader, and the stock reader on identical files.
+
+Pass `--cues` to also lower cue boundaries and records with one verified capture of the input lines. This compares against the markup-only reader and stock reader.

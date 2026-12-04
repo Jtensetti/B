@@ -40,7 +40,7 @@ def without_prefix(value):
     return value
 
 
-def prepare(engine, root, markup):
+def prepare(engine, root, markup, cues=False):
     snapshot = subprocess.check_output(
         ["git", "-C", engine, "archive", ENGINE, "b_lang/nativevm"], timeout=45)
     with tarfile.open(fileobj=io.BytesIO(snapshot)) as archive:
@@ -62,7 +62,7 @@ def prepare(engine, root, markup):
         if without_prefix(all_fns[PREFIX + name]) != local[name]:
             raise ValueError(f"linked function {name} differs from the lowered function")
     kernel = root / "clock_kernel.go"
-    kernel.write_text(lower(app if markup else module, markup=markup), encoding="utf-8")
+    kernel.write_text(lower(app if markup else module, markup=markup, cues=cues), encoding="utf-8")
     ir = (vm / "ir.go").read_text()
     ir = patch(ir, 'import (\n', 'import (\n\t"crypto/sha256"\n')
     ir = patch(ir, 'type program struct {\n', 'type program struct {\n\tlabClock bool\n')
@@ -95,6 +95,41 @@ def prepare(engine, root, markup):
             }
         }
         ''')
+    if cues:
+        decl = 'type machine struct {\n'
+        machine = patch(machine, decl, decl + 'labLines []string\nlabLinesChecked bool\n')
+        machine = patch(machine, guard, guard + '''
+        if m.labClock && m.work == nil && f.Name == "make_raw_cue" && len(args) == 2 {
+            lo, lok := args[0].(*big.Int)
+            hi, hok := args[1].(*big.Int)
+            if lok && hok && lo.IsInt64() && hi.IsInt64() {
+                if !m.labLinesChecked {
+                    m.labLinesChecked = true
+                    if items, yes := m.global.get("lines").([]any); yes {
+                        text := make([]string,len(items))
+                        for i, item := range items {
+                            s, yes := item.(string)
+                            if !yes { text = nil; break }
+                            text[i] = s
+                        }
+                        m.labLines = text
+                    }
+                }
+                if m.labLines != nil {
+                    if r, ok := compiledCue(lo.Int64(),hi.Int64(),m.labLines); ok {
+                        value := newObject()
+                        value.set("line",big.NewInt(r.line))
+                        value.set("id",r.id)
+                        value.set("start",big.NewInt(r.start))
+                        value.set("end",big.NewInt(r.end))
+                        value.set("text",r.text)
+                        value.set("valid",r.valid)
+                        return value
+                    }
+                }
+            }
+        }
+        ''')
     overlays = {}
     for filename, code in {"ir.go": ir, "machine.go": machine, "lab_clock_kernel.go": kernel.read_text()}.items():
         edited = root / filename
@@ -106,16 +141,17 @@ def prepare(engine, root, markup):
     return vm, raw, base, lab, overlays
 
 
-def compare(engine, rust, pairs, rows, markup):
+def compare(engine, rust, pairs, rows, markup, cues):
     with tempfile.TemporaryDirectory(prefix="bee-clock-aot-") as work:
         root = Path(work)
-        vm, raw, base, lab, overlays = prepare(engine, root, markup)
+        vm, raw, base, lab, overlays = prepare(engine, root, markup, cues)
         readers = {"base": base, "aot": lab}
         if markup:
-            control = root / "clock-only"
+            control_name = "markup-only" if cues else "clock-only"
+            control = root / control_name
             control.mkdir()
-            _, _, _, clock, _ = prepare(engine, control, False)
-            readers["clock-only"] = clock
+            _, _, _, intermediate, _ = prepare(engine, control, cues)
+            readers[control_name] = intermediate
         meter = root / "meter"
         subprocess.run(["cc", "-std=c11", "-O2", HERE / "resource_meter.c",
                         "-o", meter], check=True, timeout=30)
@@ -144,7 +180,7 @@ def compare(engine, rust, pairs, rows, markup):
                            "BEE_AOT_COMB": str(raw),
                            "BEE_AOT_DELIVERED": str(root / "aot.native"),
                            "BEE_AOT_HIVE": str(root / "aot.hive"),
-                           "BEE_TEST_MARKUP": str(int(markup))})
+                           "BEE_TEST_MARKUP": str(int(markup)), "BEE_TEST_CUES": str(int(cues))})
         policy = load_policy("python", 2)
         rng = random.Random(243)
         samples = {}
@@ -179,10 +215,11 @@ if __name__ == "__main__":
     p.add_argument("--rows", type=int, default=25000)
     p.add_argument("--json", type=Path)
     p.add_argument("--markup", action="store_true")
+    p.add_argument("--cues", action="store_true")
     args = p.parse_args()
     if sys.platform != "linux" or args.pairs < 1 or args.rows < 1:
         p.error("Linux, a positive pair count and a positive cue count are required")
     result = compare(args.engine_repo.resolve(strict=True), args.rust_comparator.resolve(strict=True),
-                     args.pairs, args.rows, args.markup)
+                     args.pairs, args.rows, args.markup or args.cues, args.cues)
     if args.json:
         args.json.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
