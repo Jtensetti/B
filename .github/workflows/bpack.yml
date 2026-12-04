@@ -95,6 +95,8 @@ jobs:
         env:
           BEE_REQUIRE_NATIVE_PROVIDER_TEST: '1'
         run: python -m pytest -q -rs tests/test_native_provider_cli.py tests/test_native_import_graph.py tests/test_native_text_examples.py
+      - name: Verify that cache deletion waits for a temporary file lock
+        run: python -m pytest -q tests/test_bpack_smoke.py
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
