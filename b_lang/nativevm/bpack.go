@@ -77,12 +77,15 @@ func openBundle(filename string) (*bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	keep := false
-	defer func() {
-		if !keep {
-			r.Close()
-		}
-	}()
+	b, err := openBundleFile(r)
+	if err != nil {
+		r.Close()
+	}
+	return b, err
+}
+
+// The caller owns r on failure, or through the returned bundle on success.
+func openBundleFile(r *os.File) (*bundle, error) {
 	b := &bundle{zip: r, members: map[string]*zip.File{}, inflaters: make(chan []byte, min(runtime.GOMAXPROCS(0), 8))}
 	for i := 0; i < cap(b.inflaters); i++ {
 		b.inflaters <- nil
@@ -130,7 +133,6 @@ func openBundle(filename string) (*bundle, error) {
 		return nil, errors.New("unsupported bpack format, version or missing source edition")
 	}
 	b.key = fmt.Sprintf("%x", sha256.Sum256(raw))
-	keep = true
 	return b, nil
 }
 

@@ -47,13 +47,12 @@ func encodeCompact(raw []byte) ([]byte, error) {
 }
 
 // A nil payload without an error means a different representation (e.g. ZIP).
-func readCompactBIR(filename string) ([]byte, error) {
-	f, err := os.Open(filename)
+func readCompactBIRFile(f *os.File) ([]byte, error) {
+	info, err := f.Stat()
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	reader := bufio.NewReader(f)
+	reader := bufio.NewReader(io.NewSectionReader(f, 0, info.Size()))
 	head, err := reader.Peek(len(legacyCompactMagic))
 	if err != nil && len(head) < len(compactMagic) {
 		return nil, nil
@@ -68,10 +67,6 @@ func readCompactBIR(filename string) ([]byte, error) {
 		reader.Discard(len(legacyCompactMagic))
 	default:
 		return nil, nil
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
 	}
 	if info.Size() > int64(2*maxCompactBIR+len(legacyCompactMagic)+sha256.Size) {
 		return nil, errors.New("oversized compact bpack")
@@ -104,7 +99,16 @@ func readCompactBIR(filename string) ([]byte, error) {
 }
 
 func checkedCompact(filename string) (*program, []byte, error) {
-	raw, err := readCompactBIR(filename)
+	f, err := os.Open(filename)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	return checkedCompactFile(f)
+}
+
+func checkedCompactFile(f *os.File) (*program, []byte, error) {
+	raw, err := readCompactBIRFile(f)
 	if err != nil || raw == nil {
 		return nil, nil, err
 	}
@@ -121,6 +125,10 @@ func readCompact(filename string) (*program, *bundleManifest, error) {
 	if err != nil || p == nil {
 		return nil, nil, err
 	}
+	return p, compactManifest(raw, p), nil
+}
+
+func compactManifest(raw []byte, p *program) *bundleManifest {
 	m := pureManifest(int64(len(raw)), fmt.Sprintf("%x", sha256.Sum256(raw)), p.Edition)
-	return p, &m, nil
+	return &m
 }
