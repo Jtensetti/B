@@ -1,0 +1,5 @@
+let cents = sql.total(0, read_input())
+assert cents != 18446744073709551615
+print cents
+print sql.version()
+print sql.process_id()
