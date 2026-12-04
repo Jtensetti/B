@@ -149,6 +149,8 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--target", choices=("py", "js", "comb", "bir", "native", "web", *BUNDLE_TARGETS), default="py",
                            help="Build Python, JavaScript, Web (HTML+CSS+JS), portable Comb, a standalone executable, or a sealed .hive (or .bpack)")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
+            p.add_argument("--node-only", action="store_true",
+                           help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
             p.add_argument("--self-contained", action="store_true", help="Produce one executable with the native Hive and Bee engine inside")
             p.add_argument("--native-baseline", type=Path, metavar="OLD_HIVE",
                            help="Test a replacement against the old delivery's sealed examples and write a new output")
@@ -261,6 +263,19 @@ def _dispatch(argv: list[str]) -> int:
     jobs = getattr(args, "native_example_jobs", None)
     if jobs is not None and not (args.native_provider and (args.native_examples is not None or baseline is not None)):
         parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
+    if args.command == "build" and args.node_only:
+        if (args.target != "hive" or args.delta or args.native_provider or args.include_python
+                or args.include_npm or args.requires or args.jvm_runtime or args.storage):
+            parser.error("--node-only requires --target hive without provider, delta, storage or dependency overrides")
+        from .bpack_node_only import build
+        try:
+            output = args.output or args.file.with_suffix(".hive")
+            build(args.file, output, args.edition)
+        except (BError, OSError, ValueError, RuntimeError) as exc:
+            print(f"Bee build: {exc}", file=sys.stderr)
+            return 1
+        print(f"Sealed {args.file} -> {output} (Node-only preview)")
+        return 0
     if getattr(args, "native_provider", None):
         if args.strict:
             parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
