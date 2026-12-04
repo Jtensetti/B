@@ -49,4 +49,4 @@ def test_native_and_hive_start_from_raw_webvtt():
         capture_output=True, text=True, timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    assert "five valid and seven rejected inputs agreed" in result.stdout
+    assert "7 valid and 14 rejected inputs agreed" in result.stdout

@@ -100,12 +100,28 @@ def verify(bvm, rust, pairs, rows):
                    ORIGINAL.replace("Nu börjar.", "Nu &amp; börjar.").encode(),
                    ORIGINAL.replace("Nu börjar.", "中文").encode(),
                    ORIGINAL.replace("<i>[applåder]</i>", "<i[applåder]").encode()]
+        def one_cue(timing, text=b"Test."):
+            return b"WEBVTT\n\nidentifier\n" + timing + b"\n" + text + b"\n"
+
+        fixtures.extend([
+            one_cue(b"59:59.999\t-->\t999999999:59:59.999 align:start"),
+            one_cue(b"00:00.001 --> 00:00.002", b"first line\nsecond line"),
+        ])
+        invalid.extend([
+            one_cue(b"00:00.001 --> 00:00.002", b"first line\n00:01.000 --> 00:02.000"),
+            one_cue(b"00:00.001--> 00:00.002"),
+            one_cue(b"00:00.001 --> 00:00.002 --> 00:00.003"),
+            one_cue(b"0:00:00.001 --> 00:00.002"),
+            one_cue(b"1000000000:00:00.001 --> 00:00.002"),
+            one_cue(b"00:00.+01 --> 00:00.002"),
+            b"WEBVTT\n\norphaned-identifier\n\n00:00.000 --> 00:00.500\nhey\n",
+        ])
         for command in commands.values():
             for data in fixtures:
                 run(command, data, want(data, policy))
             for bad in invalid:
                 run(command, bad, None)
-        print(f"Raw WebVTT: five valid and seven rejected inputs agreed; same Hive SHA-256 {digest}")
+        print(f"Raw WebVTT: {len(fixtures)} valid and {len(invalid)} rejected inputs agreed; same Hive SHA-256 {digest}")
         print("Bytes by delivery:", sizes, "Hive additionally needs the separately installed Bee reader")
         print("Bee app builds with a prebuilt compiler, ms:", build_times)
         if pairs:

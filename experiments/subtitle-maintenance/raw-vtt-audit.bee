@@ -2,7 +2,7 @@ import "./vtt_profile.bee" as vtt
 import "./rev2.bee" as policy
 
 record Cue { line: Int, id: Text, start: Int, end: Int, words: Int, effect: Bool }
-record RawCue { line: Int, id: Text, begin_token: Text, end_token: Text, text: Text, valid: Bool }
+record RawCue { line: Int, id: Text, start: Int, end: Int, text: Text, valid: Bool }
 record Finding { line: Int, id: Text, issue: Text }
 record State { speech: Int, sound: Int, findings: List[Finding] }
 
@@ -16,10 +16,12 @@ let starts = [i for i in steps(tally(lines)) where i > 0 and
 fn make_raw_cue(lo: Int, hi: Int) -> RawCue =
     let first = lines[lo] ?? "" in
     let at = if has_text(first, "-->") then lo else lo + 1 in
-    let block = stitch_text([lines[lo + i] ?? "" for i in steps(hi - lo)], "\n") in
-    let stamps = vtt.stamps(block) in
+    let tokens = vtt.timing_tokens(lines[at] ?? "") in
+    let start = vtt.clock_value(tokens[0] ?? "") in
+    let end = vtt.clock_value(tokens[1] ?? "") in
     let text = stitch_text([lines[at + 1 + j] ?? "" for j in steps(pick_high(0, hi - at - 1))], " ") in
-    RawCue(at + 1, if lo == at then "" else first, stamps[0] ?? "", stamps[1] ?? "", text, tally(stamps) == 2)
+    RawCue(at + 1, if lo == at then "" else first, start, end, text,
+           at < hi and start >= 0 and end >= 0 and not has_text(text, "-->"))
 
 fn permitted_markup(part: Text) -> Bool pure =
     let q = cut_text(part, ">") in tally(q) == 2 and (q[0] ?? "") != ""
@@ -65,8 +67,8 @@ let divider = "\u001E"
 assert not has_text(raw, divider)
 let marked = cut_text(normalize_words(stitch_text([v ?? "" for v in visible], divider)), divider)
 assert tally([m for m in marked where swap_text(swap_text(m, "a", ""), " ", "") != ""]) == 0
-let cues = [let item = raw_cues[i] ?? RawCue(0, "", "00:00.000", "00:00.000", "", false) in
-            Cue(item.line, item.id, vtt.clock_ms(item.begin_token), vtt.clock_ms(item.end_token),
+let cues = [let item = raw_cues[i] ?? RawCue(0, "", 0, 0, "", false) in
+            Cue(item.line, item.id, item.start, item.end,
                 tally([word for word in cut_text(marked[i] ?? "", " ") where word != ""]),
                 sound_effect((visible[i] ?? none) ?? ""))
             for i in steps(tally(raw_cues))]
