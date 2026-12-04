@@ -10,31 +10,35 @@ import statistics
 import subprocess
 import sys
 import tempfile
-from time import perf_counter_ns, sleep
 
 
-def observe(binary, data, recipient, timeout=30):
+def build_meter(directory):
+    meter = directory / "meter"
+    subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                    Path(__file__).with_name("meter.c"), "-o", meter], check=True)
+    return meter
+
+
+def observe(meter, binary, data, recipient, timeout=30):
+    metrics = recipient / "meter.txt"
+    metrics.unlink(missing_ok=True)
     with open(data, "rb") as source, tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-        start = perf_counter_ns()
-        with subprocess.Popen([binary], stdin=source, stdout=output, stderr=errors,
+        with subprocess.Popen([meter, metrics, binary], stdin=source, stdout=output, stderr=errors,
                               cwd=recipient, env={"PATH": "", "HOME": str(recipient)},
                               start_new_session=True) as proc:
-            while True:
-                pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
-                if pid:
-                    proc.returncode = os.waitstatus_to_exitcode(status)
-                    break
-                if (perf_counter_ns() - start) / 1e9 >= timeout:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
-                    raise subprocess.TimeoutExpired(str(binary), timeout)
-                sleep(0.001)
-            elapsed = (perf_counter_ns() - start) / 1e6
+            try:
+                code = proc.wait(timeout)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+                raise
         output.seek(0)
         errors.seek(0)
-        return proc.returncode, output.read(), errors.read(), {
-            "completion_ms": elapsed, "peak_process_rss_kib": usage.ru_maxrss,
-        }
+        stdout, stderr = output.read(), errors.read()
+    if not metrics.is_file():
+        raise RuntimeError(f"meter failed without writing metrics (exit {code}): {stderr!r}")
+    ms, rss = metrics.read_text(encoding="ascii").split()
+    return code, stdout, stderr, {"completion_ms": float(ms), "peak_process_rss_kib": int(rss)}
 
 
 def oracle(rows):
@@ -66,6 +70,7 @@ def compare(binaries, rows, pairs):
                 b'[{"status":"settled"}]']
     with tempfile.TemporaryDirectory(prefix="bee-replacement-") as directory:
         root = Path(directory)
+        meter = build_meter(root)
         data = root / "input.json"
         recipient = root / "recipient"
         recipient.mkdir()
@@ -78,10 +83,10 @@ def compare(binaries, rows, pairs):
         for arm, binary in isolated.items():
             for sample in valid:
                 data.write_text(json.dumps(sample, separators=(",", ":")), encoding="utf-8")
-                accepted(observe(binary, data, recipient), oracle(sample))
+                accepted(observe(meter, binary, data, recipient), oracle(sample))
             for bad in rejected:
                 data.write_bytes(bad)
-                result = observe(binary, data, recipient)
+                result = observe(meter, binary, data, recipient)
                 assert result[0] == 1 and not result[1] and result[2], (arm, bad, result)
         data.write_text(json.dumps(records, separators=(",", ":")), encoding="utf-8")
         fingerprint = hashlib.sha256(data.read_bytes()).hexdigest()
@@ -92,7 +97,7 @@ def compare(binaries, rows, pairs):
             rng.shuffle(order)
             pair = {"order": order}
             for arm in order:
-                result = observe(isolated[arm], data, recipient)
+                result = observe(meter, isolated[arm], data, recipient)
                 accepted(result, want)
                 pair[arm] = result[3]
             samples.append(pair)
