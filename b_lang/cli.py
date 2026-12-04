@@ -146,6 +146,8 @@ def _dispatch(argv: list[str]) -> int:
                            help="Build Python, JavaScript, Web (HTML+CSS+JS), portable Comb, a standalone executable, or a sealed .hive (or .bpack)")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
             p.add_argument("--self-contained", action="store_true", help="Produce one executable with the native Hive and Bee engine inside")
+            p.add_argument("--native-baseline", type=Path, metavar="OLD_HIVE",
+                           help="Test a replacement against the old delivery's sealed examples and write a new output")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
@@ -246,6 +248,12 @@ def _dispatch(argv: list[str]) -> int:
         parser.error("--self-contained requires --native-provider and --target hive")
     if getattr(args, "native_examples", None) is not None and not args.native_provider:
         parser.error("--native-examples requires --native-provider")
+    baseline = getattr(args, "native_baseline", None)
+    if baseline is not None:
+        if not args.native_provider or args.output is None:
+            parser.error("--native-baseline requires --native-provider and an explicit new output (-o)")
+        if args.native_examples is not None:
+            parser.error("--native-baseline uses the sealed examples; do not supply --native-examples")
     if getattr(args, "native_provider", None):
         if args.strict:
             parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
@@ -265,7 +273,7 @@ def _dispatch(argv: list[str]) -> int:
         try:
             status = native.provider_command(args.file, args.native_provider, output=output,
                                              self_contained=getattr(args, "self_contained", False),
-                                             examples=args.native_examples)
+                                             examples=args.native_examples, baseline=baseline)
         except (BError, OSError) as exc:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1

@@ -338,7 +338,7 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	return 0
 }
 
-func writeNativeHive(output string, files map[string][]byte, launcher *os.File) {
+func writeNativeHive(output string, files map[string][]byte, launcher *os.File, newOnly bool) {
 	pending, err := os.CreateTemp(filepath.Dir(output), ".bee-native-hive-*")
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -405,7 +405,13 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File) 
 	if err = pending.Close(); err != nil {
 		fail("E_IO: %v", err)
 	}
-	if err = os.Rename(pending.Name(), output); err != nil {
+	if newOnly {
+		// Publish only to a new name, even if another writer raced preflight.
+		err = os.Link(pending.Name(), output)
+	} else {
+		err = os.Rename(pending.Name(), output)
+	}
+	if err != nil {
 		fail("E_IO: %v", err)
 	}
 }
@@ -416,7 +422,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail(usage)
 	}
 	source := args[0]
-	var output, examples string
+	var output, examples, baseline string
 	var selfContained, checkOnly bool
 	manifests := map[string]string{}
 	for i := 1; i < len(args); i++ {
@@ -450,6 +456,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			examples = args[i]
+		case "--baseline":
+			if baseline != "" || args[i] == "" {
+				fail(usage)
+			}
+			baseline = args[i]
 		case "--provider":
 			alias, path, ok := strings.Cut(args[i], "=")
 			if !ok || !ident(alias) || path == "" || manifests[alias] != "" {
@@ -464,6 +475,9 @@ func buildNativeHive(exe *os.File, args []string) int {
 		(!checkOnly && (output == "" || (!selfContained && filepath.Ext(output) != ".hive"))) {
 		fail(usage)
 	}
+	if baseline != "" && (examples != "" || checkOnly) {
+		fail("E_NATIVE_BASELINE: a replacement must use the sealed examples, not --examples")
+	}
 	refuseForeignLock(source)
 	project, projectRoot := projectFor(source, true)
 	if edition := project.Language.Edition; edition != "" && edition != "0.38" && edition != "0.38.0" {
@@ -475,6 +489,23 @@ func buildNativeHive(exe *os.File, args []string) int {
 	protectInput(filepath.Join(projectRoot, "b.toml"), output)
 	protectInput(source, output)
 	protectInput(exe.Name(), output)
+	sourceBytes := readFile(source)
+	sourceHash := fmt.Sprintf("%x", sha256.Sum256(sourceBytes))
+	var contract nativeContract
+	label := examples
+	if baseline != "" {
+		if _, err := os.Lstat(output); !os.IsNotExist(err) {
+			fail("E_OUTPUT: a native replacement requires a new output path")
+		}
+		contract = nativeBaseline(baseline)
+		if contract.SourceSHA256 != sourceHash {
+			fail("E_NATIVE_BASELINE: application source differs from the accepted build")
+		}
+		label = baseline + ":" + nativeContractPath
+	} else if examples != "" {
+		protectInput(examples, output)
+		contract = nativeContract{SourceSHA256: sourceHash, Examples: readNativeExamples(examples)}
+	}
 	packages := map[string]*program{}
 	files := map[string][]byte{}
 	for _, alias := range sortedModuleNames(manifests) {
@@ -514,13 +545,20 @@ func buildNativeHive(exe *os.File, args []string) int {
 		}
 		packages[alias] = nativeFunctions(config, root.hash, order)
 	}
-	p, links := compileSource(source, string(readFile(source)), "0.38", packages)
+	p, links := compileSource(source, string(sourceBytes), "0.38", packages)
 	attach(p, packages, links)
-	if examples != "" {
-		verifyNativeExamples(exe, examples, output, packages, files)
+	if label != "" {
+		verifyNativeExamples(exe, label, contract.Examples, packages, files)
 	}
 	if checkOnly {
 		return 0
+	}
+	if label != "" {
+		raw, err := json.Marshal(contract)
+		if err != nil {
+			fail("E_NATIVE_BASELINE: %v", err)
+		}
+		files[nativeContractPath] = raw
 	}
 	raw, err := json.Marshal(p)
 	if err != nil {
@@ -528,7 +566,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	if selfContained {
 		files["app.comb"] = raw
-		writeNativeHive(output, files, exe)
+		writeNativeHive(output, files, exe, baseline != "")
 		return 0
 	}
 	stage, err := os.MkdirTemp("", "bee-native-hive-")
@@ -541,6 +579,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail("E_NATIVE_ABI: %v", err)
 	}
 	files["app"] = nativeFile(embeddedApp)
-	writeNativeHive(output, files, nil)
+	writeNativeHive(output, files, nil, baseline != "")
 	return 0
 }

@@ -32,10 +32,9 @@ func (p *sourceParser) nativeExampleNumber(signed bool) string {
 	return sign + p.pop()
 }
 
-// An explicit test file can only call a declared provider with numeric
-// literals. It is not the application and cannot contain arbitrary Bee code.
-func nativeExamplePrograms(path string, providers map[string]*program) []nativeExample {
-	const limit = 16 << 10
+const maxNativeExamplesBytes = 16 << 10
+
+func readNativeExamples(path string) []byte {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		fail("E_LIBRARY_EXAMPLE: expected a regular file: %s", path)
@@ -45,13 +44,19 @@ func nativeExamplePrograms(path string, providers map[string]*program) []nativeE
 		fail("E_LIBRARY_EXAMPLE: %v", err)
 	}
 	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	data, err := io.ReadAll(io.LimitReader(file, maxNativeExamplesBytes+1))
 	if err != nil {
 		fail("E_LIBRARY_EXAMPLE: %v", err)
 	}
-	if len(data) > limit {
+	if len(data) > maxNativeExamplesBytes {
 		fail("E_LIBRARY_EXAMPLE: examples exceed 16 KiB")
 	}
+	return data
+}
+
+// An explicit test file can only call a declared provider with numeric
+// literals. It is not the application and cannot contain arbitrary Bee code.
+func nativeExamplePrograms(path string, data []byte, providers map[string]*program) []nativeExample {
 	p := sourceParser{tokens: lex(string(data), path, "0.38"), file: path, edition: "0.38"}
 	var examples []nativeExample
 	p.nl()
@@ -129,9 +134,8 @@ func (b *exampleOutput) Write(p []byte) (int, error) {
 	return b.buffer.Write(p)
 }
 
-func verifyNativeExamples(exe *os.File, path, output string, providers map[string]*program, files map[string][]byte) {
-	protectInput(path, output)
-	cases := nativeExamplePrograms(path, providers)
+func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[string]*program, files map[string][]byte) {
+	cases := nativeExamplePrograms(path, data, providers)
 	stage, err := os.MkdirTemp("", "bee-native-examples-")
 	if err != nil {
 		fail("E_LIBRARY_EXAMPLE: %v", err)
@@ -149,7 +153,7 @@ func verifyNativeExamples(exe *os.File, path, output string, providers map[strin
 			fail("E_LIBRARY_EXAMPLE: exceeded the replay time limit")
 		}
 		payload["app.comb"] = example.raw
-		writeNativeHive(app, payload, exe)
+		writeNativeHive(app, payload, exe, false)
 		trial, done := context.WithTimeout(ctx, 5*time.Second)
 		cmd := exec.CommandContext(trial, app)
 		cmd.Dir = stage

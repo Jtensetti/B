@@ -1,4 +1,5 @@
 """One ordinary Bee CLI flow from type checks to native, sealed delivery."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import platform
 import shutil
 import subprocess
 import sys
+from zipfile import ZipFile
 
 import pytest
 
@@ -156,6 +158,10 @@ int revision(void) {{ return {revision}; }}
     for flags, output in outputs:
         assert "main entry" not in call("build", *flags, "-o", output).stdout
     original = [output.read_bytes() for _, output in outputs]
+    source = project / "app.bee"
+    accepted_source = source.read_bytes()
+    legacy = tmp_path / "legacy.hive"
+    call("build", "--target", "hive", "-o", legacy, examples=False)
 
     candidate(0.12, 2)
     assert call("check", examples=False).returncode == 0
@@ -168,11 +174,49 @@ int revision(void) {{ return {revision}; }}
         assert "main entry" not in failed.stdout
         assert output.read_bytes() == old
 
-    candidate(0.25, 3)
+    for (flags, output), old in zip(outputs, original):
+        examples_file.write_text("example tariff.vat(100.0) == 12.0\n")
+        new = output.with_name("next-" + output.name)
+        args = [*flags, "--native-baseline", output, "-o", new]
+        edited = call("build", *args, checked=False)
+        assert edited.returncode and "sealed examples" in edited.stderr
+        examples_file.unlink(missing_ok=True)
+        absent = call("build", *args, checked=False, examples=False)
+        assert absent.returncode and "E_LIBRARY_BEHAVIOR" in absent.stderr, absent.stderr
+        assert "25.0" in absent.stderr and "12.0" in absent.stderr
+        assert not new.exists() and output.read_bytes() == old
+    tampered = tmp_path / "tampered.hive"
+    with ZipFile(outputs[0][1]) as old, ZipFile(tampered, "w") as archive:
+        manifest = json.loads(old.read("bpack.json"))
+        row = next(r for r in manifest["targets"][0]["files"] if r["path"] == "native-contract/v1.json")
+        member = "blobs/" + row["sha256"]
+        for info in old.infolist():
+            data = old.read(info)
+            if info.filename == member:
+                data = data.replace(base64.b64encode(contracts.encode()),
+                                    base64.b64encode(contracts.replace("25.0", "12.0").encode()))
+            archive.writestr(info, data)
+    rejected_tampered = call("build", "--target", "hive", "--native-baseline", tampered,
+                             "-o", tmp_path / "no.hive", checked=False, examples=False)
+    assert rejected_tampered.returncode and "checksum mismatch" in rejected_tampered.stderr
+    source.write_bytes(accepted_source + b'print "changed"\n')
     new = tmp_path / "compatible"
-    call("build", "--target", "hive", "--self-contained", "-o", new)
+    args = ["--target", "hive", "--self-contained", "--native-baseline", outputs[1][1], "-o", new]
+    changed = call("build", *args, checked=False, examples=False)
+    assert changed.returncode and "source differs" in changed.stderr
+    source.write_bytes(accepted_source)
+    rejected_legacy = call("build", "--target", "hive", "--native-baseline", legacy,
+                           "-o", tmp_path / "no.hive", checked=False, examples=False)
+    assert rejected_legacy.returncode and "no sealed native examples" in rejected_legacy.stderr
+    candidate(0.25, 3)
+    call("build", *args, examples=False)
     assert new.read_bytes() != original[1]
+    second = call("build", *args, checked=False, examples=False)
+    assert second.returncode and "new output path" in second.stderr
+    again = tmp_path / "again.hive"
+    call("build", "--target", "hive", "--native-baseline", new, "-o", again, examples=False)
+    assert [output.read_bytes() for _, output in outputs] == original
     shutil.rmtree(project)
-    commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new]]
+    commands = [[*CLI, "run", outputs[0][1]], [outputs[1][1]], [new], [*CLI, "run", again]]
     for cmd in commands:
         assert subprocess.check_output(cmd, cwd=tmp_path, env=env, text=True, timeout=120) == "main entry\n25.0\n"
