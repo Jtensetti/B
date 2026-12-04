@@ -1,0 +1,165 @@
+package main
+
+import (
+	"math/big"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// decodeTypedJSON attempts a narrow, allocation-light decoder before the
+// canonical JSON parser. The shortcut handles only lists of ordered records
+// of Int (within int64) and unescaped Text. It never makes a rejection decision.
+func (m *machine) decodeTypedJSON(input, typ string) any {
+	if rows, ok := m.tryOrderedJSONRecords(input, typ); ok {
+		return rows
+	}
+	return m.guardOwnedJSON(parseJSON(input), typ)
+}
+
+func (m *machine) tryOrderedJSONRecords(input, typ string) ([]any, bool) {
+	base, args := descriptor(typ)
+	if base != "List" || len(args) != 1 {
+		return nil, false
+	}
+	name := args[0]
+	switch name {
+	case "Any", "None", "Int", "Float", "Bool", "Text", "Option", "List", "Dict", "Record":
+		return nil, false
+	}
+	if strings.ContainsRune(name, '[') {
+		return nil, false
+	}
+	if _, isEnum := m.enums[name]; isEnum {
+		return nil, false
+	}
+	fields := m.records[name]
+	if len(fields) == 0 || len(fields) > 32 {
+		return nil, false
+	}
+	// The shared key order is read-only. Appends by object.set must allocate
+	// separate storage, which is enforced by len(keys) == cap(keys).
+	keys := make([]string, len(fields))
+	for i, field := range fields {
+		if field.Type != "Int" && field.Type != "Text" {
+			return nil, false
+		}
+		if slices.Contains(keys[:i], field.Name) {
+			return nil, false
+		}
+		keys[i] = field.Name
+	}
+	p := orderedJSONCursor{rest: input}
+	if !p.take('[') {
+		return nil, false
+	}
+	rows := []any{}
+	if p.take(']') {
+		return rows, p.atEnd()
+	}
+	for {
+		if !p.take('{') {
+			return nil, false
+		}
+		obj := &object{keys: keys, data: make(map[string]any, len(keys))}
+		for i, f := range fields {
+			if i != 0 && !p.take(',') {
+				return nil, false
+			}
+			key, ok := p.text()
+			if !ok || key != f.Name || !p.take(':') {
+				return nil, false
+			}
+			if f.Type == "Int" {
+				value, ok := p.int64()
+				if !ok {
+					return nil, false
+				}
+				obj.data[f.Name] = big.NewInt(value)
+			} else {
+				value, ok := p.text()
+				if !ok {
+					return nil, false
+				}
+				// Don't retain the entire input via a surviving field.
+				obj.data[f.Name] = strings.Clone(value)
+			}
+		}
+		if !p.take('}') {
+			return nil, false
+		}
+		rows = append(rows, obj)
+		if p.take(']') {
+			if !p.atEnd() {
+				return nil, false
+			}
+			return rows, true
+		}
+		if !p.take(',') {
+			return nil, false
+		}
+	}
+}
+
+type orderedJSONCursor struct{ rest string }
+
+func (p *orderedJSONCursor) space() {
+	i := 0
+	for i < len(p.rest) {
+		switch p.rest[i] {
+		case ' ', '\t', '\r', '\n':
+			i++
+		default:
+			p.rest = p.rest[i:]
+			return
+		}
+	}
+	p.rest = p.rest[i:]
+}
+
+func (p *orderedJSONCursor) take(c byte) bool {
+	p.space()
+	if len(p.rest) == 0 || p.rest[0] != c {
+		return false
+	}
+	p.rest = p.rest[1:]
+	return true
+}
+func (p *orderedJSONCursor) atEnd() bool {
+	p.space()
+	return p.rest == ""
+}
+func (p *orderedJSONCursor) text() (string, bool) {
+	if !p.take('"') {
+		return "", false
+	}
+	for i := 0; i < len(p.rest); i++ {
+		switch c := p.rest[i]; {
+		case c == '"':
+			out := p.rest[:i]
+			p.rest = p.rest[i+1:]
+			return out, utf8.ValidString(out)
+		case c == '\\' || c < 0x20:
+			return "", false
+		}
+	}
+	return "", false
+}
+func (p *orderedJSONCursor) int64() (int64, bool) {
+	p.space()
+	i := 0
+	if strings.HasPrefix(p.rest, "-") {
+		i++
+	}
+	first := i
+	for i < len(p.rest) && p.rest[i] >= '0' && p.rest[i] <= '9' {
+		i++
+	}
+	if i == first || i-first > 1 && p.rest[first] == '0' {
+		return 0, false
+	}
+	value, err := strconv.ParseInt(p.rest[:i], 10, 64)
+	p.rest = p.rest[i:]
+	return value, err == nil
+}
