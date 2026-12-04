@@ -46,17 +46,17 @@ func encodeCompact(raw []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// A nil program means the file uses a different representation (e.g. ZIP).
-func readCompact(filename string) (*program, *bundleManifest, error) {
+// A nil payload without an error means a different representation (e.g. ZIP).
+func readCompactBIR(filename string) ([]byte, error) {
 	f, err := os.Open(filename)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer f.Close()
 	reader := bufio.NewReader(f)
 	head, err := reader.Peek(len(legacyCompactMagic))
 	if err != nil && len(head) < len(compactMagic) {
-		return nil, nil, nil
+		return nil, nil
 	}
 	var check hash.Hash
 	switch {
@@ -67,18 +67,18 @@ func readCompact(filename string) (*program, *bundleManifest, error) {
 		check = sha256.New()
 		reader.Discard(len(legacyCompactMagic))
 	default:
-		return nil, nil, nil
+		return nil, nil
 	}
 	info, err := f.Stat()
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if info.Size() > int64(2*maxCompactBIR+len(legacyCompactMagic)+sha256.Size) {
-		return nil, nil, errors.New("oversized compact bpack")
+		return nil, errors.New("oversized compact bpack")
 	}
 	digest := make([]byte, check.Size())
 	if _, err = io.ReadFull(reader, digest); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if check.Size() == crc32.Size {
 		// hash/crc32 Sum appends big-endian; the format stores little-endian.
@@ -89,20 +89,37 @@ func readCompact(filename string) (*program, *bundleManifest, error) {
 	defer inflater.Close()
 	raw, err := io.ReadAll(io.LimitReader(inflater, maxCompactBIR+1))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	if len(raw) > maxCompactBIR {
-		return nil, nil, errors.New("oversized BIR in compact bpack")
+		return nil, errors.New("oversized BIR in compact bpack")
 	}
 	if _, err = stream.ReadByte(); err != io.EOF {
-		return nil, nil, errors.New("unexpected data after compact bpack")
+		return nil, errors.New("unexpected data after compact bpack")
 	}
 	if !bytes.Equal(digest, check.Sum(nil)) {
-		return nil, nil, errors.New("compact BIR checksum mismatch")
+		return nil, errors.New("compact BIR checksum mismatch")
+	}
+	return raw, nil
+}
+
+func checkedCompact(filename string) (*program, []byte, error) {
+	raw, err := readCompactBIR(filename)
+	if err != nil || raw == nil {
+		return nil, nil, err
 	}
 	p := loadProgram(raw)
 	if strings.TrimSpace(p.Edition) == "" {
 		return nil, nil, errors.New("compact BIR requires an explicit language edition")
+	}
+	return p, raw, nil
+}
+
+// A nil program means the file uses a different representation (e.g. ZIP).
+func readCompact(filename string) (*program, *bundleManifest, error) {
+	p, raw, err := checkedCompact(filename)
+	if err != nil || p == nil {
+		return nil, nil, err
 	}
 	m := pureManifest(int64(len(raw)), fmt.Sprintf("%x", sha256.Sum256(raw)), p.Edition)
 	return p, &m, nil

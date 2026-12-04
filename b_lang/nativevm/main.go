@@ -205,11 +205,22 @@ func run() (status int) {
 		return 0
 	}
 	if len(args) == 3 && args[0] == "pack" {
-		raw := readFile(args[1])
 		if src, err := os.Stat(args[1]); err == nil {
 			if dest, err := os.Stat(args[2]); err == nil && os.SameFile(src, dest) {
 				fail("E_IO: input and output must differ")
 			}
+		}
+		var raw []byte
+		if bundlePath(args[1]) {
+			_, raw, err = checkedCompact(args[1])
+			if err != nil {
+				fail("E_BPACK: %v", err)
+			}
+			if raw == nil {
+				fail("E_BPACK: only compact pure Bee Hive archives can be packed as native executables")
+			}
+		} else {
+			raw = readFile(args[1])
 		}
 		if err = pack(exe, raw, args[2]); err != nil {
 			fail("E_IO: %v", err)
