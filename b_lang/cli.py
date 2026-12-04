@@ -151,7 +151,7 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
             p.add_argument("--node-only", action="store_true",
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
-            p.add_argument("--self-contained", action="store_true", help="Produce one executable with the native Hive and Bee engine inside")
+            p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
             p.add_argument("--native-baseline", type=Path, metavar="OLD_HIVE",
                            help="Test a replacement against the old delivery's sealed examples and write a new output")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
@@ -250,8 +250,12 @@ def _dispatch(argv: list[str]) -> int:
         args.command = "ir"
     if args.command == "build" and args.target == "comb":
         args.target = "bir"
-    if getattr(args, "self_contained", False) and not getattr(args, "native_provider", None):
-        parser.error("--self-contained requires --native-provider and --target hive")
+    if getattr(args, "self_contained", False):
+        if args.target != "hive":
+            parser.error("--self-contained requires --target hive")
+        storage_override = args.storage is not None and not (args.native_provider and args.storage == "fast-start")
+        if args.node_only or args.include_python or args.include_npm or args.jvm_runtime or args.requires or storage_override:
+            parser.error("--self-contained cannot use hosted dependencies, external requirements or storage overrides")
     if getattr(args, "native_examples", None) is not None and not args.native_provider:
         parser.error("--native-examples requires --native-provider")
     baseline = getattr(args, "native_baseline", None)
@@ -402,10 +406,12 @@ def _dispatch(argv: list[str]) -> int:
         if args.target in BUNDLE_TARGETS:
             from .bpack import build
             try:
-                output = args.output or program.with_suffix("." + args.target)
+                suffix = (".exe" if os.name == "nt" else "") if args.self_contained else "." + args.target
+                output = args.output or program.with_suffix(suffix)
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
-                      external_requirements=args.requires, jvm_runtime=args.jvm_runtime, storage=args.storage or "fast-start")
+                      external_requirements=args.requires, jvm_runtime=args.jvm_runtime,
+                      storage=args.storage or "fast-start", self_contained=args.self_contained)
                 print(f"Sealed {program} -> {output}")
                 return 0
             except (BError, OSError, ValueError, RuntimeError) as exc:

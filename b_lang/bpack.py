@@ -167,15 +167,19 @@ def _platform():
 
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
-          strict=False, delta=None, storage="fast-start", jvm_runtime=None):
+          strict=False, delta=None, storage="fast-start", jvm_runtime=None, self_contained=False):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
     source = Path(source).resolve(strict=True)
     selected = editions.declared(source, edition) or editions.LIVE_EDITION
     suffix = ".hive" if selected == "0.38" else ".bpack"
+    if self_contained:
+        suffix = ".exe" if os.name == "nt" else ""
+        if modules or node_modules or jvm_runtime is not None or external_requirements or storage != "fast-start":
+            raise BError("E_BPACK_HOST", "Self-contained Hive requires pure Bee without external requirements")
     output = Path(output).absolute() if output is not None else source.with_suffix(suffix)
-    if output.suffix.lower() not in (".bpack", ".hive"):
+    if not self_contained and output.suffix.lower() not in (".bpack", ".hive"):
         raise BError("E_OUTPUT", "Use a .hive or .bpack filename for the sealed delivery")
     cfg = package_link.manifest_data(source)
     lock = qualification.sidecar(source)
@@ -198,7 +202,8 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         work = Path(tmp).resolve()
         stage = work / "payload"
         stage.mkdir()
-        result = editions.invoke(source, selected, "bpack", [*flags, "--host-stage", str(stage)], capture=True)
+        stage_flags = [] if self_contained else ["--host-stage", str(stage)]
+        result = editions.invoke(source, selected, "bpack", [*flags, *stage_flags], capture=True)
         if result.returncode:
             raise BError("E_BPACK", f"The {selected} compiler rejected {source.name}")
         compiled = json.loads(result.stdout)
@@ -207,8 +212,10 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         unsupported = sorted({backend for backend, _ in imports} - {"py", "js", "go", "rust", "cs", "rs", "net"})
         if unsupported:
             raise BError("E_BPACK_HOST", "Unavailable snapshot hosts: " + ", ".join(unsupported))
-        options, _ = _resolve_project_options(cfg, tmpdir=work)
         hosted = bool(imports or modules or node_modules or jvm_runtime is not None)
+        if self_contained and hosted:
+            raise BError("E_BPACK_HOST", "Self-contained Hive requires pure Bee; remove hosted imports")
+        options, _ = _resolve_project_options(cfg, tmpdir=work)
         code = compiled["python"]
         if options and hosted:
             interfaces = package_link.host_interfaces(ir, options)
@@ -249,8 +256,19 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
             if check.returncode:
                 raise BError("E_BPACK", check.stderr.decode("utf-8", "replace").strip())
             from . import bpack_compact
-            if (not requirements and ir.get("language_edition") == selected
-                    and bir.stat().st_size <= bpack_compact.MAX_BIR_BYTES):
+            compact = (not requirements and ir.get("language_edition") == selected
+                       and bir.stat().st_size <= bpack_compact.MAX_BIR_BYTES)
+            if self_contained:
+                if not compact:
+                    raise BError("E_BPACK", "Only compact pure Bee Hive archives can be packed as native executables")
+                staged_hive = work / "program.hive"
+                manifest = bpack_compact.publish(bir.read_bytes(), staged_hive, selected)
+                packed = subprocess.run([engine, "pack", str(staged_hive), str(output)],
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                if packed.returncode:
+                    raise BError("E_BPACK", packed.stderr.decode("utf-8", "replace").strip())
+                return manifest
+            if compact:
                 return bpack_compact.publish(bir.read_bytes(), output, selected)
             os_name, arch, entry, args = "any", "any", "@bir", [bir.name]
         return _archive(stage, output, selected, {"os": os_name, "arch": arch, "entry": entry, "args": args},

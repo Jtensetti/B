@@ -154,6 +154,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	}
 	var file, edition, output, examples string
 	var requirements []string
+	selfContained := false
 	target := "native"
 	paths := map[string]string{}
 	links := map[string]string{}
@@ -161,6 +162,11 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		arg := args[i]
 		key, val, inline := strings.Cut(arg, "=")
 		switch key {
+		case "--self-contained":
+			if inline {
+				fail("E_USAGE: --self-contained takes no value")
+			}
+			selfContained = true
 		case "-o", "--output", "--edition", "--target", "--library", "--bind", "--examples", "--requires":
 			if !inline {
 				i++
@@ -213,12 +219,15 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		fail("E_USAGE: expected target comb, native, hive, bir or bpack")
 	}
 	sealed := action == "build" && (target == "bpack" || target == "hive")
+	if selfContained && (action != "build" || target != "hive" || len(requirements) != 0) {
+		fail("E_USAGE: --self-contained requires --target hive without external requirements")
+	}
 	if len(requirements) > 0 && !sealed {
 		fail("E_USAGE: --requires is a Hive build option")
 	}
 	if sealed {
 		refuseForeignLock(file)
-		if output == "" {
+		if output == "" && !selfContained {
 			output = strings.TrimSuffix(file, filepath.Ext(file)) + "." + target
 		}
 	}
@@ -306,7 +315,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		execute(checked, os.Stdin, os.Stdout)
 		return 0
 	}
-	if target == "native" && output == "" {
+	if (target == "native" || selfContained) && output == "" {
 		output = strings.TrimSuffix(file, filepath.Ext(file))
 		if filepath.Ext(exe.Name()) == ".exe" {
 			output += ".exe"
@@ -319,7 +328,10 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	for _, v := range paths {
 		protectInput(v, output)
 	}
-	if sealed {
+	if selfContained && (p.Edition == "" || len(raw) > maxCompactBIR) {
+		fail("E_BPACK: only compact pure Bee Hive archives can be packed as native executables")
+	}
+	if sealed && !selfContained {
 		rules := p.Edition
 		if rules == "" {
 			rules = edition
@@ -329,7 +341,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 			fail("E_BPACK: %v", err)
 		}
 	}
-	if target == "native" {
+	if target == "native" || selfContained {
 		if err := pack(exe, raw, output); err != nil {
 			fail("E_IO: %v", err)
 		}
@@ -354,5 +366,5 @@ func bundlePath(file string) bool {
 }
 
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--requires REQUIREMENT] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb|COMPACT.hive EXECUTABLE\n       bvm inspect PROGRAM.hive | bvm verify [--no-declared-externals | --allow-requirement REQUIREMENT ...] PROGRAM.hive")
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--requires REQUIREMENT | --self-contained] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb|COMPACT.hive EXECUTABLE\n       bvm inspect PROGRAM.hive | bvm verify [--no-declared-externals | --allow-requirement REQUIREMENT ...] PROGRAM.hive")
 }

@@ -2,9 +2,11 @@
 import hashlib
 import json
 import os
+import os
 import struct
 from pathlib import Path
 import subprocess
+import sys
 import zlib
 
 import pytest
@@ -173,3 +175,50 @@ def test_pack_compact_hive_as_an_executable_without_source(tmp_path):
         rejected = subprocess.run([vm, "pack", invalid, binary], capture_output=True, text=True, timeout=30)
         assert rejected.returncode == 1 and diagnostic in rejected.stderr and not rejected.stdout
         assert binary.read_bytes() == prior
+
+
+@pytest.mark.parametrize("frontend", ["b", "bvm"])
+def test_self_contained_hive_cli_matches_the_two_step_build(tmp_path, frontend):
+    vm = str(Path(native.engine()).resolve())
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]), "BVM": vm}
+    cli = [sys.executable, "-m", "b_lang.cli"] if frontend == "b" else [vm]
+    build = [*cli, "build", "invoice.bee", "--target", "hive", "--edition", "0.38"]
+    src = tmp_path / "invoice.bee"
+    src.write_text(
+        'record Entry { amount_cents: Int, status: Text }\n'
+        'let rows: List[Entry] = read_json(read_input())\n'
+        'print total([row.amount_cents for row in rows where row.status == "settled"])\n'
+    )
+    def run(command, **kwargs):
+        return subprocess.run(command, cwd=tmp_path, env=env, **kwargs)
+
+    suffix = ".exe" if os.name == "nt" else ""
+    direct = tmp_path / ("invoice" + suffix)
+    packaged = tmp_path / ("two-step" + suffix)
+    archive = tmp_path / "invoice.hive"
+    run([*build, "--self-contained"], check=True, capture_output=True)
+    assert direct.is_file() and not archive.exists()
+    run(build, check=True, capture_output=True)
+    run([vm, "pack", archive, packaged], check=True, capture_output=True)
+    original = direct.read_bytes()
+    assert original == packaged.read_bytes()
+    for options, diagnostic in (
+        (["--requires", "price service"], b"external requirements"),
+        (["-o", "invoice.bee"], b"E_OUTPUT"),
+    ):
+        result = run([*build, "--self-contained", *options], capture_output=True)
+        assert result.returncode and diagnostic in result.stderr, result.stderr
+        assert direct.read_bytes() == original
+    src.write_text('use py:math as m\nprint m.ceil(2.4)\n')
+    assert run([*build, "--self-contained"], capture_output=True).returncode
+    assert direct.read_bytes() == original
+    for extra in (src, archive, packaged):
+        extra.unlink()
+    receiver = tmp_path / "receiver"
+    receiver.mkdir()
+    target = receiver / direct.name
+    direct.rename(target)
+    result = subprocess.run([target], cwd=receiver, env={"PATH": ""}, check=True, capture_output=True,
+                            input=b'[{"amount_cents":125,"status":"settled"},{"amount_cents":50,"status":"pending"}]')
+    assert result.stdout == b"125\n"
+    assert list(receiver.iterdir()) == [target]
