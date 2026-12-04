@@ -31,6 +31,8 @@ target type. Reproduce with `b check app.bee --strict --edition 0.38` and
 frozen source to close this gap. Agree on the rules in a future edition and
 compare the two frontends on both positive and negative conformance cases.
 
+Opt in with `--edition 0.39-preview` to check two-argument `round_number` consistently: an Int input produces an exact Int, ties to even. This does not change 0.38 or the default.
+
 The [six-condition ledger](../experiments/permanence/GOAL.md) is the source
 of record for the broader claim. Cost, independent blind validation and
 comparative maintenance effort are not qualified by these engineering checks.

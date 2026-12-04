@@ -55,11 +55,17 @@ analysis = Analysis([str(build / 'bhost.py')], pathex=config['paths'],
 # by a normal Python import can also rely on importlib.resources. Limit
 # automatic collection to packages actually reached in this client's project.
 local = set()
+jvm_providers = {}
 for module, origin, kind in analysis.pure:
+    if origin and Path(origin).name == '__init__.py':
+        marker = Path(origin).with_name('_bee_jvm.json')
+        if marker.is_file():
+            jvm_providers[module] = str(marker)
     top = module.split('.')[0]
     folder = project / top
     if origin and folder.is_dir() and Path(origin).resolve().is_relative_to(folder):
         local.add(top)
+(build / 'jvm-providers.json').write_text(json.dumps(jvm_providers), encoding='utf-8')
 extra = [(dst, src, 'DATA') for dst, src in sorted(format_binaries_and_datas(package_data(local - roots)))]
 
 pyz = PYZ(analysis.pure)

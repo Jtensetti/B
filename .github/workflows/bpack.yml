@@ -67,7 +67,7 @@ jobs:
             'for cmd in python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /bvm /native-zlib.hive')
           test "$result" = '3421780262'
       - name: Build and replay a multi-provider native ABI Hive offline
-        if: matrix.os == 'ubuntu-24.04'
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           (cd b_lang/nativevm && CGO_ENABLED=1 go build -tags bee_native_cabi -o "$RUNNER_TEMP/bvm-native" .)
@@ -85,11 +85,32 @@ jobs:
             --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-single /bin/sh -ec \
             'for cmd in bvm python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /single')
           test "$single" = "$result"
+          bash packaging/native_abi_buffer.sh "$RUNNER_TEMP/bvm-native" "$box/buffer"
+          printf 'FROM ubuntu:24.04\nCOPY buffer /buffer\n' | docker build -t bpack-native-buffer -f - "$box"
+          buffer=$(docker run --rm --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-buffer /buffer)
+          test "$buffer" = "$(printf '3421780262\n3277659019\n33\n2064849901')"
+      - name: Check and build direct native providers with the ordinary Bee CLI
+        if: runner.os == 'Linux'
+        env:
+          BEE_REQUIRE_NATIVE_PROVIDER_TEST: '1'
+        run: python -m pytest -q -rs tests/test_native_provider_cli.py tests/test_native_import_graph.py tests/test_native_text_examples.py
       - name: Seal, delete project and run with conflicting local providers
         shell: bash
         env:
           PYTHONUTF8: '1'
         run: python packaging/bpack_smoke.py delivery --engine "./${{ matrix.binary }}"
+      - name: Run C++ with its pinned private runtime dependencies offline
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          box="$RUNNER_TEMP/native-cxx-smoke"
+          mkdir "$box"
+          bash packaging/native_cxx_vendor_smoke.sh "$RUNNER_TEMP/bvm-native" "$box/app" LICENSE
+          printf 'FROM ubuntu:24.04\nCOPY app /app\n' | docker build -t bpack-native-cxx -f - "$box"
+          result=$(docker run --rm --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-cxx /app)
+          test "$result" = "$(printf '1\n0\n1')"
       - name: Verify the two packages with networking disabled and no system Python or Node
         if: runner.os == 'Linux'
         shell: bash
@@ -120,6 +141,18 @@ jobs:
           test "$(BPACK_CACHE="$RUNNER_TEMP/arm-cache" qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/pure.hive)" = '2.0'
           if qemu-aarch64 "$RUNNER_TEMP/bvm-arm64" run delivery/mixed.hive 2>"$RUNNER_TEMP/missing-target.log"; then exit 1; fi
           grep -F 'no bpack target for linux/arm64' "$RUNNER_TEMP/missing-target.log"
+      - uses: actions/setup-java@v4
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Seal Java providers with the explicit JRE and dependent JARs
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          BVM: ${{ github.workspace }}/bvm
+        run: |
+          python -m pip install '.[jvm]'
+          python -m pytest -q -rs tests/test_jvm.py
       - uses: actions/setup-python@v5
         if: matrix.os == 'ubuntu-24.04'
         with:
@@ -131,3 +164,15 @@ jobs:
         run: |
           python -m pip install . pytest
           python -m pytest -q tests/test_bpack_deflate.py
+      - name: Run a compiled Go provider in the Bee process offline
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          box="$RUNNER_TEMP/native-go-smoke"
+          mkdir "$box"
+          bash packaging/native_go_smoke.sh "$RUNNER_TEMP/bvm-native" "$box/app"
+          printf 'FROM ubuntu:24.04\nCOPY app /app\n' | docker build -t bpack-native-go -f - "$box"
+          result=$(docker run --rm --read-only --network none \
+            --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-go /bin/sh -ec \
+            'for cmd in go bvm python python3 node gcc; do if command -v "$cmd"; then exit 1; fi; done; exec /app')
+          test "$result" = "$(printf '5.0\n1')"

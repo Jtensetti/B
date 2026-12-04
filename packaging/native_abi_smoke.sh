@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux x86-64: two installed upstream libraries become explicit Hive inputs.
+# Linux amd64 and arm64: two installed upstream libraries become explicit Hive inputs.
 set -euo pipefail
 
 compiler=$(realpath "${1:?native ABI compiler}")
@@ -9,7 +9,12 @@ trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 mkdir source clean
 cd source
-cp -L /lib/x86_64-linux-gnu/libz.so.1 /lib/x86_64-linux-gnu/libm.so.6 .
+case "$(uname -m)" in
+  x86_64) arch=amd64; multiarch=x86_64-linux-gnu; foreign_machine='\267\000' ;;
+  aarch64) arch=arm64; multiarch=aarch64-linux-gnu; foreign_machine='\076\000' ;;
+  *) echo 'native ABI smoke requires Linux amd64 or arm64' >&2; exit 1 ;;
+esac
+cp -L "/lib/$multiarch/libz.so.1" "/lib/$multiarch/libm.so.6" .
 cp /usr/share/doc/zlib1g/copyright license-zlib.txt
 cp /usr/share/doc/libc6/copyright license-libm.txt
 printf 'int given(int x) { return x; }\n' > scalar.c
@@ -45,6 +50,12 @@ expect_fail E_EDITION old-edition.hive "${command[@]}" -o old-edition.hive
 printf '[language]\nedition = "0.38"\n[compatibility]\nexamples = "cases.json"\n' > b.toml
 expect_fail E_API_CONTRACT unchecked-examples.hive "${command[@]}" -o unchecked-examples.hive
 rm b.toml
+# e_machine in the little-endian ELF header must match the launcher target.
+cp scalar.so foreign.so
+printf '%b' "$foreign_machine" | dd of=foreign.so bs=1 seek=18 conv=notrunc status=none
+sed 's/"scalar.so"/"foreign.so"/' scalar.json > foreign.json
+expect_fail "expected a Linux $arch shared library" foreign.hive \
+  "$compiler" build-native-hive app.bee --provider scalar=foreign.json -o foreign.hive
 printf 'print scalar.given("1000")\n' > app.bee
 expect_fail E_TYPE wrong.hive "${command[@]}" -o wrong.hive
 sed 's/"symbol":"given"/"symbol":"no_such_symbol"/' scalar.json > absent.json
@@ -85,6 +96,8 @@ printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4
 "${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --self-contained -o ../clean/demo
 "${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --storage compact -o ../clean/compact.hive
 "${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --storage compact --self-contained -o ../clean/compact
+"${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json --storage fast-start -o ../clean/explicit-fast.hive
+cmp ../clean/demo.hive ../clean/explicit-fast.hive
 expect_fail E_USAGE invalid-storage.hive "${command[@]}" --storage unknown -o invalid-storage.hive
 
 cd ../clean
@@ -95,7 +108,7 @@ if [[ -n ${4:-} ]]; then
   cp demo "$4"
 fi
 rm -rf ../source
-"$launcher" verify --allow-requirement 'A compatible linux/amd64 system ABI' demo.hive
+"$launcher" verify --allow-requirement "A compatible linux/$arch system ABI" demo.hive
 # The executable also has a standard inspectable ZIP inventory and no second engine.
 cp demo single.hive
 inventory=$("$launcher" inspect single.hive)
@@ -109,11 +122,17 @@ for i in 1 2; do
   test "$result" = "$(printf '1000\n1.0\n5.0\n1\n17\n30')"
   single=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/single-cache-$i" ./demo)
   test "$single" = "$result"
+  if find "$scratch/single-cache-$i/targets" -type f -name app.comb -print | grep -q .; then
+    echo 'single-file Hive needlessly copied Comb into the cache' >&2
+    exit 1
+  fi
 done
-"$launcher" verify compact.hive
+"$launcher" verify --allow-requirement "A compatible linux/$arch system ABI" compact.hive
 cmp <("$launcher" inspect demo.hive) <("$launcher" inspect compact.hive)
 test "$(stat -c %s compact.hive)" -lt "$(stat -c %s demo.hive)"
 test "$(stat -c %s compact)" -lt "$(stat -c %s demo)"
+printf 'Hive stored/compact: %s/%s bytes; single executable stored/compact: %s/%s bytes\n' \
+  "$(stat -c %s demo.hive)" "$(stat -c %s compact.hive)" "$(stat -c %s demo)" "$(stat -c %s compact)"
 test "$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/compact-hive" "$launcher" compact.hive)" = "$result"
 test "$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/compact-single" ./compact)" = "$result"
 if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then

@@ -222,6 +222,6 @@ func warmLaunch(archive string, extra []string) (int, bool, error) {
 		record.Size != size || !record.unchanged() {
 		return 0, false, nil
 	}
-	code, err := launchBundle(record.Root, record.Entry, append(append([]string{}, record.Args...), extra...))
+	code, err := launchBundle(record.Root, record.Entry, append(append([]string{}, record.Args...), extra...), nil)
 	return code, true, err
 }

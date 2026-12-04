@@ -62,3 +62,60 @@ jobs:
           name: hive-diagnostic-intel-mac
           path: samples/
           if-no-files-found: ignore
+
+  windows-arm:
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.5'
+          architecture: arm64
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.5'
+          architecture: arm64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          architecture: arm64
+      - name: Install build dependencies and test the diagnostic
+        run: |
+          python -m pip install '.[bpack]' 'pytest>=8,<10'
+          npm ci --prefix experiments/node-interop --ignore-scripts --no-audit --no-fund
+          python -m pytest -q experiments/bpack/diagnostics/test_paired_launch.py
+      - name: Build and verify one ARM64 npm Hive
+        run: |
+          test "$(go env GOARCH)" = arm64
+          test "$(node -p 'process.arch')" = arm64
+          mkdir -p "$RUNNER_TEMP/diagnostics" samples
+          export BVM="$RUNNER_TEMP/diagnostics/bvm.exe"
+          (cd b_lang/nativevm && CGO_ENABLED=0 go build -trimpath -o "$BVM" .)
+          cp -R experiments/node-interop/node_modules "$RUNNER_TEMP/diagnostics/"
+          cp experiments/bpack-series8/fixtures/{signal_ready.py,npm.bee} "$RUNNER_TEMP/diagnostics/"
+          python experiments/bpack/diagnostics/instrument_npm.py "$RUNNER_TEMP/diagnostics/npm.bee"
+          b build "$RUNNER_TEMP/diagnostics/npm.bee" --edition 0.37 --target hive -o "$RUNNER_TEMP/diagnostics/npm.hive"
+          "$BVM" verify "$RUNNER_TEMP/diagnostics/npm.hive"
+          rm -rf "$RUNNER_TEMP/diagnostics/node_modules"
+          rm "$RUNNER_TEMP/diagnostics/"{signal_ready.py,npm.bee}
+      - name: Separate cache work from the remaining cold startup
+        run: |
+          cd "$RUNNER_TEMP/diagnostics"
+          script="$GITHUB_WORKSPACE/experiments/bpack/diagnostics/paired_launch.py"
+          python "$script" ./bvm.exe npm.hive --ready npm-ready --before-call npm-before-call --expected 2135 --pairs 8 --cold 8 --cold-phases --fresh-direct > "$GITHUB_WORKSPACE/samples/npm.json"
+          python -c 'import json,sys; print(json.load(open(sys.argv[1]))["medians"])' "$GITHUB_WORKSPACE/samples/npm.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hive-diagnostic-windows-arm
+          path: samples/
+          if-no-files-found: ignore

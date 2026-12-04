@@ -308,7 +308,7 @@ func fileDigestOK(file string, s bundleFile) (bool, error) {
 	if runtime.GOOS != "windows" && st.Mode().Perm() != s.mode() {
 		return false, nil
 	}
-	f, err := os.Open(file)
+	f, err := openVerifiedCacheFile(file)
 	if err != nil {
 		return false, err
 	}
@@ -715,7 +715,7 @@ func runBundle(filename string, extra []string) (int, error) {
 		return 1, err
 	}
 	timing.mark("launch_handoff")
-	return launchBundle(root, entry, append(args, extra...))
+	return launchBundle(root, entry, append(args, extra...), timing)
 }
 
 // Installation and a first launch publish the same verified command. Only
@@ -741,16 +741,16 @@ func (b *bundle) prepareHostedLaunch(t *bundleTarget, files map[string]bundleFil
 	return root, entry, args, nil
 }
 
-func launchBundle(root, entry string, args []string) (int, error) {
+func launchBundle(root, entry string, args []string, timing *hiveTiming) (int, error) {
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, item := range os.Environ() {
 		k, _, _ := strings.Cut(item, "=")
 		k = strings.ToUpper(k)
-		if strings.HasPrefix(k, "PYTHON") || strings.HasPrefix(k, "_PYI_") || strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "BPACK_ROOT" || k == "B_PROGRAM_DIR" || k == "BEE_HIVE_TIMING" {
+		if strings.HasPrefix(k, "PYTHON") || strings.HasPrefix(k, "_PYI_") || strings.HasPrefix(k, "LD_") || strings.HasPrefix(k, "DYLD_") || k == "NODE_OPTIONS" || k == "NODE_PATH" || k == "NODE_COMPILE_CACHE" || k == "BPACK_ROOT" || k == "B_PROGRAM_DIR" || k == "BEE_HIVE_TIMING" {
 			continue
 		}
 		env = append(env, item)
 	}
 	env = append(env, "BPACK_ROOT="+root, "PYTHONDONTWRITEBYTECODE=1", "PYTHONNOUSERSITE=1")
-	return launchBundleEntry(entry, args, env)
+	return launchBundleEntry(entry, args, env, timing)
 }

@@ -40,7 +40,8 @@ def _bind_archived_node(runtime, edition):
     shutil.copyfile(Path(__file__).with_name("bpack_node_launch.py"), package / "bpack_node_launch.py")
 
 
-def snapshot(source: Path, bir: Path, stage: Path, modules: list[str]) -> tuple[str, list[str]]:
+def snapshot(source: Path, bir: Path, stage: Path, modules: list[str], *,
+             jvm_runtime=None, output=None) -> tuple[str, list[str]]:
     """The caller supplies program.py emitted alongside program.bir by the same reader."""
     if getattr(sys, 'frozen', False) or importlib.util.find_spec('PyInstaller') is None:
         raise BError('E_BPACK_HOST', 'Seal this program in its Python environment with b-language[bpack] installed')
@@ -81,6 +82,9 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str]) -> tuple[
         if result.returncode or missing:
             raise BError('E_BPACK_HOST', 'Could not freeze Python dependencies: ' +
                          ('\n'.join(missing) or result.stdout[-3000:]))
+        from . import bpack_jvm
+        providers = json.loads((build / 'jvm-providers.json').read_text(encoding='utf-8'))
+        bpack_jvm.snapshot(source, providers, stage, jvm_runtime, output)
         dist = (build / 'dist/bhost').resolve()
         # Keep relative framework and shared-object aliases until the archive writer
         # validates, traverses and deduplicates them. Some packagers emit absolute

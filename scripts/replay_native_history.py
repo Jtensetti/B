@@ -18,7 +18,7 @@ CATALOG = ROOT / 'b_lang/editions/catalog.json'
 def worker(package, edition):
     sys.path.insert(0, package)
     from b_lang import compiler
-    if edition == "0.38":
+    if edition in {"0.38", "0.39-preview"}:
         compiler.USE_NEW_WORDS = True
     compile_b = compiler.compile_b
     from b_lang.types import BError
@@ -61,7 +61,7 @@ def collect():
     groups = {}
     for edition, entry in editions.catalog().items():
         commit = entry['commit']
-        examples = 'examples/bee038' if edition == '0.38' else 'examples'
+        examples = 'examples/bee038' if edition in {"0.38", "0.39-preview"} else 'examples'
         paths = subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', commit, examples],
                                         cwd=ROOT, text=True).splitlines()
         files = {p: subprocess.check_output(['git', 'show', f'{commit}:{p}'], cwd=ROOT).decode('utf-8')

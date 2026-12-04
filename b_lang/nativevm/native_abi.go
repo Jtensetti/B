@@ -1,4 +1,4 @@
-//go:build bee_native_cabi && linux && amd64 && cgo
+//go:build bee_native_cabi && linux && (amd64 || arm64) && cgo
 
 package main
 
@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -34,7 +36,9 @@ func nativeCall(e *expr) nativeCallSpec {
 	require(validHash(parts[0]) && nativeSymbol.MatchString(parts[1]), "invalid native C ABI descriptor")
 	count := len(e.Operands)
 	kind := parts[2]
-	require((kind == "u64" && count == 0 && e.Type == "Int") ||
+	textShape := kind == "u64_text" && count == 2 && e.Type == "Int" &&
+		e.Operands[0] != nil && e.Operands[0].Type == "Int" && e.Operands[1] != nil && e.Operands[1].Type == "Text"
+	require(textShape || (kind == "u64" && count == 0 && e.Type == "Int") ||
 		((count == 1 || count == 2) && ((kind == "i32" && e.Type == "Int") || (kind == "f64" && e.Type == "Float"))),
 		"unsupported C ABI signature")
 	call := nativeCallSpec{hash: parts[0], symbol: parts[1], kind: kind}
@@ -65,8 +69,10 @@ type nativeDependency struct {
 
 type nativeProvider struct {
 	nativeDependency
-	Dependencies []nativeDependency `json:"dependencies,omitempty"`
-	Functions    []nativeFunction   `json:"functions"`
+	Dependencies       []nativeDependency `json:"dependencies,omitempty"`
+	DependencyDir      string             `json:"dependency_dir,omitempty"`
+	DependencyLicenses map[string]string  `json:"dependency_licenses,omitempty"`
+	Functions          []nativeFunction   `json:"functions"`
 }
 
 type nativeELF struct {
@@ -79,27 +85,33 @@ type nativeELF struct {
 
 func nativeSystemLibrary(name string) bool {
 	switch name {
-	case "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2":
+	case "libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1":
 		return true
 	}
-	return false
+	return (runtime.GOARCH == "amd64" && name == "ld-linux-x86-64.so.2") ||
+		(runtime.GOARCH == "arm64" && name == "ld-linux-aarch64.so.1")
 }
 
-func readNativeELF(output, providerFile string, item nativeDependency) (nativeELF, []byte, []byte) {
+func readNativeELF(output, directory string, item nativeDependency) (nativeELF, []byte, []byte) {
 	for _, name := range []string{item.Library, item.License} {
 		if !localBundlePath(name) || filepath.Base(name) != name {
 			fail("E_NATIVE_ABI: expected a local library and license filename")
 		}
-		protectInput(filepath.Join(filepath.Dir(providerFile), name), output)
+		protectInput(filepath.Join(directory, name), output)
 	}
-	data := nativeFile(filepath.Join(filepath.Dir(providerFile), item.Library))
-	license := nativeFile(filepath.Join(filepath.Dir(providerFile), item.License))
+	data := nativeFile(filepath.Join(directory, item.Library))
+	license := nativeFile(filepath.Join(directory, item.License))
 	check, err := elf.NewFile(bytes.NewReader(data))
 	if err != nil {
 		fail("E_NATIVE_ABI: expected an ELF shared library: %v", err)
 	}
 	defer check.Close()
-	compatible := check.Type == elf.ET_DYN && check.Machine == elf.EM_X86_64 && check.Class == elf.ELFCLASS64
+	machine := elf.EM_X86_64
+	if runtime.GOARCH == "arm64" {
+		machine = elf.EM_AARCH64
+	}
+	compatible := check.Type == elf.ET_DYN && check.Machine == machine &&
+		check.Class == elf.ELFCLASS64 && check.Data == elf.ELFDATA2LSB
 	for _, header := range check.Progs {
 		if header.Type == elf.PT_INTERP {
 			compatible = false
@@ -111,7 +123,7 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 	runpath, runpathErr := check.DynString(elf.DT_RUNPATH)
 	sonames, sonameErr := check.DynString(elf.DT_SONAME)
 	if !compatible || symErr != nil || depErr != nil || rpathErr != nil || runpathErr != nil || sonameErr != nil || len(sonames) > 1 {
-		fail("E_NATIVE_ABI: expected a Linux x86-64 shared library with exports")
+		fail("E_NATIVE_ABI: expected a Linux %s shared library with exports", runtime.GOARCH)
 	}
 	if len(rpath)+len(runpath) != 0 {
 		fail("E_NATIVE_ABI: library-specific loader paths are not supported")
@@ -152,6 +164,69 @@ func readNativeELF(output, providerFile string, item nativeDependency) (nativeEL
 		}
 	}
 	return x, data, license
+}
+
+// Discover only dependencies reachable from the root, using the exact
+// needed names under one explicitly supplied directory. The host loader
+// search path is never used to locate private input files.
+func collectNativeDependencies(output, alias, directory string, config nativeProvider, root nativeELF, files map[string][]byte) map[string]nativeELF {
+	dependencies := map[string]nativeELF{}
+	licenses := config.DependencyLicenses
+
+	add := func(dir string, item nativeDependency, expected string) nativeELF {
+		dep, content, license := readNativeELF(output, dir, item)
+		if dep.soname == "" || !localBundlePath(dep.soname) || filepath.Base(dep.soname) != dep.soname ||
+			nativeSystemLibrary(dep.soname) || dep.soname == root.soname || dep.hash == root.hash ||
+			dependencies[dep.soname].hash != "" || (expected != "" && dep.soname != expected) {
+			fail("E_NATIVE_ABI: invalid, reserved, or duplicate dependency SONAME %q", dep.soname)
+		}
+		files["native-libraries/"+dep.hash+".so"] = content
+		files[fmt.Sprintf("licenses/%s-deps/%d.txt", alias, len(dependencies))] = license
+		dependencies[dep.soname] = dep
+		return dep
+	}
+	if len(config.Dependencies) > maxNativePrivate || len(licenses) > maxNativePrivate {
+		fail("E_NATIVE_ABI: too many private native dependencies")
+	}
+	if config.DependencyDir == "" {
+		if len(licenses) != 0 {
+			fail("E_NATIVE_ABI: dependency_licenses requires dependency_dir")
+		}
+		for _, item := range config.Dependencies {
+			add(directory, item, "")
+		}
+		return dependencies
+	}
+	if len(config.Dependencies) != 0 || !localBundlePath(config.DependencyDir) || filepath.Base(config.DependencyDir) != config.DependencyDir {
+		fail("E_NATIVE_ABI: dependency_dir must name one local directory and cannot be combined with dependencies")
+	}
+	dir := filepath.Join(directory, config.DependencyDir)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		fail("E_NATIVE_ABI: dependency_dir must be a regular directory: %s", dir)
+	}
+	names := append([]string(nil), root.needs...)
+	for i := 0; i < len(names); i++ {
+		name := names[i]
+		if nativeSystemLibrary(name) || dependencies[name].hash != "" {
+			continue
+		}
+		license := licenses[name]
+		if license == "" || !localBundlePath(license) || filepath.Base(license) != license {
+			fail("E_NATIVE_ABI: declare a local license for private dependency %s", name)
+		}
+		for _, path := range []string{name, license} {
+			info, err := os.Lstat(filepath.Join(dir, path))
+			if err != nil || !info.Mode().IsRegular() {
+				fail("E_NATIVE_ABI: expected a regular file in dependency_dir: %s", path)
+			}
+		}
+		dep := add(dir, nativeDependency{Library: name, License: license}, name)
+		names = append(names, dep.needs...)
+	}
+	if len(dependencies) != len(licenses) {
+		fail("E_NATIVE_ABI: provider contains an unused private dependency license")
+	}
+	return dependencies
 }
 
 func resolveNativeGraph(root nativeELF, dependencies map[string]nativeELF) []string {
@@ -250,6 +325,10 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 			if f.Arity != 0 {
 				fail("E_NATIVE_ABI: u64 requires zero arguments")
 			}
+		case "u64_text":
+			if f.Arity != 2 {
+				fail("E_NATIVE_ABI: u64_text requires two arguments, Int and Text")
+			}
 		default:
 			fail("E_NATIVE_ABI: unsupported type %q", f.Type)
 		}
@@ -258,8 +337,12 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 		operands := []*expr{}
 		for j := 0; j < f.Arity; j++ {
 			n := fmt.Sprintf("a%d", j)
-			params = append(params, field{Name: n, Type: typ})
-			operands = append(operands, &expr{Op: "name", Value: n, Type: typ})
+			argType := typ
+			if f.Type == "u64_text" && j == 1 {
+				argType = "Text"
+			}
+			params = append(params, field{Name: n, Type: argType})
+			operands = append(operands, &expr{Op: "name", Value: n, Type: argType})
 		}
 		descriptor := hash + ":" + f.Symbol + ":" + f.Type
 		if len(deps) != 0 {
@@ -304,8 +387,8 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	if err != nil {
 		fail("E_BPACK: %v", err)
 	}
-	if target.OS != "linux" || target.Arch != "amd64" || target.Entry != "@bir" {
-		fail("E_BPACK: expected a Linux x86-64 native Comb entry")
+	if target.OS != runtime.GOOS || target.Arch != runtime.GOARCH || target.Entry != "@bir" {
+		fail("E_BPACK: expected a Linux %s native Comb entry", runtime.GOARCH)
 	}
 	files, err := b.validateFiles(target)
 	if err != nil {
@@ -315,7 +398,20 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	if entry.Size > maxNativeInput {
 		fail("E_BPACK: native Comb entry exceeds size limit")
 	}
-	root, err := b.materialize(target, files)
+	// Comb is used directly from verified memory. Keep the staging tree
+	// reserved for payloads that need filesystem paths.
+	cacheTarget := *target
+	cacheTarget.Files = make([]bundleFile, 0, len(target.Files)-1)
+	delete(files, entry.Path)
+	for _, f := range target.Files {
+		if f.Path != entry.Path {
+			cacheTarget.Files = append(cacheTarget.Files, f)
+		}
+	}
+	// Older launchers cached the complete tree, including Comb. Allow
+	// both launchers to use the same parent cache without a conflict.
+	b.key += "-native-code-v2"
+	root, err := b.materialize(&cacheTarget, files)
 	if err != nil {
 		fail("E_BPACK: %v", err)
 	}
@@ -323,6 +419,7 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	if err = b.writeBlob(&raw, entry); err != nil {
 		fail("E_BPACK: %v", err)
 	}
+
 	if err = b.release(); err != nil {
 		fail("E_BPACK: %v", err)
 	}
@@ -331,7 +428,7 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	return 0
 }
 
-func writeNativeHive(output string, files map[string][]byte, launcher *os.File, method uint16) {
+func writeNativeHive(output string, files map[string][]byte, launcher *os.File, method uint16, newOnly bool) {
 	pending, err := os.CreateTemp(filepath.Dir(output), ".bee-native-hive-*")
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -352,8 +449,8 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 	z := zip.NewWriter(pending)
 	z.SetOffset(offset)
 	manifest := bundleManifest{Format: "bpack", Version: 1, Edition: "0.38",
-		ExternalRequirements: []string{"A compatible linux/amd64 system ABI"},
-		Targets:              []bundleTarget{{OS: "linux", Arch: "amd64", Entry: "app", Args: []string{}}}}
+		ExternalRequirements: []string{"A compatible linux/" + runtime.GOARCH + " system ABI"},
+		Targets:              []bundleTarget{{OS: runtime.GOOS, Arch: runtime.GOARCH, Entry: "app", Args: []string{}}}}
 	if launcher != nil {
 		manifest.Targets[0].Entry = "@bir"
 		manifest.Targets[0].Args = []string{"app.comb"}
@@ -398,19 +495,26 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 	if err = pending.Close(); err != nil {
 		fail("E_IO: %v", err)
 	}
-	if err = os.Rename(pending.Name(), output); err != nil {
+	if newOnly {
+		// Publish only to a new name, even if another writer raced preflight.
+		err = os.Link(pending.Name(), output)
+	} else {
+		err = os.Rename(pending.Name(), output)
+	}
+	if err != nil {
 		fail("E_IO: %v", err)
 	}
 }
 
 func buildNativeHive(exe *os.File, args []string) int {
-	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained] [--storage fast-start|compact]"
-	if len(args) < 5 || !sourcePath(args[0]) {
+	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained] [--storage fast-start|compact] [--examples FILE | --baseline APP]"
+	if len(args) < 1 || !sourcePath(args[0]) {
 		fail(usage)
 	}
 	source := args[0]
-	var output, storage string
-	var selfContained bool
+	var output, examples, baseline, storage string
+	var selfContained, checkOnly bool
+	jobs := 0
 	manifests := map[string]string{}
 	for i := 1; i < len(args); i++ {
 		flag := args[i]
@@ -419,6 +523,13 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			selfContained = true
+			continue
+		}
+		if flag == "--check" {
+			if checkOnly {
+				fail(usage)
+			}
+			checkOnly = true
 			continue
 		}
 		if i+1 == len(args) {
@@ -436,6 +547,22 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			storage = args[i]
+		case "--examples":
+			if examples != "" || args[i] == "" {
+				fail(usage)
+			}
+			examples = args[i]
+		case "--baseline":
+			if baseline != "" || args[i] == "" {
+				fail(usage)
+			}
+			baseline = args[i]
+		case "--example-jobs":
+			n, err := strconv.Atoi(args[i])
+			if err != nil || n < 1 || n > 8 || jobs != 0 {
+				fail("E_USAGE: --example-jobs must be an integer from 1 to 8")
+			}
+			jobs = n
 		case "--provider":
 			alias, path, ok := strings.Cut(args[i], "=")
 			if !ok || !ident(alias) || path == "" || manifests[alias] != "" {
@@ -446,8 +573,17 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail(usage)
 		}
 	}
-	if output == "" || len(manifests) == 0 || (!selfContained && filepath.Ext(output) != ".hive") {
+	if len(manifests) == 0 || (checkOnly && (output != "" || selfContained || storage != "")) ||
+		(!checkOnly && (output == "" || (!selfContained && filepath.Ext(output) != ".hive"))) {
 		fail(usage)
+	}
+	if baseline != "" && (examples != "" || checkOnly) {
+		fail("E_NATIVE_BASELINE: a replacement must use the sealed examples, not --examples")
+	}
+	if jobs == 0 {
+		jobs = 1
+	} else if examples == "" && baseline == "" {
+		fail("E_USAGE: --example-jobs requires native examples or a baseline")
 	}
 	refuseForeignLock(source)
 	project, projectRoot := projectFor(source, true)
@@ -460,6 +596,19 @@ func buildNativeHive(exe *os.File, args []string) int {
 	protectInput(filepath.Join(projectRoot, "b.toml"), output)
 	protectInput(source, output)
 	protectInput(exe.Name(), output)
+	sourceBytes := readFile(source)
+	var contract nativeContract
+	label := examples
+	if baseline != "" {
+		if _, err := os.Lstat(output); !os.IsNotExist(err) {
+			fail("E_OUTPUT: a native replacement requires a new output path")
+		}
+		contract = nativeBaseline(baseline)
+		label = baseline + ":" + nativeContractPath
+	} else if examples != "" {
+		protectInput(examples, output)
+		contract = nativeContract{Examples: readNativeExamples(examples)}
+	}
 	packages := map[string]*program{}
 	files := map[string][]byte{}
 	for _, alias := range sortedModuleNames(manifests) {
@@ -474,23 +623,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 		if decoder.Decode(new(any)) != io.EOF {
 			fail("E_NATIVE_ABI: unexpected data after provider manifest")
 		}
-		if len(config.Dependencies) > maxNativePrivate {
-			fail("E_NATIVE_ABI: too many private native dependencies")
-		}
-		root, data, license := readNativeELF(output, path, config.nativeDependency)
+		directory := filepath.Dir(path)
+		root, data, license := readNativeELF(output, directory, config.nativeDependency)
 		files["native-libraries/"+root.hash+".so"] = data
 		files["licenses/"+alias+".txt"] = license
-		dependencies := map[string]nativeELF{}
-		for j, item := range config.Dependencies {
-			dep, data, license := readNativeELF(output, path, item)
-			if dep.soname == "" || !localBundlePath(dep.soname) || filepath.Base(dep.soname) != dep.soname || nativeSystemLibrary(dep.soname) ||
-				dep.soname == root.soname || dep.hash == root.hash || dependencies[dep.soname].hash != "" {
-				fail("E_NATIVE_ABI: invalid, reserved, or duplicate dependency SONAME %q", dep.soname)
-			}
-			dependencies[dep.soname] = dep
-			files["native-libraries/"+dep.hash+".so"] = data
-			files[fmt.Sprintf("licenses/%s-deps/%d.txt", alias, j)] = license
-		}
+		dependencies := collectNativeDependencies(output, alias, directory, config, root, files)
 		order := resolveNativeGraph(root, dependencies)
 		for _, f := range config.Functions {
 			if !root.exports[f.Symbol] {
@@ -499,8 +636,38 @@ func buildNativeHive(exe *os.File, args []string) int {
 		}
 		packages[alias] = nativeFunctions(config, root.hash, order)
 	}
-	p, links := compileSource(source, string(readFile(source)), "0.38", packages)
+	imports := map[string][]byte{}
+	readImport := func(path string) ([]byte, error) {
+		protectInput(path, output)
+		if data, ok := imports[path]; ok {
+			return data, nil
+		}
+		data, err := os.ReadFile(path)
+		if err == nil && label != "" {
+			imports[path] = data
+		}
+		return data, err
+	}
+	p, links := compileSourceWithImports(source, string(sourceBytes), "0.38", packages, readImport)
 	attach(p, packages, links)
+	if label != "" {
+		digest := nativeApplicationHash(source, sourceBytes, imports)
+		if baseline != "" && contract.ApplicationSHA256 != digest {
+			fail("E_NATIVE_BASELINE: application source differs from the accepted build")
+		}
+		contract.ApplicationSHA256 = digest
+		verifyNativeExamples(exe, label, contract.Examples, packages, files, jobs)
+	}
+	if checkOnly {
+		return 0
+	}
+	if label != "" {
+		raw, err := json.Marshal(contract)
+		if err != nil {
+			fail("E_NATIVE_BASELINE: %v", err)
+		}
+		files[nativeContractPath] = raw
+	}
 	raw, err := json.Marshal(p)
 	if err != nil {
 		fail("E_BIR: %v", err)
@@ -511,7 +678,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	if selfContained {
 		files["app.comb"] = raw
-		writeNativeHive(output, files, exe, method)
+		writeNativeHive(output, files, exe, method, baseline != "")
 		return 0
 	}
 	stage, err := os.MkdirTemp("", "bee-native-hive-")
@@ -524,6 +691,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail("E_NATIVE_ABI: %v", err)
 	}
 	files["app"] = nativeFile(embeddedApp)
-	writeNativeHive(output, files, nil, method)
+	writeNativeHive(output, files, nil, method, baseline != "")
 	return 0
 }

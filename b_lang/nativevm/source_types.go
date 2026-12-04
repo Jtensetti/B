@@ -175,12 +175,21 @@ func (c *checker) resolve(t string) string {
 	return ""
 }
 func guardAs(e *expr, t string) *expr {
+	return guardArgument(e, t, nil, 0)
+}
+func guardArgument(e *expr, t string, site *callSite, argument int) *expr {
 	if zeroQuantity(e, t) {
 		out := floatNode(rat("0"))
 		out.Type = t
 		return out
 	}
-	expectType(t, e.Type)
+	if !assignable(t, e.Type) {
+		if site != nil {
+			fail("E_TYPE: expected %s, found %s (argument %d to %s at %s:%d:%d)",
+				t, e.Type, argument, site.callee, site.file, site.line, site.column)
+		}
+		fail("E_TYPE: expected %s, found %s", t, e.Type)
+	}
 	if t == e.Type {
 		return e
 	}
@@ -234,6 +243,11 @@ func (c *checker) word(name string, kids []*expr) string {
 		return "Text"
 	}
 	arg := kids[0].Type
+	if name == "round" && sourceProfiles()[c.parser.edition]["round_preserve_int"] {
+		if (arg != "Int" && arg != "Float") || (len(kids) == 2 && kids[1].Type != "Int") {
+			fail("E_TYPE: round_number needs a number and an optional Int of decimals")
+		}
+	}
 	switch name {
 	case "abs", "round", "ceil", "floor", "round_even", "round_away", "to_float", "to_int", "scalar":
 		if (name == "to_int" || name == "to_float") && arg == "Text" {
@@ -640,7 +654,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			args := []*expr{target}
 			for i, v := range k[1:] {
 				want := f.Parameters[i].Type
-				args = append(args, guardAs(c.check(v, env, want), want))
+				args = append(args, guardArgument(c.check(v, env, want), want, e.site, i+1))
 			}
 			c.verifyCall(f, args[1:])
 			if f.Type == "" {
@@ -1102,8 +1116,12 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 }
 
 func compileSource(file, source, edition string, libs map[string]*program) (*program, map[string]string) {
+	return compileSourceWithImports(file, source, edition, libs, nil)
+}
+
+func compileSourceWithImports(file, source, edition string, libs map[string]*program, readImport func(string) ([]byte, error)) (*program, map[string]string) {
 	units, dims, currencies := sourceUnits()
-	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}}
+	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}, readImport: readImport}
 	p.tagged = map[string]bool{"codepoints": true, "utf16_units": true, "utf8_bytes": true}
 	for feature := range sourceProfiles()[edition] {
 		if name, ok := strings.CutPrefix(feature, "visual_tag_"); ok {

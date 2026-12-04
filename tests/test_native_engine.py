@@ -180,3 +180,37 @@ def test_public_word_table_is_unambiguous():
     names = aliases()
     assert len(names) == len(set(names.values()))
     assert not (set(names) & set(names.values()))
+
+
+@pytest.mark.parametrize("program,line,column,callee", [
+    ('fn shared(x: Text) -> Int = 0\nprint shared(3)\n', 2, 7, "shared"),
+    ('fn shared(x: Text) -> Int = 0\nprint 3 |> shared\n', 2, 12, "shared"),
+    ('fn shared(x: Text) -> Int = 0\nprint if true then shared(3) else 0\n', 2, 20, "shared"),
+])
+def test_native_function_type_error_identifies_call_site(vm, tmp_path, program, line, column, callee):
+    file = tmp_path / "example.bee"
+    file.write_text(program, encoding="utf-8")
+    result = invoke([vm, "check", file, "--edition", "0.38"])
+    assert result.returncode == 1
+    assert "E_TYPE: expected Text, found Int" in result.stderr
+    assert f"argument 1 to {callee} at {file}:{line}:{column}" in result.stderr
+
+
+def test_native_type_error_uses_original_import_file_and_callee(vm, tmp_path):
+    module, app = tmp_path / "module.bee", tmp_path / "app.bee"
+    module.write_text('fn shared(x: Text) -> Int = 0\nfn bad() -> Int = shared(3)\n', encoding="utf-8")
+    app.write_text('import "module.bee" as m\nprint m.bad()\n', encoding="utf-8")
+    result = invoke([vm, "check", app, "--edition", "0.38"])
+    assert result.returncode == 1
+    assert f"argument 1 to shared at {module}:2:19" in result.stderr
+
+
+def test_call_sites_do_not_enter_compiled_comb(vm, tmp_path):
+    a, b = tmp_path / "a.bee", tmp_path / "different.bee"
+    outputs = [tmp_path / "a.comb", tmp_path / "b.comb"]
+    body = 'fn shared(x: Int) -> Int = x + 1\nprint shared(3)\n'
+    a.write_text(body, encoding="utf-8")
+    b.write_text("\n\n" + body, encoding="utf-8")
+    for src, out in zip((a, b), outputs):
+        success(invoke([vm, "build", src, "--edition", "0.38", "--target", "bir", "-o", out]))
+    assert outputs[0].read_bytes() == outputs[1].read_bytes()

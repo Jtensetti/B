@@ -1,4 +1,4 @@
-//go:build bee_native_cabi && linux && amd64 && cgo
+//go:build bee_native_cabi && linux && (amd64 || arm64) && cgo
 
 package main
 
@@ -21,6 +21,13 @@ static void *bee_namespace_load(const char *file, Lmid_t *ns) {
 }
 
 static unsigned long bee_z_u64(void *fn) { return ((unsigned long (*)(void))fn)(); }
+
+static unsigned long bee_u64_text(void *fn, unsigned long seed, const unsigned char *data, size_t size) {
+    // An empty Bee string is a zero-length buffer, not a null API sentinel.
+    static const unsigned char empty = 0;
+    return ((unsigned long (*)(unsigned long, const unsigned char *, size_t))fn)
+        (seed, size ? data : &empty, size);
+}
 
 static int32_t bee_i32_i32(void *fn, int32_t a) {
     return ((int32_t (*)(int32_t))fn)(a);
@@ -45,8 +52,10 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"unsafe"
 )
 
@@ -57,6 +66,18 @@ var nativeHandles = struct {
 }{handles: map[string]unsafe.Pointer{}, symbols: map[[2]string]unsafe.Pointer{}}
 
 func openPinnedNative(hash, dir string) *os.File {
+	if nativeExampleFDs != nil {
+		fd, ok := nativeExampleFDs[hash]
+		if !ok {
+			fail("E_LIBRARY_EXAMPLE: missing captured native library %s", hash)
+		}
+		owned, err := syscall.Dup(fd)
+		if err != nil {
+			fail("E_LIBRARY_EXAMPLE: %v", err)
+		}
+		syscall.CloseOnExec(owned)
+		return os.NewFile(uintptr(owned), hash)
+	}
 	file, err := os.Open(filepath.Join(dir, hash+".so"))
 	if err != nil {
 		fail("E_NATIVE_ABI: bundled library %s is missing", hash)
@@ -147,6 +168,21 @@ func nativeI32(value any) C.int32_t {
 
 func invokeNativeCall(e *expr, args []any) any {
 	call := nativeCall(e)
+	if call.kind == "u64_text" {
+		seed, seedOK := args[0].(*big.Int)
+		value, textOK := args[1].(string)
+		if !seedOK || !seed.IsUint64() {
+			fail("E_NATIVE_ABI: argument does not fit u64")
+		}
+		if !textOK {
+			fail("E_NATIVE_ABI: expected Text for a read-only buffer")
+		}
+		fn := loadNativeSymbol(call)
+		result := C.bee_u64_text(fn, C.ulong(seed.Uint64()),
+			(*C.uchar)(unsafe.Pointer(unsafe.StringData(value))), C.size_t(len(value)))
+		runtime.KeepAlive(value)
+		return new(big.Int).SetUint64(uint64(result))
+	}
 	var a, b C.int32_t
 	var x, y C.double
 	switch call.kind {
