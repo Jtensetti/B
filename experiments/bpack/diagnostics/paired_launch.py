@@ -1,6 +1,7 @@
 """Exploratory Hive launch comparison; not a permanence/cost study runner."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -28,11 +29,42 @@ def cold_phases(log, startup_ms):
     return {**{name: end - start for name, start, end in zip(PHASES, [0, *times], times)},
             "outside_trace_ms": startup_ms - times[-1]}
 
+def stop_process_tree(process):
+    if os.name == "nt":
+        taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+        subprocess.run([taskkill, "/F", "/T", "/PID", str(process.pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        if process.poll() is None:
+            process.kill()
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait(timeout=10)
+
+
+def isolated_env(root, cache, parent=None):
+    if parent is None:
+        parent = os.environ
+    env = {"HOME": str(root), "PATH": str(root), "BPACK_CACHE": str(cache)}
+    if "SystemRoot" in parent:
+        # Windows needs its loader's own directory, but not ambient interpreters.
+        env.update(SystemRoot=parent["SystemRoot"], USERPROFILE=str(root),
+                   TEMP=str(root), TMP=str(root))
+    return env
+
+
+def archive_digest(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def measure(command, env, cwd, ready, expected, timeout, *, phases=False):
     with tempfile.TemporaryFile() as errors, ThreadPoolExecutor(max_workers=1) as pool:
         start = perf_counter_ns()
         with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE,
-                              stdout=subprocess.PIPE, stderr=errors, start_new_session=True) as process:
+                              stdout=subprocess.PIPE, stderr=errors, start_new_session=os.name == "posix") as process:
             try:
                 line, ready_at = pool.submit(
                     lambda: (process.stdout.readline(), perf_counter_ns())
@@ -51,11 +83,7 @@ def measure(command, env, cwd, ready, expected, timeout, *, phases=False):
                     result["phases_ms"] = cold_phases(errors.read(), result["startup_ms"])
                 return result
             except (TimeoutError, subprocess.TimeoutExpired, RuntimeError) as error:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait()
+                stop_process_tree(process)
                 errors.seek(0)
                 raise RuntimeError(f"{error}: {errors.read(4096).decode(errors='replace')}") from error
 
@@ -85,8 +113,9 @@ def compare(args):
     with tempfile.TemporaryDirectory(prefix="hive-paired-launch-") as directory:
         root = Path(directory)
         cache = root / "warm"
-        env = {"HOME": str(root), "PATH": str(root), "BPACK_CACHE": str(cache)}
+        env = isolated_env(root, cache)
         engine, hive = args.engine.resolve(), args.hive.resolve()
+        digest = archive_digest(hive)
         direct = native_command(engine, hive, cache, env, root, args.timeout)
         wrapped = ([str(engine), "run", str(hive)], env)
         rng = random.Random(args.seed)
@@ -122,7 +151,10 @@ def compare(args):
             medians["cold_phases_ms"] = {name: statistics.median(
                 pair["cold"]["phases_ms"][name] for pair in cases if "cold" in pair
             ) for name in (*PHASES, "outside_trace_ms")}
-    return {"platform": platform.platform(), "seed": args.seed, "medians": medians, "pairs": cases}
+        if archive_digest(hive) != digest:
+            raise RuntimeError("The Hive archive changed during measurement")
+    return {"platform": platform.platform(), "archive_sha256": digest,
+            "seed": args.seed, "medians": medians, "pairs": cases}
 
 
 def main():
@@ -137,8 +169,6 @@ def main():
     parser.add_argument("--seed", type=int, default=20261203)
     parser.add_argument("--timeout", type=float, default=60, help="timeout per subprocess phase")
     args = parser.parse_args()
-    if os.name != "posix":
-        parser.error("this diagnostic currently requires a POSIX host")
     if args.pairs < 1 or not 0 <= args.cold <= args.pairs or args.timeout <= 0:
         parser.error("require pairs >= 1, 0 <= cold <= pairs, and timeout > 0")
     if args.cold_phases and args.cold == 0:

@@ -3,9 +3,7 @@ import sys
 
 import pytest
 
-from paired_launch import PHASES, cold_phases, measure
-
-pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX diagnostic")
+from paired_launch import PHASES, archive_digest, cold_phases, isolated_env, measure
 
 
 def test_ready_and_work_timing(tmp_path):
@@ -33,3 +31,19 @@ def test_cold_trace_reports_intervals_and_residual():
         cold_phases(log.replace(b"cache_plan", b"elsewhere"), 12)
     with pytest.raises(RuntimeError, match="ordering"):
         cold_phases(log, 2)
+
+
+def test_windows_env_preserves_only_system_paths(tmp_path):
+    parent = {"SystemRoot": r"C:\Windows", "PATH": "ambient tools", "PYTHONPATH": "ambient modules"}
+    env = isolated_env(tmp_path, tmp_path / "cache", parent)
+    assert env["SystemRoot"] == parent["SystemRoot"]
+    assert env["PATH"] == env["TEMP"] == env["TMP"] == str(tmp_path)
+    assert "PYTHONPATH" not in env
+
+
+def test_archive_digest_detects_changes(tmp_path):
+    archive = tmp_path / "demo.hive"
+    archive.write_bytes(b"same size, original")
+    initial = archive_digest(archive)
+    archive.write_bytes(b"same size, modified")
+    assert len(initial) == 64 and initial != archive_digest(archive)
