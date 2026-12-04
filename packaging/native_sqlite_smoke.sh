@@ -72,7 +72,10 @@ done
 for bad in '[' '{"status":"settled","amount_cents":240}' \
   '[{"status":"settled","amount_cents":"240"}]' \
   '[{"status":"settled","status":"pending","amount_cents":240}]' \
-  '[{"status":"settled","amount_cents":9223372036854775808}]'; do
+  '[{"status":"settled","amount_cents":9223372036854775808}]' \
+  '[{"status":"settled","amount_cents":true}]' \
+  '[{"status":"settled","amount_cents":false}]' \
+  "[{status:'settled',amount_cents:240,},]"; do
   printf '%s\n' "$bad" > input.json
   if env -i PATH= BPACK_CACHE="$scratch/cold-approved" ./approved <input.json >out.log 2>err.log; then
     echo 'invalid input was accepted' >&2

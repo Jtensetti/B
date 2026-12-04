@@ -30,14 +30,19 @@ unsigned long bee_settled(unsigned long zero, const unsigned char *data, size_t 
         return ULONG_MAX;
     }
     const char query[] =
-        "WITH items AS (SELECT value,type FROM json_each(?1)), "
+        "WITH input AS (SELECT json_valid(?1) AS valid, "
+        "CASE WHEN json_valid(?1) THEN ?1 ELSE '[]' END AS doc), "
+        "items AS (SELECT value,type FROM input,json_each(doc)), "
         "fields AS (SELECT CASE WHEN type='object' THEN json_extract(value,'$.amount_cents') END AS amount, "
         "CASE WHEN type='object' THEN json_extract(value,'$.status') END AS status, "
+        "CASE WHEN type='object' THEN json_type(value,'$.amount_cents') END AS json_amount_type, "
         "CASE WHEN type='object' THEN (SELECT count(*) FROM json_each(items.value) "
         "WHERE key IN ('amount_cents','status')) END AS fields "
         "FROM items) "
-        "SELECT CASE WHEN json_type(?1) != 'array' OR count(*)>1000000 OR "
-        "coalesce(max(CASE WHEN fields IS NOT 2 OR typeof(amount)!='integer' "
+        "SELECT CASE WHEN (SELECT valid FROM input) != 1 "
+        "OR (SELECT json_type(doc) FROM input) != 'array' OR count(*)>1000000 OR "
+        "coalesce(max(CASE WHEN fields IS NOT 2 OR json_amount_type IS NOT 'integer' "
+        "OR typeof(amount)!='integer' "
         "OR amount<0 OR amount>1000000000000 OR status IS NULL "
         "OR status NOT IN ('settled','pending') THEN 1 ELSE 0 END),0) != 0 THEN -1 "
         "ELSE coalesce(sum(CASE WHEN status='settled' THEN amount ELSE 0 END),0) END FROM fields";
