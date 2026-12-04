@@ -278,6 +278,15 @@ func (m *machine) eval(e *expr, s *scope) any {
 			return ok
 		}
 	case "core", "builtin":
+		// Core words take at most three operands. Their argument storage
+		// does not outlive the call; collection values still use args.
+		var operands [3]any
+		if len(a) <= len(operands) {
+			for i := range a {
+				operands[i] = arg(i)
+			}
+			return m.word(name, operands[:len(a)])
+		}
 		return m.word(name, args(0))
 	case "each", "list_comp":
 		return m.each(e, s)
