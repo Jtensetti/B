@@ -36,3 +36,17 @@ def test_native_and_hive_track_subtitle_policy_state():
     )
     assert result.returncode == 0, result.stderr
     assert "agree with the reference" in result.stdout
+
+
+def test_native_and_hive_start_from_raw_webvtt():
+    if not shutil.which("go") and not shutil.which("bvm"):
+        import os
+        if not os.environ.get("BVM"):
+            pytest.skip("install bvm or Go to build the native fixtures")
+    repo = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, repo / "experiments/subtitle-maintenance/raw_vtt_trial.py", native.engine()],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "five valid and seven rejected inputs agreed" in result.stdout

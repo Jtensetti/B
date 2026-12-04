@@ -1,0 +1,90 @@
+import "./vtt_profile.bee" as vtt
+import "./rev2.bee" as policy
+
+record Cue { line: Int, id: Text, start: Int, end: Int, words: Int, effect: Bool }
+record RawCue { line: Int, id: Text, begin_token: Text, end_token: Text, text: Text, valid: Bool }
+record Finding { line: Int, id: Text, issue: Text }
+record State { speech: Int, sound: Int, findings: List[Finding] }
+
+let raw = swap_text(swap_text(read_input(), "\r\n", "\n"), "\r", "\n")
+let lines = [if strip_edges(line) == "" then "" else line for line in cut_text(raw, "\n")]
+assert vtt.header_ok(lines[0] ?? "")
+assert (lines[1] ?? "") == ""
+let starts = [i for i in steps(tally(lines)) where i > 0 and
+    (lines[i] ?? "") != "" and (lines[i - 1] ?? "") == ""]
+
+fn make_raw_cue(lo: Int, hi: Int) -> RawCue =
+    let first = lines[lo] ?? "" in
+    let at = if has_text(first, "-->") then lo else lo + 1 in
+    let block = stitch_text([lines[lo + i] ?? "" for i in steps(hi - lo)], "\n") in
+    let stamps = vtt.stamps(block) in
+    let text = stitch_text([lines[at + 1 + j] ?? "" for j in steps(pick_high(0, hi - at - 1))], " ") in
+    RawCue(at + 1, if lo == at then "" else first, stamps[0] ?? "", stamps[1] ?? "", text, tally(stamps) == 2)
+
+fn permitted_markup(part: Text) -> Bool pure =
+    let q = cut_text(part, ">") in tally(q) == 2 and (q[0] ?? "") != ""
+
+fn plain(text: Text) -> Option[Text] pure =
+    let parts = cut_text(text, "<") in
+    let first = parts[0] ?? "" in
+    if has_text(first, ">") or has_text(text, "&") or
+       tally([i for i in steps(tally(parts)) where i > 0 and not permitted_markup(parts[i] ?? "")]) != 0
+    then none
+    else strip_edges(first + stitch_text([cut_text(parts[i] ?? "", ">")[1] ?? ""
+                                          for i in steps(tally(parts)) where i > 0], ""))
+
+let letter_table = cut_text("b c d e f g h i j k l m n o p q r s t u v w x y z A B C D E F G H I J K L M N O P Q R S T U V W X Y Z 0 1 2 3 4 5 6 7 8 9 Å Ä Ö å ä ö É é Ü ü À à È è Ê ê Ñ ñ Ø ø Æ æ ß", " ")
+let separators = cut_text(". , ; : ! ? ( ) [ ] { } / _ – — … “ ” « »", " ")
+
+fn mark_letters(text: Text, i: Int) -> Text =
+    if i == tally(letter_table) then text
+    else mark_letters(swap_text(text, letter_table[i] ?? "", "a"), i + 1)
+
+fn mark_breaks(text: Text, i: Int) -> Text =
+    if i == tally(separators) then text
+    else mark_breaks(swap_text(text, separators[i] ?? "", " "), i + 1)
+
+fn keep_single_joiners(text: Text) -> Text pure =
+    swap_text(swap_text(swap_text(text, "a-a", "aaa"), "a'a", "aaa"), "a’a", "aaa")
+
+fn normalize_words(text: Text) -> Text =
+    let p = mark_breaks(mark_letters(text, 0), 0) in
+    let q = keep_single_joiners(keep_single_joiners(p)) in
+    swap_text(swap_text(swap_text(swap_text(swap_text(swap_text(q, "-", " "), "'", " "), "’", " "), "\t", " "), "\u00a0", " "), "\"", " ")
+
+fn sound_effect(text: Text) -> Bool pure =
+    begins_with(text, "[") and finishes_with(text, "]") and tally(text) > 2 and
+    tally(cut_text(text, "[")) == 2 and tally(cut_text(text, "]")) == 2
+
+let raw_cues = [make_raw_cue(starts[i] ?? 0, starts[i + 1] ?? tally(lines)) for i in steps(tally(starts))
+                where not vtt.ignored(lines[starts[i] ?? 0] ?? "")]
+assert tally([c for c in raw_cues where not c.valid]) == 0
+let visible = [plain(c.text) for c in raw_cues]
+assert tally([v for v in visible where v == none]) == 0
+let divider = "\u001E"
+assert not has_text(raw, divider)
+let marked = cut_text(normalize_words(stitch_text([v ?? "" for v in visible], divider)), divider)
+assert tally([m for m in marked where swap_text(swap_text(m, "a", ""), " ", "") != ""]) == 0
+let cues = [let item = raw_cues[i] ?? RawCue(0, "", "00:00.000", "00:00.000", "", false) in
+            Cue(item.line, item.id, vtt.clock_ms(item.begin_token), vtt.clock_ms(item.end_token),
+                tally([word for word in cut_text(marked[i] ?? "", " ") where word != ""]),
+                sound_effect((visible[i] ?? none) ?? ""))
+            for i in steps(tally(raw_cues))]
+assert (count adjacent prior, next in cues where next.start < prior.start) == 0
+fn one(index: Int, speech: Int, sound: Int) -> State =
+    let cue = cues[index] ?? Cue(0, "", 0, 0, 0, false) in
+    let issue = policy.classify(cue.start, cue.end, speech, sound, cue.words, cue.effect) in
+    State(if not cue.effect and cue.end > cue.start then pick_high(speech, cue.end) else speech,
+          if cue.effect and cue.end > cue.start then pick_high(sound, cue.end) else sound,
+          if issue == "ok" then [] else [Finding(cue.line, if cue.id == "" then "-" else cue.id, issue)])
+
+fn scan(first: Int, stop: Int, speech: Int, sound: Int) -> State =
+    if first >= stop then State(speech, sound, [])
+    else if stop - first == 1 then one(first, speech, sound)
+    else let half = first + divide_euclidean(stop - first, 2) in
+         let left = scan(first, half, speech, sound) in
+         let right = scan(half, stop, left.speech, left.sound) in
+         State(right.speech, right.sound, left.findings + right.findings)
+
+let audit = scan(0, tally(cues), 0, 0)
+print write_typed_json(audit.findings)

@@ -2,23 +2,23 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read};
 
 #[derive(Deserialize)]
-struct Cue {
-    line: i64,
-    id: String,
-    start: i64,
-    end: i64,
-    words: i64,
-    effect: bool,
+pub(crate) struct Cue {
+    pub(crate) line: i64,
+    pub(crate) id: String,
+    pub(crate) start: i64,
+    pub(crate) end: i64,
+    pub(crate) words: i64,
+    pub(crate) effect: bool,
 }
 
 #[derive(Serialize)]
-struct Finding {
+pub(crate) struct Finding {
     line: i64,
     id: String,
     issue: &'static str,
 }
 
-fn audit(rows: Vec<Cue>) -> Result<Vec<Finding>, &'static str> {
+pub(crate) fn audit(rows: Vec<Cue>) -> Result<Vec<Finding>, &'static str> {
     if rows.len() > 1_000_000 {
         return Err("cue limit exceeded");
     }
