@@ -59,10 +59,21 @@ test "$approved" = "$(sha256sum "$scratch/old")"
 "${base[@]}" --examples new-examples.bee -o "$scratch/new"
 cd "$scratch"
 rm -rf source
-old=$(env -i PATH= BPACK_CACHE="$scratch/old-cache" ./old)
-new=$(env -i PATH= BPACK_CACHE="$scratch/new-cache" ./new)
+# A normal deployment may share one cache between old and new consumers.
+# Loading the new snapshot must not replace the old same-SONAME dependency.
+runtime_cache="$scratch/shared-runtime-cache"
+old=$(env -i PATH= BPACK_CACHE="$runtime_cache" ./old)
+new=$(env -i PATH= BPACK_CACHE="$runtime_cache" ./new)
+old_after=$(env -i PATH= BPACK_CACHE="$runtime_cache" ./old)
 test "$old" = "$(printf '1\n1\n0')"
 test "$new" = "$(printf '0\n1\n0')"
+test "$old_after" = "$old"
+for release in 3450100 3460100; do
+  expected=$(sha256sum "$sources/$release/libsqlite3.so.0" | cut -d' ' -f1)
+  cached=$(find "$runtime_cache" -type f -name "$expected.so" -print -quit)
+  test -n "$cached"
+  test "$(sha256sum "$cached" | cut -d' ' -f1)" = "$expected"
+done
 test "$approved" = "$(sha256sum "$scratch/old")"
 cp old "$delivery/window-old"
 cp new "$delivery/window-new"
