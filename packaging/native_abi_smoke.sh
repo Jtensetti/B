@@ -116,6 +116,10 @@ for i in 1 2; do
   test "$result" = "$(printf '1000\n1.0\n5.0\n1\n17\n30')"
   single=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/single-cache-$i" ./demo)
   test "$single" = "$result"
+  if find "$scratch/single-cache-$i/targets" -type f -name app.comb -print | grep -q .; then
+    echo 'single-file Hive needlessly copied Comb into the cache' >&2
+    exit 1
+  fi
 done
 if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
   echo 'i32 overflow was accepted' >&2
