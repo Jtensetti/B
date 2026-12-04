@@ -10,7 +10,7 @@ import (
 
 // decodeTypedJSON attempts a narrow, allocation-light decoder before the
 // canonical JSON parser. The shortcut handles only lists of ordered records
-// of Int (within int64) and unescaped Text. It never makes a rejection decision.
+// of Int (within int64), Bool, and unescaped Text. It never makes a rejection decision.
 func (m *machine) decodeTypedJSON(input, typ string) any {
 	rows, suffix, ok := m.scanOrderedJSONRecords(input, typ)
 	if ok {
@@ -65,7 +65,7 @@ func (m *machine) scanOrderedJSONRecords(input, typ string) ([]any, string, bool
 	// separate storage, which is enforced by len(keys) == cap(keys).
 	keys := make([]string, len(fields))
 	for i, field := range fields {
-		if field.Type != "Int" && field.Type != "Text" {
+		if field.Type != "Int" && field.Type != "Text" && field.Type != "Bool" {
 			return nil, "", false
 		}
 		if slices.Contains(keys[:i], field.Name) {
@@ -95,19 +95,26 @@ func (m *machine) scanOrderedJSONRecords(input, typ string) ([]any, string, bool
 			if !ok || key != f.Name || !p.take(':') {
 				return rows, rowStart, false
 			}
-			if f.Type == "Int" {
+			switch f.Type {
+			case "Int":
 				value, ok := p.int64()
 				if !ok {
 					return rows, rowStart, false
 				}
 				obj.data[f.Name] = big.NewInt(value)
-			} else {
+			case "Text":
 				value, ok := p.text()
 				if !ok {
 					return rows, rowStart, false
 				}
 				// Don't retain the entire input via a surviving field.
 				obj.data[f.Name] = strings.Clone(value)
+			case "Bool":
+				value, ok := p.boolean()
+				if !ok {
+					return rows, rowStart, false
+				}
+				obj.data[f.Name] = value
 			}
 		}
 		if !p.take('}') {
@@ -186,4 +193,17 @@ func (p *orderedJSONCursor) int64() (int64, bool) {
 	value, err := strconv.ParseInt(p.rest[:i], 10, 64)
 	p.rest = p.rest[i:]
 	return value, err == nil
+}
+
+func (p *orderedJSONCursor) boolean() (bool, bool) {
+	p.space()
+	if strings.HasPrefix(p.rest, "true") {
+		p.rest = p.rest[len("true"):]
+		return true, true
+	}
+	if strings.HasPrefix(p.rest, "false") {
+		p.rest = p.rest[len("false"):]
+		return false, true
+	}
+	return false, false
 }

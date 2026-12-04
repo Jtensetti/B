@@ -97,3 +97,46 @@ func TestOrderedTypedJSONResumesWithCanonicalSuffix(t *testing.T) {
 		assertTypedJSONMatches(t, m, input)
 	}
 }
+
+func TestOrderedTypedJSONBool(t *testing.T) {
+	m := &machine{rules: 1, records: map[string][]field{
+		"Entry": {{Name: "amount", Type: "Int"}, {Name: "active", Type: "Bool"}},
+	}}
+	for _, test := range []struct {
+		input string
+		fast  bool
+	}{
+		{`[{"amount":1,"active":true},{"amount":-1,"active": false}]`, true},
+		{`[{"amount":1,"active":truefalse}]`, false},
+		{`[{"amount":1,"active":fals}]`, false},
+		{`[{"amount":1,"active":"true"}]`, false},
+		{`[{"amount":1,"active":null}]`, false},
+		{`[{"amount":1,"active":0}]`, false},
+		{`[{"amount":1,"active":true},{"active":false,"amount":2}]`, false},
+		{`[{"amount":1,"active":true},{"amount":7,"active":true,"active":false}]`, false},
+		{`[{"amount":1,"active":true},{"amount":7,"active":falseX}]`, false},
+		{`[{"amount":1,"active":true},]`, false},
+	} {
+		if _, _, ok := m.scanOrderedJSONRecords(test.input, "List[Entry]"); ok != test.fast {
+			t.Errorf("wrong fast-path result for %q: %t", test.input, ok)
+		}
+		assertTypedJSONMatches(t, m, test.input)
+	}
+}
+
+func FuzzOrderedTypedJSONBool(f *testing.F) {
+	for _, seed := range []string{
+		`[{"amount":1,"active":true},{"amount":2,"active":false}]`,
+		`[{"amount":1,"active":true},{"active":false,"amount":2}]`,
+		`[{"amount":1,"active":true},{"amount":2,"active":falseX}]`,
+		`[{"amount":1,"active":true},]`,
+	} {
+		f.Add(seed)
+	}
+	m := &machine{rules: 1, records: map[string][]field{
+		"Entry": {{Name: "amount", Type: "Int"}, {Name: "active", Type: "Bool"}},
+	}}
+	f.Fuzz(func(t *testing.T, input string) {
+		assertTypedJSONMatches(t, m, input)
+	})
+}
