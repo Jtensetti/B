@@ -1,0 +1,146 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"math/big"
+	"strings"
+)
+
+type textSegmentCount struct {
+	key, text string
+	kind      uint8
+}
+
+const (
+	countAllText uint8 = iota
+	countTextPrefix
+	countTextSuffix
+)
+
+// Fuse a fresh split feeding only pure count predicates. All other summaries,
+// including metered execution, retain the ordinary evaluator and list.
+func (m *machine) summarizeTextSegments(e *expr, s *scope) *object {
+	source := e.Operands[0]
+	word, _ := source.Value.(string)
+	if (source.Op != "core" && source.Op != "builtin") ||
+		(word != "str_split" && word != "split") || len(source.Operands) != 2 || source.Type != "List[Text]" {
+		return nil
+	}
+	d := e.Value.(map[string]any)
+	binder := d["binder"].(string)
+	fields := d["fields"].([]any)
+	if len(fields) == 0 || len(fields) > 32 {
+		return nil
+	}
+	rules := make([]textSegmentCount, len(fields))
+	seen := make(map[string]bool, len(fields))
+	for i, field := range fields {
+		f := field.([]any)
+		key := f[0].(string)
+		if f[1] != "count" || f[2] != nil || f[4] != nil || seen[key] {
+			return nil
+		}
+		seen[key] = true
+		rules[i].key = key
+		if f[3] == nil {
+			continue
+		}
+		guard := e.Operands[numericIndex(f[3])]
+		if (guard.Op != "core" && guard.Op != "builtin") || len(guard.Operands) != 2 {
+			return nil
+		}
+		row, literal := guard.Operands[0], guard.Operands[1]
+		if row.Op != "name" || row.Value != binder || literal.Op != "literal" {
+			return nil
+		}
+		text, ok := literal.Value.(string)
+		if !ok {
+			return nil
+		}
+		rules[i].text = text
+		switch guard.Value {
+		case "str_starts", "starts_with":
+			rules[i].kind = countTextPrefix
+		case "str_ends", "ends_with":
+			rules[i].kind = countTextSuffix
+		default:
+			return nil
+		}
+	}
+	var counts []int64
+	text, sep := source.Operands[0], source.Operands[1]
+	if delimiter, ok := sep.Value.(string); ok && sep.Op == "literal" && len(delimiter) == 1 &&
+		(text.Op == "core" || text.Op == "builtin") && text.Value == "stdin_text" && len(text.Operands) == 0 {
+		// With direct input and a constant delimiter, no later expression
+		// can observe the position while counting. Consume EOF before
+		// returning a result, and retain the original input error.
+		counts = countTextReader(m.in, delimiter[0], rules)
+	} else {
+		// Dynamic split operands still evaluate once and left-to-right.
+		value := m.eval(text, s)
+		separator := m.eval(sep, s).(string)
+		if separator == "" {
+			fail("E_VALUE: empty separator")
+		}
+		counts = countTextSegments(value.(string), separator, rules)
+	}
+	out := newObject()
+	for i, rule := range rules {
+		out.set(rule.key, big.NewInt(counts[i]))
+	}
+	return out
+}
+
+func countTextSegments(rest, separator string, rules []textSegmentCount) []int64 {
+	counts := make([]int64, len(rules))
+	for {
+		part, next, found := strings.Cut(rest, separator)
+		for i, r := range rules {
+			if r.kind == countAllText ||
+				r.kind == countTextPrefix && strings.HasPrefix(part, r.text) ||
+				r.kind == countTextSuffix && strings.HasSuffix(part, r.text) {
+				counts[i]++
+			}
+		}
+		if !found {
+			return counts
+		}
+		rest = next
+	}
+}
+
+// ReadSlice avoids both an input-sized string and a slice of all segments.
+// A segment larger than the reader's buffer can span several fragments.
+func countTextReader(input *bufio.Reader, separator byte, rules []textSegmentCount) []int64 {
+	counts := make([]int64, len(rules))
+	var pending []byte
+	for {
+		part, err := input.ReadSlice(separator)
+		if err == bufio.ErrBufferFull {
+			pending = append(pending, part...)
+			continue
+		}
+		if err != nil && err != io.EOF {
+			fail("E_IO: %v", err)
+		}
+		if err == nil {
+			part = part[:len(part)-1]
+		}
+		if len(pending) != 0 {
+			part = append(pending, part...)
+			pending = pending[:0]
+		}
+		for i, r := range rules {
+			if r.kind == countAllText ||
+				r.kind == countTextPrefix && bytes.HasPrefix(part, []byte(r.text)) ||
+				r.kind == countTextSuffix && bytes.HasSuffix(part, []byte(r.text)) {
+				counts[i]++
+			}
+		}
+		if err == io.EOF {
+			return counts
+		}
+	}
+}
