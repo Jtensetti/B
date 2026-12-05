@@ -606,10 +606,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fail("E_MATCH_ARITY: %s.%s has %d field(s), got %d binder(s)", ed.Name, vname, len(vdef.Fields), len(binders))
 			}
 			local := env.local()
-			names := make([]string, len(binders))
+			names := make([]string, 0, len(binders))
 			binderChecks := sourceProfiles()[c.parser.edition]["match_binder_checks"]
 			seenBinders := map[string]bool{}
-			for j, b := range binders {
+			encodedBinders := binders
+			for i, b := range binders {
 				name := b.(string)
 				if binderChecks {
 					if seenBinders[name] {
@@ -619,16 +620,27 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 						fail("E_NAME: reserved match binder %s", name)
 					}
 					seenBinders[name] = true
+					if name == "_" {
+						// Keep the positional slot but never bind a source name.
+						// Existing runtime readers also accept this private name.
+						encodedBinders = slices.Clone(binders)
+						encodedBinders[i] = "@discard"
+						continue
+					}
 				}
-				names[j] = name
+				names = append(names, name)
 			}
 			armChecker := c.hidePreviewFacts(names...)
 			armChecker.locals = c.locals.local()
 			for j, b := range binders {
-				local[b.(string)] = vdef.Fields[j].Type
-				armChecker.locals[b.(string)] = vdef.Fields[j].Type
+				name := b.(string)
+				if binderChecks && name == "_" {
+					continue
+				}
+				local[name] = vdef.Fields[j].Type
+				armChecker.locals[name] = vdef.Fields[j].Type
 			}
-			armMeta = append(armMeta, []any{vname, binders})
+			armMeta = append(armMeta, []any{vname, encodedBinders})
 			armNodes = append(armNodes, armChecker.check(k[i+1], local, hint))
 		}
 		var missing []string
