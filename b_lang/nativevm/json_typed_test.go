@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func typedJSONTestMachine() *machine {
 	return &machine{rules: 1, records: map[string][]field{
@@ -188,4 +192,30 @@ func TestTypedJSONInlineRecordSemantics(t *testing.T) {
 	if wide.small != nil || wide.value(4).(interface{ String() string }).String() != "7" {
 		t.Fatal("wide record should retain its map")
 	}
+}
+
+func TestTypedJSONTextReusePreservesCanonicalValues(t *testing.T) {
+	m := typedJSONTestMachine()
+	statuses := []string{"settled", "", "pågår🐝", "settled",
+		strings.Repeat("x", 65), "pågår🐝", "pending", "settled"}
+	for i := 0; i < 32; i++ {
+		statuses = append(statuses, fmt.Sprintf("unique-%d", i))
+	}
+	statuses = append(statuses, "settled", "", "pågår🐝")
+	rows := make([]string, len(statuses))
+	for i, value := range statuses {
+		if i%2 == 0 {
+			rows[i] = fmt.Sprintf(`{"amount":%d,"status":%q}`, i, value)
+		} else {
+			rows[i] = fmt.Sprintf(`{"status":%q,"amount":%d}`, value, i)
+		}
+	}
+	fast := "[" + strings.Join(rows, ",") + "]"
+	if _, _, ok := m.scanTypedJSONRecords(fast, "List[Entry]"); !ok {
+		t.Fatal("expected ordinary text to stay on the typed fast path")
+	}
+	assertTypedJSONMatches(t, m, fast)
+	// The canonical suffix must agree even after earlier values were reused.
+	rows[len(rows)-1] = `{"amount":42,"status":"sett\u006ced"}`
+	assertTypedJSONMatches(t, m, "["+strings.Join(rows, ",")+"]")
 }

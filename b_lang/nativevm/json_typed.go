@@ -79,6 +79,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		return nil, "", false
 	}
 	rows := []any{}
+	var reuseText [32]typedJSONTextReuse
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -124,8 +125,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 				if !ok {
 					return rows, rowStart, false
 				}
-				// Don't retain the entire input via a surviving field.
-				obj.setTyped(index, strings.Clone(value))
+				obj.setTyped(index, reuseText[index].boxed(value))
 			case "Bool":
 				value, ok := p.boolean()
 				if !ok {
@@ -148,6 +148,37 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			return nil, "", false
 		}
 	}
+}
+
+// Short repeated category fields share their detached immutable string.
+// Four slots per field bound the work and don't retain the input buffer.
+// High-cardinality fields go straight to Clone after 16 consecutive misses.
+type typedJSONTextReuse struct {
+	values [4]string
+	boxes  [4]any
+	next   uint8
+	misses uint8
+}
+
+func (r *typedJSONTextReuse) boxed(value string) any {
+	if value == "" {
+		return ""
+	}
+	if len(value) > 64 || r.misses >= 16 {
+		return strings.Clone(value)
+	}
+	for i, existing := range r.values {
+		if existing == value {
+			r.misses = 0
+			return r.boxes[i]
+		}
+	}
+	out := strings.Clone(value)
+	var boxed any = out
+	r.values[r.next], r.boxes[r.next] = out, boxed
+	r.next = (r.next + 1) % uint8(len(r.values))
+	r.misses++
+	return boxed
 }
 
 type orderedJSONCursor struct{ rest string }
