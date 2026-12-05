@@ -44,6 +44,17 @@ export BPACK_CACHE="$scratch/build-cache"
 adapter=$(sha256sum adapter.so)
 "${base[@]}" --examples old-examples.bee -o "$scratch/old"
 approved=$(sha256sum "$scratch/old")
+# An owner can keep just the recovered Hive, not a second executable.
+"$compiler" recover "$scratch/old" -o "$scratch/old.hive" --native-snapshot \
+  --expect-sha256 "${approved%% *}"
+archived=$(sha256sum "$scratch/old.hive")
+"$compiler" export-native "$scratch/old.hive" -o "$scratch/restored"
+cmp "$scratch/old" "$scratch/restored"
+rm "$scratch/restored"
+rm "$scratch/old"
+"${base[@]}" --baseline "$scratch/old.hive" -o "$scratch/compatible"
+test "$(env -i PATH= BPACK_CACHE="$scratch/compatibility-cache" "$scratch/compatible")" = "$(printf '1\n1\n0')"
+"$compiler" export-native "$scratch/old.hive" -o "$scratch/old" --expect-sha256 "${archived%% *}"
 pin 3460100
 test "$adapter" = "$(sha256sum adapter.so)"
 if "${base[@]}" --baseline "$scratch/old" -o "$scratch/blocked" >out.log 2>err.log; then
@@ -53,6 +64,14 @@ fi
 grep -F 'E_LIBRARY_BEHAVIOR' err.log
 grep -F 'window_is_null' err.log
 test ! -e "$scratch/blocked"
+if "${base[@]}" --baseline "$scratch/old.hive" -o "$scratch/blocked-snapshot" >out.log 2>err.log; then
+  echo 'the changed upstream behavior was accepted against the recovered contract' >&2
+  exit 1
+fi
+grep -F 'E_LIBRARY_BEHAVIOR' err.log
+grep -F 'window_is_null' err.log
+test ! -e "$scratch/blocked-snapshot"
+test "$archived" = "$(sha256sum "$scratch/old.hive")"
 test "$approved" = "$(sha256sum "$scratch/old")"
 
 # A newly approved consumer can deliberately choose the fixed behavior.

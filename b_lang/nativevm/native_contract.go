@@ -29,6 +29,30 @@ func nativeBaseline(path string) nativeContract {
 		fail("E_NATIVE_BASELINE: %v", err)
 	}
 	defer bundle.release()
+	if len(bundle.manifest.Targets) == 1 && bundle.manifest.Targets[0].Entry == "app" &&
+		len(bundle.manifest.Targets[0].Files) == 1 && bundle.manifest.Targets[0].Files[0].Path == "app" {
+		// A recovered Hive contains the original executable, not a second copy
+		// of its contract. Verify both layers before trusting the buried examples.
+		original, err := os.CreateTemp("", ".bee-native-baseline-*")
+		if err != nil {
+			fail("E_NATIVE_BASELINE: %v", err)
+		}
+		defer os.Remove(original.Name())
+		defer original.Close()
+		if err := verifiedSnapshotExecutable(bundle, original); err != nil {
+			fail("E_NATIVE_BASELINE: %v", err)
+		}
+		inner, err := openBundleFile(original)
+		if err != nil {
+			fail("E_NATIVE_BASELINE: %v", err)
+		}
+		defer inner.release()
+		return readSealedNativeContract(inner)
+	}
+	return readSealedNativeContract(bundle)
+}
+
+func readSealedNativeContract(bundle *bundle) nativeContract {
 	target, err := bundle.selectTarget()
 	if err != nil {
 		fail("E_NATIVE_BASELINE: %v", err)

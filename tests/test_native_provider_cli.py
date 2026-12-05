@@ -266,6 +266,28 @@ int revision(void) {{ return {revision}; }}
     for flags, output in outputs:
         assert "main entry" not in call("build", *flags, "-o", output).stdout
     original = [output.read_bytes() for _, output in outputs]
+    from b_lang import native
+    recovered = tmp_path / "recovered-old.hive"
+    vm = Path(native.engine()).resolve()
+    subprocess.run([vm, "recover", outputs[1][1], "-o", recovered, "--native-snapshot"],
+                   cwd=tmp_path, env=env, check=True, timeout=60)
+    with ZipFile(recovered) as snapshot:
+        snapshot_manifest = json.loads(snapshot.read("bpack.json"))
+        member = "blobs/" + snapshot_manifest["targets"][0]["files"][0]["sha256"]
+    rejected_out = tmp_path / "invalid-update.hive"
+    for alteration, message in (("checksum", "checksum"), ("metadata", "metadata differs")):
+        bad_snapshot = tmp_path / (alteration + ".hive")
+        copy = json.loads(json.dumps(snapshot_manifest))
+        if alteration == "metadata":
+            copy["external_requirements"].append("an unrelated launcher")
+        with ZipFile(bad_snapshot, "w") as archive:
+            archive.writestr("bpack.json", json.dumps(copy))
+            archive.writestr(member, original[1] if alteration == "metadata" else b"!" + original[1][1:])
+        marker.unlink(missing_ok=True)
+        invalid = call("build", "--target", "hive", "--native-baseline", bad_snapshot,
+                       "-o", rejected_out, checked=False, examples=False)
+        assert invalid.returncode and "E_NATIVE_BASELINE" in invalid.stderr and message in invalid.stderr
+        assert not marker.exists() and not rejected_out.exists()
     source = project / "app.bee"
     accepted_source = source.read_bytes()
     legacy = tmp_path / "legacy.hive"

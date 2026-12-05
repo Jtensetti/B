@@ -44,6 +44,26 @@ func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
 	if err != nil {
 		return err
 	}
+	temp, err := os.CreateTemp(filepath.Dir(output), ".bee-export-native-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	if err := verifiedSnapshotExecutable(archive, temp); err != nil {
+		return err
+	}
+	if err := temp.Chmod(0755); err != nil {
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), output)
+}
+
+// Unwrap the verified original executable without running it. The caller owns dest.
+func verifiedSnapshotExecutable(archive *bundle, dest *os.File) error {
 	if len(archive.manifest.Targets) != 1 || len(archive.members) != 2 {
 		return errors.New("expected a recovered Hive with exactly one native executable")
 	}
@@ -59,18 +79,12 @@ func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
 	if len(files) != 1 || !app.Executable || app.Size <= 0 {
 		return errors.New("snapshot must contain only the original executable")
 	}
-	temp, err := os.CreateTemp(filepath.Dir(output), ".bee-export-native-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	defer temp.Close()
 	// Use a writer wrapper so the checksum follows the standard ZIP reader,
 	// independent of optional host-specific extraction codecs.
-	if err := archive.writeBlob(struct{ io.Writer }{temp}, app); err != nil {
+	if err := archive.writeBlob(struct{ io.Writer }{dest}, app); err != nil {
 		return err
 	}
-	embedded, err := verifiedNativeSnapshot(temp)
+	embedded, err := verifiedNativeSnapshot(dest)
 	if err != nil {
 		return err
 	}
@@ -79,11 +93,5 @@ func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
 		!slices.Equal(embedded.ExternalRequirements, archive.manifest.ExternalRequirements) {
 		return errors.New("snapshot metadata differs from the original executable")
 	}
-	if err := temp.Chmod(0755); err != nil {
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), output)
+	return nil
 }
