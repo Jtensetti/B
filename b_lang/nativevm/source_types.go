@@ -985,8 +985,27 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[0] = c.check(k[0], env, "")
 		k[1] = c.check(k[1], narrowed(env, k[0], op == "and"), "")
 	} else {
+		elementHint := ""
+		if op == "list" && sourceProfiles()[c.parser.edition]["typed_list_literals"] {
+			if base, args := descriptor(hint); base == "List" {
+				candidate := args[0]
+				concrete := candidate
+				for {
+					kind, nested := descriptor(concrete)
+					if kind != "Option" || len(nested) != 1 {
+						break
+					}
+					concrete = nested[0]
+				}
+				// Any (also under Option) describes no concrete record
+				// shape. Keep ordinary element inference in that context.
+				if concrete != "Any" {
+					elementHint = candidate
+				}
+			}
+		}
 		for i, v := range k {
-			k[i] = c.check(v, env, "")
+			k[i] = c.check(v, env, elementHint)
 		}
 	}
 	switch op {
