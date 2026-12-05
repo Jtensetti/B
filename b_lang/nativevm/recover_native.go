@@ -14,7 +14,7 @@ import (
 	"slices"
 )
 
-func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA string) error {
+func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA string, compress bool) error {
 	// Copy the complete original executable. That keeps the original engine,
 	// native dependencies and contract together without relinking anything.
 	digest := sha256.New()
@@ -48,7 +48,11 @@ func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA stri
 	defer os.Remove(temp.Name())
 	defer temp.Close()
 	writer := zip.NewWriter(temp)
-	member, err := writer.CreateHeader(&zip.FileHeader{Name: "blobs/" + sum, Method: zip.Store})
+	method := uint16(zip.Store)
+	if compress {
+		method = zip.Deflate
+	}
+	member, err := writer.CreateHeader(&zip.FileHeader{Name: "blobs/" + sum, Method: method})
 	if err != nil {
 		return err
 	}
