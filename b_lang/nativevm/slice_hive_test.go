@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"debug/elf"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -105,4 +107,77 @@ func TestSliceHiveChecksReceiptAndKeepsOnlySelectedPayloads(t *testing.T) {
 	if _, err := os.Stat(cache); !os.IsNotExist(err) {
 		t.Fatalf("created a runtime cache: %v", err)
 	}
+}
+
+func TestSliceRestoresNativeSnapshotForEachArchitecture(t *testing.T) {
+	amd := testRecoveredHiveTarget(t, "amd64 native program", "amd64", elf.EM_X86_64)
+	arm := testRecoveredHiveTarget(t, "arm64 native program", "arm64", elf.EM_AARCH64)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "universal.hive")
+	if err := combineBundles(path, []string{amd, arm}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	for _, arch := range []string{"amd64", "arm64"} {
+		t.Run(arch, func(t *testing.T) {
+			pick := filepath.Join(dir, arch+".hive")
+			if err := sliceHive([]string{"--target", "linux/" + arch, "--expect-sha256", digest, path, "-o", pick}); err != nil {
+				t.Fatal(err)
+			}
+			archive, err := openBundle(pick)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer archive.release()
+			requirements := []string{"A compatible linux/" + arch + " system ABI"}
+			if !slices.Equal(archive.manifest.ExternalRequirements, requirements) {
+				t.Fatalf("slice requirements %v", archive.manifest.ExternalRequirements)
+			}
+			out, err := os.CreateTemp(dir, "recovered-*")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer out.Close()
+			if err := verifiedSnapshotExecutable(archive, out); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(out.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := fmt.Sprintf("%x", sha256.Sum256(data)); got != archive.manifest.Targets[0].Files[0].SHA256 {
+				t.Fatalf("changed native program %s", got)
+			}
+		})
+	}
+
+	t.Run("keeps other requirements", func(t *testing.T) {
+		armWithExtra := testRecoveredHiveTarget(t, "arm64 with an additional dependency", "arm64", elf.EM_AARCH64, "External data adapter")
+		input := filepath.Join(dir, "universal-extra.hive")
+		if err := combineBundles(input, []string{amd, armWithExtra}); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := os.ReadFile(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		receipt := fmt.Sprintf("%x", sha256.Sum256(raw))
+		output := filepath.Join(dir, "extra-selected.hive")
+		if err := sliceHive([]string{"--target", "linux/arm64", "--expect-sha256", receipt, input, "-o", output}); err != nil {
+			t.Fatal(err)
+		}
+		archive, err := openBundle(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer archive.release()
+		want := []string{"A compatible linux/amd64 system ABI", "A compatible linux/arm64 system ABI", "External data adapter"}
+		if !slices.Equal(archive.manifest.ExternalRequirements, want) {
+			t.Fatalf("changed ambiguous requirements: %v", archive.manifest.ExternalRequirements)
+		}
+	})
 }

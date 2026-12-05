@@ -134,5 +134,7 @@ combines those exact archives, and the output must be a new path.
 
 To distribute only one exact target from a trusted combined archive, use
 `bvm slice-hive --target linux/amd64 --expect-sha256 HEX app.hive -o linux.hive`.
-The new file preserves that target’s compressed payloads and the original
-external requirements; it does not rebuild or overwrite the input.
+The new file preserves that target’s compressed payloads without rebuilding or
+overwriting the input. It keeps external requirements, except that a verified
+two-architecture Linux native snapshot with only the respective system ABI
+requirements keeps just the selected ABI so it can be exported again.
