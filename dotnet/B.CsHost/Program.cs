@@ -90,27 +90,41 @@ static class Program
         }
     }
 
+    static IEnumerable<(string name, MethodInfo method)> Exports(Assembly asm)
+    {
+        foreach (var group in Methods(asm).GroupBy(x => (x.type.Name, x.method.Name)))
+        {
+            // Keep each previous short alias that resolves to only one method.
+            if (group.Count() == 1) yield return (group.Key.Item1, group.Single().method);
+            foreach (var (type, method) in group.OrderBy(x => x.type.FullName, StringComparer.Ordinal))
+            {
+                if (!type.IsNested && type.Namespace is not null && type.FullName is string qualified)
+                    yield return (qualified, method);
+            }
+        }
+    }
+
     static int Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--describe")
         {
             var asm = LoadProvider(args[1]);
             var outList = new JsonArray();
-            foreach (var (type, m) in Methods(asm))
+            foreach (var (type, m) in Exports(asm))
             {
                 var ps = m.GetParameters().Select(p => BType(p.ParameterType)).ToList();
                 var r = m.ReturnType == typeof(void) ? null : BType(m.ReturnType);
                 if (r == null || ps.Any(p => p == null) || m.GetParameters().Any(p => p.IsOut || p.ParameterType.IsByRef)) continue;
                 // Trailing parameters with default values may be omitted by callers.
                 var required = m.GetParameters().Count(p => !p.HasDefaultValue);
-                outList.Add(new JsonObject { ["type"] = type.Name, ["name"] = m.Name, ["params"] = new JsonArray(ps.Select(p => (JsonNode)p!).ToArray()), ["result"] = r, ["required"] = required });
+                outList.Add(new JsonObject { ["type"] = type, ["name"] = m.Name, ["params"] = new JsonArray(ps.Select(p => (JsonNode)p!).ToArray()), ["result"] = r, ["required"] = required });
             }
             Console.WriteLine(new JsonObject { ["functions"] = outList }.ToJsonString());
             return 0;
         }
         if (args.Length != 1) { Console.Error.WriteLine("usage: B.CsHost [--describe] <dll>"); return 2; }
         var assembly = LoadProvider(args[0]);
-        var table = Methods(assembly).ToDictionary(x => x.type.Name + "." + x.method.Name, x => x.method);
+        var table = Exports(assembly).ToDictionary(x => x.name + "." + x.method.Name, x => x.method, StringComparer.Ordinal);
         string? line;
         while ((line = Console.ReadLine()) is not null)
         {
