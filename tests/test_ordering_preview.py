@@ -85,3 +85,56 @@ def test_preview_still_orders_known_pairs_and_preserves_frozen_decision(tmp_path
     assert frozen.returncode == 0, frozen
     run = invoke(frontends[1], source, "run", "0.38")
     assert run.returncode == 1 and "cannot be ordered" in run.stderr, run
+
+
+@pytest.mark.parametrize(("definitions", "relation"), [
+    ('let earlier = {"cents": 10}\nlet later = {"cents": 20}\n', "earlier < later"),
+    ("record Invoice { cents: Int }\nlet earlier = Invoice(10)\nlet later = Invoice(20)\n", "earlier <= later"),
+    ("record Invoice { cents: Int }\nlet earlier = [[Invoice(10)]]\nlet later = [[Invoice(20)]]\n", "later > earlier"),
+    ("", "none >= none"),
+])
+def test_preview_rejects_relational_operators_on_unorderable_types(
+    tmp_path, frontends, definitions, relation
+):
+    source = tmp_path / "invoices.bee"
+    source.write_text(f"{definitions}print {relation}\n", encoding="utf-8")
+    archive = tmp_path / "approved.hive"
+    archive.write_bytes(b"approved snapshot")
+    for cmd in frontends:
+        rejected = invoke(cmd, source, "check")
+        assert rejected.returncode == 1 and "E_TYPE:" in rejected.stderr, rejected
+        rejected = invoke(cmd, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert rejected.returncode == 1 and "E_TYPE:" in rejected.stderr, rejected
+        assert archive.read_bytes() == b"approved snapshot"
+    # This edition still accepts the same standalone source as before.
+    frozen = invoke(frontends[1], source, "check", "0.38")
+    assert frozen.returncode == 0, frozen
+
+
+def test_preview_orders_values_but_keeps_structural_equality(tmp_path, frontends):
+    source = tmp_path / "invoice-comparison.bee"
+    source.write_text(
+        "record Invoice { cents: Int }\n"
+        "print Invoice(10) != Invoice(20)\n"
+        'print {"cents": 10} == {"cents": 10}\n'
+        "print [Invoice(10)] == [Invoice(10)]\n"
+        "print none == none\n"
+        "print [[false]] < [[true]]\n"
+        "print 9007199254740993 > 9007199254740992\n"
+        "print 10 <= 10.5\n"
+        'print "faktura" < "kvitto"\n',
+        encoding="utf-8",
+    )
+    expected = "True\n" * 8
+    archives = []
+    for i, cmd in enumerate(frontends):
+        actual = invoke(cmd, source, "run")
+        assert (actual.returncode, actual.stdout, actual.stderr) == (0, expected, ""), actual
+        archive = tmp_path / f"invoice-{i}.hive"
+        sealed = invoke(cmd, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert sealed.returncode == 0, sealed
+        archives.append(archive)
+    source.unlink()
+    for archive in archives:
+        actual = subprocess.run([*frontends[1], "run", archive], capture_output=True, text=True, timeout=30)
+        assert (actual.returncode, actual.stdout, actual.stderr) == (0, expected, ""), actual
