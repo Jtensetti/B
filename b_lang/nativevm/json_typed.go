@@ -81,6 +81,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	rows := []any{}
 	var reuseText [32]typedJSONTextReuse
 	var blocks typedJSONRowBlocks
+	var integers typedJSONIntBlocks
 	useBlocks := len(input) >= typedJSONBlockThreshold && len(fields) <= 4
 	if p.take(']') {
 		return rows, "", p.atEnd()
@@ -126,7 +127,11 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 				if !ok {
 					return rows, rowStart, false
 				}
-				obj.setTyped(index, big.NewInt(value))
+				if useBlocks {
+					obj.setTyped(index, integers.next(value))
+				} else {
+					obj.setTyped(index, big.NewInt(value))
+				}
 			case "Text":
 				value, ok := p.text()
 				if !ok {
@@ -212,6 +217,41 @@ func (b *typedJSONRowBlocks) newRow(keys []string) *object {
 	row.keys = keys
 	row.small = &row.cells
 	return &row.object
+}
+
+// Integers are immutable VM values. Assign each parsed Int its own word
+// and big.Int, but allocate both in bounded blocks rather than per value.
+type typedJSONIntSlot struct {
+	value big.Int
+	word  [1]big.Word
+}
+
+type typedJSONIntBlocks struct {
+	remaining []typedJSONIntSlot
+	size      int
+}
+
+func (b *typedJSONIntBlocks) next(value int64) *big.Int {
+	magnitude := uint64(value)
+	if value < 0 {
+		magnitude = 0 - magnitude
+	}
+	word := big.Word(magnitude)
+	if uint64(word) != magnitude {
+		return big.NewInt(value) // no reliance on a 64-bit Go word
+	}
+	if len(b.remaining) == 0 {
+		b.size = min(64, max(1, b.size*2))
+		b.remaining = make([]typedJSONIntSlot, b.size)
+	}
+	cell := &b.remaining[0]
+	b.remaining = b.remaining[1:]
+	cell.word[0] = word
+	cell.value.SetBits(cell.word[:])
+	if value < 0 {
+		cell.value.Neg(&cell.value)
+	}
+	return &cell.value
 }
 
 type orderedJSONCursor struct{ rest string }

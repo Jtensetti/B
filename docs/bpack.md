@@ -54,6 +54,16 @@ Use `--include-python acme.plugins.csv` for a plugin selected dynamically. Use `
 
 The hosted builder freezes the Python lowering with its edition's runtime. Python packages can carry extension libraries, data, and distribution metadata. npm snapshots include the Node executable, the bridge, the installed dependency tree needed by the selected packages and available project lockfiles. The snapshotter requires a standalone Node distribution with module resolution hooks. Linked npm package trees and native npm addons require additional packaging support. The edition compiler captures Go and Rust workers for local providers and registered standard-library methods. For .NET it publishes the C# provider with dependencies and bundles the selected .NET runtime and the edition's host. It copies the version of hostfxr loaded by the original process. If its path cannot be established inside the SDK, it retains the complete loader directory. Each worker uses the package-relative copy on the recipient's machine. Pure BIR libraries with checked consumer examples can be sealed alongside these hosts. The builder diagnoses other foreign hosts for which it has no snapshotter.
 
+On Windows, the Python launcher can include the build's wall-clock timestamp. For a repeatable rebuild, keep the same source, target, toolchain and dependencies, and set a fixed Unix timestamp for the build in PowerShell:
+
+```powershell
+$env:SOURCE_DATE_EPOCH = '1767225600'
+b build app.bee --target hive -o app.hive
+Get-FileHash app.hive -Algorithm SHA256
+```
+
+Record the timestamp and compare the entire Hive's SHA-256 with the saved receipt. For Python dependencies with hash-dependent build output, also pin `PYTHONHASHSEED` in the build environment as described by [PyInstaller](https://pyinstaller.org/en/stable/advanced-topics.html#creating-a-reproducible-build). Neither value is required on the recipient machine. A matching hash proves byte identity, not portability across toolchains.
+
 ## Platform and storage
 
 Pure BIR runs on a B engine that implements its execution rules. A hosted package records its operating system and CPU architecture and requires a compatible system ABI, including system libraries and a loader. Ship a separate hosted build for each target. The runner selects a matching native target. An explicitly supplied OS emulator can run a suitable engine and package. Architecture selection does not emulate missing hardware.
