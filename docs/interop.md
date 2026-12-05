@@ -106,6 +106,10 @@ Use when automatic discovery cannot represent the signature. Explicit declaratio
 
 ## Go, Rust and C# (B 0.30)
 
+In the opt-in `0.39-preview`, typed Go calls transport `[]byte` and
+`[]uint8` as `List[Int]` of 0–255, including within returned collections.
+
+
 ```b
 use go:"strings" as s
 use go:"./geo" as geo
