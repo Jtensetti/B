@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
@@ -73,13 +74,35 @@ func TestTextSummaryReaderMatchesSplitAcrossBuffers(t *testing.T) {
 		{kind: countTextSuffix, text: ""},
 	}
 	long := "å " + strings.Repeat("x", 12300) + " 日本"
-	for _, sep := range []byte{'\n', ':', 0} {
-		for _, data := range []string{"", long, long + string(sep), long + string(sep) + string(sep) + "å x 日本"} {
+	for _, sep := range []string{"\n", ":", "\x00", "\r\n", "::", "离", "ababa"} {
+		for _, data := range []string{"", long, long + sep, long + sep + sep + "å x 日本"} {
 			input := bufio.NewReaderSize(strings.NewReader(data), 31)
 			result := countTextReader(input, sep, rules)
-			want := countTextSegments(data, string(sep), rules)
+			want := countTextSegments(data, sep, rules)
 			if !slices.Equal(result, want) {
 				t.Errorf("separator %q, len %d: stream %v, split %v", sep, len(data), result, want)
+			}
+		}
+	}
+}
+
+func TestTextSummaryReaderMatchesMixedAndOverlappingDelimiters(t *testing.T) {
+	rules := []textSegmentCount{
+		{kind: countAllText}, {kind: countTextPrefix, text: "xx"}, {kind: countTextSuffix, text: "b"},
+	}
+	rng := rand.New(rand.NewSource(1725))
+	for _, sep := range []string{"\r\n", "aa", "ababa", "離", "<END>"} {
+		for i := 0; i < 80; i++ {
+			choices := []string{"a", "b", "xx", "\n", "離", sep, sep[len(sep)-1:]}
+			var stream strings.Builder
+			for range i {
+				stream.WriteString(choices[rng.Intn(len(choices))])
+			}
+			data := stream.String()
+			got := countTextReader(bufio.NewReaderSize(strings.NewReader(data), 17), sep, rules)
+			want := countTextSegments(data, sep, rules)
+			if !slices.Equal(got, want) {
+				t.Fatalf("separator %q, stream %q: got %v, want %v", sep, data, got, want)
 			}
 		}
 	}
@@ -97,5 +120,5 @@ func TestTextSummaryReaderReportsInputError(t *testing.T) {
 		}
 	}()
 	input := bufio.NewReader(io.MultiReader(strings.NewReader("INFO done\n"), textReadFailure{}))
-	countTextReader(input, '\n', []textSegmentCount{{kind: countAllText}})
+	countTextReader(input, "\n", []textSegmentCount{{kind: countAllText}})
 }

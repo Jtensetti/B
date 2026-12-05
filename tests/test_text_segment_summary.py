@@ -45,3 +45,37 @@ print write_typed_json(s)
     source.unlink()
     for path in archives:
         assert_runs(frontends[1], path)
+
+
+def test_windows_log_separator_preserves_bare_lf_and_split_utf8(tmp_path, frontends):
+    source = tmp_path / "windows_logs.bee"
+    source.write_text(
+        """let s = summarize entry in cut_text(read_input(), "\\r\\n") {
+  error: count where begins_with(entry, "ERROR ")
+  ingest: count where finishes_with(entry, " service=ingest")
+  segments: count
+}
+print write_typed_json(s)
+""",
+        encoding="utf-8",
+    )
+    archives = []
+    for i, frontend in enumerate(frontends):
+        out = tmp_path / f"windows-{i}.hive"
+        result = invoke(frontend, source, "build", "0.38", "--target", "hive", "-o", out)
+        assert not result.returncode, result
+        archives.append(out)
+    source.unlink()
+    cases = {
+        b"": {"error": 0, "ingest": 0, "segments": 1},
+        b"ERROR x service=ingest\r\n\r\nERROR y\nINFO service=ingest\r\n":
+            {"error": 2, "ingest": 2, "segments": 4},
+        ("ERROR " + "å" * 32764 + " service=ingest\r\nINFO bare\n").encode():
+            {"error": 1, "ingest": 1, "segments": 2},
+    }
+    for archive in archives:
+        for content, expected in cases.items():
+            reply = subprocess.run([*frontends[1], "run", archive], input=content,
+                                   capture_output=True, timeout=30)
+            assert not reply.returncode and not reply.stderr, reply
+            assert json.loads(reply.stdout) == expected
