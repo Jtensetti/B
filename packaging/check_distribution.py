@@ -19,6 +19,13 @@ with tempfile.TemporaryDirectory() as work:
         subprocess.run([command, "build", root / "tests/native_fixtures/scale.bee", "--edition", "0.20.1",
                         "--target", "native", "-o", out], env=env, check=True)
         assert subprocess.check_output([out], env=env, text=True).splitlines() == ["2.0"]
+    # The preview stages host adapter sources even for a pure Bee program.
+    preview_source = tmp / "preview.bee"
+    preview_source.write_text("print 42\n", encoding="utf-8")
+    preview = tmp / ("preview" + exe)
+    subprocess.run([bundle / ("b" + exe), "build", preview_source, "--edition", "0.39-preview",
+                    "--target", "native", "-o", preview], env=env, check=True)
+    assert subprocess.check_output([preview], env=env, text=True).splitlines() == ["42"]
 with tarfile.open(root / "dist" / f"b-tools-{sys.argv[1]}.tar.gz", "w:gz") as archive:
     archive.add(bundle, arcname="b-tools")
     archive.add(engine, arcname="b-tools/bvm" + exe)

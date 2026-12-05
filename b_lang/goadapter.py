@@ -27,7 +27,7 @@ from .types import BError, Signature, Type, parse_descriptor
 
 _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
-_INTS = {"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
+_INTS = {"byte", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
 
 
 @dataclass(frozen=True)
@@ -137,19 +137,59 @@ def _module_name(directory: str) -> str:
     raise BError("E_IMPORT", f"{directory}/go.mod has no module line")
 
 
+# Go's JSON encoder normally converts byte slices into a base64 string,
+# even when they are nested in another JSON collection. Bee promises lists.
+_BYTE_LIST_HELPER = """\
+func wireByteLists(v reflect.Value) any {
+	switch v.Kind() {
+	case reflect.Slice:
+		if v.IsNil() {
+			return nil
+		}
+		items := make([]any, v.Len())
+		for i := range items {
+			items[i] = wireByteLists(v.Index(i))
+		}
+		return items
+	case reflect.Map:
+		if v.IsNil() {
+			return nil
+		}
+		items := make(map[string]any, v.Len())
+		iter := v.MapRange()
+		for iter.Next() {
+			items[iter.Key().String()] = wireByteLists(iter.Value())
+		}
+		return items
+	default:
+		return v.Interface()
+	}
+}
+"""
+
+
 def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     cases = []
+    needs_byte_lists = False
     for f in functions.values():
         lines = [f'\tcase "{f.name}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
         for i, t in enumerate(f.params):
             lines.append(f"\t\tvar a{i} {t}")
             lines.append(f"\t\tif err := json.Unmarshal(q.Args[{i}], &a{i}); err != nil {{ return nil, err }}")
         args = ", ".join(f"a{i}" for i in range(len(f.params)))
-        if f.fails:
-            lines.append(f"\t\treturn pkg.{f.name}({args})")
+        invocation = f"pkg.{f.name}({args})"
+        if f.result.endswith(("[]byte", "[]uint8")):
+            needs_byte_lists = True
+            if f.fails:
+                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
+            else:
+                lines.append(f"\t\tvalue := {invocation}")
+            lines.append("\t\treturn wireByteLists(reflect.ValueOf(value)), nil")
         else:
-            lines.append(f"\t\treturn pkg.{f.name}({args}), nil")
+            lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
         cases.append("\n".join(lines))
+    reflect_import = '\t"reflect"\n' if needs_byte_lists else ""
+    byte_helper = _BYTE_LIST_HELPER if needs_byte_lists else ""
     return f'''package main
 
 import (
@@ -157,10 +197,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-
+{reflect_import}
 	pkg "{import_path}"
 )
 
+{byte_helper}
 type request struct {{
 	Fn   string            `json:"fn"`
 	Args []json.RawMessage `json:"args"`
