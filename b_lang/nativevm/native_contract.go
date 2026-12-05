@@ -3,21 +3,11 @@
 package main
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 )
-
-const nativeContractPath = "native-contract/v1.json"
-
-type nativeContract struct {
-	ApplicationSHA256 string `json:"application_sha256"`
-	Examples          []byte `json:"examples"`
-}
 
 func nativeBaseline(path, digest string) nativeContract {
 	if digest != "" {
@@ -76,27 +66,9 @@ func readSealedNativeContract(bundle *bundle) nativeContract {
 	if err != nil {
 		fail("E_NATIVE_BASELINE: %v", err)
 	}
-	files, err := bundle.validateFiles(target)
+	contract, err := readNativeContract(bundle, target)
 	if err != nil {
 		fail("E_NATIVE_BASELINE: %v", err)
-	}
-	row, exists := files[nativeContractPath]
-	if !exists {
-		fail("E_NATIVE_BASELINE: no sealed native examples; first seal the trusted old library with --native-examples")
-	}
-	if bundle.manifest.Edition != "0.38" || row.Executable || row.Size > 32<<10 {
-		fail("E_NATIVE_BASELINE: unsupported native contract")
-	}
-	var raw bytes.Buffer
-	if err := bundle.writeBlob(&raw, row); err != nil {
-		fail("E_NATIVE_BASELINE: %v", err)
-	}
-	var contract nativeContract
-	decoder := json.NewDecoder(&raw)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&contract); err != nil || decoder.Decode(new(any)) != io.EOF ||
-		!validHash(contract.ApplicationSHA256) || len(contract.Examples) == 0 || len(contract.Examples) > maxNativeExamplesBytes {
-		fail("E_NATIVE_BASELINE: invalid native contract")
 	}
 	if err := bundle.release(); err != nil {
 		fail("E_NATIVE_BASELINE: %v", err)

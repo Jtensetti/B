@@ -48,6 +48,8 @@ Bee replays the sealed examples against the new provider, requires identical
 app source (including imported Bee files), and never overwrites an existing output. For an older artifact
 without sealed examples, first seal the trusted old library with
 `--native-examples`. Changing the examples means creating a new baseline.
+Use `bvm inspect-native-contract FILE` to see the sealed examples and app
+fingerprint without running the app or needing its target's libraries.
 
 ### Direct native Hive (opt-in)
 

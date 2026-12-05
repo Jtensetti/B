@@ -43,6 +43,7 @@ base=("$compiler" build-native-hive app.bee --provider sql=provider.json --self-
 export BPACK_CACHE="$scratch/build-cache"
 adapter=$(sha256sum adapter.so)
 "${base[@]}" --examples old-examples.bee -o "$scratch/old"
+"$compiler" build-native-hive app.bee --provider sql=provider.json --examples old-examples.bee -o "$scratch/ordinary.hive"
 approved=$(sha256sum "$scratch/old")
 # An owner can keep just the recovered Hive, not a second executable.
 "$compiler" recover "$scratch/old" -o "$scratch/old.hive" --native-snapshot \
@@ -113,4 +114,22 @@ done
 test "$approved" = "$(sha256sum "$scratch/old")"
 cp old "$delivery/window-old"
 cp new "$delivery/window-new"
+# An operator with only the recovered old Hive can read the original examples
+# without loading the app or creating a launch cache.
+for artifact in old old.hive ordinary.hive new; do
+  BPACK_CACHE="$scratch/inspection-cache" "$compiler" inspect-native-contract "$artifact" > "$artifact.json"
+done
+test ! -e "$scratch/inspection-cache"
+cmp old.json old.hive.json
+cmp old.json ordinary.hive.json
+python3 - "$repo/experiments/sqlite-hive/window" <<'PY_INSPECTION'
+import json, sys
+from pathlib import Path
+
+fixtures = Path(sys.argv[1])
+reports = [json.loads(Path(f"{stage}.json").read_bytes()) for stage in ("old", "new")]
+assert reports[0]["application_sha256"] == reports[1]["application_sha256"]
+for stage, report in zip(("old", "new"), reports):
+    assert report["examples"].encode() == (fixtures / f"{stage}-examples.bee").read_bytes()
+PY_INSPECTION
 printf 'SQLite upgrade rejected for the old contract; both explicitly approved contracts replayed\n'
