@@ -91,6 +91,17 @@ expect_fail 'references callback from a later-loaded library' backref.hive "$com
 
 printf 'print scalar.given(2147483648)\n' > app.bee
 expect_fail 'argument 1 does not fit i32' ../clean/range-static.hive "${command[@]}" -o ../clean/range-static.hive
+printf 'let limit: Int = 2147483647\nlet overflow = limit + 1\nprint scalar.given(overflow)\n' > app.bee
+expect_fail 'argument 1 does not fit i32' ../clean/range-named.hive "${command[@]}" -o ../clean/range-named.hive
+cat > app.bee <<'BEE'
+let limit = 2147483648
+fn given(limit: Int) -> Int = scalar.given(limit)
+print given(7)
+print let limit = 8 in scalar.given(limit)
+let sums = summarize limit in [9] { seen: sum scalar.given(limit) }
+print sums.seen
+BEE
+"${command[@]}" --self-contained -o ../clean/scopes
 printf 'let input: Int = read_json(read_input())\nprint scalar.given(input)\n' > app.bee
 "${command[@]}" -o ../clean/range.hive
 printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\nprint wrap_a.wrap(10)\nprint wrap_b.wrap(10)\n' > app.bee
@@ -123,6 +134,8 @@ for i in 1 2; do
     exit 1
   fi
 done
+scoped=$(env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/scope-cache" ./scopes)
+test "$scoped" = "$(printf '7\n8\n9')"
 range_good=$(printf '2147483647\n' | env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive)
 test "$range_good" = '2147483647'
 if printf '2147483648\n' | env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
