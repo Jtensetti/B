@@ -853,8 +853,8 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 	case "conditional":
 		k[0] = c.check(k[0], env, "Bool")
 		expectType("Bool", k[0].Type)
-		k[1] = c.check(k[1], narrowed(env, k[0], true), hint)
-		k[2] = c.check(k[2], narrowed(env, k[0], false), hint)
+		k[1] = c.check(k[1], c.narrowed(env, k[0], true), hint)
+		k[2] = c.check(k[2], c.narrowed(env, k[0], false), hint)
 		e.Type = unify(k[1].Type, k[2].Type)
 		for i := 1; i <= 2; i++ {
 			if k[i].Type == "Any" && e.Type != "Any" {
@@ -938,7 +938,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			g := child.check(k[last+1], local, "Bool")
 			expectType("Bool", g.Type)
 			k[last+1] = g
-			local = narrowed(local, g, true)
+			local = c.narrowed(local, g, true)
 		}
 		valueHint := ""
 		if sourceProfiles()[c.parser.edition]["typed_list_comprehensions"] {
@@ -992,7 +992,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 	optionFlow := sourceProfiles()[c.parser.edition]["flow_option_operands"]
 	if optionFlow && (op == "and" || op == "or") {
 		k[0] = c.check(k[0], env, "")
-		k[1] = c.check(k[1], narrowed(env, k[0], op == "and"), "")
+		k[1] = c.check(k[1], c.narrowed(env, k[0], op == "and"), "")
 	} else {
 		elementHint := ""
 		if op == "list" && sourceProfiles()[c.parser.edition]["typed_list_literals"] {

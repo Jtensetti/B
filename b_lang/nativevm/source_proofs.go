@@ -256,12 +256,23 @@ func (c *checker) verifyCall(f *stmt, args []*expr) {
 		fail("E_PRECONDITION: call violates requires of %s", f.Name)
 	}
 }
-func narrowed(env types, cond *expr, truth bool) types {
+func (c *checker) narrowed(env types, cond *expr, truth bool) types {
+	// In the preview a condition establishes a fact about a name, not a
+	// sequence of progressively stronger facts each time that name recurs.
+	var incoming types
+	if c.parser.edition == "0.39-preview" {
+		incoming = env
+	}
+	return narrowCondition(env, incoming, cond, truth)
+}
+
+func narrowCondition(env, incoming types, cond *expr, truth bool) types {
 	if cond.Op == "not" {
-		return narrowed(env, cond.Operands[0], !truth)
+		return narrowCondition(env, incoming, cond.Operands[0], !truth)
 	}
 	if cond.Op == "and" && truth || cond.Op == "or" && !truth {
-		return narrowed(narrowed(env, cond.Operands[0], truth), cond.Operands[1], truth)
+		left := narrowCondition(env, incoming, cond.Operands[0], truth)
+		return narrowCondition(left, incoming, cond.Operands[1], truth)
 	}
 	if cond.Op != "cmp" || !slices.Contains([]string{"==", "!="}, cond.Value.(string)) {
 		return env
@@ -271,8 +282,14 @@ func narrowed(env types, cond *expr, truth bool) types {
 		if x.Op == "name" && y.Op == "literal" && y.Value == nil {
 			n := x.Value.(string)
 			t := env[n]
+			if incoming != nil {
+				t = incoming[n]
+			}
 			base, args := descriptor(t)
 			if base == "Option" && ((cond.Value == "!=") == truth) {
+				if env[n] == args[0] {
+					return env
+				}
 				e := env.local()
 				e[n] = args[0]
 				return e

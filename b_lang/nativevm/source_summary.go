@@ -82,7 +82,7 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 			k[guard] = child.check(k[guard], local, "Bool")
 			expectType("Bool", k[guard].Type)
 			// A reducer only evaluates its own value after its filter passes.
-			valueScope = narrowed(local, k[guard], true)
+			valueScope = child.narrowed(local, k[guard], true)
 		}
 		if i, ok := row[2].(int); ok {
 			k[i] = child.check(k[i], valueScope, "")
