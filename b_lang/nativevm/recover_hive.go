@@ -6,24 +6,28 @@ import (
 	"strings"
 )
 
-const recoverHiveUsage = "bvm recover EXECUTABLE -o RESTORED.hive [--native-snapshot] [--expect-sha256 HEX]"
+const recoverHiveUsage = "bvm recover EXECUTABLE -o RESTORED.hive [--native-snapshot [--compress]] [--expect-sha256 HEX]"
 
-func recoveryOptions(args []string) (bool, string, bool) {
-	native := len(args) > 0 && args[0] == "--native-snapshot"
+func recoveryOptions(args []string) (native, compress bool, digest string, ok bool) {
+	native = len(args) > 0 && args[0] == "--native-snapshot"
 	if native {
 		args = args[1:]
+		if len(args) > 0 && args[0] == "--compress" {
+			compress = true
+			args = args[1:]
+		}
 	}
 	if len(args) == 0 {
-		return native, "", true
+		return native, compress, "", true
 	}
 	if len(args) != 2 || args[0] != "--expect-sha256" {
-		return false, "", false
+		return false, false, "", false
 	}
-	_, digest, ok := verifyOptions(args)
-	return native, digest, ok
+	_, digest, ok = verifyOptions(args)
+	return native, compress, digest, ok
 }
 
-func recoverStandaloneHive(engine *os.File, input, output, digest string, native bool) error {
+func recoverStandaloneHive(engine *os.File, input, output, digest string, native, compress bool) error {
 	info, err := os.Stat(input)
 	if err != nil {
 		return err
@@ -60,7 +64,7 @@ func recoverStandaloneHive(engine *os.File, input, output, digest string, native
 		if !hasLibraries {
 			return errors.New("--native-snapshot requires a standalone Bee executable with embedded native libraries")
 		}
-		return recoverNativeSnapshot(source, info.Size(), output, digest)
+		return recoverNativeSnapshot(source, info.Size(), output, digest, compress)
 	}
 	if err := verifyFileDigest(source, digest); err != nil {
 		return err

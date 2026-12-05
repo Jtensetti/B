@@ -8,7 +8,7 @@ import platform
 import shutil
 import subprocess
 import sys
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "b_lang.cli"]
 
 
-def test_native_provider_check_build_and_run(tmp_path):
+@pytest.mark.parametrize("prebuilt", [False, True], ids=["source", "prebuilt"])
+def test_native_provider_check_build_and_run(tmp_path, prebuilt, monkeypatch):
     def unavailable(reason):
         if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
             pytest.fail(reason)
@@ -26,7 +27,17 @@ def test_native_provider_check_build_and_run(tmp_path):
     machine = platform.machine()
     if platform.system() != "Linux" or machine not in ("x86_64", "aarch64"):
         unavailable("direct native fixture targets Linux x86-64 or ARM64")
-    if not shutil.which("go") or not shutil.which("cc"):
+    if prebuilt:
+        supplied = os.environ.get("BEE_TEST_PREBUILT_NATIVE_ENGINE")
+        if not supplied:
+            pytest.skip("prebuilt distribution is tested when its CI artifact is available")
+        tools = tmp_path / "tools"
+        tools.mkdir()
+        shutil.copy2(supplied, tools / "bvm-native")
+        monkeypatch.setenv("PATH", str(tools))
+        monkeypatch.delenv("BVM", raising=False)
+        assert not shutil.which("go") and not shutil.which("cc") and not shutil.which("bvm")
+    elif not shutil.which("go") or not shutil.which("cc"):
         unavailable("the normal Bee build needs Go and a C compiler")
     native = Path(f"/lib/{machine}-linux-gnu")
     if not all((native / name).is_file() for name in ("libz.so.1", "libm.so.6")):
@@ -131,6 +142,9 @@ def test_native_provider_check_build_and_run(tmp_path):
     assert "argument does not fit i32" in bad_number.stderr
 
     from b_lang import native
+    if prebuilt:
+        assert Path(native.engine()).resolve() == (tools / "bvm-native").resolve()
+        assert Path(native.engine(cabi=True)).resolve() == (tools / "bvm-native").resolve()
     vm = Path(native.engine()).resolve()
     recovered = tmp_path / "recovered.hive"
     exact = exe.read_bytes()
@@ -147,6 +161,28 @@ def test_native_provider_check_build_and_run(tmp_path):
     wrong = subprocess.run([*command, "0" * 64], cwd=tmp_path, env=isolated,
                            capture_output=True, timeout=60)
     assert wrong.returncode and b"SHA-256 mismatch" in wrong.stderr and recovered.read_bytes() == before
+    compressed = tmp_path / "compressed.hive"
+    wrong_flag = subprocess.run([vm, "recover", exe, "-o", compressed, "--compress"],
+                                cwd=tmp_path, env=isolated, capture_output=True, timeout=60)
+    assert wrong_flag.returncode == 1 and not compressed.exists()
+    compressed_command = [vm, "recover", exe, "-o", compressed, "--native-snapshot", "--compress", "--expect-sha256"]
+    wrong_pin = subprocess.run([*compressed_command, "0" * 64],
+                               cwd=tmp_path, env=isolated, capture_output=True, timeout=60)
+    assert wrong_pin.returncode == 1 and b"SHA-256 mismatch" in wrong_pin.stderr and not compressed.exists()
+    subprocess.run([*compressed_command, receipt], cwd=tmp_path, env=isolated, check=True, timeout=60)
+    with ZipFile(compressed) as archive:
+        assert archive.getinfo(f"blobs/{receipt}").compress_type == ZIP_DEFLATED
+        assert archive.read(f"blobs/{receipt}") == exact
+        assert json.loads(archive.read("bpack.json")) == manifest
+    assert compressed.stat().st_size < recovered.stat().st_size
+    subprocess.run([vm, "diff-hive", "--require-same", "--embedded-native", recovered, compressed],
+                   cwd=tmp_path, env=isolated, check=True, timeout=60)
+    restored_compressed = tmp_path / "restored-compressed"
+    subprocess.run([vm, "export-native", compressed, "-o", restored_compressed, "--expect-sha256",
+                    hashlib.sha256(compressed.read_bytes()).hexdigest()],
+                   cwd=tmp_path, env=isolated, check=True, timeout=60)
+    assert restored_compressed.read_bytes() == exact
+    assert subprocess.check_output([restored_compressed], cwd=tmp_path, env=isolated, text=True, timeout=60) == ordinary
     hive.unlink()
     exe.unlink()
     subprocess.run([vm, "verify", "--allow-requirement", requirement, recovered],

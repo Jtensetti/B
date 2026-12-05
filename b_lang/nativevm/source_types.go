@@ -940,15 +940,24 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			k[last+1] = g
 			local = narrowed(local, g, true)
 		}
-		for i := 1; i <= last; i++ {
-			valueHint := ""
-			if last == 1 && sourceProfiles()[c.parser.edition]["typed_list_comprehensions"] {
-				if base, args := descriptor(hint); base == "List" {
-					valueHint = args[0]
-				}
+		valueHint := ""
+		if sourceProfiles()[c.parser.edition]["typed_list_comprehensions"] {
+			base, args := descriptor(unwrappedSourceOption(hint))
+			switch {
+			case last == 1 && base == "List":
+				valueHint = args[0]
+			case last == 2 && base == "Dict":
+				valueHint = args[1]
 			}
-			k[i] = child.check(k[i], local, valueHint)
+			// Any gives no concrete shape, even when wrapped in Option.
+			if unwrappedSourceOption(valueHint) == "Any" {
+				valueHint = ""
+			}
 		}
+		for i := 1; i < last; i++ {
+			k[i] = child.check(k[i], local, "")
+		}
+		k[last] = child.check(k[last], local, valueHint)
 		if last == 2 {
 			expectType("Text", k[1].Type)
 			e.Type = "Dict[Text, " + k[2].Type + "]"
@@ -1084,7 +1093,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			e.Type = unify(itemType(a), right)
 		}
 		k[0] = c.widen(k[0], option(e.Type), "coalesce")
-		k[1] = c.widen(k[1], e.Type, "coalesce")
+		if right == "Any" && e.Type != "Any" && sourceProfiles()[c.parser.edition]["guard_coalesce_fallback"] {
+			// Like the reference checker, apply the inferred type to the
+			// fallback itself, not to the result or the taken-left branch.
+			k[1] = guardAs(k[1], e.Type)
+		} else {
+			k[1] = c.widen(k[1], e.Type, "coalesce")
+		}
 	case "add", "sub", "mul", "div", "mod":
 		a, b := k[0].Type, k[1].Type
 		if op == "div" || op == "mod" {

@@ -64,8 +64,13 @@ The JSON report is unchanged. A match does not prove equivalent provider behavio
 
 ### Direct native Hive (opt-in)
 
-On Linux amd64 or arm64 with glibc and cgo, build `bvm` with `-tags bee_native_cabi`, then run
-`bvm build-native-hive app.bee -o app.hive --provider alias=provider.json`.
+On compatible glibc Linux (amd64 or arm64), unpack the matching
+`bee-native-linux-*` artifact from a successful GitHub Actions run and put
+`bvm-native` on PATH. The ordinary `b check` and `b build --target hive`
+commands accept `--native-provider alias=provider.json` without Go or a C
+compiler installed. Or run
+`bvm-native build-native-hive app.bee -o app.hive --provider alias=provider.json`
+directly. To build the engine yourself, use `-tags bee_native_cabi` and cgo.
 Repeat `--provider` for several libraries. The standalone command uses
 `--examples` and `--baseline` for native checks and replacements. The [smoke test](../packaging/native_abi_smoke.sh)
 shows the manifest and a two-library client. A normal `bvm run app.hive` on
