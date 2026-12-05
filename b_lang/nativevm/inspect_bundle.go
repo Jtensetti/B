@@ -98,14 +98,22 @@ func inspectBundle(name string, verify, standalone bool, allowedRequirements map
 }
 
 func inspectHiveManifest(name string, verify, standalone bool, expectedSHA string) (*bundleManifest, int, error) {
+	if expectedSHA != "" {
+		// The receipt and the inspection must refer to the same bytes,
+		// even if a publisher modifies the original open file in place.
+		stage, err := stagePinnedHive(name, expectedSHA)
+		if err != nil {
+			return nil, 0, err
+		}
+		defer os.Remove(stage.Name())
+		defer stage.Close()
+		return inspectOpenedHive(stage, verify, standalone)
+	}
 	file, err := os.Open(name)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer file.Close()
-	if err := verifyFileDigest(file, expectedSHA); err != nil {
-		return nil, 0, err
-	}
 	return inspectOpenedHive(file, verify, standalone)
 }
 
