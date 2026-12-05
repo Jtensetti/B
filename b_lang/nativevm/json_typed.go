@@ -89,7 +89,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		}
 		// As in the canonical typed guard, object order follows the schema
 		// rather than the input. Reject duplicates here by falling back.
-		obj := &object{keys: keys, data: make(map[string]any, len(keys))}
+		obj := newTypedObject(keys)
 		var seen uint32
 		for i, f := range fields {
 			if i != 0 && !p.take(',') {
@@ -118,20 +118,20 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 				if !ok {
 					return rows, rowStart, false
 				}
-				obj.data[f.Name] = big.NewInt(value)
+				obj.setTyped(index, big.NewInt(value))
 			case "Text":
 				value, ok := p.text()
 				if !ok {
 					return rows, rowStart, false
 				}
 				// Don't retain the entire input via a surviving field.
-				obj.data[f.Name] = strings.Clone(value)
+				obj.setTyped(index, strings.Clone(value))
 			case "Bool":
 				value, ok := p.boolean()
 				if !ok {
 					return rows, rowStart, false
 				}
-				obj.data[f.Name] = value
+				obj.setTyped(index, value)
 			}
 		}
 		if !p.take('}') {

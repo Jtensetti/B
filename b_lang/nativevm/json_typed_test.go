@@ -156,3 +156,36 @@ func TestTypedJSONAllThreeFieldOrders(t *testing.T) {
 		assertTypedJSONMatches(t, m, input)
 	}
 }
+
+func TestTypedJSONInlineRecordSemantics(t *testing.T) {
+	m := typedJSONTestMachine()
+	rows := m.decodeTypedJSON(`[{"status":"paid","amount":7},{"amount":8,"status":"pending"}]`, "List[Entry]").([]any)
+	first, second := rows[0].(*object), rows[1].(*object)
+	if first.small == nil || first.data != nil || second.small == nil {
+		t.Fatal("expected dense rows without a hash table")
+	}
+	canonical := m.guard(parseJSON(`[{"status":"paid","amount":7}]`), "List[Entry]").([]any)[0]
+	if !equal(first, canonical) || !equal(canonical, first) {
+		t.Fatal("equality differed by internal representation")
+	}
+	if v, ok := first.lookup("absent"); ok || v != nil {
+		t.Fatal("unexpected key")
+	}
+	copied := first.copy()
+	copied.set("amount", integer(11))
+	first.set("seen", true)
+	if got := render(first, "compact"); got != `{"amount":7,"status":"paid","seen":true}` {
+		t.Fatal(got)
+	}
+	if got := render(copied, "compact"); got != `{"amount":11,"status":"paid"}` {
+		t.Fatal(got)
+	}
+	if got := render(second, "compact"); got != `{"amount":8,"status":"pending"}` {
+		t.Fatal(got)
+	}
+	wide := newTypedObject([]string{"a", "b", "c", "d", "e"})
+	wide.setTyped(4, integer(7))
+	if wide.small != nil || wide.value(4).(interface{ String() string }).String() != "7" {
+		t.Fatal("wide record should retain its map")
+	}
+}
