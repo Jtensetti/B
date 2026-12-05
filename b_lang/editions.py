@@ -180,6 +180,7 @@ def host_reader(edition):
                     path.write_bytes(source.replace(old, new))
         if edition == "0.39-preview":
             _preview_fallback(root)
+            _preview_dict_value_context(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -212,6 +213,36 @@ def _preview_fallback(root):
     if source.count(empty) != 1:
         raise BError("E_EDITION", "Invalid empty fallback in the preview reader")
     path.write_bytes(source.replace(empty, same_shape, 1))
+
+
+def _preview_dict_value_context(root):
+    # A Dict literal checks keys as Text and passes its concrete value type
+    # to each value expression, before any subsequent entry is evaluated.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    old = (
+        b'            value_type = None\n'
+        b'            for key_expr, value_expr in p:\n'
+        b'                key, val = self.infer(key_expr, symbols), self.infer(value_expr, symbols)\n'
+    )
+    new = (
+        b'            value_type = None\n'
+        b'            dict_hint = expected_type\n'
+        b'            while dict_hint is not None and dict_hint.name == "Option":\n'
+        b'                dict_hint = dict_hint.args[0]\n'
+        b'            value_hint = dict_hint.args[1] if (dict_hint is not None and dict_hint.name == "Dict") else None\n'
+        b'            concrete = value_hint\n'
+        b'            while concrete is not None and concrete.name == "Option":\n'
+        b'                concrete = concrete.args[0]\n'
+        b'            if concrete == ANY:\n'
+        b'                value_hint = None\n'
+        b'            for key_expr, value_expr in p:\n'
+        b'                key = self.infer(key_expr, symbols)\n'
+        b'                val = self.infer(value_expr, symbols, expected_type=value_hint)\n'
+    )
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid dictionary context in the preview reader")
+    path.write_bytes(source.replace(old, new, 1))
 
 
 def invoke(file, edition, action, flags, *, capture=False):

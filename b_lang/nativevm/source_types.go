@@ -995,8 +995,20 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				}
 			}
 		}
+		dictValueHint := ""
+		if op == "dict" && sourceProfiles()[c.parser.edition]["typed_dict_literals"] {
+			if base, args := descriptor(unwrappedSourceOption(hint)); base == "Dict" && len(args) == 2 {
+				if unwrappedSourceOption(args[1]) != "Any" {
+					dictValueHint = args[1]
+				}
+			}
+		}
 		for i, v := range k {
-			k[i] = c.check(v, env, elementHint)
+			valueHint := elementHint
+			if op == "dict" && i%2 == 1 {
+				valueHint = dictValueHint
+			}
+			k[i] = c.check(v, env, valueHint)
 		}
 	}
 	switch op {
