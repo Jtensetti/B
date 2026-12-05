@@ -79,6 +79,24 @@ static class Program
         return null;
     }
 
+    static Type? TaskResultType(Type type) =>
+        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Task<>)
+            ? type.GetGenericArguments()[0] : null;
+
+    static string? BResultType(Type type) => BType(TaskResultType(type) ?? type);
+
+    static object? Invoke(MethodInfo method, object?[] values)
+    {
+        object? result;
+        try { result = method.Invoke(null, values); }
+        catch (TargetInvocationException e) when (e.InnerException != null) { throw e.InnerException; }
+        if (TaskResultType(method.ReturnType) == null) return result;
+        if (result is not Task task)
+            throw new InvalidOperationException("The C# function returned no task");
+        task.GetAwaiter().GetResult();
+        return method.ReturnType.GetProperty(nameof(Task<int>.Result))!.GetValue(task);
+    }
+
     static IEnumerable<(Type type, MethodInfo method)> Methods(Assembly asm)
     {
         foreach (var type in asm.GetExportedTypes().Where(t => t.IsClass && t.IsAbstract && t.IsSealed).OrderBy(t => t.Name))
@@ -113,7 +131,7 @@ static class Program
             foreach (var (type, m) in Exports(asm))
             {
                 var ps = m.GetParameters().Select(p => BType(p.ParameterType)).ToList();
-                var r = m.ReturnType == typeof(void) ? null : BType(m.ReturnType);
+                var r = BResultType(m.ReturnType);
                 if (r == null || ps.Any(p => p == null) || m.GetParameters().Any(p => p.IsOut || p.ParameterType.IsByRef)) continue;
                 // Trailing parameters with default values may be omitted by callers.
                 var required = m.GetParameters().Count(p => !p.HasDefaultValue);
@@ -139,9 +157,7 @@ static class Program
                 var required = ps.Count(p => !p.HasDefaultValue);
                 if (a.Count < required || a.Count > ps.Length) throw new ArgumentException($"{key} expects {ps.Length} arguments");
                 var values = ps.Select((p, i) => i >= a.Count ? p.DefaultValue : a[i] == null ? null : a[i]!.Deserialize(p.ParameterType, Json)).ToArray();
-                object? result;
-                try { result = m.Invoke(null, values); }
-                catch (TargetInvocationException e) when (e.InnerException != null) { throw e.InnerException; }
+                object? result = Invoke(m, values);
                 reply = new JsonObject { ["ok"] = true, ["value"] = JsonSerializer.SerializeToNode(result, Json) };
             }
             catch (Exception e)
