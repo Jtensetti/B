@@ -328,3 +328,34 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
             assert (run.returncode, run.stdout, run.stderr) == (0, b"unit:a%20b\nnone\ncjs:works\n", b""), run
         else:
             assert run.returncode and not run.stdout and b"Async Node exports are unsupported" in run.stderr, run
+
+
+def test_preview_node_only_fatal_error_exits_with_active_library_timer(tmp_path):
+    import os
+    from pathlib import Path
+    import sys
+
+    from b_lang import native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    root = Path(__file__).resolve().parents[1]
+    project = tmp_path / "source"
+    package(project, "fixture-timer", "exports.label = () => { setInterval(() => {}, 1000); return 42; };")
+    source = project / "app.bee"
+    source.write_text('use js:"fixture-timer" as timer\nforeign timer.label() -> Text\nprint timer.label()\n')
+    archive = tmp_path / "timer.hive"
+    subprocess.run([sys.executable, "-m", "b_lang.cli", "build", source, "--edition", "0.39-preview",
+                    "--target", "hive", "--node-only", "-o", archive], cwd=tmp_path,
+                   env={**os.environ, "PYTHONPATH": str(root)}, check=True, timeout=100)
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    recipient = {**({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
+                 "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    subprocess.run([engine, "prepare", archive], cwd=tmp_path, env=recipient, check=True, timeout=60)
+    # Give a prepared package ample time to start, but never let a timer hold it open.
+    run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=recipient,
+                         capture_output=True, timeout=8)
+    assert run.returncode == 1 and not run.stdout and b"Expected Text at Bee boundary" in run.stderr, run

@@ -132,7 +132,16 @@ def _program(ir, *, preview=False):
     if not imports:
         raise _unsupported("An npm import is required")
     if preview:
-        lines.append("}\nbeeMain().catch(error => { console.error(error); process.exitCode = 1; });")
+        lines.append("""}
+beeMain().catch(error => {
+  // Flush the diagnostic before exiting, even when stderr is a pipe.
+  // Exit immediately: a dependency may leave the event loop active.
+  try {
+    require('node:fs').writeSync(2, require('node:util').format(error) + '\\n');
+  } finally {
+    process.exit(1);
+  }
+});""")
     return "\n".join(lines) + "\n", sorted({target for _, target in imports.values()})
 
 
