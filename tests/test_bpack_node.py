@@ -268,3 +268,63 @@ def test_preview_node_only_option_replays_without_python(tmp_path):
             assert (run.returncode, run.stdout, run.stderr) == (0, b"\nmissing\nmissing\n", b""), run
         else:
             assert run.returncode and b"Expected Text at Bee boundary" in run.stderr, run
+
+
+def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
+    import os
+    from pathlib import Path
+    import sys
+    from zipfile import ZipFile
+
+    from b_lang import native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    root = Path(__file__).resolve().parents[1]
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    project = tmp_path / "source"
+    esm = package(project, "fixture-modern", "", type="module", exports={"import": "./entry.mjs"})
+    (esm / "package.json").write_text(json.dumps({"name": "fixture-modern", "version": "1.0.0",
+        "type": "module", "exports": {"import": "./entry.mjs"}, "dependencies": {"fixture-prefix": "1"}}))
+    (esm / "entry.mjs").write_text(
+        "import { prefix } from 'fixture-prefix';\n"
+        "export const label = v => v === '' ? undefined : prefix + encodeURIComponent(v);\n"
+        "export async function later() { return 'later'; }\n")
+    dep = package(project, "fixture-prefix", "", type="module", exports={"import": "./prefix.mjs"})
+    (dep / "prefix.mjs").write_text("export const prefix = 'unit:';\n")
+    cjs = package(project, "fixture-cjs", "exports.label = v => 'cjs:' + v;")
+    assert cjs.is_dir()
+    source = project / "app.bee"
+    import_ = 'use js:"fixture-modern" as modern\n'
+    good = import_ + (
+        'use js:"fixture-cjs" as cjs\nforeign modern.label(Text) -> Option[Text]\n'
+        'foreign cjs.label(Text) -> Text\nprint modern.label("a b") ?? "none"\n'
+        'print modern.label("") ?? "none"\nprint cjs.label("works")\n'
+    )
+    archives = {}
+    for key, program in (("normal", good), ("async", import_ + 'foreign modern.later() -> Text\nprint modern.later()\n')):
+        source.write_text(program)
+        archive = tmp_path / f"{key}.hive"
+        subprocess.run([*cli, "build", source, "--edition", "0.39-preview", "--target", "hive", "--node-only",
+                        "-o", archive], cwd=tmp_path, env=env, check=True, timeout=100)
+        archives[key] = archive
+    with ZipFile(archives["normal"]) as zipped:
+        manifest = json.loads(zipped.read("bpack.json"))
+        for t in manifest["targets"]:
+            assert t["entry"].startswith("node/bin/node")
+            assert all(f["path"].startswith("node/") for f in t["files"])
+            assert any(f["path"].endswith("fixture-prefix/prefix.mjs") for f in t["files"])
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    for key, archive in archives.items():
+        recipient = {**({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
+                     "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / f"{key}-cache")}
+        run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=recipient, capture_output=True,
+                             timeout=60)
+        if key == "normal":
+            assert (run.returncode, run.stdout, run.stderr) == (0, b"unit:a%20b\nnone\ncjs:works\n", b""), run
+        else:
+            assert run.returncode and not run.stdout and b"Async Node exports are unsupported" in run.stderr, run
