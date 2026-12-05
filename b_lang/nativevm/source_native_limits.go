@@ -7,13 +7,17 @@ import (
 )
 
 // Foreign signatures use Bee Int, but a C integer has a narrower domain.
-// Only use facts independent of variables: values whose scope or data is not
-// known still go through the checked runtime conversion.
+// Include already evaluated immutable top-level bindings when there is no
+// local scope. Local and runtime inputs still use checked conversion.
 func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 	descriptor, _ := f.Expression.Value.(string)
 	parts := strings.SplitN(descriptor, ":", 4)
 	if len(parts) < 3 {
 		return
+	}
+	var facts map[string]any
+	if !c.inLocalScope {
+		facts = c.constants
 	}
 	for i, arg := range args {
 		kind := parts[2]
@@ -26,7 +30,7 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 		default:
 			continue
 		}
-		raw, known := constantValue(arg, nil, c.proofMachine())
+		raw, known := constantValue(arg, facts, c.proofMachine())
 		v, integer := raw.(*big.Int)
 		if !known || !integer {
 			continue

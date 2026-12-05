@@ -10,17 +10,18 @@ import (
 )
 
 type checker struct {
-	constants  map[string]any
-	globals    types
-	locals     types
-	parser     *sourceParser
-	program    *program
-	funcs      map[string]*stmt
-	records    map[string][]field
-	enums      map[string]enumDecl
-	dimensions map[string]string
-	effects    map[string]bool
-	activePure bool
+	constants    map[string]any
+	globals      types
+	locals       types
+	parser       *sourceParser
+	program      *program
+	funcs        map[string]*stmt
+	records      map[string][]field
+	enums        map[string]enumDecl
+	dimensions   map[string]string
+	effects      map[string]bool
+	activePure   bool
+	inLocalScope bool
 }
 type types map[string]string
 
@@ -37,7 +38,7 @@ func (c *checker) checkPreviewBinder(operation, name string, env types) {
 // Preview proofs must use binding identity, not just a matching global spelling.
 // Child facts only replace constants known from the parent in this lexical scope.
 func (c *checker) hidePreviewFacts(names ...string) checker {
-	child := *c
+	child := c.withLocalScope()
 	if !sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
 		return child
 	}
@@ -51,6 +52,14 @@ func (c *checker) hidePreviewFacts(names ...string) checker {
 			delete(child.constants, name)
 		}
 	}
+	return child
+}
+
+// Use a conservative native fact boundary for scopes that can introduce
+// new bindings, even in editions that allow a binding to shadow a global.
+func (c *checker) withLocalScope() checker {
+	child := *c
+	child.inLocalScope = true
 	return child
 }
 
@@ -875,6 +884,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[0] = c.check(k[0], env, "")
 		base, args := descriptor(k[0].Type)
 		local := env.local()
+		child := c.withLocalScope()
 		if base == "List" && len(names) == 1 {
 			local[names[0]] = args[0]
 		} else if base == "Dict" && (len(names) == 1 || len(names) == 2) {
@@ -890,13 +900,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			last = 2
 		}
 		if len(k) > last+1 {
-			g := c.check(k[last+1], local, "Bool")
+			g := child.check(k[last+1], local, "Bool")
 			expectType("Bool", g.Type)
 			k[last+1] = g
 			local = narrowed(local, g, true)
 		}
 		for i := 1; i <= last; i++ {
-			k[i] = c.check(k[i], local, "")
+			k[i] = child.check(k[i], local, "")
 		}
 		if last == 2 {
 			expectType("Text", k[1].Type)
@@ -919,7 +929,8 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		local[past] = itemType(k[0].Type)
 		c.checkPreviewBinder("history", current, local)
 		local[current] = itemType(k[0].Type)
-		k[1] = c.check(k[1], local, "Bool")
+		child := c.withLocalScope()
+		k[1] = child.check(k[1], local, "Bool")
 		expectType("Bool", k[1].Type)
 		e.Type = "Int"
 		return e

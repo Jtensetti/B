@@ -62,6 +62,7 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 		fail("E_TYPE: summarize needs a list")
 	}
 	local := env.local()
+	child := c.withLocalScope()
 	binder := d["binder"].(string)
 	c.checkPreviewBinder("summarize", binder, local)
 	local[binder] = args[0]
@@ -75,14 +76,14 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 		seen[key] = true
 		t := "Int"
 		if i, ok := row[2].(int); ok {
-			k[i] = c.check(k[i], local, "")
+			k[i] = child.check(k[i], local, "")
 			t = k[i].Type
 			if !isNumericType(t) && t != "Any" {
 				fail("E_TYPE: numeric reduction expects a number")
 			}
 		}
 		if i, ok := row[3].(int); ok {
-			k[i] = c.check(k[i], local, "Bool")
+			k[i] = child.check(k[i], local, "Bool")
 			expectType("Bool", k[i].Type)
 		}
 		fields = append(fields, field{key, t})
