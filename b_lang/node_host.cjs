@@ -5,6 +5,7 @@ const { Worker, isMainThread, workerData, parentPort } = require('node:worker_th
 
 // Only the opt-in preview reader enables normalization on its private copy.
 const optionalUndefinedAsNone = false;
+const allowNativePromiseResults = false;
 
 function serialize(value, type) {
     const [kind, inner, itemType] = type;
@@ -105,10 +106,15 @@ function runPackageWorker() {
             if (typeof fn !== 'function') {
                 throw Error('Missing named export ' + req.target + '.' + req.member);
             }
-            const value = Reflect.apply(fn, mod, req.args);
+            let value = Reflect.apply(fn, mod, req.args);
             if (require('node:util').types.isPromise(value)) {
-                value.catch(() => {});
-                throw Error('Async Node exports are unsupported');
+                if (!allowNativePromiseResults) {
+                    value.catch(() => {});
+                    throw Error('Async Node exports are unsupported');
+                }
+                // The parent watchdog covers the await as part of the call.
+                // Keep the exact same declared-result serialization afterward.
+                value = await value;
             }
             parentPort.postMessage({ok: true, value: serialize(value, req.result)});
         } catch (err) {

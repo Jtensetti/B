@@ -106,6 +106,8 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
         "import { encode } from './wire.mjs';\n"
         "export const label = text => prefix + encode(text);\n"
         "export async function later(text) { return text; }\n"
+        "export async function wrong() { return 7; }\n"
+        "export async function reject() { throw new Error('test rejection'); }\n"
     )
     (esm / "wire.mjs").write_text("export const encode = s => encodeURIComponent(s);\n")
     dep = package(project, "prefix-unit", "", type="module", exports={"import": "./unit.mjs"})
@@ -121,9 +123,15 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
     frozen = subprocess.run([*cli, "run", str(source), "--strict", "--edition", "0.38"],
                             cwd=cwd, env=env, capture_output=True, timeout=30)
     assert frozen.returncode and not frozen.stdout and b"exports" in frozen.stderr, frozen
-    source.write_text(import_ + 'foreign codec.later(Text) -> Text\nprint codec.later("x")\n')
-    async_call = subprocess.run([*cli, "run", *req], cwd=cwd, env=env, capture_output=True, timeout=30)
-    assert async_call.returncode and b"Async Node exports are unsupported" in async_call.stderr, async_call
+    program += 'foreign codec.later(Text) -> Text\nprint codec.later("x")\n'
+    expected = b"unit:a%20b\nx\n"
+    source.write_text(program)
+    assert subprocess.check_output([*cli, "run", *req], cwd=cwd, env=env, timeout=30) == expected
+    for member, error in (("wrong", b"did not return the declared Text value"),
+                          ("reject", b"test rejection")):
+        source.write_text(import_ + f"foreign codec.{member}() -> Text\nprint codec.{member}()\n")
+        failed = subprocess.run([*cli, "run", *req], cwd=cwd, env=env, capture_output=True, timeout=30)
+        assert failed.returncode and not failed.stdout and error in failed.stderr, failed
     source.write_text(program)
     hive = tmp_path / "app.hive"
     subprocess.run([*cli, "build", *req, "--target", "hive", "-o", hive], check=True,
@@ -136,7 +144,7 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
     if os.name == "nt":
         recipient["SystemRoot"] = os.environ["SystemRoot"]
     result = subprocess.run([engine, "run", hive], cwd=cwd, env=recipient, capture_output=True, timeout=60)
-    assert result.returncode == 0 and result.stdout == b"unit:a%20b\n", result
+    assert result.returncode == 0 and result.stdout == expected and not result.stderr, result
 
     # The import-only entry still runs behind the same archive resolution guard.
     probe = tmp_path / "guard-source"
