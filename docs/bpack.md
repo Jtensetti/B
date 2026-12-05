@@ -37,6 +37,7 @@ bvm run app.hive
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.
 It compares content rather than compression and does not prove behavioral equivalence.
+For two recovered native Hives, add `--embedded-native` to verify and compare the files sealed inside each executable as well. This does not start either app.
 
 Use `bvm verify --no-declared-externals app.hive` in CI to reject any Hive that
 lists external requirements. Hosted Hives always declare a compatible system ABI;

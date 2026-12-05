@@ -166,10 +166,15 @@ func run() (status int) {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "diff-hive" {
-		if len(args) != 3 || !bundlePath(args[1]) || !bundlePath(args[2]) {
+		inputs := args[1:]
+		nested := len(inputs) > 0 && inputs[0] == "--embedded-native"
+		if nested {
+			inputs = inputs[1:]
+		}
+		if len(inputs) != 2 || !bundlePath(inputs[0]) || !bundlePath(inputs[1]) {
 			fail("E_USAGE: %s", diffHiveUsage)
 		}
-		if err := diffHive(args[1], args[2], os.Stdout); err != nil {
+		if err := diffHiveLayers(inputs[0], inputs[1], nested, os.Stdout); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
