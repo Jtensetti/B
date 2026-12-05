@@ -78,6 +78,24 @@ def early_ir(compiled):
     return {'schema': 'bir', 'version': 1, 'statements': statements, 'foreign_symbols': []}
 
 
+def mark_discard_binders(artifact):
+    # The reference evaluator treats _ as a discard. Use a private positional
+    # name in new Comb so the native engine cannot shadow an outer _.
+    pending = [artifact]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            if item.get("op") == "match":
+                arms = item["value"]["arms"]
+                item["value"] = {**item["value"], "arms": [
+                    (variant, tuple("@discard" if b == "_" else b for b in binders))
+                    for variant, binders in arms
+                ]}
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            pending.extend(item)
+
+
 def main():
     package_root, source_path, edition, action, *flags = sys.argv[1:]
     path = Path(source_path)
@@ -147,6 +165,8 @@ def main():
             artifact = early_ir(result)
         if action in ('link-ir', 'bpack'):
             runpy.run_path(str(Path(__file__).with_name("source_abi.py")))["attach"](artifact, source)
+        if edition == "0.39-preview":
+            mark_discard_binders(artifact)
         artifact.update(language_edition=edition, execution_rules=2 if edition == '0.1' else 1)
         if action == 'bpack':
             if '--host-stage' in flags:
