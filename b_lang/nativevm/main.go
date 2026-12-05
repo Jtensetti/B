@@ -235,12 +235,9 @@ func run() (status int) {
 		}
 		var raw []byte
 		if bundlePath(args[1]) {
-			_, raw, err = checkedCompact(args[1])
+			raw, err = standaloneHiveComb(args[1])
 			if err != nil {
 				fail("E_BPACK: %v", err)
-			}
-			if raw == nil {
-				fail("E_BPACK: only compact pure Bee Hive archives can be packed as native executables")
 			}
 		} else {
 			raw = readFile(args[1])

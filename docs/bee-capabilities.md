@@ -19,9 +19,10 @@ Docker. Separately, the registered package series 8 passed 54/54 offline runs
 across six targets after replacing the original dependencies. These are
 specific cases, not a promise that an arbitrary application works offline.
 
-With `bvm pack program.hive program`, a compact pure Bee Hive can become one
-executable for the current platform, without the original source. ZIP-based
-Hive archives, including ones with hosted dependencies, are not converted.
+With `bvm pack program.hive program`, a pure Bee Hive becomes one native
+executable for the current platform, without the original source. This includes
+compact files and older ZIP Hives with one portable Comb and no extra files or
+external requirements.
 Run `bvm verify --expect-sha256 HEX program.hive` to check the archive
 against a separately saved, trusted hash as well as its internal payloads.
 To inspect or verify a standalone Bee executable without starting it, pass
