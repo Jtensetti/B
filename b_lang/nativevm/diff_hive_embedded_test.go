@@ -15,6 +15,11 @@ import (
 
 func testRecoveredHive(t *testing.T, data string) string {
 	t.Helper()
+	return testRecoveredHiveTarget(t, data, "amd64", elf.EM_X86_64)
+}
+
+func testRecoveredHiveTarget(t *testing.T, data, arch string, machine elf.Machine, extraRequirements ...string) string {
+	t.Helper()
 	tmp := t.TempDir()
 	executable, err := os.Create(filepath.Join(tmp, "original"))
 	if err != nil {
@@ -25,7 +30,7 @@ func testRecoveredHive(t *testing.T, data string) string {
 	copy(header[:], "\x7fELF")
 	header[4], header[5] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB)
 	binary.LittleEndian.PutUint16(header[16:], uint16(elf.ET_EXEC))
-	binary.LittleEndian.PutUint16(header[18:], uint16(elf.EM_X86_64))
+	binary.LittleEndian.PutUint16(header[18:], uint16(machine))
 	if _, err := executable.Write(header[:]); err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +49,8 @@ func testRecoveredHive(t *testing.T, data string) string {
 		t.Fatal(err)
 	}
 	spec := bundleManifest{Format: "bpack", Version: 1, Edition: "0.38",
-		ExternalRequirements: []string{"A compatible linux/amd64 system ABI"},
-		Targets: []bundleTarget{{OS: "linux", Arch: "amd64", Entry: "@bir", Args: []string{"program.bir"},
+		ExternalRequirements: append([]string{"A compatible linux/" + arch + " system ABI"}, extraRequirements...),
+		Targets: []bundleTarget{{OS: "linux", Arch: arch, Entry: "@bir", Args: []string{"program.bir"},
 			Files: []bundleFile{
 				{Path: "program.bir", SHA256: digest, Size: int64(len(data))},
 				{Path: "native/library.so", SHA256: digest, Size: int64(len(data))},

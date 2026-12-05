@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -67,11 +69,18 @@ func sliceHive(args []string) error {
 			seen[file.SHA256] = true
 		}
 	}
-	if err := src.verifyPayloads(payloads); err != nil {
+	requirements, snapshotPayloadVerified, err := sliceNativeRequirements(src, target, filepath.Dir(output))
+	if err != nil {
 		return err
+	}
+	if !snapshotPayloadVerified {
+		if err := src.verifyPayloads(payloads); err != nil {
+			return err
+		}
 	}
 	manifest := src.manifest
 	manifest.Targets = []bundleTarget{*target}
+	manifest.ExternalRequirements = requirements
 	manifest.DeflateRestarts = map[string][]int64{}
 	for _, file := range payloads {
 		if offsets := src.manifest.DeflateRestarts[file.SHA256]; len(offsets) != 0 {
@@ -115,4 +124,45 @@ func sliceHive(args []string) error {
 	// The output must be new, including if another process created it
 	// while we were reading. Never replace the multi-target archive.
 	return os.Link(tmp.Name(), output)
+}
+
+// A combined archive unions global requirements. For the two Linux native
+// snapshot platforms, a verified embedded snapshot can distinguish its own ABI
+// from the discarded platform's ABI. Keep arbitrary requirements untouched.
+func sliceNativeRequirements(src *bundle, target *bundleTarget, dir string) ([]string, bool, error) {
+	requirements := src.manifest.ExternalRequirements
+	snapshotTarget := func(t *bundleTarget) bool {
+		return t.OS == "linux" && (t.Arch == "amd64" || t.Arch == "arm64") &&
+			t.Entry == "app" && len(t.Args) == 0 && len(t.Files) == 1 &&
+			t.Files[0].Path == "app" && t.Files[0].Executable
+	}
+	if len(src.manifest.Targets) != 2 || len(requirements) != 2 || !snapshotTarget(target) {
+		return requirements, false, nil
+	}
+	var otherABI string
+	for i := range src.manifest.Targets {
+		t := &src.manifest.Targets[i]
+		if t != target && snapshotTarget(t) && t.Arch != target.Arch {
+			otherABI = "A compatible linux/" + t.Arch + " system ABI"
+		}
+	}
+	ownABI := "A compatible linux/" + target.Arch + " system ABI"
+	if otherABI == "" || !slices.Contains(requirements, otherABI) || !slices.Contains(requirements, ownABI) {
+		return requirements, false, nil
+	}
+	file, err := os.CreateTemp(dir, ".bee-slice-native-*")
+	if err != nil {
+		return nil, false, err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if err := src.writeBlob(struct{ io.Writer }{file}, target.Files[0]); err != nil {
+		return nil, false, err
+	}
+	original, err := verifiedNativeSnapshot(file)
+	if err != nil || original.Edition != src.manifest.Edition ||
+		original.Targets[0].Arch != target.Arch || !slices.Equal(original.ExternalRequirements, []string{ownABI}) {
+		return requirements, true, nil
+	}
+	return []string{ownABI}, true, nil
 }
