@@ -152,7 +152,7 @@ def _checked(source, edition):
     return _program(json.loads(checked.stdout), preview=edition == "0.39-preview")
 
 
-def build(source, output, edition):
+def build(source, output, edition, *, storage="fast-start"):
     source, output = source.resolve(strict=True), output.resolve()
     if output.suffix.lower() != ".hive":
         raise _unsupported("Use a .hive output")
@@ -183,4 +183,4 @@ def build(source, output, edition):
                 "@file:" + app.relative_to(stage).as_posix()]
         bpack._archive(stage, output, edition,
                        {"os": system, "arch": arch, "entry": exe, "args": args},
-                       [f"A compatible {system}/{arch} system ABI"])
+                       [f"A compatible {system}/{arch} system ABI"], storage=storage)
