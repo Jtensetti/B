@@ -233,8 +233,13 @@ def test_preview_go_local_replacement_is_rechecked_and_sealed(tmp_path):
         'func Label(s string) string { return support.Tag(s) }\n',
         encoding="utf-8",
     )
-    dependency = support / "support.go"
-    dependency.write_text('package support\nfunc Tag(s string) string { return "before:" + s }\n', encoding="utf-8")
+    (support / "support.go").write_text(
+        'package support\nimport _ "embed"\n//go:embed prefix.txt\n'
+        'var prefix string\nfunc Tag(s string) string { return prefix + s }\n',
+        encoding="utf-8",
+    )
+    dependency = support / "prefix.txt"
+    dependency.write_text("before:", encoding="utf-8")
     source = project / "app.bee"
     source.write_text('use go:"./Label" as label\nprint label.Label("test")\n', encoding="utf-8")
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]),

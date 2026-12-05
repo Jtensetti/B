@@ -120,12 +120,47 @@ def _local_replacements(directory: str) -> tuple[tuple[str, str], ...]:
     return tuple(replacements)
 
 
+def _local_compiler_inputs(directory: str, replacements: tuple[tuple[str, str], ...]) -> list[Path]:
+    # Go supplies the active package files, including expanded embed patterns
+    # and assembly inputs. Do not glob arbitrary assets outside these modules.
+    cmd = [_go(), "list", "-mod=readonly", "-deps", "-json", "."]
+    result = subprocess.run(cmd, cwd=directory, env={**_env(), "GOWORK": "off"},
+                            capture_output=True, text=True, timeout=120)
+    if result.returncode:
+        raise BError("E_IMPORT", f"Could not list local Go inputs: {result.stderr.strip()[-600:]}")
+    roots = [Path(directory).resolve(), *(Path(path) for _, path in replacements)]
+    owned = lambda p: any(p.is_relative_to(root) for root in roots)
+    decoder = json.JSONDecoder()
+    inputs = set()
+    offset = 0
+    data = result.stdout
+    while offset < len(data):
+        if data[offset].isspace():
+            offset += 1
+            continue
+        package, offset = decoder.raw_decode(data, offset)
+        folder = Path(package["Dir"]).resolve()
+        if not owned(folder):
+            continue
+        for key in ("EmbedFiles", "SFiles", "SysoFiles"):
+            for name in package.get(key) or []:
+                path = (folder / name).resolve()
+                if not owned(path):
+                    raise BError("E_IMPORT", f"Local Go input is outside the declared module directories: {name}")
+                inputs.add(path)
+    return sorted(inputs)
+
+
 def _provider_digest(directory: str, replacements: tuple[tuple[str, str], ...]) -> str:
     root = _source_digest(directory)
     if not replacements:
         return root
     inputs = [(key, path, _source_digest(path)) for key, path in replacements]
-    return hashlib.sha256(json.dumps([root, inputs], ensure_ascii=False).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([root, inputs], ensure_ascii=False).encode())
+    for path in _local_compiler_inputs(directory, replacements):
+        with path.open("rb") as file:
+            digest.update(str(path).encode() + b"\0" + hashlib.file_digest(file, "sha256").digest())
+    return digest.hexdigest()
 
 
 _described: dict[str, tuple[str, dict[str, GoFunction]]] = {}
@@ -136,6 +171,11 @@ def describe(path: str) -> dict[str, GoFunction]:
     local = Path(target).is_absolute()
     replacements = _local_replacements(target) if local else ()
     digest = _provider_digest(target, replacements) if local else ""
+    return _describe(path, target, replacements, digest)
+
+
+def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
+              digest: str) -> dict[str, GoFunction]:
     cached = _described.get(target)
     if cached is not None and cached[0] == digest:
         return cached[1]
@@ -284,17 +324,18 @@ def _source_digest(directory: str) -> str:
 def host(path: str) -> Path:
     """Build (once) and return the host executable for a Go package."""
     target = resolve(path)
-    functions = describe(path)
     local = Path(target).is_absolute()
+    replacements = _local_replacements(target) if local else ()
+    digest = _provider_digest(target, replacements) if local else ""
+    functions = _describe(path, target, replacements, digest)
     import_path = _module_name(target) if local else target
     main = _host_source(import_path, functions)
     gomod = "module bhost\n\ngo 1.22\n"
     if local:
         gomod += f"\nrequire {import_path} v0.0.0\n\nreplace {import_path} => {json.dumps(Path(target).as_posix(), ensure_ascii=False)}\n"
-    replacements = _local_replacements(target) if local else ()
-    for original, path in replacements:
-        gomod += f"replace {original} => {json.dumps(Path(path).as_posix(), ensure_ascii=False)}\n"
-    key = hashlib.sha256((main + gomod + (_provider_digest(target, replacements) if local else "")).encode()).hexdigest()[:20]
+    for original, replacement in replacements:
+        gomod += f"replace {original} => {json.dumps(Path(replacement).as_posix(), ensure_ascii=False)}\n"
+    key = hashlib.sha256((main + gomod + digest).encode()).hexdigest()[:20]
     folder = _CACHE / f"host-{key}"
     exe = folder / ("host.exe" if os.name == "nt" else "host")
     if not exe.is_file():

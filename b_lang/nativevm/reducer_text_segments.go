@@ -71,12 +71,12 @@ func (m *machine) summarizeTextSegments(e *expr, s *scope) *object {
 	}
 	var counts []int64
 	text, sep := source.Operands[0], source.Operands[1]
-	if delimiter, ok := sep.Value.(string); ok && sep.Op == "literal" && len(delimiter) == 1 &&
+	if delimiter, ok := sep.Value.(string); ok && sep.Op == "literal" && len(delimiter) > 0 && len(delimiter) <= 16 &&
 		(text.Op == "core" || text.Op == "builtin") && text.Value == "stdin_text" && len(text.Operands) == 0 {
 		// With direct input and a constant delimiter, no later expression
 		// can observe the position while counting. Consume EOF before
 		// returning a result, and retain the original input error.
-		counts = countTextReader(m.in, delimiter[0], rules)
+		counts = countTextReader(m.in, delimiter, rules)
 	} else {
 		// Dynamic split operands still evaluate once and left-to-right.
 		value := m.eval(text, s)
@@ -113,11 +113,13 @@ func countTextSegments(rest, separator string, rules []textSegmentCount) []int64
 
 // ReadSlice avoids both an input-sized string and a slice of all segments.
 // A segment larger than the reader's buffer can span several fragments.
-func countTextReader(input *bufio.Reader, separator byte, rules []textSegmentCount) []int64 {
+func countTextReader(input *bufio.Reader, separator string, rules []textSegmentCount) []int64 {
+	width := len(separator)
+	last := separator[width-1]
 	counts := make([]int64, len(rules))
 	var pending []byte
 	for {
-		part, err := input.ReadSlice(separator)
+		part, err := input.ReadSlice(last)
 		if err == bufio.ErrBufferFull {
 			pending = append(pending, part...)
 			continue
@@ -125,13 +127,22 @@ func countTextReader(input *bufio.Reader, separator byte, rules []textSegmentCou
 		if err != nil && err != io.EOF {
 			fail("E_IO: %v", err)
 		}
-		if err == nil {
-			part = part[:len(part)-1]
-		}
 		if len(pending) != 0 {
-			part = append(pending, part...)
-			pending = pending[:0]
+			pending = append(pending, part...)
+			part = pending
 		}
+		if err == nil {
+			// The last byte alone is only a candidate, e.g. a bare LF
+			// in a stream split on CRLF. Include it in the current record.
+			if width > 1 && !bytes.HasSuffix(part, []byte(separator)) {
+				if len(pending) == 0 {
+					pending = append(pending, part...)
+				}
+				continue
+			}
+			part = part[:len(part)-width]
+		}
+		pending = pending[:0]
 		for i, r := range rules {
 			if r.kind == countAllText ||
 				r.kind == countTextPrefix && bytes.HasPrefix(part, []byte(r.text)) ||
