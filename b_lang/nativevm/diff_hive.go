@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const diffHiveUsage = "bvm diff-hive [--embedded-native] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
+const diffHiveUsage = "bvm diff-hive [--embedded-native] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
 
 type hiveChange[T any] struct {
 	Before T `json:"before"`
@@ -39,6 +39,7 @@ type hiveDiff struct {
 	Edition      *hiveChange[string]   `json:"edition,omitempty"`
 	Requirements *hiveChange[[]string] `json:"external_requirements,omitempty"`
 	Targets      []hiveTargetChange    `json:"targets"`
+	Libraries    []hiveLibraryChange   `json:"library_names,omitempty"`
 	Embedded     *hiveDiff             `json:"embedded_native,omitempty"`
 }
 
@@ -49,6 +50,7 @@ func diffHive(before, after string, output io.Writer) error {
 
 type hiveDiffOptions struct {
 	nested       bool
+	libraryNames bool
 	beforeDigest string
 	afterDigest  string
 }
@@ -61,6 +63,12 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 				return "", "", false
 			}
 			opts.nested = true
+			args = args[1:]
+		case "--library-names":
+			if opts.libraryNames {
+				return "", "", false
+			}
+			opts.libraryNames = true
 			args = args[1:]
 		case "--expect-before-sha256", "--expect-after-sha256":
 			want := &opts.beforeDigest
@@ -80,6 +88,9 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 	if len(args) != 2 || !bundlePath(args[0]) || !bundlePath(args[1]) {
 		return "", "", false
 	}
+	if opts.libraryNames && (!opts.nested || opts.beforeDigest == "" || opts.afterDigest == "") {
+		return "", "", false
+	}
 	return args[0], args[1], true
 }
 
@@ -88,7 +99,7 @@ func diffHiveLayers(before, after string, nested bool, output io.Writer) error {
 }
 
 func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.Writer) error {
-	read := func(path, digest string) (*bundleManifest, *bundleManifest, error) {
+	read := func(path, digest string) (*bundleManifest, *bundleManifest, map[string][]string, error) {
 		var file *os.File
 		var err error
 		if digest == "" {
@@ -97,23 +108,23 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 			file, err = stagePinnedHive(path, digest)
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if digest != "" {
 			defer os.Remove(file.Name())
 		}
 		defer file.Close()
 		if opts.nested {
-			return verifiedHiveLayers(file)
+			return verifiedHiveLayers(file, opts.libraryNames)
 		}
 		manifest, _, err := inspectOpenedHive(file, true, false)
-		return manifest, nil, err
+		return manifest, nil, nil, err
 	}
-	old, oldNested, err := read(before, opts.beforeDigest)
+	old, oldNested, oldNames, err := read(before, opts.beforeDigest)
 	if err != nil {
 		return fmt.Errorf("before Hive: %w", err)
 	}
-	next, newNested, err := read(after, opts.afterDigest)
+	next, newNested, newNames, err := read(after, opts.afterDigest)
 	if err != nil {
 		return fmt.Errorf("after Hive: %w", err)
 	}
@@ -126,6 +137,9 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 		if err != nil {
 			return err
 		}
+		if opts.libraryNames {
+			embedded.Libraries = compareHiveLibraryNames(oldNames, newNames)
+		}
 		result.Embedded = &embedded
 	}
 	e := json.NewEncoder(output)
@@ -135,22 +149,33 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 
 // A recovered snapshot contains one verified original executable. Read its
 // sealed file manifest without running it or exporting a runnable file.
-func verifiedHiveLayers(source *os.File) (*bundleManifest, *bundleManifest, error) {
+func verifiedHiveLayers(source *os.File, includeNames bool) (*bundleManifest, *bundleManifest, map[string][]string, error) {
 	archive, err := openBundleFile(source)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	temp, err := os.CreateTemp("", ".bee-inspect-native-*")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer os.Remove(temp.Name())
 	defer temp.Close()
 	embedded, err := verifiedSnapshotManifest(archive, temp)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return &archive.manifest, embedded, nil
+	var names map[string][]string
+	if includeNames {
+		inner, err := openBundleFile(temp)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		names, err = verifiedHiveLibraryNames(inner)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	return &archive.manifest, embedded, names, nil
 }
 
 func compareHiveManifests(before, after *bundleManifest) (hiveDiff, error) {

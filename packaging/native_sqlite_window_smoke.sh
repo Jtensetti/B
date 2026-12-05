@@ -96,6 +96,28 @@ grep -F 'E_LIBRARY_BEHAVIOR' err.log
 test ! -e "$scratch/changed-with-correct-receipt"
 cd "$scratch"
 rm -rf source
+
+# Read labels only from the two validated snapshots, with no execution cache.
+BPACK_CACHE="$scratch/inspection-cache" "$compiler" diff-hive --embedded-native --library-names \
+  --expect-before-sha256 "${archived%% *}" --expect-after-sha256 "${new_archived%% *}" \
+  old.hive new.hive > names.json
+test ! -e "$scratch/inspection-cache"
+python3 - "$sources" <<'PY_NAMES'
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+sources = Path(sys.argv[1])
+result = json.loads(Path("names.json").read_bytes())["embedded_native"]["library_names"]
+def digest(version):
+    return sha256((sources / version / "libsqlite3.so.0").read_bytes()).hexdigest()
+assert result == [{
+    "soname": "libsqlite3.so.0",
+    "before_sha256": [digest("3450100")],
+    "after_sha256": [digest("3460100")],
+}], result
+PY_NAMES
 # A normal deployment may share one cache between old and new consumers.
 # Loading the new snapshot must not replace the old same-SONAME dependency.
 runtime_cache="$scratch/shared-runtime-cache"

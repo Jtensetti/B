@@ -37,7 +37,7 @@ bvm run app.hive
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.
 It compares content rather than compression and does not prove behavioral equivalence.
-For two recovered native Hives, add `--embedded-native` to verify and compare the files sealed inside each executable as well. This does not start either app.
+For two recovered native Hives, add `--embedded-native` to verify and compare the files sealed inside each executable as well. This does not start either app. Add `--library-names` with both expected Hive SHA-256 receipts to list changed Linux library names where the verified library declares one; the report still identifies each version by its content hash.
 To check a separately saved delivery receipt before comparing, pass `--expect-before-sha256 HEX` or `--expect-after-sha256 HEX` (or both).
 
 Use `bvm verify --no-declared-externals app.hive` in CI to reject any Hive that
@@ -53,6 +53,8 @@ the requirement without changing the execution rules.
 Use `--include-python acme.plugins.csv` for a plugin selected dynamically. Use `--include-npm package-name` for an installed package loaded by name. Both flags are repeatable. Use `--requires "reachable rates service"` to record an external requirement. A package that accesses a live service, device or database still needs that resource to perform the operation. Testing on a fresh machine with representative inputs helps identify dependencies selected only at runtime.
 
 The hosted builder freezes the Python lowering with its edition's runtime. Python packages can carry extension libraries, data, and distribution metadata. npm snapshots include the Node executable, the bridge, the installed dependency tree needed by the selected packages and available project lockfiles. The snapshotter requires a standalone Node distribution with module resolution hooks. Linked npm package trees and native npm addons require additional packaging support. The edition compiler captures Go and Rust workers for local providers and registered standard-library methods. For .NET it publishes the C# provider with dependencies and bundles the selected .NET runtime and the edition's host. It copies the version of hostfxr loaded by the original process. If its path cannot be established inside the SDK, it retains the complete loader directory. Each worker uses the package-relative copy on the recipient's machine. Pure BIR libraries with checked consumer examples can be sealed alongside these hosts. The builder diagnoses other foreign hosts for which it has no snapshotter.
+
+In 0.39 preview, sealing rejects a captured npm dependency if its installed version differs from the version recorded for its path in a v2/v3 lockfile. Reinstall from the lock before sealing. This checks version labels, not the integrity of the installed package against the registry tarball.
 
 On Windows, the Python launcher can include the build's wall-clock timestamp. For a repeatable rebuild, keep the same source, target, toolchain and dependencies, and set a fixed Unix timestamp for the build in PowerShell:
 
