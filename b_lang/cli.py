@@ -132,6 +132,10 @@ def _dispatch(argv: list[str]) -> int:
                            help="Explicitly execute native library examples before accepting or sealing a candidate")
             p.add_argument("--native-example-jobs", type=int, choices=range(1, 9), metavar="N",
                            help="Run independent native examples in up to N concurrent processes (default: 1)")
+            p.add_argument("--native-baseline", type=Path, metavar="OLD_DELIVERY",
+                           help="Test a replacement against sealed examples from the old Hive, executable, or recovered native snapshot")
+            p.add_argument("--native-baseline-sha256", metavar="HEX",
+                           help="Use the old native delivery only if its exact bytes match this SHA-256")
         if cmd == "check":
             p.add_argument("--joint", action="append", default=[], type=Path, metavar="REQUEST",
                            help="Check a relation on pairs of native calls in an explicit grid (repeatable)")
@@ -152,10 +156,6 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--node-only", action="store_true",
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
             p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
-            p.add_argument("--native-baseline", type=Path, metavar="OLD_DELIVERY",
-                           help="Test a replacement against sealed examples from the old Hive, executable, or recovered native snapshot")
-            p.add_argument("--native-baseline-sha256", metavar="HEX",
-                           help="Use the old native delivery only if its exact bytes match this SHA-256")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
@@ -267,8 +267,10 @@ def _dispatch(argv: list[str]) -> int:
     if baseline_digest is not None and baseline is None:
         parser.error("--native-baseline-sha256 requires --native-baseline")
     if baseline is not None:
-        if not args.native_provider or args.output is None:
-            parser.error("--native-baseline requires --native-provider and an explicit new output (-o)")
+        if not args.native_provider:
+            parser.error("--native-baseline requires --native-provider")
+        if args.command == "build" and args.output is None:
+            parser.error("--native-baseline requires an explicit new output (-o) for a build")
         if args.native_examples is not None:
             parser.error("--native-baseline uses the sealed examples; do not supply --native-examples")
     jobs = getattr(args, "native_example_jobs", None)
@@ -312,7 +314,12 @@ def _dispatch(argv: list[str]) -> int:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1
         if not status:
-            print(f"Sealed {args.file} -> {output}" if output else f"Checked {args.file}")
+            if output:
+                print(f"Sealed {args.file} -> {output}")
+            elif baseline is not None:
+                print(f"Checked {args.file} against sealed native examples; no Hive written")
+            else:
+                print(f"Checked {args.file}")
         return status
     if args.command in {"bind-c", "bind-jvm"}:
         if args.command == "bind-c":

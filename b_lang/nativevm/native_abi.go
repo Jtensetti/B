@@ -517,7 +517,7 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 }
 
 func buildNativeHive(exe *os.File, args []string) int {
-	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained] [--baseline OLD [--baseline-sha256 HEX]]"
+	const usage = "E_USAGE: bvm build-native-hive SOURCE --provider ALIAS=PROVIDER.json [--provider ...] (--check | -o APP [--self-contained]) [--baseline OLD [--baseline-sha256 HEX]]"
 	if len(args) < 1 || !sourcePath(args[0]) {
 		fail(usage)
 	}
@@ -591,7 +591,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	if baseline == "" && baselineDigest != "" {
 		fail("E_USAGE: --baseline-sha256 requires --baseline")
 	}
-	if baseline != "" && (examples != "" || checkOnly) {
+	if baseline != "" && examples != "" {
 		fail("E_NATIVE_BASELINE: a replacement must use the sealed examples, not --examples")
 	}
 	if jobs == 0 {
@@ -614,8 +614,10 @@ func buildNativeHive(exe *os.File, args []string) int {
 	var contract nativeContract
 	label := examples
 	if baseline != "" {
-		if _, err := os.Lstat(output); !os.IsNotExist(err) {
-			fail("E_OUTPUT: a native replacement requires a new output path")
+		if !checkOnly {
+			if _, err := os.Lstat(output); !os.IsNotExist(err) {
+				fail("E_OUTPUT: a native replacement requires a new output path")
+			}
 		}
 		contract = nativeBaseline(baseline, baselineDigest)
 		label = baseline + ":" + nativeContractPath

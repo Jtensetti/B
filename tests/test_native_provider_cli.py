@@ -293,7 +293,25 @@ int revision(void) {{ return {revision}; }}
     legacy = tmp_path / "legacy.hive"
     call("build", "--target", "hive", "-o", legacy, examples=False)
 
+    snapshot_bytes = recovered.read_bytes()
+    receipt = hashlib.sha256(snapshot_bytes).hexdigest()
+    before = set(project.iterdir())
+    preflight = ("--native-baseline", recovered, "--native-baseline-sha256", receipt)
+    accepted = call("check", *preflight, examples=False)
+    assert "no Hive written" in accepted.stdout and "main entry" not in accepted.stdout
+    edited = call("check", *preflight, checked=False)
+    assert edited.returncode and "sealed examples" in edited.stderr
+    marker.unlink(missing_ok=True)
+    wrong = call("check", "--native-baseline", recovered, "--native-baseline-sha256", "0" * 64,
+                 checked=False, examples=False)
+    assert wrong.returncode and "SHA-256 mismatch" in wrong.stderr and not marker.exists()
+    assert set(project.iterdir()) == before
+
     candidate(0.12, 2)
+    blocked = call("check", *preflight, checked=False, examples=False)
+    assert blocked.returncode == 1 and "E_LIBRARY_BEHAVIOR" in blocked.stderr
+    assert "25.0" in blocked.stderr and "12.0" in blocked.stderr
+    assert set(project.iterdir()) == before and recovered.read_bytes() == snapshot_bytes
     assert call("check", examples=False).returncode == 0
     failed = call("check", "--native-example-jobs", "4", checked=False)
     assert failed.returncode and "E_LIBRARY_BEHAVIOR" in failed.stderr, failed.stderr

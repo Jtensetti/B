@@ -49,6 +49,9 @@ approved=$(sha256sum "$scratch/old")
 "$compiler" recover "$scratch/old" -o "$scratch/old.hive" --native-snapshot \
   --expect-sha256 "${approved%% *}"
 archived=$(sha256sum "$scratch/old.hive")
+preflight=("$compiler" build-native-hive app.bee --provider sql=provider.json --check
+           --baseline "$scratch/old.hive" --baseline-sha256 "${archived%% *}")
+"${preflight[@]}"
 "$compiler" export-native "$scratch/old.hive" -o "$scratch/restored"
 cmp "$scratch/old" "$scratch/restored"
 rm "$scratch/restored"
@@ -58,6 +61,13 @@ test "$(env -i PATH= BPACK_CACHE="$scratch/compatibility-cache" "$scratch/compat
 "$compiler" export-native "$scratch/old.hive" -o "$scratch/old" --expect-sha256 "${archived%% *}"
 pin 3460100
 test "$adapter" = "$(sha256sum adapter.so)"
+if "${preflight[@]}" >out.log 2>err.log; then
+  echo 'preflight accepted the changed SQLite behavior' >&2
+  exit 1
+fi
+grep -F 'E_LIBRARY_BEHAVIOR' err.log
+grep -F 'window_is_null' err.log
+test "$archived" = "$(sha256sum "$scratch/old.hive")"
 if "${base[@]}" --baseline "$scratch/old" -o "$scratch/blocked" >out.log 2>err.log; then
   echo 'the changed upstream behavior was accepted against the old contract' >&2
   exit 1
