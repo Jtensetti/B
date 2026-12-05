@@ -119,6 +119,8 @@ def host_reader(edition):
                 source = path.read_bytes()
                 if old in source:
                     path.write_bytes(source.replace(old, new))
+        if edition == "0.39-preview":
+            (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
 
