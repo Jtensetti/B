@@ -204,3 +204,62 @@ def test_preview_go_named_byte_slice_arguments(tmp_path, route):
     replay = subprocess.run([engine, "run", hive], cwd=tmp_path, env=recipient, capture_output=True,
                             text=True, timeout=60)
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
+
+
+def test_preview_go_local_replacement_is_rechecked_and_sealed(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller")
+    project = tmp_path / "source"
+    provider = project / "Label"
+    support = project / "Support"
+    provider.mkdir(parents=True)
+    support.mkdir()
+    module = provider / "go.mod"
+    module.write_text(
+        "module example.org/label\n\ngo 1.22\n"
+        "require example.org/support v1.2.3\n"
+        'replace example.org/support v1.2.3 => "../Support"\n',
+        encoding="utf-8",
+    )
+    (support / "go.mod").write_text("module example.org/support\n\ngo 1.22\n", encoding="utf-8")
+    (provider / "label.go").write_text(
+        'package label\nimport "example.org/support"\n'
+        'func Label(s string) string { return support.Tag(s) }\n',
+        encoding="utf-8",
+    )
+    dependency = support / "support.go"
+    dependency.write_text('package support\nfunc Tag(s string) string { return "before:" + s }\n', encoding="utf-8")
+    source = project / "app.bee"
+    source.write_text('use go:"./Label" as label\nprint label.Label("test")\n', encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1]),
+           "B_CACHE_DIR": str(tmp_path / "shared-build")}
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    common = [str(source), "--strict", "--edition", "0.39-preview"]
+    outputs = {}
+    original = module.read_bytes()
+    for version in ("before", "after"):
+        if version == "after":
+            dependency.write_text(dependency.read_text(encoding="utf-8").replace("before:", "after:"), encoding="utf-8")
+        run = subprocess.run([*cli, "run", *common], cwd=project, env=env,
+                             capture_output=True, text=True, timeout=120)
+        assert (run.returncode, run.stdout, run.stderr) == (0, f"{version}:test\n", ""), run
+        archive = tmp_path / f"{version}.hive"
+        subprocess.run([*cli, "build", *common, "--target", "hive", "-o", archive],
+                       cwd=project, env=env, check=True, timeout=240)
+        outputs[archive] = version
+    assert module.read_bytes() == original
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    shutil.rmtree(tmp_path / "shared-build")
+    recipient = {**({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
+                 "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "fresh-hive")}
+    for file, version in outputs.items():
+        result = subprocess.run([engine, "run", file], cwd=tmp_path, env=recipient,
+                                capture_output=True, text=True, timeout=60)
+        assert (result.returncode, result.stdout, result.stderr) == (0, f"{version}:test\n", ""), result

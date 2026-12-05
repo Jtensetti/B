@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -12,7 +13,9 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,7 +33,9 @@ func main() {
 	fset := token.NewFileSet()
 	var pkg *types.Package
 	var err error
-	if filepath.IsAbs(target) || strings.HasPrefix(target, "/") {
+	if len(os.Args) > 2 && os.Args[2] == "--module-export" {
+		pkg, err = importLocalModule(target, fset)
+	} else if filepath.IsAbs(target) || strings.HasPrefix(target, "/") {
 		bp, e := build.ImportDir(target, 0)
 		if e != nil {
 			fail(e)
@@ -75,6 +80,48 @@ func main() {
 		out = append(out, f)
 	}
 	json.NewEncoder(os.Stdout).Encode(map[string]any{"package": pkg.Name(), "functions": out})
+}
+
+// Resolve files and types using the module's actual dependency graph.
+// The Python caller disables network and ambient Go workspaces.
+func importLocalModule(target string, fset *token.FileSet) (*types.Package, error) {
+	cmd := exec.Command("go", "list", "-mod=readonly", "-deps", "-export", "-json", ".")
+	cmd.Dir = target
+	raw, err := cmd.Output()
+	if err != nil {
+		if failure, ok := err.(*exec.ExitError); ok {
+			return nil, fmt.Errorf("Go module exports: %s", bytes.TrimSpace(failure.Stderr))
+		}
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	exports := map[string]string{}
+	root := ""
+	for {
+		var p struct {
+			ImportPath, Export string
+			DepOnly            bool
+		}
+		if err := dec.Decode(&p); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, err
+		}
+		exports[p.ImportPath] = p.Export
+		if !p.DepOnly {
+			root = p.ImportPath
+		}
+	}
+	if root == "" {
+		return nil, fmt.Errorf("Go did not return a package for %s", target)
+	}
+	return importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
+		name := exports[path]
+		if name == "" {
+			return nil, fmt.Errorf("Go did not export %s", path)
+		}
+		return os.Open(name)
+	}).Import(root)
 }
 
 // The unnamed []byte used by the wire decoder is assignable to a named
