@@ -43,7 +43,10 @@ Examples run in order by default. Use `--native-example-jobs 4` only if
 the examples are independent and do not depend on shared state.
 
 To test a replacement against a trusted existing Hive or standalone app,
-build with `--native-baseline OLD -o NEW` instead of `--native-examples`.
+use `b check app.bee --native-provider alias=provider.json --native-baseline OLD`
+without publishing a Hive. Add `--native-baseline-sha256 HEX` to pin the old
+delivery. To publish, build with `--native-baseline OLD -o NEW`; the build
+runs the same checks again.
 Bee replays the sealed examples against the new provider, requires identical
 app source (including imported Bee files), and never overwrites an existing output. For an older artifact
 without sealed examples, first seal the trusted old library with
