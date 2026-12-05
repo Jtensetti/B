@@ -691,6 +691,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_NAME: expected a named function")
 		}
 		if fs, ok := c.records[name]; ok {
+			if sourceProfiles()[c.parser.edition]["record_constructor_parity"] {
+				return c.checkRecordConstructor(name, fs, k[1:], env)
+			}
 			if len(k)-1 > len(fs) {
 				fail("E_ARITY: too many fields for %s", name)
 			}
