@@ -8,9 +8,15 @@ import (
 )
 
 // decodeTypedJSON attempts a narrow, allocation-light decoder before the
-// canonical JSON parser. The shortcut handles only lists of records
-// of Int (within int64), Bool, and unescaped Text. It never makes a rejection decision.
+// canonical JSON parser. The shortcuts handle lists of exact integers
+// and lists of simple records. They never make a rejection decision.
 func (m *machine) decodeTypedJSON(input, typ string) any {
+	if typ == "List[Int]" {
+		if values, ok := scanTypedJSONInts(input); ok {
+			return values
+		}
+		return m.guardOwnedJSON(parseJSON(input), typ)
+	}
 	rows, suffix, ok := m.scanTypedJSONRecords(input, typ)
 	if ok {
 		return rows
@@ -24,6 +30,41 @@ func (m *machine) decodeTypedJSON(input, typ string) any {
 		// Report errors against the original input, not a rewritten suffix.
 	}
 	return m.guardOwnedJSON(parseJSON(input), typ)
+}
+
+// A plain integer array needs no JSON token objects or type-validation pass.
+// Individual wide integers keep their exact value. Ambiguous syntax falls back.
+func scanTypedJSONInts(input string) ([]any, bool) {
+	p := orderedJSONCursor{rest: input}
+	if !p.take('[') {
+		return nil, false
+	}
+	values := []any{}
+	if p.take(']') {
+		return values, p.atEnd()
+	}
+	var integers typedJSONIntBlocks
+	for {
+		token, ok := p.intToken()
+		if !ok {
+			return nil, false
+		}
+		if value, err := strconv.ParseInt(token, 10, 64); err == nil {
+			values = append(values, integers.next(value))
+		} else {
+			value, exact := new(big.Int).SetString(token, 10)
+			if !exact {
+				return nil, false
+			}
+			values = append(values, value)
+		}
+		if p.take(']') {
+			return values, p.atEnd()
+		}
+		if !p.take(',') {
+			return nil, false
+		}
+	}
 }
 
 func (m *machine) tryCanonicalJSONSuffix(suffix, typ string) (rows []any, ok bool) {
@@ -299,6 +340,15 @@ func (p *orderedJSONCursor) text() (string, bool) {
 	return "", false
 }
 func (p *orderedJSONCursor) int64() (int64, bool) {
+	token, ok := p.intToken()
+	if !ok {
+		return 0, false
+	}
+	value, err := strconv.ParseInt(token, 10, 64)
+	return value, err == nil
+}
+
+func (p *orderedJSONCursor) intToken() (string, bool) {
 	p.space()
 	i := 0
 	if strings.HasPrefix(p.rest, "-") {
@@ -309,11 +359,11 @@ func (p *orderedJSONCursor) int64() (int64, bool) {
 		i++
 	}
 	if i == first || i-first > 1 && p.rest[first] == '0' {
-		return 0, false
+		return "", false
 	}
-	value, err := strconv.ParseInt(p.rest[:i], 10, 64)
+	token := p.rest[:i]
 	p.rest = p.rest[i:]
-	return value, err == nil
+	return token, true
 }
 
 func (p *orderedJSONCursor) boolean() (bool, bool) {
