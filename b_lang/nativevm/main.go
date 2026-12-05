@@ -176,6 +176,12 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "diff-native-contract" {
+		if err := diffNativeContract(args[1:], os.Stdout); err != nil {
+			fail("%v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "inspect-native-contract" {
 		var digest string
 		switch len(args) {

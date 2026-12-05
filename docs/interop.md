@@ -52,6 +52,9 @@ Use `bvm inspect-native-contract FILE` to see the sealed examples and app
 fingerprint without running the app or needing its target's libraries. Add
 `--expect-sha256 HEX` before the filename to require the saved artifact receipt
 before displaying that contract.
+To compare two saved contracts without running either artifact, use
+`bvm diff-native-contract --expect-before-sha256 HEX --expect-after-sha256 HEX OLD NEW`.
+A match compares the sealed inputs, not the providers’ behavior.
 
 ### Direct native Hive (opt-in)
 

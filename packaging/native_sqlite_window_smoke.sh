@@ -164,4 +164,39 @@ assert reports[0]["application_sha256"] == reports[1]["application_sha256"]
 for stage, report in zip(("old", "new"), reports):
     assert report["examples"].encode() == (fixtures / f"{stage}-examples.bee").read_bytes()
 PY_INSPECTION
+# Compare the sealed inputs with one receipt-pinned command. Matching the
+# contract is not a claim that two dependencies behave identically.
+compare_contract() {
+  BPACK_CACHE="$scratch/inspection-cache" "$compiler" diff-native-contract \
+    --expect-before-sha256 "$1" --expect-after-sha256 "$2" "$3" "$4"
+}
+compare_contract "$trusted" "${archived%% *}" old old.hive > same-contract.json
+compare_contract "${archived%% *}" "${new_archived%% *}" old.hive new.hive > changed-contract.json
+if compare_contract "${archived%% *}" "${archived%% *}" old.hive new.hive > rejected.json 2> rejected.log; then
+  echo "unexpected comparison with a substituted delivery" >&2
+  exit 1
+fi
+test ! -s rejected.json
+grep 'E_NATIVE_CONTRACT: after: Hive SHA-256 mismatch:' rejected.log
+test ! -e "$scratch/inspection-cache"
+python3 - <<'PY_COMPARE'
+from hashlib import sha256
+import json
+from pathlib import Path
+
+def read(name):
+    return json.loads(Path(name + ".json").read_bytes())
+
+def identity(name):
+    fields = read(name)
+    fields["examples_sha256"] = sha256(fields.pop("examples").encode()).hexdigest()
+    return fields
+
+assert read("same-contract") == {
+    "same_sealed_contract": True, "before": identity("old"), "after": identity("old"),
+}
+assert read("changed-contract") == {
+    "same_sealed_contract": False, "before": identity("old"), "after": identity("new"),
+}
+PY_COMPARE
 printf 'SQLite upgrade rejected for the old contract; both explicitly approved contracts replayed\n'
