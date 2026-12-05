@@ -105,6 +105,11 @@ jobs:
         env:
           PYTHONUTF8: '1'
         run: python packaging/bpack_smoke.py delivery --engine "./${{ matrix.binary }}"
+      - name: Compare Windows Hive rebuilds with and without a fixed build epoch
+        if: matrix.os == 'windows-latest'
+        env:
+          PYTHONUTF8: '1'
+        run: python packaging/hive_rebuild_receipts.py --engine "${{ github.workspace }}/${{ matrix.binary }}"
       - name: Run C++ with its pinned private runtime dependencies offline
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
