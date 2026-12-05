@@ -177,10 +177,19 @@ func run() (status int) {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "inspect-native-contract" {
-		if len(args) != 2 {
+		var digest string
+		switch len(args) {
+		case 2:
+		case 4:
+			_, parsed, ok := verifyOptions(args[1:3])
+			if !ok || parsed == "" {
+				fail("E_USAGE: %s", inspectNativeContractUsage)
+			}
+			digest = parsed
+		default:
 			fail("E_USAGE: %s", inspectNativeContractUsage)
 		}
-		if err := inspectNativeContract(args[1], os.Stdout); err != nil {
+		if err := inspectNativeContract(args[len(args)-1], digest, os.Stdout); err != nil {
 			fail("E_NATIVE_CONTRACT: %v", err)
 		}
 		return 0
