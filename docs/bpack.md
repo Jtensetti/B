@@ -7,8 +7,10 @@ A `.hive` carries a checked program and the local dependencies captured by the s
 If only a pure Bee standalone executable survives, `bvm recover app -o restored.hive`
 recovers a portable Hive with the exact embedded Comb, without running the app.
 Add `--expect-sha256 HEX` to check a trusted receipt for the executable first.
-The restored Hive has its own file checksum. Native executables that also embed
-foreign libraries are not supported by this recovery path.
+The restored Hive has its own file checksum. For a standalone Linux Bee executable
+with embedded native libraries, add `--native-snapshot` to preserve the entire
+executable byte for byte instead. This Hive needs the original OS and architecture;
+recovery verifies the embedded files without running them.
 
 For a pure B project, the standalone engine builds and runs the portable package, including on machines without Python, Node or Go:
 
