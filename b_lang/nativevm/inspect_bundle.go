@@ -63,32 +63,40 @@ func verifyOptions(args []string) (map[string]bool, string, bool) {
 	return allowed, digest, true
 }
 
+func verifyFileDigest(file *os.File, expectedSHA string) error {
+	if expectedSHA == "" {
+		return nil
+	}
+	st, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return errors.New("expected a regular Hive archive")
+	}
+	hash := sha256.New()
+	n, err := io.Copy(hash, io.NewSectionReader(file, 0, st.Size()))
+	if err != nil {
+		return err
+	}
+	if n != st.Size() {
+		return errors.New("Hive size changed during verification")
+	}
+	observed := fmt.Sprintf("%x", hash.Sum(nil))
+	if observed != expectedSHA {
+		return fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", expectedSHA, observed)
+	}
+	return nil
+}
+
 func inspectBundle(name string, verify, standalone bool, allowedRequirements map[string]bool, expectedSHA string) error {
 	file, err := os.Open(name)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	if expectedSHA != "" {
-		st, err := file.Stat()
-		if err != nil {
-			return err
-		}
-		if !st.Mode().IsRegular() {
-			return errors.New("expected a regular Hive archive")
-		}
-		hash := sha256.New()
-		n, err := io.Copy(hash, io.NewSectionReader(file, 0, st.Size()))
-		if err != nil {
-			return err
-		}
-		if n != st.Size() {
-			return errors.New("Hive size changed during verification")
-		}
-		observed := fmt.Sprintf("%x", hash.Sum(nil))
-		if observed != expectedSHA {
-			return fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", expectedSHA, observed)
-		}
+	if err := verifyFileDigest(file, expectedSHA); err != nil {
+		return err
 	}
 	// Both representations must inspect the same opened file that was hashed.
 	if standalone {

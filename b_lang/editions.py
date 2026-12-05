@@ -109,6 +109,7 @@ def host_reader(edition):
     """Stage platform-specific host tools in a disposable copy of a verified reader."""
     with reader(edition) as root:
         if edition == "0.39-preview":
+            (root / "b_lang/node_host.cjs").write_bytes((HERE / "node_host.cjs").read_bytes())
             (root / "b_lang/goadapter.py").write_bytes((HERE / "goadapter.py").read_bytes())
         for key, (old, new) in _HOST_REPAIRS.items():
             if sys.platform != 'win32' and key != 'b_lang/goadapter.py#mod':
