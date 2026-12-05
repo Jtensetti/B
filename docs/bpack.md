@@ -40,6 +40,8 @@ bvm run app.hive
 ```
 
 `inspect` prints the edition, target, external requirements and file inventory. `verify` reads and checks the archived payloads without running the client. A checksum detects changes to bytes relative to the manifest. Distribute the hash of the complete package through a trusted channel when recipients need to establish who supplied it.
+With `bvm verify --expect-sha256 HEX app.hive`, the receipt and payload checks
+use the same private temporary copy. Allow temporary space for one archive.
 
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.

@@ -239,9 +239,16 @@ def test_verify_matches_the_saved_hive_fingerprint_and_checks_its_contents(tmp_p
     old_sha = hashlib.sha256(old.read_bytes()).hexdigest()
     hosted_sha = hashlib.sha256(hosted.read_bytes()).hexdigest()
     base = [vm, "verify"]
+    scratch = tmp_path / "inspection-temp"
+    scratch.mkdir()
+    cache = tmp_path / "inspection-cache"
+    env = {**os.environ, "TMPDIR": str(scratch), "TEMP": str(scratch), "BPACK_CACHE": str(cache)}
 
     def check(options, path, expected=None):
-        result = subprocess.run([*base, *options, path], capture_output=True, text=True, timeout=30)
+        before = path.read_bytes()
+        result = subprocess.run([*base, *options, path], env=env, capture_output=True, text=True, timeout=30)
+        assert not list(scratch.iterdir()) and not cache.exists()
+        assert path.read_bytes() == before
         if expected is None:
             assert result.returncode == 0 and result.stdout.startswith("Verified"), result
         else:
