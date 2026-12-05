@@ -501,3 +501,101 @@ def test_native_provider_keeps_signed_64_bit_values_exact(tmp_path):
                                    capture_output=True, text=True, timeout=60)
             assert wrong.returncode == 1 and not wrong.stdout, wrong
             assert "argument does not fit i64" in wrong.stderr, wrong
+
+
+@pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"),
+                    reason="native provider requires glibc Linux")
+def test_native_preview_runs_typed_input_with_real_library_and_pins_baseline_edition(tmp_path):
+    architecture = platform.machine()
+    library = Path(f"/lib/{architecture}-linux-gnu/libm.so.6")
+    license_file = Path("/usr/share/doc/libc6/copyright")
+    if not library.is_file() or not license_file.is_file():
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("fixture requires glibc libm and its license")
+        pytest.skip("missing glibc libm or its license")
+    supplied = os.environ.get("BEE_TEST_PREBUILT_NATIVE_ENGINE")
+    if not supplied and not (shutil.which("go") and shutil.which("cc")):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("fixture requires prebuilt Bee or the native build tools")
+        pytest.skip("missing native toolchain")
+
+    project = tmp_path / "source"
+    project.mkdir()
+    shutil.copyfile(library, project / "math.so")
+    shutil.copyfile(license_file, project / "LICENSE")
+    (project / "provider.json").write_text(json.dumps({
+        "library": "math.so", "license": "LICENSE",
+        "functions": [{"name": "hypot", "symbol": "hypot", "type": "f64", "arity": 2}],
+    }))
+    (project / "expected.bee").write_text("example maths.hypot(3.0, 4.0) == 5.0\n")
+    (project / "app.bee").write_text(
+        'record Invoice { number: Int }\n'
+        'let rows: Dict[Text, Text] = read_json(read_input())\n'
+        'let parsed: Dict[Text, Invoice] = {key: read_json(data) for key, data in rows where key != "skip"}\n'
+        'print write_typed_json(parsed)\n'
+        'print maths.hypot(3.0, 4.0)\n'
+    )
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "build-cache")}
+    engine = Path(supplied).resolve() if supplied else None
+    if engine:
+        env.pop("BVM", None)
+        env["PATH"] = str(engine.parent)
+
+    def cli(action, *args):
+        return subprocess.run(
+            [*CLI, action, "app.bee", "--native-provider", "maths=provider.json", *args],
+            cwd=project, env=env, text=True, capture_output=True, timeout=120,
+        )
+
+    frozen = cli("check", "--edition", "0.38")
+    assert frozen.returncode and "needs one input and a target type" in frozen.stderr, frozen
+    preview = cli("check", "--edition", "0.39-preview")
+    assert preview.returncode == 0, preview
+    (project / "b.toml").write_text('[language]\nedition = "0.39-preview"\n')
+
+    hive, standalone = tmp_path / "app.hive", tmp_path / "app"
+    base = ["--target", "hive", "--native-examples", "expected.bee"]
+    for output, extra in ((hive, []), (standalone, ["--self-contained"])):
+        sealed = cli("build", *base, *extra, "-o", output)
+        assert sealed.returncode == 0, sealed
+        with ZipFile(output) as archive:
+            assert json.loads(archive.read("bpack.json"))["edition"] == "0.39-preview"
+
+    conflict = cli("check", "--edition", "0.38.0")
+    assert conflict.returncode and "project pins 0.39-preview" in conflict.stderr, conflict
+    if not engine:
+        from b_lang import native
+        engine = Path(native.engine()).resolve()
+
+    recovered = tmp_path / "snapshot.hive"
+    subprocess.run([engine, "recover", standalone, "-o", recovered, "--native-snapshot", "--compress"],
+                   cwd=tmp_path, env=env, check=True, timeout=60)
+    original_hash = hashlib.sha256(recovered.read_bytes()).hexdigest()
+    inspected = subprocess.run([engine, "inspect-native-contract", "--expect-sha256", original_hash, recovered],
+                               cwd=tmp_path, env=env, capture_output=True, check=True, timeout=30)
+    contract = json.loads(inspected.stdout)
+    assert contract["edition"] == "0.39-preview"
+    assert contract["examples"] == "example maths.hypot(3.0, 4.0) == 5.0\n"
+    new_output = tmp_path / "replacement.hive"
+    replacement = ["--target", "hive", "--native-baseline", recovered,
+                   "--native-baseline-sha256", original_hash, "-o", new_output]
+    (project / "b.toml").unlink()
+    mismatched = cli("build", *replacement, "--edition", "0.38")
+    assert mismatched.returncode and "accepted edition 0.39-preview" in mismatched.stderr, mismatched
+    assert not new_output.exists()
+    accepted = cli("build", *replacement, "--edition", "0.39-preview")
+    assert accepted.returncode == 0, accepted
+    assert hashlib.sha256(recovered.read_bytes()).hexdigest() == original_hash
+    shutil.rmtree(project)
+
+    for command in ([standalone], [engine, "run", hive], [engine, "run", recovered],
+                    [engine, "run", new_output]):
+        options = dict(cwd=tmp_path, env={"PATH": "", "BPACK_CACHE": str(tmp_path / "run-cache")},
+                       capture_output=True, text=True, timeout=30)
+        valid = subprocess.run(command, input=json.dumps({
+            "a": '{"number":9007199254740993}', "skip": "not JSON",
+        }), **options)
+        assert (valid.returncode, valid.stderr) == (0, ""), valid
+        assert list(map(json.loads, valid.stdout.splitlines())) == [{"a": {"number": 9007199254740993}}, 5.0]
+        bad = subprocess.run(command, input=json.dumps({"a": '{"number":"8"}', "b": "not JSON"}), **options)
+        assert bad.returncode and not bad.stdout and "expected int" in bad.stderr.lower(), bad

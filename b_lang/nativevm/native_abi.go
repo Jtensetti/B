@@ -438,7 +438,7 @@ func runEmbeddedNativeHive(path string, args []string) int {
 	return 0
 }
 
-func writeNativeHive(output string, files map[string][]byte, launcher *os.File, newOnly bool) {
+func writeNativeHive(output, edition string, files map[string][]byte, launcher *os.File, newOnly bool) {
 	pending, err := os.CreateTemp(filepath.Dir(output), ".bee-native-hive-*")
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -458,7 +458,7 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 	}
 	z := zip.NewWriter(pending)
 	z.SetOffset(offset)
-	manifest := bundleManifest{Format: "bpack", Version: 1, Edition: "0.38",
+	manifest := bundleManifest{Format: "bpack", Version: 1, Edition: edition,
 		ExternalRequirements: []string{"A compatible linux/" + runtime.GOARCH + " system ABI"},
 		Targets:              []bundleTarget{{OS: runtime.GOOS, Arch: runtime.GOARCH, Entry: "app", Args: []string{}}}}
 	if launcher != nil {
@@ -516,13 +516,25 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 	}
 }
 
+func nativeSourceEdition(edition string) string {
+	switch edition {
+	case "0.38.0":
+		return "0.38"
+	case "", "0.38", "0.39-preview":
+		return edition
+	default:
+		fail("E_EDITION: native ABI Hive requires Bee 0.38 or 0.39-preview, not %s", edition)
+		return ""
+	}
+}
+
 func buildNativeHive(exe *os.File, args []string) int {
-	const usage = "E_USAGE: bvm build-native-hive SOURCE --provider ALIAS=PROVIDER.json [--provider ...] (--check | -o APP [--self-contained]) [--baseline OLD [--baseline-sha256 HEX]]"
+	const usage = "E_USAGE: bvm build-native-hive SOURCE --provider ALIAS=PROVIDER.json [--provider ...] (--check | -o APP [--self-contained]) [--edition EDITION] [--baseline OLD [--baseline-sha256 HEX]]"
 	if len(args) < 1 || !sourcePath(args[0]) {
 		fail(usage)
 	}
 	source := args[0]
-	var output, examples, baseline, baselineDigest string
+	var output, examples, baseline, baselineDigest, edition string
 	var selfContained, checkOnly bool
 	jobs := 0
 	manifests := map[string]string{}
@@ -552,6 +564,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			output = args[i]
+		case "--edition":
+			if edition != "" || args[i] == "" {
+				fail(usage)
+			}
+			edition = args[i]
 		case "--examples":
 			if examples != "" || args[i] == "" {
 				fail(usage)
@@ -601,8 +618,15 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	refuseForeignLock(source)
 	project, projectRoot := projectFor(source, true)
-	if edition := project.Language.Edition; edition != "" && edition != "0.38" && edition != "0.38.0" {
-		fail("E_EDITION: native ABI Hive requires Bee 0.38; project pins %s", edition)
+	pinned := nativeSourceEdition(project.Language.Edition)
+	edition = nativeSourceEdition(edition)
+	if edition == "" {
+		edition = pinned
+	} else if pinned != "" && pinned != edition {
+		fail("E_EDITION: native build requests %s but project pins %s", edition, pinned)
+	}
+	if edition == "" {
+		edition = "0.38"
 	}
 	if len(project.Libraries) != 0 || len(project.Bindings) != 0 || len(project.adapterPaths) != 0 || project.Compatibility.Examples != "" {
 		fail("E_API_CONTRACT: native ABI Hive does not yet support project library bindings, adapters or compatibility examples")
@@ -619,7 +643,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail("E_OUTPUT: a native replacement requires a new output path")
 			}
 		}
-		contract = nativeBaseline(baseline, baselineDigest)
+		contract = nativeBaseline(baseline, baselineDigest, edition)
 		label = baseline + ":" + nativeContractPath
 	} else if examples != "" {
 		protectInput(examples, output)
@@ -664,7 +688,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 		}
 		return data, err
 	}
-	p, links := compileSourceWithImports(source, string(sourceBytes), "0.38", packages, readImport)
+	p, links := compileSourceWithImports(source, string(sourceBytes), edition, packages, readImport)
 	attach(p, packages, links)
 	if label != "" {
 		digest := nativeApplicationHash(source, sourceBytes, imports)
@@ -690,7 +714,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	if selfContained {
 		files["app.comb"] = raw
-		writeNativeHive(output, files, exe, baseline != "")
+		writeNativeHive(output, edition, files, exe, baseline != "")
 		return 0
 	}
 	stage, err := os.MkdirTemp("", "bee-native-hive-")
@@ -703,6 +727,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail("E_NATIVE_ABI: %v", err)
 	}
 	files["app"] = nativeFile(embeddedApp)
-	writeNativeHive(output, files, nil, baseline != "")
+	writeNativeHive(output, edition, files, nil, baseline != "")
 	return 0
 }

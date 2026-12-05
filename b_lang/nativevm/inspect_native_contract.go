@@ -29,7 +29,7 @@ func readNativeContract(b *bundle, target *bundleTarget) (nativeContract, error)
 	if !exists {
 		return contract, errors.New("no sealed native examples; first seal the trusted old library with --native-examples")
 	}
-	if b.manifest.Edition != "0.38" || row.Executable || row.Size > 32<<10 {
+	if (b.manifest.Edition != "0.38" && b.manifest.Edition != "0.39-preview") || row.Executable || row.Size > 32<<10 {
 		return contract, errors.New("unsupported native contract")
 	}
 	var raw bytes.Buffer

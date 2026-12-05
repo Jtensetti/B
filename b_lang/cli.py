@@ -294,8 +294,8 @@ def _dispatch(argv: list[str]) -> int:
             parser.error("E_STRICT_UNSUPPORTED: --strict cannot be used with --native-provider; "
                          "the native compiler checks types but does not check unresolved assertions or contracts")
         output = None
-        if args.edition not in (None, "0.38", "0.38.0") or args.delta:
-            parser.error("native providers require Bee 0.38 without --with")
+        if args.edition not in (None, "0.38", "0.38.0", "0.39-preview") or args.delta:
+            parser.error("native providers require Bee 0.38 or 0.39-preview without --with")
         if args.command == "build":
             if args.jvm_runtime is not None:
                 parser.error("--jvm-runtime cannot be used with --native-provider")
@@ -309,7 +309,7 @@ def _dispatch(argv: list[str]) -> int:
             status = native.provider_command(args.file, args.native_provider, output=output,
                                              self_contained=getattr(args, "self_contained", False),
                                              examples=args.native_examples, baseline=baseline, baseline_digest=baseline_digest,
-                                             example_jobs=jobs)
+                                             example_jobs=jobs, edition=args.edition)
         except (BError, OSError) as exc:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1
