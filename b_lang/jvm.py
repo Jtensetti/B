@@ -17,7 +17,8 @@ _TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "St
           "byte[]": "list[int]", "int[]": "list[int]", "long[]": "list[int]", "double[]": "list[float]",
           "boolean[]": "list[bool]", "String[]": "list[str]"}
 _RETURN_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None",
-                 "Integer": "int", "Long": "int", "Integer?": "int | None", "Long?": "int | None"}
+                 "Integer": "int", "Long": "int", "Integer?": "int | None", "Long?": "int | None",
+                 "Boolean": "bool", "Double": "float", "Boolean?": "bool | None", "Double?": "float | None"}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 
 

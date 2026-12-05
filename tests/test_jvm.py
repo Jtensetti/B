@@ -380,3 +380,58 @@ print boxed.required(true)
     assert failed.returncode == 1 and not failed.stdout and "E_JVM" in failed.stderr
     assert "sample.Numbers.narrow(boolean) -> int" in failed.stderr
     assert not (tmp_path / "wrong_return").exists()
+
+
+def test_jvm_boxed_boolean_and_double_have_exact_optional_types(tmp_path):
+    pytest.importorskip("jpype")
+    compiler = _javac()
+    source = tmp_path / "Values.java"
+    source.write_text(
+        "package sample; public class Values {"
+        "public static Boolean flag(int n) { return n < 0 ? null : Boolean.valueOf(n > 0); }"
+        "public static Double amount(int n) { return n < 0 ? null : Double.valueOf(n * .5); }"
+        "public static Double nonfinite(int n) { return n == 0 ? Double.NaN : Double.POSITIVE_INFINITY; } }",
+        encoding="utf-8",
+    )
+    subprocess.run([*compiler, "-d", tmp_path, source], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Values.class"
+    with ZipFile(tmp_path / "values.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "provider.toml"
+    header = 'jars = ["values.jar"]\n'
+
+    def declaration(alias, method, result):
+        return (f'[functions.{alias}]\nclass = "sample.Values"\nmethod = "{method}"\n'
+                f'args = ["int"]\nreturns = "{result}"\n')
+
+    manifest.write_text(header + declaration("flag", "flag", "Boolean?")
+                        + declaration("amount", "amount", "Double?")
+                        + declaration("nonfinite", "nonfinite", "Double")
+                        + declaration("required", "flag", "Boolean"))
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "value_library"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    client = tmp_path / "client.bee"
+    imported = 'use py:value_library as jvm\n'
+    cmd = [*CLI, "run", "--strict", "--edition", "0.38", client]
+    client.write_text(imported + """print jvm.flag(0) ?? true
+print jvm.flag(1) ?? false
+print jvm.flag(-1) ?? true
+print jvm.amount(3) ?? 0.0
+print jvm.amount(-1) ?? 8.5
+""")
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == (
+        "False\nTrue\nTrue\n1.5\n8.5\n"
+    )
+    for expression, message in (("jvm.required(-1)", "Null is not a Bee Boolean"),
+                                ("jvm.nonfinite(0)", "not a finite Float"),
+                                ("jvm.nonfinite(1)", "not a finite Float")):
+        client.write_text(imported + f"print {expression}\n")
+        failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert failed.returncode and not failed.stdout and message in failed.stderr, failed
+    for method, result in (("flag", "boolean"), ("amount", "double")):
+        manifest.write_text(header + declaration("value", method, result))
+        failed = subprocess.run([*bind, "wrong_return"], cwd=tmp_path, env=ENV,
+                                capture_output=True, text=True, timeout=30)
+        assert failed.returncode == 1 and not failed.stdout
+        assert "Expected exact public static JVM signature" in failed.stderr, failed
+        assert not (tmp_path / "wrong_return").exists()

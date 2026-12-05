@@ -272,7 +272,9 @@ and text elements cannot be null. Use
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 Boxed `Integer` and `Long` are also supported as returns. Mark them
 `Integer?` or `Long?` for Bee `Option[Int]`, for example with Guava’s
-`Ints.tryParse` and `Longs.tryParse`. Boxed returns are distinct from primitive signatures.
+`Ints.tryParse` and `Longs.tryParse`. Boxed `Boolean` and finite `Double`
+map to `Bool` and `Float`; add `?` for nullable returns. Boxed returns are
+distinct from primitive signatures.
 Supply every required JAR explicitly. JAR code must be trusted.
 Add `--verify` to check the actual signatures against the copied JARs before
 creating a usable provider. This needs a local JVM; it checks signatures
