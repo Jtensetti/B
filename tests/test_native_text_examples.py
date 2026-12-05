@@ -148,3 +148,106 @@ def test_zlib_bytes_are_exact_and_guarded_before_the_native_call(tmp_path):
                                       text=True, capture_output=True, timeout=30)
             assert rejected.returncode and not rejected.stdout
             assert "byte at index 1 must be an Int from 0 to 255" in rejected.stderr, rejected.stderr
+
+
+def test_hive_keeps_binary_release_examples_for_later_provider_updates(tmp_path):
+    import base64
+    import hashlib
+    from zipfile import ZipFile
+
+    arch = platform.machine()
+    if platform.system() != "Linux" or arch not in ("x86_64", "aarch64"):
+        pytest.skip("native Hive needs supported Linux")
+    library = Path(f"/lib/{arch}-linux-gnu/libz.so.1")
+    license_file = Path("/usr/share/doc/zlib1g/copyright")
+    if not (library.is_file() and license_file.is_file() and shutil.which("cc") and shutil.which("go")):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("fixture needs zlib, its license, Go, and a C compiler")
+        pytest.skip("missing native toolchain or zlib")
+    project = tmp_path / "source"
+    project.mkdir()
+    shutil.copyfile(library, project / "libz.so.1")
+    shutil.copyfile(license_file, project / "LICENSE")
+    (project / "provider.json").write_text(json.dumps({
+        "library": "provider.so", "license": "LICENSE",
+        "dependencies": [{"library": "libz.so.1", "license": "LICENSE"}],
+        "functions": [{"name": "checksum", "symbol": "bee_checksum", "type": "u64_bytes", "arity": 2}],
+    }), encoding="utf-8")
+    (project / "adapter.c").write_text(
+        "#include <stddef.h>\n"
+        "extern unsigned long crc32_z(unsigned long, const unsigned char *, size_t);\n"
+        "int bee_fixture_revision(void) { return REVISION; }\n"
+        "unsigned long bee_checksum(unsigned long seed, const unsigned char *data, size_t size) {\n"
+        "    return crc32_z(seed, data, size) + DELTA;\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    app = project / "app.bee"
+    app.write_text("let packet: List[Int] = [0, 128, 255]\nprint z.checksum(33, packet)\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "build-cache")}
+    env.pop("BVM", None)
+
+    def cli(action, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "b_lang.cli", action, app, "--native-provider", "z=provider.json", *args],
+            cwd=project, env=env, text=True, capture_output=True, timeout=120,
+        )
+
+    def build_library(revision, delta):
+        subprocess.run(["cc", "-shared", "-fPIC", f"-DREVISION={revision}", f"-DDELTA={delta}",
+                        "-o", "provider.so", "adapter.c", "-L.", "-l:libz.so.1"],
+                       cwd=project, check=True, timeout=30)
+        return hashlib.sha256((project / "provider.so").read_bytes()).hexdigest()
+
+    examples = project / "examples.bee"
+    build1 = build_library(1, 0)
+    for expression, message in (
+        ("[0, 256]", "expected an integer from 0 to 255"),
+        ("[-1]", "expected an integer from 0 to 255"),
+        ("[1 + 1]", 'expected ","'),
+        ('read_json("[]")', 'expected "["'),
+    ):
+        examples.write_text(f"example z.checksum(33, {expression}) == 33\n", encoding="utf-8")
+        result = cli("check", "--native-examples", examples)
+        assert result.returncode == 1 and message in result.stderr, result
+
+    expected = zlib.crc32(bytes([0, 128, 255]), 33)
+    evidence = f"example z.checksum(33, []) == 33\nexample z.checksum(33, [0,128,255]) == {expected}\n".encode()
+    examples.write_bytes(evidence)
+    old, accepted, rejected = [tmp_path / name for name in ("old-app", "accepted-app", "rejected-app")]
+    flags = ["--target", "hive", "--self-contained"]
+    first = cli("build", *flags, "--native-examples", examples, "-o", old)
+    assert first.returncode == 0, first.stderr
+    old_hash = hashlib.sha256(old.read_bytes()).hexdigest()
+    from b_lang import native
+    vm = native.engine()
+    snapshot = tmp_path / "baseline.hive"
+    subprocess.run([vm, "recover", old, "-o", snapshot, "--native-snapshot", "--expect-sha256", old_hash],
+                   cwd=tmp_path, env=env, check=True, timeout=60)
+    receipt = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+    examples.unlink()
+    replacement = ["--native-baseline", snapshot, "--native-baseline-sha256", receipt]
+    build2 = build_library(2, 0)
+    assert build1 != build2
+    result = cli("build", *flags, *replacement, "-o", accepted)
+    assert result.returncode == 0, result.stderr
+    approved_hash = hashlib.sha256(accepted.read_bytes()).hexdigest()
+    build3 = build_library(3, 1)
+    assert build3 not in (build1, build2)
+    result = cli("build", *flags, *replacement, "-o", rejected)
+    assert result.returncode == 1 and "E_LIBRARY_BEHAVIOR" in result.stderr
+    assert "z.checksum(33, []) == 33" in result.stderr, result.stderr
+    assert not rejected.exists()
+    assert hashlib.sha256(old.read_bytes()).hexdigest() == old_hash
+    assert hashlib.sha256(accepted.read_bytes()).hexdigest() == approved_hash
+    assert hashlib.sha256(snapshot.read_bytes()).hexdigest() == receipt
+    shutil.rmtree(project)
+    for binary in (old, accepted):
+        with ZipFile(binary) as archive:
+            manifest = json.loads(archive.read("bpack.json"))
+            contract = next(item for item in manifest["targets"][0]["files"] if item["path"] == "native-contract/v1.json")
+            raw = json.loads(archive.read("blobs/" + contract["sha256"]))
+            assert base64.b64decode(raw["examples"]) == evidence
+        answer = subprocess.run([binary], cwd=tmp_path, env={"PATH": "", "BPACK_CACHE": str(tmp_path / "offline")},
+                                capture_output=True, text=True, timeout=60)
+        assert (answer.returncode, answer.stdout, answer.stderr) == (0, f"{expected}\n", ""), answer

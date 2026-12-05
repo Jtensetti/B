@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -65,8 +66,31 @@ func (p *sourceParser) nativeExampleArgument() string {
 	return p.nativeExampleNumber(true)
 }
 
-// An explicit test file can only call a declared provider with numeric or
-// Text literals. It is not the application and cannot contain arbitrary Bee code.
+func (p *sourceParser) nativeExampleByteList() string {
+	p.need("[")
+	if p.accept("]") {
+		return "[]"
+	}
+	var octets []string
+	for {
+		if len(octets) >= 4096 {
+			p.problem("native byte example exceeds 4096 octets")
+		}
+		value, err := strconv.ParseUint(p.peek(), 10, 8)
+		if err != nil {
+			p.problem("expected an integer from 0 to 255 in native byte example")
+		}
+		p.pop()
+		octets = append(octets, strconv.FormatUint(value, 10))
+		if p.accept("]") {
+			return "[" + strings.Join(octets, ", ") + "]"
+		}
+		p.need(",")
+	}
+}
+
+// An explicit test file can only call a declared provider with numeric, Text
+// or bounded byte-list literals. It cannot contain arbitrary Bee code.
 func nativeExamplePrograms(path string, data []byte, providers map[string]*program) []nativeExample {
 	p := sourceParser{tokens: lex(string(data), path, "0.38"), file: path, edition: "0.38"}
 	var examples []nativeExample
@@ -94,10 +118,23 @@ func nativeExamplePrograms(path string, data []byte, providers map[string]*progr
 			p.problem("unknown native function %s", name)
 		}
 		p.need("(")
-		var args []string
+		var args, labels []string
+		var locals strings.Builder
 		if !p.accept(")") {
 			for {
-				args = append(args, p.nativeExampleArgument())
+				i := len(args)
+				if i < len(fn.Parameters) && fn.Parameters[i].Type == "List[Int]" {
+					literal := p.nativeExampleByteList()
+					local := fmt.Sprintf("bee_octets_%d", i)
+					// Give even an empty literal the declared byte-list type.
+					fmt.Fprintf(&locals, "let %s: List[Int] = %s\n", local, literal)
+					args = append(args, local)
+					labels = append(labels, literal)
+				} else {
+					literal := p.nativeExampleArgument()
+					args = append(args, literal)
+					labels = append(labels, literal)
+				}
 				if p.accept(")") {
 					break
 				}
@@ -115,8 +152,8 @@ func nativeExamplePrograms(path string, data []byte, providers map[string]*progr
 			p.need("\n")
 			p.nl()
 		}
-		label := fmt.Sprintf("%s(%s) == %s", name, strings.Join(args, ", "), expected)
-		src := fmt.Sprintf("let bee_expected: %s = %s\nlet bee_observed = %s(%s)\nprint bee_observed\nassert %s\n",
+		label := fmt.Sprintf("%s(%s) == %s", name, strings.Join(labels, ", "), expected)
+		src := locals.String() + fmt.Sprintf("let bee_expected: %s = %s\nlet bee_observed = %s(%s)\nprint bee_observed\nassert %s\n",
 			fn.Type, expected, name, strings.Join(args, ", "), compare)
 		checked, links := compileSource(path, src, "0.38", providers)
 		attach(checked, providers, links)
