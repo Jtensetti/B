@@ -116,7 +116,8 @@ def host_reader(edition):
             (root / "b_lang/node_host.cjs").write_bytes(
                 worker.replace(disabled, b"const optionalUndefinedAsNone = true;", 1)
             )
-            (root / "b_lang/goadapter.py").write_bytes((HERE / "goadapter.py").read_bytes())
+            for filename in ("goadapter.py", "gohost/describe.go"):
+                (root / "b_lang" / filename).write_bytes((HERE / filename).read_bytes())
         for key, (old, new) in _HOST_REPAIRS.items():
             if sys.platform != 'win32' and key != 'b_lang/goadapter.py#mod':
                 continue

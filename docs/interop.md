@@ -113,6 +113,7 @@ Use when automatic discovery cannot represent the signature. Explicit declaratio
 
 In the opt-in `0.39-preview`, typed Go calls transport `[]byte` and
 `[]uint8` as `List[Int]` of 0–255, including within returned collections.
+Named byte-slice returns such as Go's `net.IP` use the same list representation.
 
 
 ```b
