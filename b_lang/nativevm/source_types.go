@@ -988,7 +988,20 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		elementHint := ""
 		if op == "list" && sourceProfiles()[c.parser.edition]["typed_list_literals"] {
 			if base, args := descriptor(hint); base == "List" {
-				elementHint = args[0]
+				candidate := args[0]
+				concrete := candidate
+				for {
+					kind, nested := descriptor(concrete)
+					if kind != "Option" || len(nested) != 1 {
+						break
+					}
+					concrete = nested[0]
+				}
+				// Any (also under Option) describes no concrete record
+				// shape. Keep ordinary element inference in that context.
+				if concrete != "Any" {
+					elementHint = candidate
+				}
 			}
 		}
 		for i, v := range k {

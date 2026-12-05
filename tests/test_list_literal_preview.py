@@ -39,3 +39,32 @@ print write_typed_json(batches)
     for archive in archives:
         out = subprocess.run([*frontends[1], "run", archive], capture_output=True, text=True, timeout=30)
         assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out
+
+
+def test_preview_list_wildcards_keep_inferred_record_shapes(tmp_path, frontends):
+    source = tmp_path / "loose.bee"
+    source.write_text(
+        """let rows: List[Any] = [{number = 8}]
+let batches: List[List[Any]] = [[{number = 9}]]
+let nullable: List[Option[Any]] = [none, {number = 10}]
+let parsed: List[Any] = [read_json("11")]
+print write_typed_json(rows)
+print write_typed_json(batches)
+print write_typed_json(nullable)
+print write_typed_json(parsed)
+""",
+        encoding="utf-8",
+    )
+    expected = '[{"number": 8}]\n[[{"number": 9}]]\n[null, {"number": 10}]\n[11]\n'
+    archives = []
+    for i, frontend in enumerate(frontends):
+        out = invoke(frontend, source, "run", PREVIEW)
+        assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out
+        archive = tmp_path / f"loose-{i}.hive"
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert sealed.returncode == 0, sealed
+        archives.append(archive)
+    source.unlink()
+    for path in archives:
+        out = subprocess.run([*frontends[1], "run", path], capture_output=True, text=True, timeout=30)
+        assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out
