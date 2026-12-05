@@ -331,9 +331,31 @@ func (c *checker) word(name string, kids []*expr) string {
 		for _, k := range kids {
 			expectType("Int", k.Type)
 		}
+		if sourceProfiles()[c.parser.edition]["euclidean_zero_check"] {
+			// A closed scalar expression is safe to fold here. Never use global
+			// constants in place of lexical bindings or runtime arguments.
+			if v, known := constantValue(kids[1], nil, c.proofMachine()); known && equal(v, integer(0)) {
+				fail("E_DIV_ZERO: guaranteed division by zero")
+			}
+		}
 		return "Int"
 	case "min", "max":
-		return unify(arg, kids[1].Type)
+		other := kids[1].Type
+		if sourceProfiles()[c.parser.edition]["order_pair_checks"] {
+			if arg == "Any" || other == "Any" {
+				fail("E_TYPE: %s of two values requires known ordered types", name)
+			}
+			result := unify(arg, other)
+			leaf := result
+			for strings.HasPrefix(leaf, "List[") {
+				leaf = itemType(leaf)
+			}
+			if !isNumericType(leaf) && !slices.Contains([]string{"Bool", "Text", "Any"}, leaf) {
+				fail("E_TYPE: %s cannot order values of type %s", name, result)
+			}
+			return result
+		}
+		return unify(arg, other)
 	case "sorted", "sum", "min_of", "max_of":
 		if !strings.HasPrefix(arg, "List[") {
 			fail("E_TYPE: %s expects a list", name)

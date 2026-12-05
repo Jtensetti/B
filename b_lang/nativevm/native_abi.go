@@ -365,22 +365,12 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 	return p
 }
 
-const nativeHiveTrailer = "BEEHV01\n"
-
 func embeddedNativeHive(exe *os.File) bool {
-	info, err := exe.Stat()
+	ok, err := hasNativeHiveTrailer(exe)
 	if err != nil {
 		fail("E_IO: %v", err)
 	}
-	var marker [len(nativeHiveTrailer)]byte
-	if info.Size() < int64(len(marker)) {
-		return false
-	}
-	_, err = exe.ReadAt(marker[:], info.Size()-int64(len(marker)))
-	if err != nil {
-		fail("E_IO: %v", err)
-	}
-	return string(marker[:]) == nativeHiveTrailer
+	return ok
 }
 
 // A single-file delivery already contains its engine. Store Comb, not a second executable.

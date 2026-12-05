@@ -27,6 +27,9 @@ build the executable directly, without writing a separate archive.
 
 Run `bvm verify --expect-sha256 HEX program.hive` to check the archive
 against a separately saved, trusted hash as well as its internal payloads.
+To inspect or verify a standalone Bee executable without starting it, pass
+`--standalone` immediately after the command. Inspection describes the embedded
+payload; an expected hash covers the entire executable.
 
 ## Known compiler differences
 
