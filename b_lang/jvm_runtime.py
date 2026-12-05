@@ -1,5 +1,6 @@
 """Load selected JARs in one JVM, with a separate Java loader per provider."""
 from functools import lru_cache
+import math
 import os
 from pathlib import Path
 import sys
@@ -11,7 +12,7 @@ _BOXES = {"int": "JInt", "long": "JLong", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString"}
 _RESULTS = {"int": int, "long": int, "double": float, "boolean": bool, "String": str}
 _LIMITS = {"int": 1 << 31, "long": 1 << 63}
-_ARRAYS = {"byte[]": "JByte", "int[]": "JInt", "long[]": "JLong",
+_ARRAYS = {"byte[]": "JByte", "int[]": "JInt", "long[]": "JLong", "double[]": "JDouble",
            "boolean[]": "JBoolean", "String[]": "JString"}
 
 
@@ -108,6 +109,12 @@ def call(origin, module, jars, cls, name, args, result, values):
             if not isinstance(value, list) or any(type(x) is not int or not 0 <= x <= 255 for x in value):
                 raise ValueError("JVM byte[] expects a List[Int] with values from 0 to 255")
             value = [x if x < 128 else x - 256 for x in value]
+        elif kind == "double[]":
+            if not isinstance(value, list):
+                raise ValueError("JVM double[] expects a List[Float]")
+            for index, item in enumerate(value):
+                if type(item) is not float or not math.isfinite(item):
+                    raise ValueError(f"Java double[] argument needs a finite Float at index {index}")
         elif kind in ("boolean[]", "String[]"):
             kind_name = "Bool" if kind == "boolean[]" else "Text"
             expected = _RESULTS[kind[:-2]]
@@ -145,6 +152,12 @@ def call(origin, module, jars, cls, name, args, result, values):
                 raise ValueError(f"Null is not a Bee Text element at index {index}")
             items.append(str(item))
         return items
+    if result == "double[]":
+        floats = [float(item) for item in value]
+        for index, item in enumerate(floats):
+            if not math.isfinite(item):
+                raise ValueError(f"Java double[] result is not a finite Float at index {index}")
+        return floats
     if result in _ARRAYS:
         cast = _RESULTS[result[:-2]]
         return [cast(item) for item in value]
