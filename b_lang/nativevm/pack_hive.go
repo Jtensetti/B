@@ -1,0 +1,78 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"os"
+)
+
+func standaloneHiveComb(name string) ([]byte, error) {
+	st, err := os.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, errors.New("expected a regular Hive archive")
+	}
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("expected a regular Hive archive")
+	}
+	p, raw, err := checkedCompactFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if p != nil {
+		if usesNativeProvider(p) {
+			return nil, errors.New("standalone Hive conversion cannot discard native dependencies")
+		}
+		return raw, nil
+	}
+
+	archive, err := openBundleFile(file)
+	if err != nil {
+		return nil, err
+	}
+	if len(archive.manifest.ExternalRequirements) != 0 {
+		return nil, errors.New("Hive declares external requirements")
+	}
+	if len(archive.manifest.Targets) != 1 {
+		return nil, errors.New("standalone Hive conversion needs one portable Comb target")
+	}
+	target := &archive.manifest.Targets[0]
+	if target.OS != "any" || target.Arch != "any" || target.Entry != "@bir" {
+		return nil, errors.New("standalone Hive conversion needs a portable Comb target")
+	}
+	files, err := archive.validateFiles(target)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) != 1 || len(archive.members) != 2 {
+		return nil, errors.New("standalone Hive conversion cannot discard other payloads")
+	}
+	spec := files[target.Args[0]]
+	if spec.Executable || spec.Size <= 0 || spec.Size > maxCompactBIR {
+		return nil, errors.New("invalid or oversized Comb payload")
+	}
+	var out bytes.Buffer
+	if err := archive.writeBlob(&out, spec); err != nil {
+		return nil, err
+	}
+	raw = out.Bytes()
+	p = loadProgram(raw)
+	if p.Edition != "" && p.Edition != archive.manifest.Edition {
+		return nil, errors.New("Comb language edition does not match the Hive")
+	}
+	if usesNativeProvider(p) {
+		return nil, errors.New("standalone Hive conversion cannot discard native dependencies")
+	}
+	return raw, nil
+}
