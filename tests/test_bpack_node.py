@@ -214,7 +214,7 @@ def test_preview_node_only_option_replays_without_python(tmp_path):
     import os
     from pathlib import Path
     import sys
-    from zipfile import ZipFile
+    from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
     from b_lang import native
 
@@ -244,19 +244,28 @@ def test_preview_node_only_option_replays_without_python(tmp_path):
     archives = {}
     for key, edition, program in (
         ("preview", "0.39-preview", good),
+        ("compact", "0.39-preview", good),
         ("frozen", "0.38", good),
         ("bad", "0.39-preview", import_ + "print lookups.bad()\n"),
     ):
         source.write_text(program)
         archive = tmp_path / f"{key}.hive"
-        subprocess.run([*cli, "build", source, "--edition", edition, "--target", "hive", "--node-only",
+        storage = ["--storage", "compact"] if key == "compact" else []
+        subprocess.run([*cli, "build", source, "--edition", edition, "--target", "hive", "--node-only", *storage,
                         "-o", archive], cwd=tmp_path, env=env, check=True, timeout=90)
         archives[key] = archive
-    with ZipFile(archives["preview"]) as archive:
-        manifest = json.loads(archive.read("bpack.json"))
-        for target in manifest["targets"]:
-            assert target["entry"].startswith("node/bin/node")
-            assert all(file["path"].startswith("node/") for file in target["files"])
+    manifests = {}
+    for key in ("preview", "compact"):
+        with ZipFile(archives[key]) as archive:
+            manifest = manifests[key] = json.loads(archive.read("bpack.json"))
+            for target in manifest["targets"]:
+                assert target["entry"].startswith("node/bin/node")
+                assert all(file["path"].startswith("node/") for file in target["files"])
+                node = next(file for file in target["files"] if file["path"] == target["entry"])
+                if node["size"] >= 1024 * 1024:
+                    expected = ZIP_DEFLATED if key == "compact" else ZIP_STORED
+                    assert archive.getinfo("blobs/" + node["sha256"]).compress_type == expected
+    assert manifests["preview"]["targets"] == manifests["compact"]["targets"]
     engine = Path(native.engine()).resolve()
     shutil.rmtree(project)
     for key, archive in archives.items():
@@ -264,7 +273,7 @@ def test_preview_node_only_option_replays_without_python(tmp_path):
                      "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / f"{key}-cache")}
         run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=recipient, capture_output=True,
                              timeout=60)
-        if key == "preview":
+        if key in ("preview", "compact"):
             assert (run.returncode, run.stdout, run.stderr) == (0, b"\nmissing\nmissing\n", b""), run
         else:
             assert run.returncode and b"Expected Text at Bee boundary" in run.stderr, run

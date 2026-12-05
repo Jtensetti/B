@@ -276,12 +276,12 @@ def _dispatch(argv: list[str]) -> int:
         parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
     if args.command == "build" and args.node_only:
         if (args.target != "hive" or args.delta or args.native_provider or args.include_python
-                or args.include_npm or args.requires or args.jvm_runtime or args.storage):
-            parser.error("--node-only requires --target hive without provider, delta, storage or dependency overrides")
+                or args.include_npm or args.requires or args.jvm_runtime):
+            parser.error("--node-only requires --target hive without provider, delta or dependency overrides")
         from .bpack_node_only import build
         try:
             output = args.output or args.file.with_suffix(".hive")
-            build(args.file, output, args.edition)
+            build(args.file, output, args.edition, storage=args.storage or "fast-start")
         except (BError, OSError, ValueError, RuntimeError) as exc:
             print(f"Bee build: {exc}", file=sys.stderr)
             return 1
