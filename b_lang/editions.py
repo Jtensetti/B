@@ -149,6 +149,33 @@ def _preview_optional_list_context(root):
     path.write_bytes(source.replace(old, new, 1))
 
 
+def _preview_comprehension_context(root):
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    old = (
+        b'        val_expected = expected_type.args[0] if (shape == "list" and expected_type and expected_type.name == "List") else None\n'
+    )
+    new = (
+        b'        collection_hint = expected_type\n'
+        b'        while collection_hint is not None and collection_hint.name == "Option":\n'
+        b'            collection_hint = collection_hint.args[0]\n'
+        b'        val_expected = None\n'
+        b'        if collection_hint is not None:\n'
+        b'            if shape == "list" and collection_hint.name == "List":\n'
+        b'                val_expected = collection_hint.args[0]\n'
+        b'            elif shape == "dict" and collection_hint.name == "Dict":\n'
+        b'                val_expected = collection_hint.args[1]\n'
+        b'        concrete = val_expected\n'
+        b'        while concrete is not None and concrete.name == "Option":\n'
+        b'            concrete = concrete.args[0]\n'
+        b'        if concrete == ANY:\n'
+        b'            val_expected = None\n'
+    )
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid comprehension context in the preview reader")
+    path.write_bytes(source.replace(old, new, 1))
+
+
 @contextmanager
 def host_reader(edition):
     """Stage platform-specific host tools in a disposable copy of a verified reader."""
@@ -156,6 +183,7 @@ def host_reader(edition):
         if edition == "0.39-preview":
             _preview_option_scope(root)
             _preview_optional_list_context(root)
+            _preview_comprehension_context(root)
             worker = (HERE / "node_host.cjs").read_bytes()
             disabled = b"const optionalUndefinedAsNone = false;"
             if worker.count(disabled) != 1:
