@@ -30,7 +30,7 @@ func assertTypedJSONMatches(t *testing.T, m *machine, input string) {
 	}
 }
 
-func TestOrderedTypedJSONFastAndFallback(t *testing.T) {
+func TestTypedJSONFastAndFallback(t *testing.T) {
 	m := typedJSONTestMachine()
 	cases := []struct {
 		input string
@@ -40,8 +40,10 @@ func TestOrderedTypedJSONFastAndFallback(t *testing.T) {
 		{" \t[ { \"amount\" : -9223372036854775808, \"status\":\"pågår🐝\"} ]\r\n", true},
 		{`[{"amount":9223372036854775807,"status":"settled"},{"amount":-0,"status":"pending"}]`, true},
 		{`[{"amount":9223372036854775808,"status":"settled"}]`, false},
-		{`[{"status":"settled","amount":42}]`, false},
+		{`[{"status":"settled","amount":42}]`, true},
 		{`[{"amount":11,"amount":42,"status":"settled"}]`, false},
+		{`[{"status":"settled","status":"pending"}]`, false},
+		{`[{"status":"settled","unknown":42}]`, false},
 		{`[{"amount":1,"status":"settled","extra":0}]`, false},
 		{`[{"amount":0,"status":"p\u0065nding"}]`, false},
 		{`[{"amount":true,"status":"pending"}]`, false},
@@ -55,14 +57,14 @@ func TestOrderedTypedJSONFastAndFallback(t *testing.T) {
 		{"[{\"amount\":1,\"status\":\"\xff\"}]", false},
 	}
 	for _, c := range cases {
-		if _, _, ok := m.scanOrderedJSONRecords(c.input, "List[Entry]"); ok != c.fast {
+		if _, _, ok := m.scanTypedJSONRecords(c.input, "List[Entry]"); ok != c.fast {
 			t.Errorf("unexpected fast-path eligibility for %q", c.input)
 		}
 		assertTypedJSONMatches(t, m, c.input)
 	}
 }
 
-func FuzzOrderedTypedJSON(f *testing.F) {
+func FuzzTypedJSON(f *testing.F) {
 	for _, seed := range []string{
 		`[{"amount":0,"status":"settled"}]`, `[]`,
 		`[{"status":"pågår🐝","amount":0}]`, `[{"amount":1,"status":"\u0061"}]`,
@@ -77,20 +79,20 @@ func FuzzOrderedTypedJSON(f *testing.F) {
 	})
 }
 
-func TestOrderedTypedJSONResumesWithCanonicalSuffix(t *testing.T) {
+func TestTypedJSONResumesWithCanonicalSuffix(t *testing.T) {
 	m := typedJSONTestMachine()
 	const first = `[{"amount":7,"status":"settled"},`
 	for _, tail := range []string{
-		`{"status":"pending","amount":42}]`,
+		`{"status":"p\u0065nding","amount":42}]`,
 		`{"amount":11,"amount":42,"status":"settled"}]`,
 		`{"amount":9223372036854775808,"status":"escaped text"}]`,
 		`{"amount":"wrong type","status":"pending"},`,
 		`{"amount":"wrong type","status":"pending"}]`,
-		`{"status":"pending","amount":42}] []`,
+		`{"status":"p\u0065nding","amount":42}] []`,
 		`]`,
 	} {
 		input := first + tail
-		rows, suffix, complete := m.scanOrderedJSONRecords(input, "List[Entry]")
+		rows, suffix, complete := m.scanTypedJSONRecords(input, "List[Entry]")
 		if complete || len(rows) != 1 || suffix != tail {
 			t.Errorf("wrong continuation for %q: rows=%d suffix=%q complete=%t", input, len(rows), suffix, complete)
 		}
@@ -98,7 +100,7 @@ func TestOrderedTypedJSONResumesWithCanonicalSuffix(t *testing.T) {
 	}
 }
 
-func TestOrderedTypedJSONBool(t *testing.T) {
+func TestTypedJSONBool(t *testing.T) {
 	m := &machine{rules: 1, records: map[string][]field{
 		"Entry": {{Name: "amount", Type: "Int"}, {Name: "active", Type: "Bool"}},
 	}}
@@ -112,19 +114,19 @@ func TestOrderedTypedJSONBool(t *testing.T) {
 		{`[{"amount":1,"active":"true"}]`, false},
 		{`[{"amount":1,"active":null}]`, false},
 		{`[{"amount":1,"active":0}]`, false},
-		{`[{"amount":1,"active":true},{"active":false,"amount":2}]`, false},
+		{`[{"amount":1,"active":true},{"active":false,"amount":2}]`, true},
 		{`[{"amount":1,"active":true},{"amount":7,"active":true,"active":false}]`, false},
 		{`[{"amount":1,"active":true},{"amount":7,"active":falseX}]`, false},
 		{`[{"amount":1,"active":true},]`, false},
 	} {
-		if _, _, ok := m.scanOrderedJSONRecords(test.input, "List[Entry]"); ok != test.fast {
+		if _, _, ok := m.scanTypedJSONRecords(test.input, "List[Entry]"); ok != test.fast {
 			t.Errorf("wrong fast-path result for %q: %t", test.input, ok)
 		}
 		assertTypedJSONMatches(t, m, test.input)
 	}
 }
 
-func FuzzOrderedTypedJSONBool(f *testing.F) {
+func FuzzTypedJSONBool(f *testing.F) {
 	for _, seed := range []string{
 		`[{"amount":1,"active":true},{"amount":2,"active":false}]`,
 		`[{"amount":1,"active":true},{"active":false,"amount":2}]`,
@@ -139,4 +141,18 @@ func FuzzOrderedTypedJSONBool(f *testing.F) {
 	f.Fuzz(func(t *testing.T, input string) {
 		assertTypedJSONMatches(t, m, input)
 	})
+}
+
+func TestTypedJSONAllThreeFieldOrders(t *testing.T) {
+	m := &machine{rules: 1, records: map[string][]field{
+		"Entry": {{Name: "amount", Type: "Int"}, {Name: "active", Type: "Bool"}, {Name: "status", Type: "Text"}},
+	}}
+	fields := []string{`"amount":-2`, `"active":true`, `"status":"settled"`}
+	for _, order := range [][3]int{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}} {
+		input := `[{` + fields[order[0]] + "," + fields[order[1]] + "," + fields[order[2]] + `}]`
+		if _, _, ok := m.scanTypedJSONRecords(input, "List[Entry]"); !ok {
+			t.Errorf("eligible permutation fell back: %s", input)
+		}
+		assertTypedJSONMatches(t, m, input)
+	}
 }

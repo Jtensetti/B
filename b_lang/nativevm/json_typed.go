@@ -2,17 +2,16 @@ package main
 
 import (
 	"math/big"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
 // decodeTypedJSON attempts a narrow, allocation-light decoder before the
-// canonical JSON parser. The shortcut handles only lists of ordered records
+// canonical JSON parser. The shortcut handles only lists of records
 // of Int (within int64), Bool, and unescaped Text. It never makes a rejection decision.
 func (m *machine) decodeTypedJSON(input, typ string) any {
-	rows, suffix, ok := m.scanOrderedJSONRecords(input, typ)
+	rows, suffix, ok := m.scanTypedJSONRecords(input, typ)
 	if ok {
 		return rows
 	}
@@ -41,7 +40,7 @@ func (m *machine) tryCanonicalJSONSuffix(suffix, typ string) (rows []any, ok boo
 	return rows, len(rows) != 0
 }
 
-func (m *machine) scanOrderedJSONRecords(input, typ string) ([]any, string, bool) {
+func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) {
 	base, args := descriptor(typ)
 	if base != "List" || len(args) != 1 {
 		return nil, "", false
@@ -64,13 +63,15 @@ func (m *machine) scanOrderedJSONRecords(input, typ string) ([]any, string, bool
 	// The shared key order is read-only. Appends by object.set must allocate
 	// separate storage, which is enforced by len(keys) == cap(keys).
 	keys := make([]string, len(fields))
+	positions := make(map[string]int, len(fields))
 	for i, field := range fields {
 		if field.Type != "Int" && field.Type != "Text" && field.Type != "Bool" {
 			return nil, "", false
 		}
-		if slices.Contains(keys[:i], field.Name) {
+		if _, duplicate := positions[field.Name]; duplicate {
 			return nil, "", false
 		}
+		positions[field.Name] = i
 		keys[i] = field.Name
 	}
 	p := orderedJSONCursor{rest: input}
@@ -86,15 +87,31 @@ func (m *machine) scanOrderedJSONRecords(input, typ string) ([]any, string, bool
 		if !p.take('{') {
 			return rows, rowStart, false
 		}
+		// As in the canonical typed guard, object order follows the schema
+		// rather than the input. Reject duplicates here by falling back.
 		obj := &object{keys: keys, data: make(map[string]any, len(keys))}
+		var seen uint32
 		for i, f := range fields {
 			if i != 0 && !p.take(',') {
 				return rows, rowStart, false
 			}
 			key, ok := p.text()
-			if !ok || key != f.Name || !p.take(':') {
+			if !ok || !p.take(':') {
 				return rows, rowStart, false
 			}
+			index := i
+			if key != f.Name {
+				index, ok = positions[key]
+				if !ok {
+					return rows, rowStart, false
+				}
+				f = fields[index]
+			}
+			bit := uint32(1) << index
+			if seen&bit != 0 {
+				return rows, rowStart, false
+			}
+			seen |= bit
 			switch f.Type {
 			case "Int":
 				value, ok := p.int64()
