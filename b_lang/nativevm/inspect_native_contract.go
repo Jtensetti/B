@@ -45,14 +45,30 @@ func readNativeContract(b *bundle, target *bundleTarget) (nativeContract, error)
 	return contract, nil
 }
 
-// Inspection never starts the artifact or needs its target's libraries.
+type inspectedNativeContract struct {
+	Edition           string `json:"edition"`
+	Target            string `json:"target"`
+	ApplicationSHA256 string `json:"application_sha256"`
+	Examples          string `json:"examples"`
+}
+
 func inspectNativeContract(name, digest string, output io.Writer) error {
+	report, err := loadNativeContract(name, digest)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(output).Encode(report)
+}
+
+// Inspection never starts the artifact or needs its target's libraries.
+func loadNativeContract(name, digest string) (inspectedNativeContract, error) {
+	var zero inspectedNativeContract
 	var b *bundle
 	var err error
 	if digest != "" {
 		verified, checkErr := stagePinnedHive(name, digest)
 		if checkErr != nil {
-			return checkErr
+			return zero, checkErr
 		}
 		defer os.Remove(verified.Name())
 		b, err = openBundleFile(verified)
@@ -62,19 +78,19 @@ func inspectNativeContract(name, digest string, output io.Writer) error {
 	} else {
 		info, statErr := os.Stat(name)
 		if statErr != nil {
-			return statErr
+			return zero, statErr
 		}
 		if !info.Mode().IsRegular() {
-			return errors.New("expected a regular Hive archive or executable")
+			return zero, errors.New("expected a regular Hive archive or executable")
 		}
 		b, err = openBundle(name)
 	}
 	if err != nil {
-		return err
+		return zero, err
 	}
 	defer b.release()
 	if len(b.manifest.Targets) != 1 {
-		return errors.New("expected one native target")
+		return zero, errors.New("expected one native target")
 	}
 	target := &b.manifest.Targets[0]
 	// Only recovered Hives wrap a single original executable. Ordinary
@@ -82,27 +98,31 @@ func inspectNativeContract(name, digest string, output io.Writer) error {
 	if target.Entry == "app" && len(target.Files) == 1 {
 		original, err := os.CreateTemp("", ".bee-inspect-native-*")
 		if err != nil {
-			return err
+			return zero, err
 		}
 		defer os.Remove(original.Name())
 		defer original.Close()
 		if err := verifiedSnapshotExecutable(b, original); err != nil {
-			return err
+			return zero, err
 		}
 		inner, err := openBundleFile(original)
 		if err != nil {
-			return err
+			return zero, err
 		}
 		defer inner.release()
-		return printNativeContract(output, inner)
+		return nativeContractReport(inner)
 	}
-	return printNativeContract(output, b)
+	return nativeContractReport(b)
 }
 
-func printNativeContract(output io.Writer, b *bundle) error {
+func nativeContractReport(b *bundle) (inspectedNativeContract, error) {
+	var zero inspectedNativeContract
+	if len(b.manifest.Targets) != 1 {
+		return zero, errors.New("expected one native target")
+	}
 	target := &b.manifest.Targets[0]
 	if target.OS != "linux" || (target.Arch != "amd64" && target.Arch != "arm64") {
-		return errors.New("expected a native library target")
+		return zero, errors.New("expected a native library target")
 	}
 	switch target.Entry {
 	case "app":
@@ -110,24 +130,19 @@ func printNativeContract(output io.Writer, b *bundle) error {
 			return row.Path == "app" && row.Executable && row.Size > 0
 		})
 		if !entry || len(target.Args) != 0 {
-			return errors.New("expected a native application entry")
+			return zero, errors.New("expected a native application entry")
 		}
 	case "@bir":
 		// Native executable with a directly embedded Hive.
 	default:
-		return errors.New("expected a native library target")
+		return zero, errors.New("expected a native library target")
 	}
 	contract, err := readNativeContract(b, target)
 	if err != nil {
-		return err
+		return zero, err
 	}
 	if !utf8.Valid(contract.Examples) {
-		return errors.New("invalid UTF-8 in native examples")
+		return zero, errors.New("invalid UTF-8 in native examples")
 	}
-	return json.NewEncoder(output).Encode(struct {
-		Edition           string `json:"edition"`
-		Target            string `json:"target"`
-		ApplicationSHA256 string `json:"application_sha256"`
-		Examples          string `json:"examples"`
-	}{b.manifest.Edition, target.OS + "/" + target.Arch, contract.ApplicationSHA256, string(contract.Examples)})
+	return inspectedNativeContract{b.manifest.Edition, target.OS + "/" + target.Arch, contract.ApplicationSHA256, string(contract.Examples)}, nil
 }
