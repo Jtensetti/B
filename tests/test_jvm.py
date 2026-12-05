@@ -488,3 +488,56 @@ print java.fee(2.5)
                             capture_output=True, text=True, timeout=30)
     assert failed.returncode == 1 and not failed.stdout and "route(boolean)" in failed.stderr, failed
     assert not (tmp_path / "wrong_signature").exists()
+
+
+def test_jvm_optional_string_and_bytes_keep_null_distinct_from_empty(tmp_path):
+    pytest.importorskip("jpype")
+    compiler = _javac()
+    src = tmp_path / "Inputs.java"
+    src.write_text(
+        "package sample; public class Inputs {"
+        'public static String label(String s, int n) { return s == null ? "missing" : s + n; }'
+        "public static int weight(byte[] s, int n) {"
+        "return s == null ? -1 : s.length == 0 ? 0 : (s[0] & 255) + n; } }",
+        encoding="utf-8",
+    )
+    subprocess.run([*compiler, "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Inputs.class"
+    with ZipFile(tmp_path / "inputs.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "provider.toml"
+    manifest.write_text('''jars = ["inputs.jar"]
+[functions.label]
+class = "sample.Inputs"
+method = "label"
+args = ["String?", "int"]
+returns = "String"
+[functions.weight]
+class = "sample.Inputs"
+method = "weight"
+args = ["byte[]?", "int"]
+returns = "int"
+''', encoding="utf-8")
+    subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "input_library"],
+                   cwd=tmp_path, env=ENV, check=True, timeout=30)
+    client = tmp_path / "client.bee"
+    imported = 'use py:input_library as payload\n'
+    cmd = [*CLI, "run", "--strict", "--edition", "0.38", client]
+    client.write_text(imported + '''print payload.label(none, 7)
+print payload.label("", 7)
+print payload.label("å", 7)
+print payload.weight(none, 7)
+let empty: List[Int] = []
+print payload.weight(empty, 7)
+print payload.weight([255], 7)
+''', encoding="utf-8")
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == (
+        "missing\n7\nå7\n-1\n0\n262\n"
+    )
+    client.write_text(imported + "print payload.weight([256], 7)\n", encoding="utf-8")
+    failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert failed.returncode and not failed.stdout
+    assert "values from 0 to 255" in failed.stderr, failed.stderr
+    client.write_text(imported + 'print payload.label(1, 7)\n', encoding="utf-8")
+    failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert failed.returncode and "E_TYPE" in failed.stderr, failed.stderr

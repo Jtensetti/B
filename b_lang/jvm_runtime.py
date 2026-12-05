@@ -109,19 +109,25 @@ def call(origin, module, jars, cls, name, args, result, values):
     converted = []
     reference_args = False
     for kind, value in zip(args, values, strict=True):
-        base = kind.removesuffix("?")
-        if base in _REFERENCE_TYPES:
+        if kind.endswith("?"):
             reference_args = True
             if value is None:
-                if not kind.endswith("?"):
-                    raise ValueError(f"Null is not a Bee {base} argument")
-            elif base in _REFERENCE_INTS:
-                limit = _LIMITS["int" if base == "Integer" else "long"]
+                converted.append(None)
+                continue
+            kind = kind[:-1]
+            if kind == "String" and type(value) is not str:
+                raise ValueError("Java String requires Bee Text")
+        if kind in _REFERENCE_TYPES:
+            reference_args = True
+            if value is None:
+                raise ValueError(f"Null is not a Bee {kind} argument")
+            if kind in _REFERENCE_INTS:
+                limit = _LIMITS["int" if kind == "Integer" else "long"]
                 if type(value) is not int or not -limit <= value < limit:
-                    raise ValueError(f"JVM argument does not fit Java {base}")
-            elif base == "Boolean" and type(value) is not bool:
+                    raise ValueError(f"JVM argument does not fit Java {kind}")
+            elif kind == "Boolean" and type(value) is not bool:
                 raise ValueError("Java Boolean requires a Bee Bool")
-            elif base == "Double" and (type(value) is not float or not math.isfinite(value)):
+            elif kind == "Double" and (type(value) is not float or not math.isfinite(value)):
                 raise ValueError("Java Double requires a finite Bee Float")
             converted.append(value)
             continue

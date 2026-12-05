@@ -270,6 +270,8 @@ Bytes are 0–255, signed arrays keep their Java ranges, floats must be finite,
 and text elements cannot be null. Use
 `returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
 `none`; empty text and arrays remain present, and unmarked returns reject null.
+`String?` and `byte[]?` parameters pass missing Bee values as Java null,
+not as empty text or an empty array.
 Boxed `Integer` and `Long` are also supported as returns. Mark them
 `Integer?` or `Long?` for Bee `Option[Int]`, for example with Guava’s
 `Ints.tryParse` and `Longs.tryParse`. Boxed `Boolean` and finite `Double`
