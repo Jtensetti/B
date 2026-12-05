@@ -149,3 +149,58 @@ def test_preview_go_named_byte_slice_results(tmp_path, route):
     replay = subprocess.run([engine, "run", hive], cwd=tmp_path, env=recipient, capture_output=True,
                             text=True, timeout=60)
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
+
+
+@pytest.mark.parametrize("route", ["hosted", "hive"])
+def test_preview_go_named_byte_slice_arguments(tmp_path, route):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    from b_lang import native
+
+    project = tmp_path / "source"
+    provider = project / "network"
+    provider.mkdir(parents=True)
+    (provider / "go.mod").write_text("module example.org/network\ngo 1.24\n", encoding="utf-8")
+    (provider / "network.go").write_text(
+        'package network\nimport "net"\n'
+        'func Display(address net.IP) string { return address.String() }\n'
+        'type Label string\n'
+        'func Show(label Label) string { return string(label) }\n',
+        encoding="utf-8",
+    )
+    client = project / "app.bee"
+    import_ = 'use go:"./network" as network\n'
+    values = "use go:\"net\" as addresses\n"
+    client.write_text(
+        import_ + values + "print network.Display([192, 0, 2, 255])\n"
+        'print network.Display(addresses.ParseIP("2001:db8::ff"))\n',
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    args = [str(client), "--strict", "--edition", "0.39-preview"]
+    expected = "192.0.2.255\n2001:db8::ff\n"
+    if route == "hosted":
+        result = subprocess.run([*cli, "run", *args], cwd=tmp_path, env=env, capture_output=True,
+                                text=True, timeout=180)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+        for expr, diagnostic in (("network.Display([256])", "uint8"), ('network.Show("other")', "not a function")):
+            client.write_text(import_ + f"print {expr}\n", encoding="utf-8")
+            wrong = subprocess.run([*cli, "run", *args], cwd=tmp_path, env=env, capture_output=True,
+                                   text=True, timeout=180)
+            assert wrong.returncode and not wrong.stdout and diagnostic in wrong.stderr, wrong
+        return
+    pytest.importorskip("PyInstaller")
+    hive = tmp_path / "network.hive"
+    subprocess.run([*cli, "build", *args, "--target", "hive", "-o", hive], cwd=tmp_path,
+                   env=env, check=True, timeout=180)
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    recipient = {**({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
+                 "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    replay = subprocess.run([engine, "run", hive], cwd=tmp_path, env=recipient, capture_output=True,
+                            text=True, timeout=60)
+    assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
