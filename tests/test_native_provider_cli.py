@@ -1,5 +1,6 @@
 """One ordinary Bee CLI flow from type checks to native, sealed delivery."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -115,6 +116,30 @@ def test_native_provider_check_build_and_run(tmp_path):
                                 capture_output=True, text=True, timeout=30)
     assert bad_number.returncode == 1 and not bad_number.stdout
     assert "argument does not fit i32" in bad_number.stderr
+
+    from b_lang import native
+    vm = Path(native.engine()).resolve()
+    recovered = tmp_path / "recovered.hive"
+    exact = exe.read_bytes()
+    receipt = hashlib.sha256(exact).hexdigest()
+    exe.chmod(0o600)  # Recovering is inspection, not execution.
+    command = [vm, "recover", exe, "-o", recovered, "--native-snapshot", "--expect-sha256"]
+    isolated = {"PATH": "", "BPACK_CACHE": str(tmp_path / "restore-cache")}
+    subprocess.run([*command, receipt], cwd=tmp_path, env=isolated, check=True, timeout=60)
+    with ZipFile(recovered) as archive:
+        manifest = json.loads(archive.read("bpack.json"))
+        assert archive.read(f"blobs/{receipt}") == exact
+        requirement, = manifest["external_requirements"]
+    before = recovered.read_bytes()
+    wrong = subprocess.run([*command, "0" * 64], cwd=tmp_path, env=isolated,
+                           capture_output=True, timeout=60)
+    assert wrong.returncode and b"SHA-256 mismatch" in wrong.stderr and recovered.read_bytes() == before
+    hive.unlink()
+    exe.unlink()
+    subprocess.run([vm, "verify", "--allow-requirement", requirement, recovered],
+                   cwd=tmp_path, env=isolated, check=True, timeout=60)
+    assert subprocess.check_output([vm, "run", recovered], cwd=tmp_path,
+                                   env=isolated, text=True, timeout=60) == ordinary
 
 
 @pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"),

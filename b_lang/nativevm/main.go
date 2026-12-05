@@ -140,21 +140,14 @@ func run() (status int) {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "recover" {
-		if (len(args) != 4 && len(args) != 6) || args[2] != "-o" || !bundlePath(args[3]) {
+		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[3]) {
 			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		digest := ""
-		if len(args) == 6 {
-			if args[4] != "--expect-sha256" {
-				fail("E_USAGE: %s", recoverHiveUsage)
-			}
-			_, expected, ok := verifyOptions(args[4:])
-			if !ok {
-				fail("E_USAGE: %s", recoverHiveUsage)
-			}
-			digest = expected
+		native, digest, ok := recoveryOptions(args[4:])
+		if !ok {
+			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		if err := recoverStandaloneHive(exe, args[1], args[3], digest); err != nil {
+		if err := recoverStandaloneHive(exe, args[1], args[3], digest, native); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0

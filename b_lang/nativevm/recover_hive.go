@@ -6,9 +6,24 @@ import (
 	"strings"
 )
 
-const recoverHiveUsage = "bvm recover EXECUTABLE -o RESTORED.hive [--expect-sha256 HEX]"
+const recoverHiveUsage = "bvm recover EXECUTABLE -o RESTORED.hive [--native-snapshot] [--expect-sha256 HEX]"
 
-func recoverStandaloneHive(engine *os.File, input, output, digest string) error {
+func recoveryOptions(args []string) (bool, string, bool) {
+	native := len(args) > 0 && args[0] == "--native-snapshot"
+	if native {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return native, "", true
+	}
+	if len(args) != 2 || args[0] != "--expect-sha256" {
+		return false, "", false
+	}
+	_, digest, ok := verifyOptions(args)
+	return native, digest, ok
+}
+
+func recoverStandaloneHive(engine *os.File, input, output, digest string, native bool) error {
 	info, err := os.Stat(input)
 	if err != nil {
 		return err
@@ -37,15 +52,21 @@ func recoverStandaloneHive(engine *os.File, input, output, digest string) error 
 			return errors.New("output would overwrite the Bee engine")
 		}
 	}
-	if err := verifyFileDigest(source, digest); err != nil {
-		return err
-	}
 	hasLibraries, err := hasNativeHiveTrailer(source)
 	if err != nil {
 		return err
 	}
+	if native {
+		if !hasLibraries {
+			return errors.New("--native-snapshot requires a standalone Bee executable with embedded native libraries")
+		}
+		return recoverNativeSnapshot(source, info.Size(), output, digest)
+	}
+	if err := verifyFileDigest(source, digest); err != nil {
+		return err
+	}
 	if hasLibraries {
-		return errors.New("only pure Bee standalone executables can be recovered as portable Hive")
+		return errors.New("only pure Bee standalone executables can be recovered as portable Hive; use --native-snapshot to retain the target ABI")
 	}
 	raw, ok := readEmbedded(source, maxCompactBIR)
 	if !ok {
