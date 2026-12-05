@@ -54,7 +54,9 @@ fingerprint without running the app or needing its target's libraries. Add
 before displaying that contract.
 To compare two saved contracts without running either artifact, use
 `bvm diff-native-contract --expect-before-sha256 HEX --expect-after-sha256 HEX OLD NEW`.
-A match compares the sealed inputs, not the providers’ behavior.
+For automation, add `--require-same` before the receipt flags: exit 0 means
+match, 3 means the sealed inputs changed, and 1 means the comparison failed.
+The JSON report is unchanged. A match does not prove equivalent provider behavior.
 
 ### Direct native Hive (opt-in)
 

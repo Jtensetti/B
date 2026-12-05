@@ -177,10 +177,11 @@ func run() (status int) {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "diff-native-contract" {
-		if err := diffNativeContract(args[1:], os.Stdout); err != nil {
+		status, err := diffNativeContract(args[1:], os.Stdout)
+		if err != nil {
 			fail("%v", err)
 		}
-		return 0
+		return status
 	}
 	if len(args) > 0 && args[0] == "inspect-native-contract" {
 		var digest string
