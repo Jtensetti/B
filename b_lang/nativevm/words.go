@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -230,9 +231,7 @@ func (m *machine) word(name string, args []any) any {
 	case "str_replace", "replace":
 		return strings.ReplaceAll(v.(string), args[1].(string), args[2].(string))
 	case "sorted":
-		xs := append([]any{}, v.([]any)...)
-		sort.SliceStable(xs, func(i, j int) bool { return compare("<", xs[i], xs[j]) })
-		return xs
+		return sortedValues(v.([]any))
 	case "keys", "values":
 		o := v.(*object)
 		out := make([]any, len(o.keys))
@@ -262,4 +261,42 @@ func (m *machine) word(name string, args []any) any {
 	}
 	fail("E_BIR: unknown or invalid core operation %q", name)
 	return nil
+}
+
+// Integers and text have no observable identity beyond their exact value.
+// Use the native ordered sort on a copy; mixed/structured values still use
+// the ordinary stable comparator (including Float signed-zero behavior).
+func sortedValues(values []any) []any {
+	out := append([]any{}, values...)
+	if len(out) < 2 {
+		return out
+	}
+	switch out[0].(type) {
+	case *big.Int:
+		all := true
+		for _, x := range out {
+			if i, ok := x.(*big.Int); !ok || i == nil {
+				all = false
+				break
+			}
+		}
+		if all {
+			slices.SortFunc(out, func(a, b any) int { return a.(*big.Int).Cmp(b.(*big.Int)) })
+			return out
+		}
+	case string:
+		all := true
+		for _, x := range out {
+			if _, ok := x.(string); !ok {
+				all = false
+				break
+			}
+		}
+		if all {
+			slices.SortFunc(out, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+			return out
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return compare("<", out[i], out[j]) })
+	return out
 }
