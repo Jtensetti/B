@@ -304,6 +304,12 @@ func (m *machine) eval(e *expr, s *scope) any {
 			return ok
 		}
 	case "core", "builtin":
+		if name == "len" && len(a) == 1 && m.work == nil {
+			line := a[0]
+			if (line.Op == "core" || line.Op == "builtin") && line.Value == "read_line" && len(line.Operands) == 0 {
+				return integer(countLineRunes(m.in))
+			}
+		}
 		if plan := e.delete; plan != nil && m.work == nil {
 			return plan.apply(m.eval(plan.input, s).(string))
 		}
