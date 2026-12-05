@@ -13,6 +13,7 @@ let s = summarize entry in cut_text(read_input(), "\\n") {
   error: count where begins_with(entry, "ERROR ")
   warn: count where begins_with(entry, "WARN ")
   ingest: count where finishes_with(entry, " service=ingest")
+  embedded: count where "x service" in entry
   segments: count
 }
 print header
@@ -21,10 +22,10 @@ print write_typed_json(s)
         encoding="utf-8",
     )
     cases = {
-        "HEADER\n": {"error": 0, "warn": 0, "ingest": 0, "segments": 1},
-        "HEADER\nERROR xx service=ingest\n\nWARN p\n": {"error": 1, "warn": 1, "ingest": 1, "segments": 4},
+        "HEADER\n": {"error": 0, "warn": 0, "ingest": 0, "embedded": 0, "segments": 1},
+        "HEADER\nERROR xx service=ingest\n\nWARN p\n": {"error": 1, "warn": 1, "ingest": 1, "embedded": 1, "segments": 4},
         "HEADER\nERROR " + "å" * 15000 + " service=ingest\r\n" + "WARN x service=ingest":
-            {"error": 1, "warn": 1, "ingest": 1, "segments": 2},
+            {"error": 1, "warn": 1, "ingest": 1, "embedded": 1, "segments": 2},
     }
 
     def assert_runs(cmd, file, *flags):
