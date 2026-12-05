@@ -294,3 +294,54 @@ func TestTypedJSONLargeSignedValuesAndCanonicalSuffix(t *testing.T) {
 		}
 	}
 }
+
+func assertTypedJSONIntsMatch(t *testing.T, input string) {
+	t.Helper()
+	m := &machine{rules: 1}
+	const wantType = "List[Int]"
+	got, gotErr := jsonObservation(func() any { return m.decodeTypedJSON(input, wantType) })
+	want, wantErr := jsonObservation(func() any { return m.guard(parseJSON(input), wantType) })
+	if got != want || gotErr != wantErr {
+		t.Errorf("input %q: got %q / %q, wanted %q / %q", input, got, gotErr, want, wantErr)
+	}
+}
+
+func TestTypedJSONIntsFastAndFallback(t *testing.T) {
+	cases := []struct {
+		input string
+		fast  bool
+	}{
+		{`[]`, true},
+		{" \t[0, -0, -9223372036854775808, 9007199254740993, 9223372036854775807]\r\n", true},
+		{`[1,9223372036854775808,-9223372036854775809,2]`, true},
+		{`[1,1.0,2]`, false},
+		{`[1,2e0,3]`, false},
+		{`[1,01,2]`, false},
+		{`[1,"2"]`, false},
+		{`[1,null]`, false},
+		{`[1,true]`, false},
+		{`[1,[]]`, false},
+		{`[1,]`, false},
+		{`[1`, false},
+		{`[1] []`, false},
+		{`{"x":1}`, false},
+	}
+	for _, test := range cases {
+		if _, ok := scanTypedJSONInts(test.input); ok != test.fast {
+			t.Errorf("unexpected fast-path eligibility for %q", test.input)
+		}
+		assertTypedJSONIntsMatch(t, test.input)
+	}
+	assertTypedJSONIntsMatch(t, "["+strings.Repeat("0,255,-1,9007199254740993,", 1024)+"1]")
+}
+
+func FuzzTypedJSONInts(f *testing.F) {
+	for _, seed := range []string{
+		`[]`, `[0,255,-1,9007199254740993]`, `[1,9223372036854775808]`, `[0,1e1]`, `[1,]`, `[1] []`,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		assertTypedJSONIntsMatch(t, input)
+	})
+}
