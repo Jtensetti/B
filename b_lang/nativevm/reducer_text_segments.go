@@ -23,9 +23,7 @@ const (
 // including metered execution, retain the ordinary evaluator and list.
 func (m *machine) summarizeTextSegments(e *expr, s *scope) *object {
 	source := e.Operands[0]
-	word, _ := source.Value.(string)
-	if (source.Op != "core" && source.Op != "builtin") ||
-		(word != "str_split" && word != "split") || len(source.Operands) != 2 || source.Type != "List[Text]" {
+	if !isTextSplit(source) {
 		return nil
 	}
 	d := e.Value.(map[string]any)
@@ -43,54 +41,73 @@ func (m *machine) summarizeTextSegments(e *expr, s *scope) *object {
 			return nil
 		}
 		seen[key] = true
-		rules[i].key = key
-		if f[3] == nil {
-			continue
+		var guard *expr
+		if f[3] != nil {
+			guard = e.Operands[numericIndex(f[3])]
 		}
-		guard := e.Operands[numericIndex(f[3])]
-		if (guard.Op != "core" && guard.Op != "builtin") || len(guard.Operands) != 2 {
-			return nil
-		}
-		row, literal := guard.Operands[0], guard.Operands[1]
-		if row.Op != "name" || row.Value != binder || literal.Op != "literal" {
-			return nil
-		}
-		text, ok := literal.Value.(string)
+		rule, ok := planTextSegmentGuard(guard, binder)
 		if !ok {
 			return nil
 		}
-		rules[i].text = text
-		switch guard.Value {
-		case "str_starts", "starts_with":
-			rules[i].kind = countTextPrefix
-		case "str_ends", "ends_with":
-			rules[i].kind = countTextSuffix
-		default:
-			return nil
-		}
+		rule.key = key
+		rules[i] = rule
 	}
-	var counts []int64
+	counts := m.countSplitSegments(source, s, rules)
+	out := newObject()
+	for i, rule := range rules {
+		out.set(rule.key, big.NewInt(counts[i]))
+	}
+	return out
+}
+
+func isTextSplit(source *expr) bool {
+	word, _ := source.Value.(string)
+	return (source.Op == "core" || source.Op == "builtin") &&
+		(word == "str_split" || word == "split") && len(source.Operands) == 2 && source.Type == "List[Text]"
+}
+
+func planTextSegmentGuard(guard *expr, binder string) (textSegmentCount, bool) {
+	if guard == nil {
+		return textSegmentCount{}, true
+	}
+	operation, _ := guard.Value.(string)
+	if (guard.Op != "core" && guard.Op != "builtin") || len(guard.Operands) != 2 {
+		return textSegmentCount{}, false
+	}
+	row, literal := guard.Operands[0], guard.Operands[1]
+	if row.Op != "name" || row.Value != binder || literal.Op != "literal" {
+		return textSegmentCount{}, false
+	}
+	text, ok := literal.Value.(string)
+	if !ok {
+		return textSegmentCount{}, false
+	}
+	switch operation {
+	case "str_starts", "starts_with":
+		return textSegmentCount{text: text, kind: countTextPrefix}, true
+	case "str_ends", "ends_with":
+		return textSegmentCount{text: text, kind: countTextSuffix}, true
+	default:
+		return textSegmentCount{}, false
+	}
+}
+
+func (m *machine) countSplitSegments(source *expr, s *scope, rules []textSegmentCount) []int64 {
 	text, sep := source.Operands[0], source.Operands[1]
 	if delimiter, ok := sep.Value.(string); ok && sep.Op == "literal" && len(delimiter) > 0 && len(delimiter) <= 16 &&
 		(text.Op == "core" || text.Op == "builtin") && text.Value == "stdin_text" && len(text.Operands) == 0 {
 		// With direct input and a constant delimiter, no later expression
 		// can observe the position while counting. Consume EOF before
 		// returning a result, and retain the original input error.
-		counts = countTextReader(m.in, delimiter, rules)
-	} else {
-		// Dynamic split operands still evaluate once and left-to-right.
-		value := m.eval(text, s)
-		separator := m.eval(sep, s).(string)
-		if separator == "" {
-			fail("E_VALUE: empty separator")
-		}
-		counts = countTextSegments(value.(string), separator, rules)
+		return countTextReader(m.in, delimiter, rules)
 	}
-	out := newObject()
-	for i, rule := range rules {
-		out.set(rule.key, big.NewInt(counts[i]))
+	// Dynamic split operands still evaluate once and left-to-right.
+	value := m.eval(text, s)
+	separator := m.eval(sep, s).(string)
+	if separator == "" {
+		fail("E_VALUE: empty separator")
 	}
-	return out
+	return countTextSegments(value.(string), separator, rules)
 }
 
 func countTextSegments(rest, separator string, rules []textSegmentCount) []int64 {

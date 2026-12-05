@@ -309,6 +309,10 @@ func (m *machine) eval(e *expr, s *scope) any {
 			if (line.Op == "core" || line.Op == "builtin") && line.Value == "read_line" && len(line.Operands) == 0 {
 				return integer(countLineRunes(m.in))
 			}
+			spec, _ := line.Value.(map[string]any)
+			if line.Op == "list_comp" || (line.Op == "each" && spec["shape"] == "list") {
+				return m.visitEach(line, s, true)
+			}
 		}
 		if plan := e.delete; plan != nil && m.work == nil {
 			return plan.apply(m.eval(plan.input, s).(string))
@@ -341,7 +345,12 @@ func (m *machine) eval(e *expr, s *scope) any {
 	return nil
 }
 func (m *machine) each(e *expr, s *scope) any {
-	source := m.eval(e.Operands[0], s)
+	return m.visitEach(e, s, false)
+}
+
+// Tallying a list need not allocate an intermediate slice. Apart from
+// returning its own binder, the body still runs, including errors and I/O.
+func (m *machine) visitEach(e *expr, s *scope, countOnly bool) any {
 	rest := e.Operands[1:]
 	names := []any{e.Value}
 	shape := "list"
@@ -358,8 +367,20 @@ func (m *machine) each(e *expr, s *scope) any {
 	if len(rest) > 0 {
 		condition = rest[0]
 	}
-	o := newObject()
+	var o *object
+	if key != nil {
+		o = newObject()
+	}
 	xs := []any{}
+	count := 0
+	identity := countOnly && value.Op == "name" && value.Value == names[0]
+	sourceExpr := e.Operands[0]
+	if identity && len(names) == 1 && isTextSplit(sourceExpr) {
+		if rule, ok := planTextSegmentGuard(condition, names[0].(string)); ok {
+			return big.NewInt(m.countSplitSegments(sourceExpr, s, []textSegmentCount{rule})[0])
+		}
+	}
+	source := m.eval(sourceExpr, s)
 	local := s.child()
 	visit := func(k, v any) {
 		local.values[names[0].(string)] = k
@@ -372,6 +393,11 @@ func (m *machine) each(e *expr, s *scope) any {
 		if key != nil {
 			k := m.eval(key, local).(string)
 			o.set(k, m.eval(value, local))
+		} else if countOnly {
+			if !identity {
+				m.eval(value, local)
+			}
+			count++
 		} else {
 			xs = append(xs, m.eval(value, local))
 		}
@@ -390,6 +416,9 @@ func (m *machine) each(e *expr, s *scope) any {
 	}
 	if key != nil {
 		return o
+	}
+	if countOnly {
+		return integer(count)
 	}
 	return xs
 }
