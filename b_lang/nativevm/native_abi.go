@@ -41,7 +41,13 @@ func nativeCall(e *expr) nativeCallSpec {
 	mixedShape := count == 2 && e.Type == "Float" && e.Operands[0] != nil && e.Operands[1] != nil &&
 		((kind == "f64_f64_i32" && e.Operands[0].Type == "Float" && e.Operands[1].Type == "Int") ||
 			(kind == "f64_i32_f64" && e.Operands[0].Type == "Int" && e.Operands[1].Type == "Float"))
-	require(textShape || mixedShape || (kind == "u64" && count == 0 && e.Type == "Int") ||
+	i64Shape := kind == "i64" && count <= 2 && e.Type == "Int"
+	if i64Shape {
+		for _, operand := range e.Operands {
+			i64Shape = i64Shape && operand != nil && operand.Type == "Int"
+		}
+	}
+	require(textShape || mixedShape || i64Shape || (kind == "u64" && count == 0 && e.Type == "Int") ||
 		((count == 1 || count == 2) && ((kind == "i32" && e.Type == "Int") || (kind == "f64" && e.Type == "Float"))),
 		"unsupported C ABI signature")
 	call := nativeCallSpec{hash: parts[0], symbol: parts[1], kind: kind}
@@ -329,6 +335,10 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 				fail("E_NATIVE_ABI: %s requires two arguments", f.Type)
 			}
 			typ = "Float"
+		case "i64":
+			if f.Arity < 0 || f.Arity > 2 {
+				fail("E_NATIVE_ABI: i64 requires zero, one or two arguments")
+			}
 		case "u64":
 			if f.Arity != 0 {
 				fail("E_NATIVE_ABI: u64 requires zero arguments")

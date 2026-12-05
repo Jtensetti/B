@@ -35,6 +35,15 @@ static int32_t bee_i32_i32(void *fn, int32_t a) {
 static int32_t bee_i32_i32_i32(void *fn, int32_t a, int32_t b) {
     return ((int32_t (*)(int32_t, int32_t))fn)(a,b);
 }
+static int64_t bee_i64_0(void *fn) {
+    return ((int64_t (*)(void))fn)();
+}
+static int64_t bee_i64_i64(void *fn, int64_t a) {
+    return ((int64_t (*)(int64_t))fn)(a);
+}
+static int64_t bee_i64_i64_i64(void *fn, int64_t a, int64_t b) {
+    return ((int64_t (*)(int64_t, int64_t))fn)(a, b);
+}
 static double bee_f64_f64(void *fn, double a) {
     return ((double (*)(double))fn)(a);
 }
@@ -172,8 +181,28 @@ func nativeI32(value any) C.int32_t {
 	return C.int32_t(v.Int64())
 }
 
+func nativeI64(value any) C.int64_t {
+	v, ok := value.(*big.Int)
+	if !ok || !v.IsInt64() {
+		fail("E_NATIVE_ABI: argument does not fit i64")
+	}
+	return C.int64_t(v.Int64())
+}
+
 func invokeNativeCall(e *expr, args []any) any {
 	call := nativeCall(e)
+	if call.kind == "i64" {
+		switch len(args) {
+		case 0:
+			return big.NewInt(int64(C.bee_i64_0(loadNativeSymbol(call))))
+		case 1:
+			a := nativeI64(args[0])
+			return big.NewInt(int64(C.bee_i64_i64(loadNativeSymbol(call), a)))
+		default:
+			a, b := nativeI64(args[0]), nativeI64(args[1])
+			return big.NewInt(int64(C.bee_i64_i64_i64(loadNativeSymbol(call), a, b)))
+		}
+	}
 	if call.kind == "u64_text" {
 		seed, seedOK := args[0].(*big.Int)
 		value, textOK := args[1].(string)
