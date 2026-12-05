@@ -139,21 +139,23 @@ func inspectOpenedHive(file *os.File, verify, standalone bool) (*bundleManifest,
 		return nil, 0, errors.New("bpack has no targets")
 	}
 	seen := map[string]bool{}
+	var payloads []bundleFile
 	for i := range b.manifest.Targets {
-		files, err := b.validateFiles(&b.manifest.Targets[i])
-		if err != nil {
+		target := &b.manifest.Targets[i]
+		if _, err := b.validateFiles(target); err != nil {
 			return nil, 0, err
 		}
 		if verify {
-			for _, file := range files {
+			for _, file := range target.Files {
 				if !seen[file.SHA256] {
-					if err := b.writeBlob(io.Discard, file); err != nil {
-						return nil, 0, err
-					}
+					payloads = append(payloads, file)
 					seen[file.SHA256] = true
 				}
 			}
 		}
+	}
+	if err := b.verifyPayloads(payloads); err != nil {
+		return nil, 0, err
 	}
 	return &b.manifest, len(seen), nil
 }
