@@ -104,7 +104,8 @@ def test_rejects_unhandled_project_contracts(tmp_path, name):
     ([], "print 9007199254740993\n", "Int literal exceeds"),
     ([], "print to_json([1, 2])\n", "Unsupported expression"),
     ([], "print 1 + 2\n", "Unsupported expression add"),
-    (["--storage", "compact"], "", "without provider, delta, storage"),
+    (["--storage", "compact"], "print 1 + 2\n", "Unsupported expression add"),
+    (["--storage", "compact", "--include-npm", "semver"], "", "without provider, delta or dependency overrides"),
 ])
 def test_cli_rejects_without_replacing_output(tmp_path, extra, suffix, diagnostic):
     source, output = tmp_path / "app.bee", tmp_path / "app.hive"
