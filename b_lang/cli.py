@@ -152,8 +152,8 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--node-only", action="store_true",
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
             p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
-            p.add_argument("--native-baseline", type=Path, metavar="OLD_HIVE",
-                           help="Test a replacement against the old delivery's sealed examples and write a new output")
+            p.add_argument("--native-baseline", type=Path, metavar="OLD_DELIVERY",
+                           help="Test a replacement against sealed examples from the old Hive, executable, or recovered native snapshot")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
