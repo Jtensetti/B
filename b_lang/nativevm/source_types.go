@@ -1025,7 +1025,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		base, args := descriptor(k[1].Type)
 		switch base {
 		case "List":
-			expectType(args[0], k[0].Type)
+			// Membership compares existing values rather than assigning the
+			// needle to the list's element type. Don't convert either value.
+			if !sourceProfiles()[c.parser.edition]["list_membership_parity"] || !assignable(k[0].Type, args[0]) {
+				expectType(args[0], k[0].Type)
+			}
 		case "Text", "Dict":
 			expectType("Text", k[0].Type)
 		default:
