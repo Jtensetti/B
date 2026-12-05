@@ -181,8 +181,9 @@ The .NET 10 host has a narrow allowlist of static functions. `B.NetHost --descri
 
 With `--edition 0.39-preview`, the hosted bridge can also load packages with
 an import-only ES module entry on Node versions with `registerHooks`.
-Calls still need synchronous named exports. Existing sealed Hives keep their
-archived worker, and the Node-only preview is unchanged.
+Hosted preview calls can also await a native Node Promise from a named export.
+Declare the fulfilled value type; rejection and the existing call timeout still
+fail the call. Existing sealed Hives and the synchronous Node-only preview are unchanged.
 
 
 `use js:"node:path/posix" as path` gives B six static signatures for POSIX path operations. `use js:semver as versions` provides typed signatures for 21 functions: `satisfies`, `compare`, `valid`, `maxSatisfying`, `minSatisfying`, `clean`, `validRange`, `prerelease`, `gt`, `gte`, `lt`, `lte`, `eq`, `major`, `minor`, `patch`, `sort`, `rsort`, `diff`, `inc` and `intersects`. `use js:"fastest-levenshtein" as words` provides `distance` and `closest`. At execution B checks that the installed semver package is version 7. Inspect the catalog with `b inspect js:semver --json`. The catalog is available during compilation without starting Node or loading npm code.
@@ -195,7 +196,7 @@ foreign words.closest(Text, List[Text]) -> Text
 print words.closest("Trellebog", ["Trelleborg", "Lund", "Malmö"])
 ```
 
-The Node process resolves packages from the B source's directory on `b run`. A generated Python file resolves from its own directory at execution. Calls within one execution share module state. Each JSON-compatible value is copied across the boundary. Supported B types are `Text`, `Bool`, safe `Int`, finite `Float` and supported nested `Option`, `List` and string-keyed `Dict` values. JavaScript safe integers run from −(2⁵³−1) through 2⁵³−1. Promises, callbacks, class instances, buffers and BigInt require other interfaces. Foreign effects follow B's normal effect rules. Imported code runs with the process's operating-system permissions.
+The Node process resolves packages from the B source's directory on `b run`. A generated Python file resolves from its own directory at execution. Calls within one execution share module state. Each JSON-compatible value is copied across the boundary. Supported B types are `Text`, `Bool`, safe `Int`, finite `Float` and supported nested `Option`, `List` and string-keyed `Dict` values. JavaScript safe integers run from −(2⁵³−1) through 2⁵³−1. Callbacks, class instances, buffers and BigInt require other interfaces. Foreign effects follow B's normal effect rules. Imported code runs with the process's operating-system permissions.
 
 The installed-package tests use two independently published packages and an uncurated named export. The three-runtime example uses Python to decode an artifact path, .NET to check its release channel and JavaScript to check the version range. [Examples and measured coverage](../experiments/node-interop/README.md).
 

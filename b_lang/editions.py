@@ -135,12 +135,13 @@ def host_reader(edition):
         if edition == "0.39-preview":
             _preview_option_scope(root)
             worker = (HERE / "node_host.cjs").read_bytes()
-            disabled = b"const optionalUndefinedAsNone = false;"
-            if worker.count(disabled) != 1:
-                raise BError("E_EDITION", "Invalid Node preview worker")
-            (root / "b_lang/node_host.cjs").write_bytes(
-                worker.replace(disabled, b"const optionalUndefinedAsNone = true;", 1)
-            )
+            for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults"):
+                prefix = b"const " + flag + b" = "
+                disabled = prefix + b"false;"
+                if worker.count(disabled) != 1:
+                    raise BError("E_EDITION", "Invalid Node preview worker")
+                worker = worker.replace(disabled, prefix + b"true;", 1)
+            (root / "b_lang/node_host.cjs").write_bytes(worker)
             for filename in ("goadapter.py", "gohost/describe.go", "csadapter.py"):
                 (root / "b_lang" / filename).write_bytes((HERE / filename).read_bytes())
             from .host_sources import host_directory
