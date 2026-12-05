@@ -541,3 +541,59 @@ print payload.weight([255], 7)
     client.write_text(imported + 'print payload.label(1, 7)\n', encoding="utf-8")
     failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
     assert failed.returncode and "E_TYPE" in failed.stderr, failed.stderr
+
+
+def test_jvm_signed_small_integers_keep_ranges_and_exact_overloads(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "Words.java"
+    src.write_text(
+        "package sample; public class Words {"
+        "public static byte echo(byte x) {return x;}"
+        "public static short echo(short x) {return x;}"
+        "public static Byte boxedByte(Byte x) {return x;}"
+        "public static Short boxedShort(Short x) {return x;}"
+        "public static short[] words(short[] x) {return x.clone();}}",
+        encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Words.class"
+    with ZipFile(tmp_path / "words.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "words.toml"
+    declarations = (
+        ("octet", "echo", "byte"), ("word", "echo", "short"),
+        ("maybe_octet", "boxedByte", "Byte?"), ("maybe_word", "boxedShort", "Short?"),
+        ("words", "words", "short[]"),
+    )
+    manifest.write_text('jars = ["words.jar"]\n' + "".join(
+        f'[functions.{alias}]\nclass = "sample.Words"\nmethod = "{method}"\n'
+        f'args = ["{kind}"]\nreturns = "{kind}"\n' for alias, method, kind in declarations
+    ), encoding="utf-8")
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "words_lib"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "client.bee"
+    imported = 'use py:words_lib as words\n'
+    cmd = [*CLI, "run", "--strict", "--edition", "0.38", source]
+    source.write_text(imported + '''
+print words.octet(-128)
+print words.word(32767)
+print words.maybe_octet(none) ?? 1000
+print words.maybe_word(-32768) ?? 1000
+print write_typed_json(words.words([-32768, 0, 32767]))
+''', encoding="utf-8")
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == (
+        "-128\n32767\n1000\n-32768\n[-32768, 0, 32767]\n"
+    )
+    for expression, error in (
+        ("octet(128)", "does not fit Java byte"),
+        ("word(-32769)", "does not fit Java short"),
+        ("maybe_octet(128)", "does not fit Java Byte"),
+        ("maybe_word(32768)", "does not fit Java Short"),
+        ("words([0, 32768])", "index 1 does not fit Java short[] element"),
+    ):
+        source.write_text(imported + f"print words.{expression}\n", encoding="utf-8")
+        failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert failed.returncode and not failed.stdout and error in failed.stderr, failed
+    manifest.write_text(manifest.read_text().replace('returns = "byte"', 'returns = "short"', 1), encoding="utf-8")
+    wrong = subprocess.run([*bind, "wrong_words"], cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert wrong.returncode and "no matching public static JVM method" in wrong.stderr and not (tmp_path / "wrong_words").exists()

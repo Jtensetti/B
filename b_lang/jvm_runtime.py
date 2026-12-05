@@ -8,14 +8,16 @@ from threading import RLock
 
 
 _lock = RLock()
-_BOXES = {"int": "JInt", "long": "JLong", "double": "JDouble",
+_BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString"}
-_REFERENCE_INTS = {"Integer": "java.lang.Integer", "Long": "java.lang.Long"}
-_REFERENCE_TYPES = {**_REFERENCE_INTS, "Boolean": "java.lang.Boolean", "Double": "java.lang.Double"}
-_RESULTS = {"int": int, "long": int, "double": float, "boolean": bool, "String": str,
-            **dict.fromkeys(_REFERENCE_INTS, int)}
-_LIMITS = {"int": 1 << 31, "long": 1 << 63}
-_ARRAYS = {"byte[]": "JByte", "int[]": "JInt", "long[]": "JLong", "double[]": "JDouble",
+_REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long"}
+_REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
+                    "Boolean": "java.lang.Boolean", "Double": "java.lang.Double"}
+_LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63}
+_RESULTS = {"double": float, "boolean": bool, "String": str,
+            **dict.fromkeys((*_LIMITS, *_REFERENCE_INTS), int)}
+_ARRAYS = {"byte[]": "JByte", "short[]": "JShort", "int[]": "JInt", "long[]": "JLong",
+           "double[]": "JDouble",
            "boolean[]": "JBoolean", "String[]": "JString"}
 
 
@@ -122,7 +124,7 @@ def call(origin, module, jars, cls, name, args, result, values):
             if value is None:
                 raise ValueError(f"Null is not a Bee {kind} argument")
             if kind in _REFERENCE_INTS:
-                limit = _LIMITS["int" if kind == "Integer" else "long"]
+                limit = _LIMITS[_REFERENCE_INTS[kind]]
                 if type(value) is not int or not -limit <= value < limit:
                     raise ValueError(f"JVM argument does not fit Java {kind}")
             elif kind == "Boolean" and type(value) is not bool:
