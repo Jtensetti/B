@@ -3,16 +3,20 @@ import hashlib
 import json
 import subprocess
 import zlib
+from zipfile import ZipFile
+
+import pytest
 
 from b_lang import native
 
 
-def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path):
+@pytest.mark.parametrize("required_data", [False, True])
+def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path, required_data):
     bvm = native.engine()
 
-    def call(*args, expected=0, message=None):
+    def call(*args, expected=0, message=None, stdin=None):
         out = subprocess.run([bvm, *map(str, args)], cwd=tmp_path, text=True,
-                             capture_output=True, timeout=30)
+                             capture_output=True, timeout=30, input=stdin)
         assert out.returncode == expected, out
         if message:
             assert message in out.stderr, out
@@ -30,11 +34,14 @@ def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path):
     wrong = compile_library("wrong", "fn levy(n: Int) -> Int pure = n * 3\n")
     signature = compile_library("signature", "fn levy(n: Text) -> Int pure = 0\n")
     source = tmp_path / "invoice.bee"
-    source.write_text('print rates.levy(125)\n', encoding="utf-8")
+    source.write_text("print rates.levy(125)\n" + ("print next_line()\n" if required_data else ""), encoding="utf-8")
     examples = tmp_path / "invoice-examples.json"
     examples.write_text(json.dumps({"rates.levy": [{"args": [125], "output": 250},
                                                    {"args": [-8], "output": -16}]}), encoding="utf-8")
     build = ["build", source, "--edition", "0.38", "--target", "hive", "--library", f"rates={old}"]
+    requirements = ["Ledger data on stdin"] if required_data else []
+    if required_data:
+        build += ["--requires", requirements[0]]
     call(*build, "-o", "old.hive", "--examples", examples)
     call(*build, "-o", "untested.hive")
     source.unlink()
@@ -60,16 +67,58 @@ def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path):
     replace(good)
     newer = receipt("new.hive")
     assert newer != sealed
-    a, b = [json.loads(zlib.decompress((tmp_path / file).read_bytes()[6:], -15))
-            for file in ("old.hive", "new.hive")]
+    def zip_parts(file):
+        with ZipFile(tmp_path / file) as archive:
+            manifest = json.loads(archive.read("bpack.json"))
+            spec = manifest["targets"][0]["files"][0]
+            key = "blobs/" + spec["sha256"]
+            assert set(archive.namelist()) == {"bpack.json", key}
+            return manifest, key, archive.read(key)
+
+    if required_data:
+        left, key, old_raw = zip_parts("old.hive")
+        right, _, new_raw = zip_parts("new.hive")
+        for manifest, raw in ((left, old_raw), (right, new_raw)):
+            assert manifest["external_requirements"] == requirements
+            leaf = manifest["targets"][0]["files"][0]
+            assert leaf.pop("sha256") == hashlib.sha256(raw).hexdigest()
+            assert leaf.pop("size") == len(raw)
+        assert left == right
+        a, b = map(json.loads, (old_raw, new_raw))
+        (tmp_path / "new.hive").rename(tmp_path / "verified.hive")
+        for variant in ("extra", "metadata", "different-edition", "hosted"):
+            with ZipFile(tmp_path / "old.hive") as source_zip:
+                manifest = json.loads(source_zip.read("bpack.json"))
+            with ZipFile(tmp_path / "unsupported.hive", "w") as archive:
+                if variant == "extra":
+                    extra = b"unrelated data"
+                    archive.writestr("blobs/" + hashlib.sha256(extra).hexdigest(), extra)
+                elif variant == "metadata":
+                    manifest["future_requirement"] = ["must not be discarded"]
+                elif variant == "different-edition":
+                    manifest["edition"] = "0.37"
+                elif variant == "hosted":
+                    manifest["targets"][0]["arch"] = "amd64"
+                archive.writestr("bpack.json", json.dumps(manifest))
+                archive.writestr(key, old_raw)
+            message = {"metadata": "cannot preserve Hive manifest", "different-edition": "language edition does not match"}.get(
+                variant, "single-program portable Bee Hive")
+            replace(good, old="unsupported.hive", digest=receipt("unsupported.hive"), expected=1, message=message)
+            assert not (tmp_path / "new.hive").exists()
+        (tmp_path / "verified.hive").rename(tmp_path / "new.hive")
+    else:
+        a, b = [json.loads(zlib.decompress((tmp_path / file).read_bytes()[6:], -15))
+                for file in ("old.hive", "new.hive")]
     assert a["modules"].pop("rates") != b["modules"].pop("rates")
     assert a == b  # Client, edition, examples and any other libraries are unchanged.
     replace(wrong, expected=1, message="output must be a new path")
     assert receipt("new.hive") == newer and receipt("old.hive") == sealed
     for candidate in (good, wrong, signature):
         (tmp_path / candidate).unlink()
-    assert call("run", "--expect-sha256", sealed, "old.hive") == "250\n"
-    assert call("run", "--expect-sha256", newer, "new.hive") == "250\n"
+    stdin = "ledger-file-v2\n" if required_data else None
+    output = "250\n" + (stdin or "")
+    assert call("run", "--expect-sha256", sealed, "old.hive", stdin=stdin) == output
+    assert call("run", "--expect-sha256", newer, "new.hive", stdin=stdin) == output
 
 
 def test_hive_replacement_batches_two_related_libraries_or_publishes_neither(tmp_path):
