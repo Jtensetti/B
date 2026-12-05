@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"os"
 	"strings"
 )
 
@@ -31,6 +32,7 @@ type machine struct {
 	records         map[string][]field
 	enums           map[string]map[string][]field
 	in              *bufio.Reader
+	inputFile       *os.File
 	out             io.Writer
 	rules           int
 	guardParameters bool
@@ -40,7 +42,8 @@ type machine struct {
 }
 
 func execute(p *program, input io.Reader, output io.Writer) {
-	instantiate(p, bufio.NewReader(input), output)
+	file, _ := input.(*os.File)
+	instantiateWithInput(p, bufio.NewReader(input), file, output)
 }
 
 type boundFunction struct {
@@ -49,10 +52,14 @@ type boundFunction struct {
 }
 
 func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
-	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, literals: map[json.Number]any{}, links: map[string]boundFunction{}}
+	return instantiateWithInput(p, input, nil, output)
+}
+
+func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output io.Writer) *machine {
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, inputFile: file, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, literals: map[json.Number]any{}, links: map[string]boundFunction{}}
 	modules := map[string]*machine{}
 	for alias, module := range p.Modules {
-		modules[alias] = instantiate(module, input, output)
+		modules[alias] = instantiateWithInput(module, input, file, output)
 	}
 	for name, target := range p.Links {
 		alias, member, _ := strings.Cut(target, ".")
