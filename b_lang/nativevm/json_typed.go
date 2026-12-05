@@ -80,6 +80,8 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	}
 	rows := []any{}
 	var reuseText [32]typedJSONTextReuse
+	var blocks typedJSONRowBlocks
+	useBlocks := len(input) >= typedJSONBlockThreshold && len(fields) <= 4
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -90,7 +92,12 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		}
 		// As in the canonical typed guard, object order follows the schema
 		// rather than the input. Reject duplicates here by falling back.
-		obj := newTypedObject(keys)
+		var obj *object
+		if useBlocks {
+			obj = blocks.newRow(keys)
+		} else {
+			obj = newTypedObject(keys)
+		}
 		var seen uint32
 		for i, f := range fields {
 			if i != 0 && !p.take(',') {
@@ -179,6 +186,32 @@ func (r *typedJSONTextReuse) boxed(value string) any {
 	r.next = (r.next + 1) % uint8(len(r.values))
 	r.misses++
 	return boxed
+}
+
+// Keep the simple allocator for small inputs. Only the large-input path
+// trades a bounded retention tail for fewer row allocations.
+const typedJSONBlockThreshold = 2 << 20
+
+// Batch small rows without ever pooling or overwriting a live record. Start
+// with one row and cap blocks so a surviving record retains at most 64 rows.
+type typedJSONRowBlocks struct {
+	remaining []smallObject
+	size      int
+}
+
+func (b *typedJSONRowBlocks) newRow(keys []string) *object {
+	if len(keys) > 4 {
+		return newTypedObject(keys)
+	}
+	if len(b.remaining) == 0 {
+		b.size = min(64, max(1, b.size*2))
+		b.remaining = make([]smallObject, b.size)
+	}
+	row := &b.remaining[0]
+	b.remaining = b.remaining[1:]
+	row.keys = keys
+	row.small = &row.cells
+	return &row.object
 }
 
 type orderedJSONCursor struct{ rest string }

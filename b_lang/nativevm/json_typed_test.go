@@ -219,3 +219,31 @@ func TestTypedJSONTextReusePreservesCanonicalValues(t *testing.T) {
 	rows[len(rows)-1] = `{"amount":42,"status":"sett\u006ced"}`
 	assertTypedJSONMatches(t, m, "["+strings.Join(rows, ",")+"]")
 }
+
+func TestTypedJSONRowBlocksDoNotAliasValuesOrSchemaWrites(t *testing.T) {
+	m := typedJSONTestMachine()
+	rows := make([]string, 201)
+	for i := range rows {
+		rows[i] = fmt.Sprintf(`{"status":"queue","amount":%d}`, i)
+	}
+	input := "[" + strings.Repeat(" ", typedJSONBlockThreshold) + strings.Join(rows, ",") + "]"
+	assertTypedJSONMatches(t, m, input)
+	items := m.decodeTypedJSON(input, "List[Entry]").([]any)
+	for i, item := range items {
+		row := item.(*object)
+		amount, found := row.lookup("amount")
+		if !found || !equal(amount, integer(i)) {
+			t.Fatalf("row %d lost its value", i)
+		}
+	}
+	selected := items[64].(*object)
+	selected.set("note", "edited")
+	selected.set("amount", integer(-1))
+	for _, i := range []int{63, 65, 66, 128, 200} {
+		row := items[i].(*object)
+		amount, _ := row.lookup("amount")
+		if _, widened := row.lookup("note"); widened || !equal(amount, integer(i)) {
+			t.Fatalf("edit leaked into row %d", i)
+		}
+	}
+}

@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 )
 
-const diffHiveUsage = "bvm diff-hive BEFORE.hive AFTER.hive"
+const diffHiveUsage = "bvm diff-hive [--embedded-native] BEFORE.hive AFTER.hive"
 
 type hiveChange[T any] struct {
 	Before T `json:"before"`
@@ -38,15 +39,27 @@ type hiveDiff struct {
 	Edition      *hiveChange[string]   `json:"edition,omitempty"`
 	Requirements *hiveChange[[]string] `json:"external_requirements,omitempty"`
 	Targets      []hiveTargetChange    `json:"targets"`
+	Embedded     *hiveDiff             `json:"embedded_native,omitempty"`
 }
 
 // Compare archive contents and declared requirements, not ZIP encoding or implementation behavior.
 func diffHive(before, after string, output io.Writer) error {
-	old, _, err := inspectHiveManifest(before, true, false, "")
+	return diffHiveLayers(before, after, false, output)
+}
+
+func diffHiveLayers(before, after string, nested bool, output io.Writer) error {
+	read := func(path string) (*bundleManifest, *bundleManifest, error) {
+		if nested {
+			return verifiedHiveLayers(path)
+		}
+		manifest, _, err := inspectHiveManifest(path, true, false, "")
+		return manifest, nil, err
+	}
+	old, oldNested, err := read(before)
 	if err != nil {
 		return fmt.Errorf("before Hive: %w", err)
 	}
-	next, _, err := inspectHiveManifest(after, true, false, "")
+	next, newNested, err := read(after)
 	if err != nil {
 		return fmt.Errorf("after Hive: %w", err)
 	}
@@ -54,9 +67,41 @@ func diffHive(before, after string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if nested {
+		embedded, err := compareHiveManifests(oldNested, newNested)
+		if err != nil {
+			return err
+		}
+		result.Embedded = &embedded
+	}
 	e := json.NewEncoder(output)
 	e.SetIndent("", "  ")
 	return e.Encode(result)
+}
+
+// A recovered snapshot contains one verified original executable. Read its
+// sealed file manifest without running it or exporting a runnable file.
+func verifiedHiveLayers(path string) (*bundleManifest, *bundleManifest, error) {
+	source, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer source.Close()
+	archive, err := openBundleFile(source)
+	if err != nil {
+		return nil, nil, err
+	}
+	temp, err := os.CreateTemp("", ".bee-inspect-native-*")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	embedded, err := verifiedSnapshotManifest(archive, temp)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &archive.manifest, embedded, nil
 }
 
 func compareHiveManifests(before, after *bundleManifest) (hiveDiff, error) {
