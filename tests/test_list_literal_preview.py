@@ -68,3 +68,37 @@ print write_typed_json(parsed)
     for path in archives:
         out = subprocess.run([*frontends[1], "run", path], capture_output=True, text=True, timeout=30)
         assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out
+
+
+def test_preview_optional_invoice_list_stops_at_first_bad_row(tmp_path, frontends):
+    source = tmp_path / "optional.bee"
+    body = """record Invoice { number: Int }
+let maybe: Option[List[Invoice]] = [read_json(FIRST), read_json(SECOND)]
+let absent: Option[List[Invoice]] = none
+print write_typed_json(maybe)
+print write_typed_json(absent)
+"""
+
+    def case(first, second):
+        source.write_text(body.replace("FIRST", json.dumps(first)).replace("SECOND", json.dumps(second)),
+                          encoding="utf-8")
+
+    case('{"number":"8"}', "not json")
+    for frontend in frontends:
+        error = invoke(frontend, source, "run", PREVIEW)
+        assert error.returncode and not error.stdout and "expected int" in error.stderr.lower(), error
+
+    case('{"number":9007199254740993}', '{"number":12}')
+    expected = '[{"number": 9007199254740993}, {"number": 12}]\nnull\n'
+    archives = []
+    for i, frontend in enumerate(frontends):
+        out = invoke(frontend, source, "run", PREVIEW)
+        assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out
+        archive = tmp_path / f"optional-{i}.hive"
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert sealed.returncode == 0, sealed
+        archives.append(archive)
+    source.unlink()
+    for path in archives:
+        out = subprocess.run([*frontends[1], "run", path], capture_output=True, text=True, timeout=30)
+        assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out

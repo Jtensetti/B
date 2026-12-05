@@ -987,20 +987,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 	} else {
 		elementHint := ""
 		if op == "list" && sourceProfiles()[c.parser.edition]["typed_list_literals"] {
-			if base, args := descriptor(hint); base == "List" {
-				candidate := args[0]
-				concrete := candidate
-				for {
-					kind, nested := descriptor(concrete)
-					if kind != "Option" || len(nested) != 1 {
-						break
-					}
-					concrete = nested[0]
-				}
+			if base, args := descriptor(unwrappedSourceOption(hint)); base == "List" {
 				// Any (also under Option) describes no concrete record
 				// shape. Keep ordinary element inference in that context.
-				if concrete != "Any" {
-					elementHint = candidate
+				if unwrappedSourceOption(args[0]) != "Any" {
+					elementHint = args[0]
 				}
 			}
 		}
@@ -1333,6 +1324,16 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		fail("E_SOURCE: unsupported expression %s", op)
 	}
 	return e
+}
+
+func unwrappedSourceOption(hint string) string {
+	for {
+		kind, nested := descriptor(hint)
+		if kind != "Option" || len(nested) != 1 {
+			return hint
+		}
+		hint = nested[0]
+	}
 }
 
 func compileSource(file, source, edition string, libs map[string]*program) (*program, map[string]string) {
