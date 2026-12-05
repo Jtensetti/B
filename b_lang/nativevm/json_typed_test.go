@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"math/big"
 	"strings"
 	"testing"
 )
@@ -244,6 +246,51 @@ func TestTypedJSONRowBlocksDoNotAliasValuesOrSchemaWrites(t *testing.T) {
 		amount, _ := row.lookup("amount")
 		if _, widened := row.lookup("note"); widened || !equal(amount, integer(i)) {
 			t.Fatalf("edit leaked into row %d", i)
+		}
+	}
+}
+
+func TestTypedJSONIntBlocksPreserveEachValue(t *testing.T) {
+	var blocks typedJSONIntBlocks
+	exact := []int64{0, math.MinInt64, -9007199254740993, -1, 1, 9007199254740993, math.MaxInt64}
+	values := make([]*big.Int, 0, 1000)
+	for i := 0; i < cap(values); i++ {
+		values = append(values, blocks.next(exact[i%len(exact)]))
+	}
+	for i, value := range values {
+		want := exact[i%len(exact)]
+		if !value.IsInt64() || value.Int64() != want {
+			t.Fatalf("slot %d: got %s, want %d", i, value, want)
+		}
+		probe := arithmetic("add", value, big.NewInt(1)).(*big.Int)
+		if probe.Cmp(new(big.Int).Add(big.NewInt(want), big.NewInt(1))) != 0 || value.Int64() != want {
+			t.Fatalf("slot %d: arithmetic changed input or rounded its value", i)
+		}
+	}
+	// No integer shares its backing word with another live parsed value.
+	values[1].SetInt64(17)
+	if values[1+len(exact)].Int64() != exact[1] {
+		t.Fatal("updating one value aliases another")
+	}
+}
+
+func TestTypedJSONLargeSignedValuesAndCanonicalSuffix(t *testing.T) {
+	m := typedJSONTestMachine()
+	prefix := "[" + strings.Repeat(
+		`{"amount":-9223372036854775808,"status":"settled"},{"status":"pending","amount":9223372036854775807},`, 23000)
+	if len(prefix) < typedJSONBlockThreshold {
+		t.Fatal("fixture no longer enters the batched path")
+	}
+	for _, final := range []string{
+		`{"amount":-9007199254740993,"status":"pending"}]`,
+		`{"amount":9223372036854775808,"status":"settled"}]`,
+		`{"amount":"wrong","status":"pending"}]`,
+	} {
+		input := prefix + final
+		got, gotErr := jsonObservation(func() any { return m.decodeTypedJSON(input, "List[Entry]") })
+		want, wantErr := jsonObservation(func() any { return m.guard(parseJSON(input), "List[Entry]") })
+		if got != want || gotErr != wantErr {
+			t.Fatalf("large input ending in %s differed from the canonical parser", final)
 		}
 	}
 }
