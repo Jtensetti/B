@@ -1,0 +1,3 @@
+record Invoice { number: Int, note: Option[Text] }
+let row = Invoice(1)
+print row.note ?? "none"

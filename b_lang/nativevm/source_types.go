@@ -691,6 +691,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_NAME: expected a named function")
 		}
 		if fs, ok := c.records[name]; ok {
+			if sourceProfiles()[c.parser.edition]["record_constructor_parity"] {
+				return c.checkRecordConstructor(name, fs, k[1:], env)
+			}
 			if len(k)-1 > len(fs) {
 				fail("E_ARITY: too many fields for %s", name)
 			}
@@ -923,6 +926,10 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			e.Type = "List[" + k[1].Type + "]"
 		}
 		return e
+	case "record_with":
+		if sourceProfiles()[c.parser.edition]["record_update_parity"] {
+			return c.checkRecordUpdate(e, env)
+		}
 	case "summarize":
 		return c.checkSummary(e, env, hint)
 	case "history_count":
@@ -1205,6 +1212,15 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		names := e.Value.([]string)
 		start := 0
 		target := hint
+		if op == "record" && sourceProfiles()[c.parser.edition]["record_constructor_parity"] {
+			for {
+				kind, nested := descriptor(target)
+				if kind != "Option" || len(nested) != 1 {
+					break
+				}
+				target = nested[0]
+			}
+		}
 		if e.Type != "" {
 			target = e.Type
 		}
