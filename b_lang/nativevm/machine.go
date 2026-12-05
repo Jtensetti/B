@@ -439,6 +439,11 @@ func numericIndex(x any) int {
 	return int(n)
 }
 func (m *machine) summarize(e *expr, s *scope) any {
+	if m.work == nil {
+		if result := m.summarizeTextSegments(e, s); result != nil {
+			return result
+		}
+	}
 	xs := m.eval(e.Operands[0], s).([]any)
 	d := e.Value.(map[string]any)
 	binder := d["binder"].(string)
