@@ -1,4 +1,4 @@
-"""Seal and replay a real Text-taking native function through the Bee CLI."""
+"""Seal real native buffer functions through the Bee CLI."""
 import json
 import os
 from pathlib import Path
@@ -80,3 +80,71 @@ def test_zlib_text_examples_survive_offline_library_replacement(tmp_path):
         capture_output=True, text=True, check=True, timeout=30,
     )
     assert restored.stdout.splitlines() == list(map(str, expected))
+
+
+def test_zlib_bytes_are_exact_and_guarded_before_the_native_call(tmp_path):
+    arch = platform.machine()
+    if platform.system() != "Linux" or arch not in ("x86_64", "aarch64"):
+        pytest.skip("native Hive needs supported Linux")
+    library = Path(f"/lib/{arch}-linux-gnu/libz.so.1")
+    license_file = Path("/usr/share/doc/zlib1g/copyright")
+    if not (library.is_file() and license_file.is_file() and shutil.which("cc") and shutil.which("go")):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("fixture needs zlib, its license, Go, and a C compiler")
+        pytest.skip("missing native toolchain or zlib")
+    project = tmp_path / "source"
+    project.mkdir()
+    shutil.copyfile(library, project / "zlib.so")
+    shutil.copyfile(license_file, project / "LICENSE")
+    (project / "provider.json").write_text(json.dumps({
+        "library": "zlib.so", "license": "LICENSE",
+        "functions": [
+            {"name": "crc", "symbol": "crc32_z", "type": "u64_bytes", "arity": 2},
+            {"name": "adler", "symbol": "adler32_z", "type": "u64_bytes", "arity": 2},
+        ],
+    }), encoding="utf-8")
+    program = project / "report.bee"
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "build-cache")}
+    env.pop("BVM", None)
+
+    def cli(action, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "b_lang.cli", action, program, "--native-provider", "z=provider.json", *args],
+            cwd=project, env=env, text=True, capture_output=True, timeout=120,
+        )
+
+    for source, diagnostic in (
+        ('print z.crc(0, "not a byte list")', "E_TYPE"),
+        ("print z.crc(0, [0, 256])", "byte at index 1 must be an Int from 0 to 255"),
+        ("print z.crc(-1, [0])", "does not fit u64"),
+    ):
+        program.write_text(source + "\n", encoding="utf-8")
+        invalid = cli("check")
+        assert invalid.returncode and diagnostic in invalid.stderr, invalid
+
+    program.write_text(
+        "let data: List[Int] = read_json(read_input())\n"
+        "print z.crc(33, data)\nprint z.adler(1, data)\n",
+        encoding="utf-8",
+    )
+    checked = cli("check")
+    assert not checked.returncode, checked.stderr
+    standalone, hive = tmp_path / "report", tmp_path / "report.hive"
+    for extra, output in [(["--self-contained"], standalone), ([], hive)]:
+        result = cli("build", "--target", "hive", *extra, "-o", output)
+        assert not result.returncode, result.stderr
+    shutil.rmtree(project)
+    from b_lang import native
+    for cmd in ([standalone], [native.engine(), "run", hive]):
+        run_env = {"PATH": "", "BPACK_CACHE": str(tmp_path / "empty-path-cache")}
+        for data in ([], [0, 1, 128, 255], list(range(256))):
+            sample = bytes(data)
+            expected = f"{zlib.crc32(sample, 33)}\n{zlib.adler32(sample, 1)}\n"
+            replay = subprocess.run(cmd, input=json.dumps(data), cwd=tmp_path, env=run_env,
+                                    text=True, capture_output=True, timeout=30)
+            assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
+        for data in ([0, -1], [0, 256], [0, 9007199254740993]):
+            rejected = subprocess.run(cmd, input=json.dumps(data), cwd=tmp_path, env=run_env,
+                                      text=True, capture_output=True, timeout=30)
+            assert rejected.returncode and not rejected.stdout
+            assert "byte at index 1 must be an Int from 0 to 255" in rejected.stderr, rejected.stderr
