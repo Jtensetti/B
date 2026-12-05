@@ -154,6 +154,8 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
             p.add_argument("--native-baseline", type=Path, metavar="OLD_DELIVERY",
                            help="Test a replacement against sealed examples from the old Hive, executable, or recovered native snapshot")
+            p.add_argument("--native-baseline-sha256", metavar="HEX",
+                           help="Use the old native delivery only if its exact bytes match this SHA-256")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
             p.add_argument("--include-npm", action="append", default=[], metavar="PACKAGE",
@@ -261,6 +263,9 @@ def _dispatch(argv: list[str]) -> int:
     if getattr(args, "native_examples", None) is not None and not args.native_provider:
         parser.error("--native-examples requires --native-provider")
     baseline = getattr(args, "native_baseline", None)
+    baseline_digest = getattr(args, "native_baseline_sha256", None)
+    if baseline_digest is not None and baseline is None:
+        parser.error("--native-baseline-sha256 requires --native-baseline")
     if baseline is not None:
         if not args.native_provider or args.output is None:
             parser.error("--native-baseline requires --native-provider and an explicit new output (-o)")
@@ -301,7 +306,8 @@ def _dispatch(argv: list[str]) -> int:
         try:
             status = native.provider_command(args.file, args.native_provider, output=output,
                                              self_contained=getattr(args, "self_contained", False),
-                                             examples=args.native_examples, baseline=baseline, example_jobs=jobs)
+                                             examples=args.native_examples, baseline=baseline, baseline_digest=baseline_digest,
+                                             example_jobs=jobs)
         except (BError, OSError) as exc:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1

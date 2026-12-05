@@ -10,53 +10,66 @@ import (
 
 const pinnedHiveUsage = "bvm run --expect-sha256 HEX FILE.hive [PROGRAM_ARGS...]"
 
-// Copy while hashing. A launch uses only that private byte-for-byte copy,
-// not a pathname that would have to be opened again after verification.
-func runPinnedHive(name, digest string, extra []string) (int, error) {
-	timing := startHiveTiming()
+// Return a private copy whose exact bytes match the caller's receipt.
+// The caller owns the returned file and must remove it when finished.
+func stagePinnedHive(name, digest string) (*os.File, error) {
 	info, err := os.Stat(name)
 	if err != nil {
-		return 1, err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return 1, errors.New("expected a regular Hive archive")
+		return nil, errors.New("expected a regular Hive archive")
 	}
 	source, err := os.Open(name)
 	if err != nil {
-		return 1, err
+		return nil, err
 	}
 	defer source.Close()
 	info, err = source.Stat()
 	if err != nil {
-		return 1, err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return 1, errors.New("expected a regular Hive archive")
+		return nil, errors.New("expected a regular Hive archive")
 	}
 	stage, err := os.CreateTemp("", ".bee-pinned-*.hive")
+	if err != nil {
+		return nil, err
+	}
+	verified := false
+	defer func() {
+		if !verified {
+			stage.Close()
+			os.Remove(stage.Name())
+		}
+	}()
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(stage, hash), io.NewSectionReader(source, 0, info.Size()))
+	if err != nil {
+		return nil, err
+	}
+	after, err := source.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if n != info.Size() || n != after.Size() {
+		return nil, errors.New("Hive size changed during verification")
+	}
+	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != digest {
+		return nil, fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", digest, got)
+	}
+	verified = true
+	return stage, nil
+}
+
+func runPinnedHive(name, digest string, extra []string) (int, error) {
+	timing := startHiveTiming()
+	stage, err := stagePinnedHive(name, digest)
 	if err != nil {
 		return 1, err
 	}
 	defer os.Remove(stage.Name())
 	defer stage.Close()
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(stage, hash), io.NewSectionReader(source, 0, info.Size()))
-	if err != nil {
-		return 1, err
-	}
-	after, err := source.Stat()
-	if err != nil {
-		return 1, err
-	}
-	if n != info.Size() || n != after.Size() {
-		return 1, errors.New("Hive size changed during verification")
-	}
-	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != digest {
-		return 1, fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", digest, got)
-	}
-	if err := source.Close(); err != nil {
-		return 1, err
-	}
 	timing.mark("receipt_checked")
 
 	p, _, err := checkedCompactFile(stage)
