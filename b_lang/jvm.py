@@ -19,7 +19,8 @@ _TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "St
 _RETURN_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None",
                  "Integer": "int", "Long": "int", "Integer?": "int | None", "Long?": "int | None",
                  "Boolean": "bool", "Double": "float", "Boolean?": "bool | None", "Double?": "float | None"}
-_ARG_TYPES = {**_TYPES, **{name + suffix: _RETURN_TYPES[name + suffix]
+_ARG_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None",
+              **{name + suffix: _RETURN_TYPES[name + suffix]
                            for name in ("Integer", "Long", "Boolean", "Double") for suffix in ("", "?")}}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 
