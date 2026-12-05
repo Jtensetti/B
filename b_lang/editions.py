@@ -209,6 +209,7 @@ def host_reader(edition):
         if edition == "0.39-preview":
             _preview_fallback(root)
             _preview_dict_value_context(root)
+            _preview_read_bytes(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -241,6 +242,45 @@ def _preview_fallback(root):
     if source.count(empty) != 1:
         raise BError("E_EDITION", "Invalid empty fallback in the preview reader")
     path.write_bytes(source.replace(empty, same_shape, 1))
+
+
+def _preview_read_bytes(root):
+    # Do not reserve read_bytes as a word. A user function with that
+    # name still wins, and historical source readers remain unchanged.
+    patches = {
+        "compiler.py": (
+            b'        if name == "stdin_text":\n',
+            b'        if name == "read_bytes":\n'
+            b'            if raw_args:\n'
+            b'                raise BError("E_ARITY", f"read_bytes expects 0 arguments, got {len(raw_args)}")\n'
+            b'            return self.val(Type("List", (INT,)), "builtin", data="stdin_bytes")\n'
+        ),
+        "lowering.py": (
+            b'    "stdin_text": "_b_b_stdin_text",\n',
+            b'    "stdin_bytes": "_b_b_stdin_bytes",\n'
+        ),
+        "lowering_js.py": (
+            b'function _b_b_stdin_text() { return fs.readFileSync(0, \'utf8\'); }\n',
+            b'function _b_b_stdin_bytes() { return Array.from(fs.readFileSync(0)); }\n'
+        ),
+        "runtime.py": (
+            b'def b_stdin_text() -> str:\n',
+            b'def b_stdin_bytes() -> list[int]:\n'
+            b'    return list(sys.stdin.buffer.read())\n\n\n'
+        ),
+    }
+    for filename, (original, added) in patches.items():
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        if source.count(original) != 1:
+            raise BError("E_EDITION", f"Invalid binary input preview hook in {filename}")
+        path.write_bytes(source.replace(original, added + original, 1))
+    path = root / "b_lang/effects.py"
+    source = path.read_bytes()
+    marker = b'(("builtin", "stdin_text"), ("core", "read_line"))'
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid binary input effect in preview")
+    path.write_bytes(source.replace(marker, b'(("builtin", "stdin_text"), ("builtin", "stdin_bytes"), ("core", "read_line"))', 1))
 
 
 def _preview_dict_value_context(root):

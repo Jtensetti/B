@@ -17,7 +17,7 @@ type arity struct{ min, max int }
 var wordArity = func() map[string]arity {
 	table := map[string]arity{}
 	for shape, names := range map[arity]string{
-		{0, 0}: "stdin_text read_line",
+		{0, 0}: "stdin_text stdin_bytes read_line",
 		{1, 1}: "len abs round_even round_away scalar to_text to_float to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
 		{2, 2}: "min max to_fixed money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
 		{3, 3}: "str_replace replace clamp", {1, 2}: "round",
@@ -63,6 +63,13 @@ func (m *machine) word(name string, args []any) any {
 			fail("E_IO: %v", err)
 		}
 		return string(raw)
+	}
+	if name == "stdin_bytes" {
+		raw, err := readProgramInput(m.in, m.inputFile)
+		if err != nil {
+			fail("E_IO: %v", err)
+		}
+		return inputOctets(raw)
 	}
 	if name == "read_line" {
 		s, err := m.in.ReadString('\n')
