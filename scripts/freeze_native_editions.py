@@ -96,7 +96,7 @@ def snapshot():
         if edition in {"0.38", "0.39-preview"}:
             names.add("renamed_core_words")
         if edition == "0.39-preview":
-            names.update(("euclidean_zero_check", "flow_option_operands", "json_context_optional", "json_typed_output", "order_bool_lists", "order_cmp_checks", "order_pair_checks", "record_literal_key_types", "round_preserve_int", "scoped_numeric_proofs"))
+            names.update(("euclidean_zero_check", "flow_option_operands", "flow_summary_guards", "json_context_optional", "json_typed_output", "order_bool_lists", "order_cmp_checks", "order_pair_checks", "record_known_key_types", "round_preserve_int", "scoped_numeric_proofs"))
         profile = " ".join(sorted(names))
         editions[edition] = rules.setdefault(profile, len(rules))
     return {"editions": editions, "profiles": list(rules)}

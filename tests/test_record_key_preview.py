@@ -14,7 +14,8 @@ SETUP = '''let invoice = {amount = 9007199254740993, status = "settled", paid = 
 def test_preview_static_record_keys_agree_and_replay_from_hive(tmp_path, frontends):
     source = tmp_path / "invoice.bee"
     source.write_text(SETUP + '''
-let cents: Int = invoice["amount"] ?? 0
+let column: Text = "amount"
+let cents: Int = invoice[column] ?? 0
 let state: Text = invoice["status"] ?? "unknown"
 let paid: Bool = invoice["paid"] ?? false
 print write_typed_json({amount = cents, status = state, paid = paid})
@@ -54,3 +55,13 @@ def test_preview_cannot_borrow_the_type_of_another_record_field(tmp_path, fronte
         rc = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", delivery)
         assert rc.returncode == 1 and "E_TYPE" in rc.stderr, rc
         assert delivery.read_bytes() == b"approved package"
+
+def test_preview_does_not_assume_shadowed_key_is_the_global_constant(tmp_path, frontends):
+    source = tmp_path / "shadowed.bee"
+    source.write_text(SETUP + """
+let column: Text = "amount"
+let selected: Int = let column: Text = read_input() in invoice[column] ?? 0
+print selected
+""", encoding="utf-8")
+    checked = invoke(frontends[1], source, "check")
+    assert checked.returncode == 1 and "E_TYPE" in checked.stderr, checked
