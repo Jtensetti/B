@@ -18,6 +18,7 @@ import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree import ElementTree
 
 from .host_sources import host_directory
 from .types import BError, Signature, parse_descriptor
@@ -45,6 +46,32 @@ def _env() -> dict:
     return env
 
 
+def _literal_projects(folder: Path):
+    """Follow ordinary literal .csproj ProjectReferences, not MSBuild expressions."""
+    pending = sorted(folder.glob("*.csproj"))
+    visited = set()
+    while pending:
+        project = pending.pop().resolve()
+        if project in visited or not project.is_file():
+            continue
+        visited.add(project)
+        yield project.parent
+        try:
+            root = ElementTree.parse(project).getroot()
+        except ElementTree.ParseError:
+            continue  # Report malformed projects through the normal build.
+        for item in root.iter():
+            if item.tag.rsplit("}", 1)[-1] != "ProjectReference":
+                continue
+            for value in item.attrib.get("Include", "").split(";"):
+                value = value.strip()
+                if not value or any(mark in value for mark in ("$(", "@(", "%", "*", "?")):
+                    continue
+                target = project.parent / value.replace("\\", "/")
+                if target.suffix.lower() == ".csproj":
+                    pending.append(target)
+
+
 def _digest(folder: Path, *, provider=False) -> str:
     digest = hashlib.sha256()
     config_names = {"packages.lock.json", "nuget.config", "global.json", "directory.packages.props",
@@ -53,22 +80,32 @@ def _digest(folder: Path, *, provider=False) -> str:
     def include(name, file):
         digest.update(name.encode() + b"\0" + hashlib.sha256(file.read_bytes()).digest())
 
-    for file in sorted(folder.rglob("*")):
-        relative = file.relative_to(folder)
-        if not file.is_file() or {"bin", "obj"} & set(relative.parts):
-            continue
-        if file.suffix in (".cs", ".csproj") or (provider and
-                (file.suffix.lower() in (".props", ".targets") or file.name.lower() in config_names)):
-            include(relative.as_posix(), file)
+    def collect(path, prefix):
+        for file in sorted(path.rglob("*")):
+            relative = file.relative_to(path)
+            if not file.is_file() or {"bin", "obj"} & set(relative.parts):
+                continue
+            if file.suffix in (".cs", ".csproj") or (provider and
+                    (file.suffix.lower() in (".props", ".targets") or file.name.lower() in config_names)):
+                include(prefix + relative.as_posix(), file)
+        if provider:
+            # MSBuild and NuGet may inherit configuration from ancestor directories.
+            ancestor_configs = ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
+                                "NuGet.Config", "NuGet.config", "nuget.config", "global.json"]
+            for depth, parent in enumerate(path.parents, 1):
+                for name in ancestor_configs:
+                    file = parent / name
+                    if file.is_file():
+                        include(f"{prefix}ancestor:{depth}:{name}", file)
+
+    collect(folder, "")
     if provider:
-        # MSBuild and NuGet may inherit configuration from ancestor directories.
-        ancestor_configs = ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
-                            "NuGet.Config", "NuGet.config", "nuget.config", "global.json"]
-        for depth, parent in enumerate(folder.parents, 1):
-            for name in ancestor_configs:
-                file = parent / name
-                if file.is_file():
-                    include(f"ancestor:{depth}:{name}", file)
+        for directory in sorted(set(_literal_projects(folder)) - {folder.resolve()}):
+            try:
+                relative = os.path.relpath(directory, folder)
+            except ValueError:  # Windows drive boundary.
+                relative = directory.as_posix()
+            collect(directory, f"project:{relative}:")
     return digest.hexdigest()[:20]
 
 
