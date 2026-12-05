@@ -43,10 +43,40 @@ function serialize(value, type) {
 }
 
 function runPackageWorker() {
-    const { createRequire, isBuiltin } = require('node:module');
+    const { createRequire, isBuiltin, registerHooks } = require('node:module');
+    const { pathToFileURL } = require('node:url');
     const requireAtSource = createRequire(workerData);
     const modules = new Map();
-    parentPort.on('message', req => {
+    const anchorURL = pathToFileURL(workerData).href;
+    const workerURL = pathToFileURL(__filename).href;
+
+    async function load(target) {
+        try {
+            // Resolve separately: a library exception must never be treated
+            // as a reason to run its initialization a second way.
+            requireAtSource.resolve(target);
+        } catch (error) {
+            if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED' || typeof registerHooks !== 'function') {
+                throw error;
+            }
+            // Only the entry resolution starts beside the Bee source. Its
+            // descendants use ordinary Node resolution and any Hive guard.
+            const hook = registerHooks({resolve(specifier, context, nextResolve) {
+                if (specifier === target && context.parentURL === workerURL) {
+                    return nextResolve(specifier, {...context, parentURL: anchorURL});
+                }
+                return nextResolve(specifier, context);
+            }});
+            try {
+                return {namespace: await import(target)};
+            } finally {
+                hook.deregister();
+            }
+        }
+        return {namespace: requireAtSource(target)};
+    }
+
+    parentPort.on('message', async req => {
         try {
             if (req.op === 'load') {
                 if (req.target !== 'node:path/posix' && isBuiltin(req.target)) {
@@ -58,7 +88,10 @@ function runPackageWorker() {
                         throw Error('The curated semver catalog requires version 7; found ' + version);
                     }
                 }
-                modules.set(req.target, requireAtSource(req.target));
+                if (!modules.has(req.target)) {
+                    const { namespace } = await load(req.target);
+                    modules.set(req.target, namespace);
+                }
                 parentPort.postMessage({ok: true});
                 return;
             }

@@ -81,3 +81,72 @@ def test_builtin_only_snapshot_retains_the_anchor_without_npm_packages(tmp_path,
     metadata = json.loads((node / "snapshot.json").read_bytes())
     assert metadata["packages"] == {}
     assert (node / metadata["anchor"]).is_file()
+
+
+def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
+    import os
+    from pathlib import Path
+    import sys
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller")
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    root = Path(__file__).resolve().parents[1]
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    project = tmp_path / "source"
+    esm = package(project, "@fixture/codec", "", type="module",
+                  exports={"import": "./entry.mjs"}, dependencies={"prefix-unit": "1"})
+    (esm / "entry.mjs").write_text(
+        "import { prefix } from 'prefix-unit';\n"
+        "import { encode } from './wire.mjs';\n"
+        "export const label = text => prefix + encode(text);\n"
+        "export async function later(text) { return text; }\n"
+    )
+    (esm / "wire.mjs").write_text("export const encode = s => encodeURIComponent(s);\n")
+    dep = package(project, "prefix-unit", "", type="module", exports={"import": "./unit.mjs"})
+    (dep / "unit.mjs").write_text("export const prefix = 'unit:';\n")
+    source = project / "app.bee"
+    import_ = 'use js:"@fixture/codec" as codec\nforeign codec.label(Text) -> Text\n'
+    program = import_ + 'print codec.label("a b")\n'
+    source.write_text(program)
+    req = [str(source), "--strict", "--edition", "0.39-preview"]
+    cwd = tmp_path  # Deliberately not the install root.
+    subprocess.run([*cli, "check", *req], check=True, cwd=cwd, env=env, timeout=30)
+    assert subprocess.check_output([*cli, "run", *req], cwd=cwd, env=env, timeout=30) == b"unit:a%20b\n"
+    frozen = subprocess.run([*cli, "run", str(source), "--strict", "--edition", "0.38"],
+                            cwd=cwd, env=env, capture_output=True, timeout=30)
+    assert frozen.returncode and not frozen.stdout and b"exports" in frozen.stderr, frozen
+    source.write_text(import_ + 'foreign codec.later(Text) -> Text\nprint codec.later("x")\n')
+    async_call = subprocess.run([*cli, "run", *req], cwd=cwd, env=env, capture_output=True, timeout=30)
+    assert async_call.returncode and b"Async Node exports are unsupported" in async_call.stderr, async_call
+    source.write_text(program)
+    hive = tmp_path / "app.hive"
+    subprocess.run([*cli, "build", *req, "--target", "hive", "-o", hive], check=True,
+                   cwd=cwd, env=env, timeout=150)
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    package(tmp_path, "prefix-unit", "exports.prefix = 'wrong:';")
+    recipient = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache"),
+                 "NODE_PATH": str(tmp_path / "node_modules")}
+    if os.name == "nt":
+        recipient["SystemRoot"] = os.environ["SystemRoot"]
+    result = subprocess.run([engine, "run", hive], cwd=cwd, env=recipient, capture_output=True, timeout=60)
+    assert result.returncode == 0 and result.stdout == b"unit:a%20b\n", result
+
+    # The import-only entry still runs behind the same archive resolution guard.
+    probe = tmp_path / "guard-source"
+    module = package(probe, "@fixture/guard", "", type="module", exports={"import": "./entry.mjs"})
+    (module / "entry.mjs").write_text("import 'unarchived'; export const label = () => 'no';\n")
+    package(tmp_path, "unarchived", "exports.value = 'should not load';")
+    stage = tmp_path / "guard-delivery"
+    bpack_node.snapshot(probe / "app.bee", stage, ["@fixture/guard"], edition="0.39-preview")
+    with open_sealed_worker(stage) as worker:
+        worker.stdin.write('{"target":"@fixture/guard","op":"load"}\n')
+        worker.stdin.flush()
+        rejected = json.loads(worker.stdout.readline())
+        assert not rejected["ok"] and "outside sealed npm tree" in rejected["error"], rejected
