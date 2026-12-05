@@ -683,6 +683,10 @@ func runBundle(filename string, extra []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	return runOpenedBundle(b, extra, timing, nil)
+}
+
+func runOpenedBundle(b *bundle, extra []string, timing *hiveTiming, beforeHandoff func() error) (int, error) {
 	defer b.release()
 	b.timing = timing
 	timing.mark("archive_open")
@@ -706,6 +710,11 @@ func runBundle(filename string, extra []string) (int, error) {
 		if err = b.release(); err != nil {
 			return 1, err
 		}
+		if beforeHandoff != nil {
+			if err := beforeHandoff(); err != nil {
+				return 1, err
+			}
+		}
 		execute(loadProgram(buf.Bytes()), os.Stdin, os.Stdout)
 		return 0, nil
 	}
@@ -715,6 +724,11 @@ func runBundle(filename string, extra []string) (int, error) {
 	}
 	if err := b.release(); err != nil {
 		return 1, err
+	}
+	if beforeHandoff != nil {
+		if err := beforeHandoff(); err != nil {
+			return 1, err
+		}
 	}
 	timing.mark("launch_handoff")
 	return launchBundle(root, entry, append(args, extra...), timing)
