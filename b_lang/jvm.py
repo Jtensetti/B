@@ -14,6 +14,7 @@ from .types import BError
 
 
 _TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "String": "str", "byte[]": "list[int]"}
+_RETURN_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None"}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 
 
@@ -74,12 +75,12 @@ def generate(manifest: Path, output: Path, *, verify: bool = False):
         if (not isinstance(cls, str) or not _CLASS.fullmatch(cls) or not isinstance(method, str)
                 or not _identifier(method) or not isinstance(args, list) or len(args) > 16
                 or not all(isinstance(t, str) and t in _TYPES for t in args)
-                or not isinstance(result, str) or result not in _TYPES):
+                or not isinstance(result, str) or result not in _RETURN_TYPES):
             raise _error(f"Unsupported JVM class or signature: {alias!r}")
         declarations.append((alias, cls, method, tuple(args), result))
         params = ", ".join(f"a{i}: {_TYPES[t]}" for i, t in enumerate(args))
         values = "".join(f"a{i}, " for i in range(len(args)))
-        lines += [f"def {alias}({params}) -> {_TYPES[result]}:",
+        lines += [f"def {alias}({params}) -> {_RETURN_TYPES[result]}:",
                   f"    return _call(__file__, __name__, {tuple(jars)!r}, {cls!r}, {method!r}, {tuple(args)!r}, {result!r}, ({values}))", ""]
     output.mkdir()
     try:
