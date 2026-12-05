@@ -13,7 +13,8 @@ from .cabi import _identifier, _RESERVED_PACKAGES
 from .types import BError
 
 
-_TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "String": "str", "byte[]": "list[int]"}
+_TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "String": "str",
+          "byte[]": "list[int]", "int[]": "list[int]", "long[]": "list[int]"}
 _RETURN_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None"}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 

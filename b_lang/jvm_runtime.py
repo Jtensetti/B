@@ -11,6 +11,7 @@ _BOXES = {"int": "JInt", "long": "JLong", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString"}
 _RESULTS = {"int": int, "long": int, "double": float, "boolean": bool, "String": str}
 _LIMITS = {"int": 1 << 31, "long": 1 << 63}
+_ARRAYS = {"byte[]": "JByte", "int[]": "JInt", "long[]": "JLong"}
 
 
 @lru_cache(maxsize=None)
@@ -51,8 +52,8 @@ def _method(origin, module, jars, cls, name, args, result):
 
 
 def _java_type(j, kind):
-    if kind == "byte[]":
-        return j.JArray(j.JByte)
+    if kind in _ARRAYS:
+        return j.JArray(getattr(j, _ARRAYS[kind]))
     return getattr(j, _BOXES[kind])
 
 
@@ -106,6 +107,13 @@ def call(origin, module, jars, cls, name, args, result, values):
             if not isinstance(value, list) or any(type(x) is not int or not 0 <= x <= 255 for x in value):
                 raise ValueError("JVM byte[] expects a List[Int] with values from 0 to 255")
             value = [x if x < 128 else x - 256 for x in value]
+        elif kind in _ARRAYS:
+            limit = _LIMITS[kind[:-2]]
+            if not isinstance(value, list):
+                raise ValueError(f"JVM {kind} expects a List[Int]")
+            for index, item in enumerate(value):
+                if type(item) is not int or not -limit <= item < limit:
+                    raise ValueError(f"Value at index {index} does not fit Java {kind} element")
         converted.append(value)
     with _lock:
         method, types = _method(origin, module, jars, cls, name, args, result)
@@ -117,4 +125,6 @@ def call(origin, module, jars, cls, name, args, result, values):
     result = result.removesuffix("?")
     if result == "byte[]":
         return [int(x) & 255 for x in value]
+    if result in _ARRAYS:
+        return [int(x) for x in value]
     return _RESULTS[result](value)
