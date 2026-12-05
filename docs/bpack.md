@@ -44,6 +44,10 @@ bvm run app.hive
 With `bvm verify --expect-sha256 HEX app.hive`, the receipt and payload checks
 use the same private temporary copy. Allow temporary space for one archive.
 
+Use `bvm pack --expect-sha256 HEX INPUT.hive OUTPUT` to make a standalone
+executable from an exact, portable pure Bee archive. The output must be new;
+archives with external requirements or additional payloads are refused.
+
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.
 It compares content rather than compression and does not prove behavioral equivalence.

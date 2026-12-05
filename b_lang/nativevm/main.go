@@ -47,6 +47,10 @@ func readEmbedded(exe *os.File, limit uint64) ([]byte, bool) {
 	return raw, true
 }
 func pack(exe *os.File, raw []byte, path string) error {
+	return packWithOutputMode(exe, raw, path, false)
+}
+
+func packWithOutputMode(exe *os.File, raw []byte, path string, newOnly bool) error {
 	// Finish validation before touching the destination. Never overwrite the engine itself.
 	loadProgram(raw)
 	if target, err := os.Stat(path); err == nil {
@@ -86,6 +90,9 @@ func pack(exe *os.File, raw []byte, path string) error {
 	}
 	if err = f.Close(); err != nil {
 		return err
+	}
+	if newOnly {
+		return os.Link(f.Name(), path)
 	}
 	return os.Rename(f.Name(), path)
 }
@@ -303,6 +310,15 @@ func run() (status int) {
 	}
 	if len(args) == 2 && args[0] == "serve" {
 		serve(loadProgram(readFile(args[1])), os.Stdin, os.Stdout)
+		return 0
+	}
+	if len(args) >= 2 && args[0] == "pack" && args[1] == "--expect-sha256" {
+		if len(args) != 5 {
+			fail("E_USAGE: %s", pinnedPackUsage)
+		}
+		if err = packPinnedHive(exe, args[2], args[3], args[4]); err != nil {
+			fail("E_BPACK: %v", err)
+		}
 		return 0
 	}
 	if len(args) == 3 && args[0] == "pack" {

@@ -4,7 +4,34 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"strings"
 )
+
+const pinnedPackUsage = "bvm pack --expect-sha256 HEX INPUT.hive OUTPUT"
+
+func packPinnedHive(exe *os.File, digest, name, output string) error {
+	digest = strings.ToLower(digest)
+	if !validHash(digest) || !bundlePath(name) || output == "" {
+		return errors.New(pinnedPackUsage)
+	}
+	if _, err := os.Lstat(output); !os.IsNotExist(err) {
+		if err != nil {
+			return err
+		}
+		return errors.New("pinned pack output must be a new path")
+	}
+	stage, err := stagePinnedHive(name, digest)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(stage.Name())
+	defer stage.Close()
+	raw, err := standaloneHiveCombFile(stage)
+	if err != nil {
+		return err
+	}
+	return packWithOutputMode(exe, raw, output, true)
+}
 
 func standaloneHiveComb(name string) ([]byte, error) {
 	st, err := os.Stat(name)
@@ -19,6 +46,10 @@ func standaloneHiveComb(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
+	return standaloneHiveCombFile(file)
+}
+
+func standaloneHiveCombFile(file *os.File) ([]byte, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
