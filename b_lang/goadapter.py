@@ -156,8 +156,13 @@ def _provider_digest(directory: str, replacements: tuple[tuple[str, str], ...]) 
     if not replacements:
         return root
     inputs = [(key, path, _source_digest(path)) for key, path in replacements]
-    digest = hashlib.sha256(json.dumps([root, inputs], ensure_ascii=False).encode())
-    for path in _local_compiler_inputs(directory, replacements):
+    combined = json.dumps([root, inputs], ensure_ascii=False).encode()
+    return _with_compiler_inputs(combined, _local_compiler_inputs(directory, replacements))
+
+
+def _with_compiler_inputs(base: bytes, paths: list[Path]) -> str:
+    digest = hashlib.sha256(base)
+    for path in paths:
         with path.open("rb") as file:
             digest.update(str(path).encode() + b"\0" + hashlib.file_digest(file, "sha256").digest())
     return digest.hexdigest()
@@ -328,6 +333,12 @@ def host(path: str) -> Path:
     replacements = _local_replacements(target) if local else ()
     digest = _provider_digest(target, replacements) if local else ""
     functions = _describe(path, target, replacements, digest)
+    if local and not replacements:
+        # The host can otherwise survive changes to source that is not .go,
+        # such as an embedded template or assembly selected for this platform.
+        active = _local_compiler_inputs(target, ())
+        if active:
+            digest = _with_compiler_inputs(digest.encode(), active)
     import_path = _module_name(target) if local else target
     main = _host_source(import_path, functions)
     gomod = "module bhost\n\ngo 1.22\n"

@@ -206,7 +206,8 @@ def test_preview_go_named_byte_slice_arguments(tmp_path, route):
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
 
 
-def test_preview_go_local_replacement_is_rechecked_and_sealed(tmp_path):
+@pytest.mark.parametrize("with_replacement", [False, True])
+def test_preview_go_local_module_inputs_are_rechecked_and_sealed(tmp_path, with_replacement):
     import os
     from pathlib import Path
     import subprocess
@@ -219,26 +220,31 @@ def test_preview_go_local_replacement_is_rechecked_and_sealed(tmp_path):
     provider = project / "Label"
     support = project / "Support"
     provider.mkdir(parents=True)
-    support.mkdir()
     module = provider / "go.mod"
-    module.write_text(
-        "module example.org/label\n\ngo 1.22\n"
-        "require example.org/support v1.2.3\n"
-        'replace example.org/support v1.2.3 => "../Support"\n',
-        encoding="utf-8",
-    )
-    (support / "go.mod").write_text("module example.org/support\n\ngo 1.22\n", encoding="utf-8")
-    (provider / "label.go").write_text(
-        'package label\nimport "example.org/support"\n'
-        'func Label(s string) string { return support.Tag(s) }\n',
-        encoding="utf-8",
-    )
-    (support / "support.go").write_text(
-        'package support\nimport _ "embed"\n//go:embed prefix.txt\n'
-        'var prefix string\nfunc Tag(s string) string { return prefix + s }\n',
-        encoding="utf-8",
-    )
-    dependency = support / "prefix.txt"
+    binding = 'func Label(s string) string { return prefix + s }\n'
+    embedded = 'import _ "embed"\n//go:embed prefix.txt\nvar prefix string\n'
+    if with_replacement:
+        support.mkdir()
+        module.write_text(
+            "module example.org/label\n\ngo 1.22\n"
+            'require example.org/support v1.2.3\n'
+            'replace example.org/support v1.2.3 => "../Support"\n',
+            encoding="utf-8",
+        )
+        (support / "go.mod").write_text("module example.org/support\n\ngo 1.22\n", encoding="utf-8")
+        (provider / "label.go").write_text(
+            'package label\nimport "example.org/support"\n'
+            'func Label(s string) string { return support.Tag(s) }\n',
+            encoding="utf-8",
+        )
+        (support / "support.go").write_text(
+            'package support\n' + embedded + 'func Tag(s string) string { return prefix + s }\n',
+            encoding="utf-8",
+        )
+    else:
+        module.write_text("module example.org/label\n\ngo 1.22\n", encoding="utf-8")
+        (provider / "label.go").write_text("package label\n" + embedded + binding, encoding="utf-8")
+    dependency = (support if with_replacement else provider) / "prefix.txt"
     dependency.write_text("before:", encoding="utf-8")
     source = project / "app.bee"
     source.write_text('use go:"./Label" as label\nprint label.Label("test")\n', encoding="utf-8")
