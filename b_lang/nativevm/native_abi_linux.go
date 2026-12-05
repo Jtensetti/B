@@ -41,6 +41,12 @@ static double bee_f64_f64(void *fn, double a) {
 static double bee_f64_f64_f64(void *fn, double a, double b) {
     return ((double (*)(double, double))fn)(a,b);
 }
+static double bee_f64_f64_i32(void *fn, double a, int32_t b) {
+    return ((double (*)(double, int32_t))fn)(a,b);
+}
+static double bee_f64_i32_f64(void *fn, int32_t a, double b) {
+    return ((double (*)(int32_t, double))fn)(a,b);
+}
 */
 import "C"
 
@@ -186,6 +192,12 @@ func invokeNativeCall(e *expr, args []any) any {
 	var a, b C.int32_t
 	var x, y C.double
 	switch call.kind {
+	case "f64_f64_i32":
+		x, b = C.double(num(args[0])), nativeI32(args[1])
+		return float64(C.bee_f64_f64_i32(loadNativeSymbol(call), x, b))
+	case "f64_i32_f64":
+		a, y = nativeI32(args[0]), C.double(num(args[1]))
+		return float64(C.bee_f64_i32_f64(loadNativeSymbol(call), a, y))
 	case "i32":
 		a = nativeI32(args[0])
 		if len(args) == 2 {

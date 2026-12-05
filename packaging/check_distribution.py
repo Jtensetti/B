@@ -1,4 +1,5 @@
 """Exercise the downloaded tools with no languages on PATH; preserve modes in the archive."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -14,6 +15,14 @@ env = {**os.environ, "PATH": "", "PYTHONPATH": "", "PYTHONHOME": ""}
 env.pop("BVM", None)
 with tempfile.TemporaryDirectory() as work:
     tmp = Path(work)
+    source = root / "tests/native_fixtures/preview_lexical_contract.bee"
+    proof = subprocess.check_output(
+        [bundle / ("b" + exe), "check", source, "--edition", "0.39-preview",
+         "--strict", "--require-proofs", "--json"], env=env, text=True,
+    )
+    report = json.loads(proof)
+    assert report["status"] == "accepted"
+    assert {ob["status"] for ob in report["contract_analysis"]["obligations"]} == {"proved"}
     for name, command in (("reference", bundle / ("b" + exe)), ("native", engine)):
         out = tmp / (name + exe)
         subprocess.run([command, "build", root / "tests/native_fixtures/scale.bee", "--edition", "0.20.1",

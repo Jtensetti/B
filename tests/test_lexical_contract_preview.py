@@ -1,5 +1,6 @@
 """Proof-required checking must not mix a local binding with its outer name."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -15,7 +16,9 @@ def proof(ref, path, edition=PREVIEW):
 
 def test_preview_proves_the_local_divisor_and_keeps_old_editions(tmp_path, frontends):
     path = tmp_path / "invoice.bee"
-    path.write_text("let divisor = 0\nlet cost: Float = let divisor = 4 in 12 / divisor\nprint cost\n")
+    # The frozen and preview analyzers intentionally differ for this program.
+    specimen = Path(__file__).with_name("native_fixtures") / "preview_lexical_contract.bee"
+    path.write_bytes(specimen.read_bytes())
     reference, native = frontends
     result, report = proof(reference, path)
     assert result.returncode == 0 and report["status"] == "accepted", report

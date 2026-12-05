@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const engineVersion = "1.1"
@@ -17,6 +16,10 @@ const magic = "BIRAPP01"
 const footerSize = 8 + sha256.Size + len(magic)
 
 func embedded(exe *os.File) ([]byte, bool) {
+	return readEmbedded(exe, 0)
+}
+
+func readEmbedded(exe *os.File, limit uint64) ([]byte, bool) {
 	info, err := exe.Stat()
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -34,6 +37,7 @@ func embedded(exe *os.File) ([]byte, bool) {
 	}
 	n := binary.LittleEndian.Uint64(footer)
 	require(n > 0 && n <= uint64(size-int64(footerSize)), "invalid embedded program length")
+	require(limit == 0 || n <= limit, "embedded program exceeds inspection size limit")
 	raw := make([]byte, n)
 	if _, err = exe.ReadAt(raw, size-int64(footerSize)-int64(n)); err != nil {
 		fail("E_IO: %v", err)
@@ -135,26 +139,45 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "recover" {
+		if (len(args) != 4 && len(args) != 6) || args[2] != "-o" || !bundlePath(args[3]) {
+			fail("E_USAGE: %s", recoverHiveUsage)
+		}
+		digest := ""
+		if len(args) == 6 {
+			if args[4] != "--expect-sha256" {
+				fail("E_USAGE: %s", recoverHiveUsage)
+			}
+			_, expected, ok := verifyOptions(args[4:])
+			if !ok {
+				fail("E_USAGE: %s", recoverHiveUsage)
+			}
+			digest = expected
+		}
+		if err := recoverStandaloneHive(exe, args[1], args[3], digest); err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && (args[0] == "inspect" || args[0] == "verify") {
 		verify := args[0] == "verify"
-		usage := "E_USAGE: bvm inspect PROGRAM.hive | bvm verify [--no-declared-externals | --allow-requirement REQUIREMENT ...] PROGRAM.hive"
-		if len(args) < 2 || !bundlePath(args[len(args)-1]) || (!verify && len(args) != 2) {
-			fail("%s", usage)
+		if len(args) < 2 {
+			fail("E_USAGE: %s", verifyHiveUsage)
 		}
-		var allowedRequirements map[string]bool
+		file := args[len(args)-1]
 		options := args[1 : len(args)-1]
-		if len(options) == 1 && options[0] == "--no-declared-externals" {
-			allowedRequirements = map[string]bool{}
-		} else if len(options) > 0 {
-			allowedRequirements = map[string]bool{}
-			for i := 0; i < len(options); i += 2 {
-				if options[i] != "--allow-requirement" || i+1 == len(options) || strings.TrimSpace(options[i+1]) == "" {
-					fail("%s", usage)
-				}
-				allowedRequirements[options[i+1]] = true
-			}
+		standalone := len(options) > 0 && options[0] == "--standalone"
+		if standalone {
+			options = options[1:]
 		}
-		if err := inspectBundle(args[len(args)-1], verify, allowedRequirements); err != nil {
+		if (!standalone && !bundlePath(file)) || (!verify && len(options) != 0) {
+			fail("E_USAGE: %s", verifyHiveUsage)
+		}
+		allowed, digest, ok := verifyOptions(options)
+		if !ok {
+			fail("E_USAGE: %s", verifyHiveUsage)
+		}
+		if err := inspectBundle(file, verify, standalone, allowed, digest); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
@@ -205,11 +228,22 @@ func run() (status int) {
 		return 0
 	}
 	if len(args) == 3 && args[0] == "pack" {
-		raw := readFile(args[1])
 		if src, err := os.Stat(args[1]); err == nil {
 			if dest, err := os.Stat(args[2]); err == nil && os.SameFile(src, dest) {
 				fail("E_IO: input and output must differ")
 			}
+		}
+		var raw []byte
+		if bundlePath(args[1]) {
+			_, raw, err = checkedCompact(args[1])
+			if err != nil {
+				fail("E_BPACK: %v", err)
+			}
+			if raw == nil {
+				fail("E_BPACK: only compact pure Bee Hive archives can be packed as native executables")
+			}
+		} else {
+			raw = readFile(args[1])
 		}
 		if err = pack(exe, raw, args[2]); err != nil {
 			fail("E_IO: %v", err)
