@@ -330,3 +330,53 @@ def test_jvm_byte_arrays_preserve_unsigned_bytes(tmp_path):
                             cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
     assert failed.returncode and "no matching public static JVM method" in failed.stderr, failed.stderr
     assert not (tmp_path / "wrong_codec").exists()
+
+
+def test_jvm_boxed_integers_use_exact_return_type_and_preserve_null(tmp_path):
+    pytest.importorskip("jpype")
+    compiler = _javac()
+    source = tmp_path / "Numbers.java"
+    source.write_text(
+        "package sample; public class Numbers {"
+        "public static Integer narrow(boolean has) { return has ? Integer.valueOf(0) : null; }"
+        "public static Long wide(boolean has) { return has ? Long.valueOf(9007199254740993L) : null; } }",
+        encoding="utf-8",
+    )
+    subprocess.run([*compiler, "-d", tmp_path, source], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Numbers.class"
+    with ZipFile(tmp_path / "numbers.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "provider.toml"
+    header = 'jars = ["numbers.jar"]\n'
+
+    def declaration(alias, method, result):
+        return (f'[functions.{alias}]\nclass = "sample.Numbers"\nmethod = "{method}"\n'
+                f'args = ["boolean"]\nreturns = "{result}"\n')
+
+    manifest.write_text(header + declaration("narrow", "narrow", "Integer?")
+                        + declaration("wide", "wide", "Long?")
+                        + declaration("required", "narrow", "Integer"))
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "number_library"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    client = tmp_path / "client.bee"
+    imported = 'use py:number_library as boxed\n'
+    cmd = [*CLI, "run", "--strict", "--edition", "0.38", client]
+    client.write_text(imported + """print boxed.narrow(true) ?? -1
+print boxed.narrow(false) ?? -1
+print boxed.wide(true) ?? -1
+print boxed.wide(false) ?? -1
+print boxed.required(true)
+""")
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == (
+        "0\n-1\n9007199254740993\n-1\n0\n"
+    )
+    client.write_text(imported + "print boxed.required(false)\n")
+    failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert failed.returncode and not failed.stdout
+    assert "Null is not a Bee Integer value" in failed.stderr, failed.stderr
+    manifest.write_text(header + declaration("narrow", "narrow", "int"))
+    failed = subprocess.run([*bind, "wrong_return"], cwd=tmp_path, env=ENV,
+                            capture_output=True, text=True, timeout=30)
+    assert failed.returncode == 1 and not failed.stdout and "E_JVM" in failed.stderr
+    assert "sample.Numbers.narrow(boolean) -> int" in failed.stderr
+    assert not (tmp_path / "wrong_return").exists()
