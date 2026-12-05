@@ -33,6 +33,13 @@ fi
 grep -F 'E_TYPE' bad.log
 test ! -e ../clean/wrong
 printf 'print compression.checksum(-1, "7")\n' > wrong.bee
+if "$compiler" build-native-hive wrong.bee --provider compression=provider.json --self-contained -o ../clean/range-static 2>bad.log; then
+  echo 'native buffer unexpectedly sealed a constant negative unsigned seed' >&2
+  exit 1
+fi
+grep -F 'argument 1 does not fit u64' bad.log
+test ! -e ../clean/range-static
+printf 'let seed: Int = read_json(read_input())\nprint compression.checksum(seed, "7")\n' > wrong.bee
 "$compiler" build-native-hive wrong.bee --provider compression=provider.json --self-contained -o ../clean/range
 cd ../clean
 if [[ -n ${2:-} ]]; then
@@ -40,7 +47,7 @@ if [[ -n ${2:-} ]]; then
 fi
 rm -rf ../source
 test "$(env -i PATH= BPACK_CACHE="$scratch/empty" ./app)" = "$(printf '3421780262\n3277659019\n33\n2064849901')"
-if env -i PATH= BPACK_CACHE="$scratch/negative" ./range >out.log 2>range.log; then
+if printf -- '-1\n' | env -i PATH= BPACK_CACHE="$scratch/negative" ./range >out.log 2>range.log; then
   echo 'native buffer unexpectedly accepted a negative unsigned seed' >&2
   exit 1
 fi

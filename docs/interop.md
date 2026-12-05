@@ -29,6 +29,8 @@ as signed 64-bit values, without conversion through floating point.
 Arguments outside that range are rejected before the call.
 Native provider commands check types but reject `--strict` until the native
 compiler can also check unresolved assertions and contracts.
+Constant native integer arguments that cannot fit the declared C ABI are
+rejected before delivery. Values supplied at runtime are checked at each call.
 
 With `--native-examples examples.bee`, check or build first runs explicit
 consumer examples against the exact captured libraries, not the main

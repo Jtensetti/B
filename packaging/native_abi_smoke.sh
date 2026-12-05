@@ -90,6 +90,8 @@ cp license-fixture.txt backward/
 expect_fail 'references callback from a later-loaded library' backref.hive "$compiler" build-native-hive app.bee --provider packing=backward/provider.json -o backref.hive
 
 printf 'print scalar.given(2147483648)\n' > app.bee
+expect_fail 'argument 1 does not fit i32' ../clean/range-static.hive "${command[@]}" -o ../clean/range-static.hive
+printf 'let input: Int = read_json(read_input())\nprint scalar.given(input)\n' > app.bee
 "${command[@]}" -o ../clean/range.hive
 printf 'print scalar.given(1000)\nprint maths.cos(0.0)\nprint maths.hypot(3.0, 4.0)\nprint if compression.flags() > 0 then 1 else 0\nprint wrap_a.wrap(10)\nprint wrap_b.wrap(10)\n' > app.bee
 "${command[@]}" --provider wrap_a=wrapper.json --provider wrap_b=other/wrapper.json -o ../clean/demo.hive
@@ -121,7 +123,9 @@ for i in 1 2; do
     exit 1
   fi
 done
-if env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
+range_good=$(printf '2147483647\n' | env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive)
+test "$range_good" = '2147483647'
+if printf '2147483648\n' | env -i PATH="$scratch/no-tools" BPACK_CACHE="$scratch/cache-range" "$launcher" range.hive >stdout.log 2>stderr.log; then
   echo 'i32 overflow was accepted' >&2
   exit 1
 fi

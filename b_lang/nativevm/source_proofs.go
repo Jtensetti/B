@@ -240,6 +240,9 @@ func (c *checker) verifyContracts(f *stmt) {
 	}
 }
 func (c *checker) verifyCall(f *stmt, args []*expr) {
+	if f.Expression != nil && f.Expression.Op == "native_cabi_v1" {
+		c.verifyNativeIntegerArguments(f, args)
+	}
 	if f.Requires == nil {
 		return
 	}
