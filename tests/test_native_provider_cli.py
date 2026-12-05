@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "b_lang.cli"]
 
 
-def test_native_provider_check_build_and_run(tmp_path):
+@pytest.mark.parametrize("prebuilt", [False, True], ids=["source", "prebuilt"])
+def test_native_provider_check_build_and_run(tmp_path, prebuilt, monkeypatch):
     def unavailable(reason):
         if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
             pytest.fail(reason)
@@ -26,7 +27,17 @@ def test_native_provider_check_build_and_run(tmp_path):
     machine = platform.machine()
     if platform.system() != "Linux" or machine not in ("x86_64", "aarch64"):
         unavailable("direct native fixture targets Linux x86-64 or ARM64")
-    if not shutil.which("go") or not shutil.which("cc"):
+    if prebuilt:
+        supplied = os.environ.get("BEE_TEST_PREBUILT_NATIVE_ENGINE")
+        if not supplied:
+            pytest.skip("prebuilt distribution is tested when its CI artifact is available")
+        tools = tmp_path / "tools"
+        tools.mkdir()
+        shutil.copy2(supplied, tools / "bvm-native")
+        monkeypatch.setenv("PATH", str(tools))
+        monkeypatch.delenv("BVM", raising=False)
+        assert not shutil.which("go") and not shutil.which("cc") and not shutil.which("bvm")
+    elif not shutil.which("go") or not shutil.which("cc"):
         unavailable("the normal Bee build needs Go and a C compiler")
     native = Path(f"/lib/{machine}-linux-gnu")
     if not all((native / name).is_file() for name in ("libz.so.1", "libm.so.6")):
@@ -131,6 +142,9 @@ def test_native_provider_check_build_and_run(tmp_path):
     assert "argument does not fit i32" in bad_number.stderr
 
     from b_lang import native
+    if prebuilt:
+        assert Path(native.engine()).resolve() == (tools / "bvm-native").resolve()
+        assert Path(native.engine(cabi=True)).resolve() == (tools / "bvm-native").resolve()
     vm = Path(native.engine()).resolve()
     recovered = tmp_path / "recovered.hive"
     exact = exe.read_bytes()

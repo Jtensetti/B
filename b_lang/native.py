@@ -22,14 +22,17 @@ def engine(program=None, *, cabi=False):
         if not binary:
             raise BError('E_BACKEND', f'BVM executable was not found: {configured}')
         return binary
-    binary = None if cabi else shutil.which('bvm')
+    # A separately distributed glibc build must not replace the portable default.
+    binary = (None if cabi else shutil.which('bvm')) or (
+        shutil.which('bvm-native') if platform.system() == 'Linux' else None
+    )
     if binary:
         if program is None or subprocess.run([binary, 'check', str(program)], capture_output=True).returncode == 0:
             return binary
     go = shutil.which('go')
     if not go:
         if cabi:
-            raise BError('E_NATIVE_ABI', 'Install Go and a C compiler, or set BVM to a Bee engine built with bee_native_cabi.')
+            raise BError('E_NATIVE_ABI', 'Install bvm-native on PATH, set BVM to a Bee engine built with bee_native_cabi, or install Go and a C compiler.')
         raise BError('E_BACKEND', 'Install bvm on PATH or set BVM to the standalone engine executable.')
     src = Path(__file__).resolve().parent / 'nativevm'
     digest = hashlib.sha256()
