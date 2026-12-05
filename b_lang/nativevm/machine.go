@@ -34,6 +34,7 @@ type machine struct {
 	out             io.Writer
 	rules           int
 	guardParameters bool
+	native          nativePlanCache
 	links           map[string]boundFunction
 }
 
@@ -135,7 +136,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 	name, _ := e.Value.(string)
 	switch e.Op {
 	case "native_cabi_v1":
-		return invokeNativeCall(e, args(0))
+		return m.native.invoke(e, args(0))
 	case "literal":
 		if n, ok := e.Value.(json.Number); ok {
 			return number(n)

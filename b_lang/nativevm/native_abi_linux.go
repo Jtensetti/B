@@ -189,18 +189,45 @@ func nativeI64(value any) C.int64_t {
 	return C.int64_t(v.Int64())
 }
 
-func invokeNativeCall(e *expr, args []any) any {
-	call := nativeCall(e)
+// A machine runs one immutable program. Cache call metadata per site; do
+// not resolve a library until the argument guards have succeeded.
+type nativePlanCache struct {
+	sites map[*expr]*nativeBoundCall
+}
+
+type nativeBoundCall struct {
+	spec nativeCallSpec
+	fn   unsafe.Pointer
+}
+
+// Native loader handles are pinned for the lifetime of the process.
+func (site *nativeBoundCall) address() unsafe.Pointer {
+	if site.fn == nil {
+		site.fn = loadNativeSymbol(site.spec)
+	}
+	return site.fn
+}
+
+func (cache *nativePlanCache) invoke(e *expr, args []any) any {
+	site := cache.sites[e]
+	if site == nil {
+		site = &nativeBoundCall{spec: nativeCall(e)}
+		if cache.sites == nil {
+			cache.sites = make(map[*expr]*nativeBoundCall)
+		}
+		cache.sites[e] = site
+	}
+	call := &site.spec
 	if call.kind == "i64" {
 		switch len(args) {
 		case 0:
-			return big.NewInt(int64(C.bee_i64_0(loadNativeSymbol(call))))
+			return big.NewInt(int64(C.bee_i64_0(site.address())))
 		case 1:
 			a := nativeI64(args[0])
-			return big.NewInt(int64(C.bee_i64_i64(loadNativeSymbol(call), a)))
+			return big.NewInt(int64(C.bee_i64_i64(site.address(), a)))
 		default:
 			a, b := nativeI64(args[0]), nativeI64(args[1])
-			return big.NewInt(int64(C.bee_i64_i64_i64(loadNativeSymbol(call), a, b)))
+			return big.NewInt(int64(C.bee_i64_i64_i64(site.address(), a, b)))
 		}
 	}
 	if call.kind == "u64_text" {
@@ -212,7 +239,7 @@ func invokeNativeCall(e *expr, args []any) any {
 		if !textOK {
 			fail("E_NATIVE_ABI: expected Text for a read-only buffer")
 		}
-		fn := loadNativeSymbol(call)
+		fn := site.address()
 		result := C.bee_u64_text(fn, C.ulong(seed.Uint64()),
 			(*C.uchar)(unsafe.Pointer(unsafe.StringData(value))), C.size_t(len(value)))
 		runtime.KeepAlive(value)
@@ -223,10 +250,10 @@ func invokeNativeCall(e *expr, args []any) any {
 	switch call.kind {
 	case "f64_f64_i32":
 		x, b = C.double(num(args[0])), nativeI32(args[1])
-		return float64(C.bee_f64_f64_i32(loadNativeSymbol(call), x, b))
+		return float64(C.bee_f64_f64_i32(site.address(), x, b))
 	case "f64_i32_f64":
 		a, y = nativeI32(args[0]), C.double(num(args[1]))
-		return float64(C.bee_f64_i32_f64(loadNativeSymbol(call), a, y))
+		return float64(C.bee_f64_i32_f64(site.address(), a, y))
 	case "i32":
 		a = nativeI32(args[0])
 		if len(args) == 2 {
@@ -238,7 +265,7 @@ func invokeNativeCall(e *expr, args []any) any {
 			y = C.double(num(args[1]))
 		}
 	}
-	fn := loadNativeSymbol(call)
+	fn := site.address()
 	if call.kind == "u64" {
 		return new(big.Int).SetUint64(uint64(C.bee_z_u64(fn)))
 	}
