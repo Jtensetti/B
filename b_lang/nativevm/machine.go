@@ -426,11 +426,16 @@ func (m *machine) history(e *expr, s *scope) any {
 	xs := m.eval(e.Operands[0], s).([]any)
 	d := e.Value.(map[string]any)
 	past, now := d["past"].(string), d["current"].(string)
+	plan := d["plan"]
+	if m.work == nil && d["mode"] == "earlier" && (plan == nil || plan == "prefix-search") {
+		if n, ok := historyIdentityCount(xs, e.Operands[1], past, now); ok {
+			return integer(n)
+		}
+	}
 	local := s.child()
 	n := 0
 	// The checker emits these linear-time plans for an existential comparison
 	// against an earlier item. Preserve its time bound on long histories.
-	plan := d["plan"]
 	if plan == "prefix-min" || plan == "prefix-max" {
 		predicate := e.Operands[1]
 		if predicate.Op == "not" {
