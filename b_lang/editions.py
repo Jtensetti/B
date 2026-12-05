@@ -126,8 +126,29 @@ def host_reader(edition):
                 if old in source:
                     path.write_bytes(source.replace(old, new))
         if edition == "0.39-preview":
+            _preview_none_fallback(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
+
+
+def _preview_none_fallback(root):
+    # A None-typed left side always uses the fallback, but still evaluates
+    # once. Only patch the staged preview reader; frozen editions keep meaning.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    old = (b'        if kind == "coalesce":\n'
+           b'            left = self.infer(p[0], symbols)\n')
+    new = old + (
+        b'            if left.type == NONE:\n'
+        b'                right = self.infer(p[1], symbols)\n'
+        b'                const = right.constant if left.constant is None else NOT_CONST\n'
+        b'                result = self.val(right.type, "coalesce", left.node, right.node, constant=const)\n'
+        b'                result.known_fields = right.known_fields\n'
+        b'                return result\n'
+    )
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid fallback in the preview reader")
+    path.write_bytes(source.replace(old, new, 1))
 
 
 def invoke(file, edition, action, flags, *, capture=False):
