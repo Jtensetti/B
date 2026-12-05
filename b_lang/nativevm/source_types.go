@@ -331,6 +331,13 @@ func (c *checker) word(name string, kids []*expr) string {
 		for _, k := range kids {
 			expectType("Int", k.Type)
 		}
+		if sourceProfiles()[c.parser.edition]["euclidean_zero_check"] {
+			// A closed scalar expression is safe to fold here. Never use global
+			// constants in place of lexical bindings or runtime arguments.
+			if v, known := constantValue(kids[1], nil, c.proofMachine()); known && equal(v, integer(0)) {
+				fail("E_DIV_ZERO: guaranteed division by zero")
+			}
+		}
 		return "Int"
 	case "min", "max":
 		other := kids[1].Type
