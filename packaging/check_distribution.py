@@ -1,4 +1,5 @@
 """Exercise the downloaded tools with no languages on PATH; preserve modes in the archive."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -14,11 +15,26 @@ env = {**os.environ, "PATH": "", "PYTHONPATH": "", "PYTHONHOME": ""}
 env.pop("BVM", None)
 with tempfile.TemporaryDirectory() as work:
     tmp = Path(work)
+    source = root / "tests/native_fixtures/preview_lexical_contract.bee"
+    proof = subprocess.check_output(
+        [bundle / ("b" + exe), "check", source, "--edition", "0.39-preview",
+         "--strict", "--require-proofs", "--json"], env=env, text=True,
+    )
+    report = json.loads(proof)
+    assert report["status"] == "accepted"
+    assert {ob["status"] for ob in report["contract_analysis"]["obligations"]} == {"proved"}
     for name, command in (("reference", bundle / ("b" + exe)), ("native", engine)):
         out = tmp / (name + exe)
         subprocess.run([command, "build", root / "tests/native_fixtures/scale.bee", "--edition", "0.20.1",
                         "--target", "native", "-o", out], env=env, check=True)
         assert subprocess.check_output([out], env=env, text=True).splitlines() == ["2.0"]
+    # The preview stages host adapter sources even for a pure Bee program.
+    preview_source = tmp / "preview.bee"
+    preview_source.write_text("print 42\n", encoding="utf-8")
+    preview = tmp / ("preview" + exe)
+    subprocess.run([bundle / ("b" + exe), "build", preview_source, "--edition", "0.39-preview",
+                    "--target", "native", "-o", preview], env=env, check=True)
+    assert subprocess.check_output([preview], env=env, text=True).splitlines() == ["42"]
 with tarfile.open(root / "dist" / f"b-tools-{sys.argv[1]}.tar.gz", "w:gz") as archive:
     archive.add(bundle, arcname="b-tools")
     archive.add(engine, arcname="b-tools/bvm" + exe)

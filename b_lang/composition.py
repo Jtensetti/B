@@ -52,6 +52,7 @@ class Fact:
     boolean: bool | None = None
     sources: frozenset[str] = frozenset()
     conditional: bool = False
+    tested_names: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,8 @@ def _refine(test: ExprIR, env: dict[str, Fact], when: bool) -> dict[str, Fact] |
         return None
     refined = {**env, **{name: replace(env[name], interval=value) for name, value in bounds.items()}}
     for expression in _nonzero_tests(test, when):
-        refined[_NONZERO + expression] = Fact(boolean=True)
+        refined[_NONZERO + _render(expression)] = Fact(
+            boolean=True, tested_names=frozenset(_referenced_names(expression)))
     return refined
 
 
@@ -113,7 +115,14 @@ def _nonzero_tests(test: ExprIR, when: bool):
     k = right.data
     if (op == ">" and k >= 0) or (op == ">=" and k > 0) or (op == "<" and k <= 0) or (op == "<=" and k < 0) \
             or (op == "!=" and k == 0) or (op == "==" and k != 0):
-        yield _render(left)
+        yield left
+
+
+def _referenced_names(node: ExprIR):
+    if node.op == "name":
+        yield node.data
+    for child in node.operands:
+        yield from _referenced_names(child)
 
 
 def _join(left: Fact, right: Fact) -> Fact:
@@ -291,6 +300,16 @@ class _Pass:
             return _UNKNOWN
         if op == "name":
             return env.get(node.data, _UNKNOWN)
+        if op == "let_expr":
+            value = self.expr(args[0], env, site + ".0")
+            # A predicate about a previous binding cannot prove anything about
+            # its replacement. Facts about unrelated names are still valid.
+            scope = {name: fact for name, fact in env.items()
+                     if node.data not in fact.tested_names}
+            scope[node.data] = value
+            body = self.expr(args[1], scope, site + ".1")
+            return replace(body, sources=value.sources | body.sources,
+                           conditional=value.conditional or body.conditional)
         if op == "history_count":
             source, predicate = args
             source_fact = self.expr(source, env, site + ".0")

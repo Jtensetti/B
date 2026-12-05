@@ -1,0 +1,6 @@
+let saved = 0
+let receipts = [1, 2]
+fn identity(n: Int) -> Int pure = let saved = n in saved
+fn label(n: Text) -> Text pure = let receipts = n in receipts
+print identity(4)
+print label("kept")

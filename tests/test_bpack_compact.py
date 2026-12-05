@@ -169,7 +169,7 @@ def test_pack_compact_hive_as_an_executable_without_source(tmp_path):
     same = subprocess.run([vm, "pack", capsule, capsule], capture_output=True, text=True, timeout=30)
     assert same.returncode == 1 and "input and output must differ" in same.stderr
     assert capsule.read_bytes() == before
-    for invalid, diagnostic in [(required, "only compact pure Bee Hive"), (damaged, "checksum mismatch")]:
+    for invalid, diagnostic in [(required, "Hive declares external requirements"), (damaged, "checksum mismatch")]:
         prior = binary.read_bytes()
         rejected = subprocess.run([vm, "pack", invalid, binary], capture_output=True, text=True, timeout=30)
         assert rejected.returncode == 1 and diagnostic in rejected.stderr and not rejected.stdout

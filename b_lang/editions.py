@@ -116,6 +116,7 @@ def host_reader(edition):
             (root / "b_lang/node_host.cjs").write_bytes(
                 worker.replace(disabled, b"const optionalUndefinedAsNone = true;", 1)
             )
+            (root / "b_lang/goadapter.py").write_bytes((HERE / "goadapter.py").read_bytes())
         for key, (old, new) in _HOST_REPAIRS.items():
             if sys.platform != 'win32' and key != 'b_lang/goadapter.py#mod':
                 continue
@@ -124,6 +125,8 @@ def host_reader(edition):
                 source = path.read_bytes()
                 if old in source:
                     path.write_bytes(source.replace(old, new))
+        if edition == "0.39-preview":
+            (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
 
