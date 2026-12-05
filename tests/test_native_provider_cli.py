@@ -340,3 +340,62 @@ assert cli.main(["check", "app.bee", "--native-provider", "sample=provider.json"
 assert "b_lang.compiler" not in sys.modules
 """
     subprocess.run([sys.executable, "-c", script], cwd=ROOT, check=True, timeout=30)
+
+
+@pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"),
+                    reason="direct signed C ABI requires supported Linux")
+def test_native_provider_keeps_signed_64_bit_values_exact(tmp_path):
+    if not shutil.which("go") or not shutil.which("cc"):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("needs Go and a C compiler")
+        pytest.skip("needs Go and a C compiler")
+    project = tmp_path / "source"
+    project.mkdir()
+    (project / "LICENSE").write_text("Local test fixture.\n")
+    (project / "values.c").write_text("""
+        #include <stdint.h>
+        int64_t floor_value(void) { return INT64_MIN; }
+        int64_t echo_value(int64_t x) { return x; }
+        int64_t max_value(int64_t x, int64_t y) { return x > y ? x : y; }
+    """)
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", "values.so", "values.c"],
+                   cwd=project, check=True, timeout=30)
+    (project / "provider.json").write_text(json.dumps({
+        "library": "values.so", "license": "LICENSE",
+        "functions": [{"name": name, "symbol": symbol, "arity": arity, "type": "i64"}
+                      for name, symbol, arity in (
+                          ("floor", "floor_value", 0), ("echo", "echo_value", 1),
+                          ("maximum", "max_value", 2),
+                      )],
+    }))
+    source = project / "app.bee"
+    flags = ["--native-provider", "wide=provider.json"]
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "build-cache")}
+    source.write_text("print wide.echo(1.5)\n")
+    wrong = subprocess.run([*CLI, "check", source, *flags], cwd=project, env=env,
+                           capture_output=True, timeout=60)
+    assert wrong.returncode and b"E_TYPE" in wrong.stderr, wrong
+    source.write_text("let x: Int = read_json(read_input())\nprint wide.maximum(x, -9007199254740993)\n"
+                      "print wide.echo(x)\nprint wide.floor()\n")
+    examples = project / "example.bee"
+    examples.write_text("example wide.echo(-9007199254740993) == -9007199254740993\n")
+    flags += ["--native-examples", str(examples)]
+    outputs = [(["--self-contained"], tmp_path / "app"), ([], tmp_path / "app.hive")]
+    for extra, out in outputs:
+        subprocess.run([*CLI, "build", source, "--target", "hive", *flags, *extra, "-o", out],
+                       cwd=project, env=env, check=True, timeout=90)
+    shutil.rmtree(project)
+    from b_lang import native
+    vm = Path(native.engine()).resolve()
+    isolated = {"PATH": "", "BPACK_CACHE": str(tmp_path / "run-cache")}
+    for cmd in ([outputs[0][1]], [vm, "run", outputs[1][1]]):
+        for value in (-(2**63), 2**63 - 1):
+            result = subprocess.run(cmd, input=str(value), cwd=tmp_path, env=isolated,
+                                    capture_output=True, text=True, timeout=60)
+            expected = f"{max(value, -9007199254740993)}\n{value}\n{-2**63}\n"
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+        for value in (-(2**63)-1, 2**63):
+            wrong = subprocess.run(cmd, input=str(value), cwd=tmp_path, env=isolated,
+                                   capture_output=True, text=True, timeout=60)
+            assert wrong.returncode == 1 and not wrong.stdout, wrong
+            assert "argument does not fit i64" in wrong.stderr, wrong
