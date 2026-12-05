@@ -64,21 +64,34 @@ def compare(a, b):
     }
 
 
+def replay(engine, artifact, digest, recipient, expected):
+    recipient.mkdir()
+    clean = dict(os.environ, PATH="", BPACK_CACHE=str(recipient / "cache"))
+    for key in ("PYTHONPATH", "PYTHONHOME", "SOURCE_DATE_EPOCH", "PYTHONHASHSEED"):
+        clean.pop(key, None)
+    checked = subprocess.run(
+        [engine, "run", "--expect-sha256", digest, artifact],
+        cwd=recipient, env=clean, capture_output=True, text=True, timeout=90,
+    )
+    assert checked.returncode == 0 and not checked.stderr and checked.stdout.strip() == expected, checked
+
+
 def run(engine, workspace):
     repository = Path(__file__).resolve().parents[1]
     result = {}
     versions = [
-        ("clock_one", None, 7), ("clock_two", None, 7),
-        ("epoch_one", EPOCH, 7), ("epoch_two", EPOCH, 7), ("changed", EPOCH, 9),
+        ("clock_one", None, 7, "6173"), ("clock_two", None, 7, "6173"),
+        ("epoch_one", EPOCH, 7, "6173"), ("epoch_two", EPOCH, 7, "841"),
+        ("changed", EPOCH, 9, "6173"),
     ]
-    for name, epoch, fee in versions:
+    for name, epoch, fee, seed in versions:
         artifact = workspace / (name + ".hive")
         with tempfile.TemporaryDirectory(prefix=name + "-", dir=workspace) as work:
             folder = Path(work)
             client = folder / "billing.bee"
             client.write_text("use py:billing as bill\nprint bill.price(100)\n", encoding="utf-8")
             (folder / "billing.py").write_text(f"def price(cents: int) -> int: return cents + {fee}\n", encoding="utf-8")
-            env = dict(os.environ, BVM=str(engine), PYTHONHASHSEED="6173", B_CACHE_DIR=str(folder / "builder-cache"))
+            env = dict(os.environ, BVM=str(engine), PYTHONHASHSEED=seed, B_CACHE_DIR=str(folder / "builder-cache"))
             env.pop("SOURCE_DATE_EPOCH", None)
             if epoch is not None:
                 env["SOURCE_DATE_EPOCH"] = str(epoch)
@@ -91,16 +104,7 @@ def run(engine, workspace):
             )
         assert not folder.exists()
         metadata = read_receipt(artifact)
-        recipient = workspace / ("recipient-" + name)
-        recipient.mkdir()
-        clean = dict(os.environ, PATH="", BPACK_CACHE=str(recipient / "cache"))
-        for key in ("PYTHONPATH", "PYTHONHOME", "SOURCE_DATE_EPOCH", "PYTHONHASHSEED"):
-            clean.pop(key, None)
-        replay = subprocess.run(
-            [engine, "run", "--expect-sha256", metadata["hive"], artifact],
-            cwd=recipient, env=clean, capture_output=True, text=True, timeout=90,
-        )
-        assert replay.returncode == 0 and not replay.stderr and replay.stdout.strip() == str(100 + fee), replay
+        replay(engine, artifact, metadata["hive"], workspace / ("recipient-" + name), str(100 + fee))
         result[name] = metadata
     clock = compare(result["clock_one"], result["clock_two"])
     fixed = compare(result["epoch_one"], result["epoch_two"])
@@ -109,8 +113,12 @@ def run(engine, workspace):
     if os.name == "nt":
         assert clock["pe_before"]["timestamp"] != clock["pe_after"]["timestamp"], clock
         assert fixed["pe_before"]["timestamp"] == fixed["pe_after"]["timestamp"] == EPOCH, fixed
-        # Show any remaining byte differences instead of declaring the archive reproducible.
+    # This fixture is pinned to one toolchain per CI job, not a guarantee across toolchains.
+    assert fixed["same_hive"] and fixed["same_startup_zip"] and not fixed["changed_payloads"], fixed
     assert not change["same_hive"] and change["changed_payloads"], change
+    # A separately rebuilt provider must not alter a delivery already issued.
+    replay(engine, workspace / "epoch_one.hive", result["epoch_one"]["hive"],
+           workspace / "recipient-original-after-change", "107")
 
 
 def main():

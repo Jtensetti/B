@@ -71,6 +71,8 @@ def test_seal_jvm_with_its_runtime_and_transitive_jar(tmp_path):
         "public static String maybeName(boolean has) {return has ? \"\" : null;} "
         "public static long[] sortLongs(long[] input) { java.util.Arrays.sort(input); return input; } "
         "public static int[] sortInts(int[] input) { java.util.Arrays.sort(input); return input; } "
+        "public static double[] sortDoubles(double[] input) { java.util.Arrays.sort(input); return input; } "
+        "public static double[] badDouble() { return new double[]{1.0, Double.POSITIVE_INFINITY}; } "
         "public static boolean[] appendFalse(boolean[] input) { return java.util.Arrays.copyOf(input, input.length + 1); } "
         "public static String[] sortLabels(String[] input) { java.util.Arrays.sort(input); return input; } "
         'public static String[] nullLabel() { return new String[]{"kept", null}; } }')
@@ -106,6 +108,16 @@ class = "sample.Entry"
 method = "sortInts"
 args = ["int[]"]
 returns = "int[]"
+[functions.sort_doubles]
+class = "sample.Entry"
+method = "sortDoubles"
+args = ["double[]"]
+returns = "double[]"
+[functions.bad_double]
+class = "sample.Entry"
+method = "badDouble"
+args = []
+returns = "double[]"
 [functions.append_false]
 class = "sample.Entry"
 method = "appendFalse"
@@ -131,6 +143,8 @@ returns = "String[]"
                        'print j.maybe_name(false) ?? "missing"\n'
                        'print j.sort_longs([9007199254740993, -9223372036854775808, 9223372036854775807])\n'
                        'print j.sort_ints([2147483647, 0, -2147483648])\n'
+                       'print j.sort_doubles([2.5, -0.0, 0.0, -3.25])\n'
+                       'print j.sort_doubles([])\n'
                        'print j.append_false([true, false])\n'
                        'print j.sort_labels(["Å", "", "Bee"])\n'
                        'print j.sort_labels([])\n')
@@ -139,7 +153,7 @@ returns = "String[]"
     run = subprocess.check_output([*CLI, "run", *common], cwd=project, env=ENV, text=True)
     assert run == ("42\nFalse\n[0, 127, 128, 255]\n[255]\n[]\n[99]\n\nmissing\n"
                    "[-9223372036854775808, 9007199254740993, 9223372036854775807]\n"
-                   "[-2147483648, 0, 2147483647]\n[True, False, False]\n"
+                   "[-2147483648, 0, 2147483647]\n[-3.25, -0.0, 0.0, 2.5]\n[]\n[True, False, False]\n"
                    "['', 'Bee', 'Å']\n[]\n")
     wrong = project / "wrong.bee"
     wrong.write_text('use py:sample_lib as j\nlet bad: Text = j.maybe_name(true)\n')
@@ -150,6 +164,8 @@ returns = "String[]"
         ("j.sort_ints([2147483648])", "Java int[] element"),
         ("j.sort_longs([-9223372036854775809])", "Java long[] element"),
         ("j.sort_longs([1.5])", "E_TYPE"),
+        ("j.sort_doubles([true])", "E_TYPE"),
+        ("j.bad_double()", "not a finite Float at index 1"),
         ("j.append_false([1])", "E_TYPE"),
         ("j.sort_labels([1])", "E_TYPE"),
         ("j.null_label()", "Null is not a Bee Text element"),
@@ -164,6 +180,7 @@ returns = "String[]"
         "from sample_lib import maybe_decode as _maybe_decode, maybe_name as _maybe_name\n"
         "from sample_lib import sort_longs as _sort_longs, sort_ints as _sort_ints\n"
         "from sample_lib import append_false as _append_false, sort_labels as _sort_labels\n"
+        "from sample_lib import sort_doubles as _sort_doubles\n"
         "def empty() -> bool: return _empty()\n"
         "def twice(x: int) -> int: return _twice(x)\n"
         "def decode(x: str) -> list[int]: return _decode(x)\n"
@@ -172,6 +189,7 @@ returns = "String[]"
         "def sort_longs(x: list[int]) -> list[int]: return _sort_longs(x)\n"
         "def sort_ints(x: list[int]) -> list[int]: return _sort_ints(x)\n"
         "def append_false(x: list[bool]) -> list[bool]: return _append_false(x)\n"
+        "def sort_doubles(x: list[float]) -> list[float]: return _sort_doubles(x)\n"
         "def sort_labels(x: list[str]) -> list[str]: return _sort_labels(x)\n")
     (project / "client.bee").write_text(client.replace("py:sample_lib", "py:bridge"))
     command = [*CLI, "build", "--target", "hive", *common, "-o", str(tmp_path / "app.hive")]

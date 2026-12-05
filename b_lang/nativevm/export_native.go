@@ -64,34 +64,39 @@ func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
 
 // Unwrap the verified original executable without running it. The caller owns dest.
 func verifiedSnapshotExecutable(archive *bundle, dest *os.File) error {
+	_, err := verifiedSnapshotManifest(archive, dest)
+	return err
+}
+
+func verifiedSnapshotManifest(archive *bundle, dest *os.File) (*bundleManifest, error) {
 	if len(archive.manifest.Targets) != 1 || len(archive.members) != 2 {
-		return errors.New("expected a recovered Hive with exactly one native executable")
+		return nil, errors.New("expected a recovered Hive with exactly one native executable")
 	}
 	target := &archive.manifest.Targets[0]
 	if target.OS != "linux" || target.Entry != "app" || len(target.Args) != 0 {
-		return errors.New("expected a target-bound native Hive snapshot")
+		return nil, errors.New("expected a target-bound native Hive snapshot")
 	}
 	files, err := archive.validateFiles(target)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	app := files["app"]
 	if len(files) != 1 || !app.Executable || app.Size <= 0 {
-		return errors.New("snapshot must contain only the original executable")
+		return nil, errors.New("snapshot must contain only the original executable")
 	}
 	// Use a writer wrapper so the checksum follows the standard ZIP reader,
 	// independent of optional host-specific extraction codecs.
 	if err := archive.writeBlob(struct{ io.Writer }{dest}, app); err != nil {
-		return err
+		return nil, err
 	}
 	embedded, err := verifiedNativeSnapshot(dest)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if embedded.Edition != archive.manifest.Edition || embedded.Targets[0].OS != target.OS ||
 		embedded.Targets[0].Arch != target.Arch ||
 		!slices.Equal(embedded.ExternalRequirements, archive.manifest.ExternalRequirements) {
-		return errors.New("snapshot metadata differs from the original executable")
+		return nil, errors.New("snapshot metadata differs from the original executable")
 	}
-	return nil
+	return embedded, nil
 }
