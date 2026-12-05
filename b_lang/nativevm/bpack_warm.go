@@ -169,9 +169,8 @@ func (b *bundle) rememberLaunchWithStamps(root, entry string, args []string, fil
 	}
 }
 
-// A freshly published POSIX tree already has file stamps from its verified
-// staging directory. Renaming that directory does not change its children's
-// identity, so only look up paths not stamped there (notably directories).
+// A verified POSIX tree already has file stamps from materialization or
+// verification. Look up only remaining paths (notably directories).
 // Use the original stamps even if another link has since changed an inode:
 // the warm launch must then fall back, not accept a newly observed stamp.
 // Windows provides no staged stamps and still enumerates the complete tree.
