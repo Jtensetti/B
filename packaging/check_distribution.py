@@ -35,6 +35,19 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run([bundle / ("b" + exe), "build", preview_source, "--edition", "0.39-preview",
                     "--target", "native", "-o", preview], env=env, check=True)
     assert subprocess.check_output([preview], env=env, text=True).splitlines() == ["42"]
+    # Frozen editions also receive the raw Python bridge sources and the
+    # asyncio runtime, even when the recipient has no system Python on PATH.
+    (tmp / "async_fixture.py").write_text(
+        "import asyncio\nasync def answer() -> int:\n    await asyncio.sleep(0)\n    return 1250\n",
+        encoding="utf-8",
+    )
+    coroutines = tmp / "async_demo.bee"
+    coroutines.write_text("use py:async_fixture as p\nprint p.answer()\n", encoding="utf-8")
+    observed = subprocess.check_output(
+        [bundle / ("b" + exe), "run", coroutines, "--edition", "0.39-preview", "--strict"],
+        env=env, text=True,
+    )
+    assert observed.splitlines() == ["1250"]
 with tarfile.open(root / "dist" / f"b-tools-{sys.argv[1]}.tar.gz", "w:gz") as archive:
     archive.add(bundle, arcname="b-tools")
     archive.add(engine, arcname="b-tools/bvm" + exe)

@@ -15,10 +15,11 @@ for host, (project, names) in _PROJECTS.items():
         data.append((str(repo / project / name), str(Path(f"b_lang/host_{host}") / Path(name).parent)))
 for descriptor in ("gohost/describe.go", "rusthost/describe.rs"):
     data.append((str(repo / "b_lang" / descriptor), str(Path("b_lang") / Path(descriptor).parent)))
-data.append((str(repo / "b_lang/composition.py"), "b_lang"))
+data.extend((str(repo / "b_lang" / filename), "b_lang")
+            for filename in ("composition.py", "discovery.py", "pyasync.py"))
 a = Analysis([str(repo / "packaging/standalone.py")], pathex=[str(repo)],
              binaries=[(str(engine), ".")], datas=data,
-             hiddenimports=["fractions", "decimal", "ast", "tomllib", "b_lang.cli"],
+             hiddenimports=["fractions", "decimal", "ast", "tomllib", "asyncio", "b_lang.cli"],
              excludes=["pytest", "numpy", "scipy", "pandas", "pint", "IPython", "tkinter"])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="b", console=True, upx=False)
