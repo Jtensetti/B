@@ -43,12 +43,42 @@ const assert = v => { if (!v) throw new Error('Bee assertion failed'); };
 """
 
 
-def _program(ir, *, optional_undefined=False):
+_PREVIEW_JS = """\
+const loadPreview = async name => {
+  if (require('node:module').isBuiltin(name) || name === 'semver') {
+    return {namespace: load(name)};
+  }
+  try {
+    require.resolve(name);
+  } catch (error) {
+    if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
+    return {namespace: await import(name)};
+  }
+  // Errors from module initialization must not trigger a second load.
+  return {namespace: load(name)};
+};
+const callPreview = (module, member, args) => {
+  const value = call(module, member, args);
+  if (require('node:util').types.isPromise(value)) {
+    value.catch(() => {});
+    throw new Error('Async Node exports are unsupported');
+  }
+  return value;
+};
+"""
+
+
+def _program(ir, *, preview=False):
     runtime = _JS
-    if optional_undefined:
+    call = "call"
+    if preview:
         runtime = runtime.replace("return v === null ? null : check(",
                                   "return v === null || v === undefined ? null : check(", 1)
+        runtime += _PREVIEW_JS
+        call = "callPreview"
     names, imports, lines = {}, {}, [runtime]
+    if preview:
+        lines.append("async function beeMain() {")
 
     def expr(node):
         op, typ = node["op"], node["type"]
@@ -75,7 +105,7 @@ def _program(ir, *, optional_undefined=False):
                     and module[0]["value"] in imports and node.get("foreign", "").startswith("js:")):
                 binding, _ = imports[module[0]["value"]]
                 args = ", ".join(map(expr, parts[1:]))
-                return f"check(call({binding}, {json.dumps(member['value'])}, [{args}]), {json.dumps(typ)})"
+                return f"check({call}({binding}, {json.dumps(member['value'])}, [{args}]), {json.dumps(typ)})"
         raise _unsupported(f"Unsupported expression {op}")
 
     for stmt in ir["statements"]:
@@ -83,7 +113,9 @@ def _program(ir, *, optional_undefined=False):
         if op == "import" and stmt["backend"] == "js" and stmt["target"] != "node:path/posix":
             binding = f"lib{len(lines)}"
             imports[stmt["name"]] = (binding, stmt["target"])
-            lines.append(f"const {binding} = load({json.dumps(stmt['target'])});")
+            target = json.dumps(stmt["target"])
+            loader = f"(await loadPreview({target})).namespace" if preview else f"load({target})"
+            lines.append(f"const {binding} = {loader};")
         elif op == "foreign" and stmt["target"].startswith("js:"):
             continue
         elif op == "let":
@@ -99,6 +131,17 @@ def _program(ir, *, optional_undefined=False):
             raise _unsupported(f"Unsupported statement {op}")
     if not imports:
         raise _unsupported("An npm import is required")
+    if preview:
+        lines.append("""}
+beeMain().catch(error => {
+  // Flush the diagnostic before exiting, even when stderr is a pipe.
+  // Exit immediately: a dependency may leave the event loop active.
+  try {
+    require('node:fs').writeSync(2, require('node:util').format(error) + '\\n');
+  } finally {
+    process.exit(1);
+  }
+});""")
     return "\n".join(lines) + "\n", sorted({target for _, target in imports.values()})
 
 
@@ -106,7 +149,7 @@ def _checked(source, edition):
     checked = editions.invoke(source, edition, "ir", ["--strict"], capture=True)
     if checked.returncode:
         raise _unsupported("Strict type checking failed")
-    return _program(json.loads(checked.stdout), optional_undefined=edition == "0.39-preview")
+    return _program(json.loads(checked.stdout), preview=edition == "0.39-preview")
 
 
 def build(source, output, edition):
