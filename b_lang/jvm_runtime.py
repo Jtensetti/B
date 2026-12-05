@@ -10,7 +10,9 @@ from threading import RLock
 _lock = RLock()
 _BOXES = {"int": "JInt", "long": "JLong", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString"}
-_RESULTS = {"int": int, "long": int, "double": float, "boolean": bool, "String": str}
+_REFERENCE_INTS = {"Integer": "java.lang.Integer", "Long": "java.lang.Long"}
+_RESULTS = {"int": int, "long": int, "double": float, "boolean": bool, "String": str,
+            **dict.fromkeys(_REFERENCE_INTS, int)}
 _LIMITS = {"int": 1 << 31, "long": 1 << 63}
 _ARRAYS = {"byte[]": "JByte", "int[]": "JInt", "long[]": "JLong", "double[]": "JDouble",
            "boolean[]": "JBoolean", "String[]": "JString"}
@@ -56,6 +58,8 @@ def _method(origin, module, jars, cls, name, args, result):
 def _java_type(j, kind):
     if kind in _ARRAYS:
         return j.JArray(getattr(j, _ARRAYS[kind]))
+    if kind in _REFERENCE_INTS:
+        return j.JClass(_REFERENCE_INTS[kind])
     return getattr(j, _BOXES[kind])
 
 
