@@ -29,52 +29,15 @@ func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA stri
 	if expectedSHA != "" && sum != expectedSHA {
 		return fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", expectedSHA, sum)
 	}
-	b, err := openBundleFile(source)
+	embedded, err := verifiedNativeSnapshot(source)
 	if err != nil {
 		return err
 	}
-	if len(b.manifest.Targets) != 1 {
-		return errors.New("native snapshot requires exactly one embedded target")
-	}
-	target := &b.manifest.Targets[0]
-	machines := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}
-	machine, known := machines[target.Arch]
-	if !known || target.OS != "linux" || target.Entry != "@bir" {
-		return errors.New("unsupported embedded native target")
-	}
-	abi := "A compatible linux/" + target.Arch + " system ABI"
-	if !slices.Contains(b.manifest.ExternalRequirements, abi) {
-		return errors.New("embedded native target does not declare its system ABI")
-	}
-	var header [20]byte
-	if _, err := source.ReadAt(header[:], 0); err != nil {
-		return err
-	}
-	class := elf.Class(header[4])
-	data := elf.Data(header[5])
-	kind := elf.Type(binary.LittleEndian.Uint16(header[16:18]))
-	observedMachine := elf.Machine(binary.LittleEndian.Uint16(header[18:20]))
-	if string(header[:4]) != "\x7fELF" || class != elf.ELFCLASS64 || data != elf.ELFDATA2LSB ||
-		observedMachine != machine || (kind != elf.ET_EXEC && kind != elf.ET_DYN) {
-		return errors.New("standalone ELF does not match the embedded target")
-	}
-	files, err := b.validateFiles(target)
-	if err != nil {
-		return err
-	}
-	seen := map[string]bool{}
-	for _, spec := range files {
-		if !seen[spec.SHA256] {
-			if err := b.writeBlob(io.Discard, spec); err != nil {
-				return err
-			}
-			seen[spec.SHA256] = true
-		}
-	}
+	target := &embedded.Targets[0]
 
 	manifest := bundleManifest{
-		Format: b.manifest.Format, Version: b.manifest.Version, Edition: b.manifest.Edition,
-		ExternalRequirements: b.manifest.ExternalRequirements,
+		Format: embedded.Format, Version: embedded.Version, Edition: embedded.Edition,
+		ExternalRequirements: embedded.ExternalRequirements,
 		Targets: []bundleTarget{{OS: target.OS, Arch: target.Arch, Entry: "app", Args: []string{},
 			Files: []bundleFile{{Path: "app", SHA256: sum, Size: size, Executable: true}}}},
 	}
@@ -111,4 +74,59 @@ func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA stri
 		return err
 	}
 	return os.Rename(temp.Name(), output)
+}
+
+// Verify the embedded Bee archive and architecture without starting the executable.
+func verifiedNativeSnapshot(source *os.File) (*bundleManifest, error) {
+	marker, err := hasNativeHiveTrailer(source)
+	if err != nil {
+		return nil, err
+	}
+	if !marker {
+		return nil, errors.New("expected a Bee executable with embedded native libraries")
+	}
+	b, err := openBundleFile(source)
+	if err != nil {
+		return nil, err
+	}
+	if len(b.manifest.Targets) != 1 {
+		return nil, errors.New("native snapshot requires exactly one embedded target")
+	}
+	target := &b.manifest.Targets[0]
+	machines := map[string]elf.Machine{"amd64": elf.EM_X86_64, "arm64": elf.EM_AARCH64}
+	machine, known := machines[target.Arch]
+	if !known || target.OS != "linux" || target.Entry != "@bir" {
+		return nil, errors.New("unsupported embedded native target")
+	}
+	abi := "A compatible linux/" + target.Arch + " system ABI"
+	if !slices.Contains(b.manifest.ExternalRequirements, abi) {
+		return nil, errors.New("embedded native target does not declare its system ABI")
+	}
+	var header [20]byte
+	if _, err := source.ReadAt(header[:], 0); err != nil {
+		return nil, err
+	}
+	class := elf.Class(header[4])
+	data := elf.Data(header[5])
+	kind := elf.Type(binary.LittleEndian.Uint16(header[16:18]))
+	observedMachine := elf.Machine(binary.LittleEndian.Uint16(header[18:20]))
+	if string(header[:4]) != "\x7fELF" || class != elf.ELFCLASS64 || data != elf.ELFDATA2LSB ||
+		observedMachine != machine || (kind != elf.ET_EXEC && kind != elf.ET_DYN) {
+		return nil, errors.New("standalone ELF does not match the embedded target")
+	}
+	files, err := b.validateFiles(target)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, spec := range files {
+		if !seen[spec.SHA256] {
+			if err := b.writeBlob(io.Discard, spec); err != nil {
+				return nil, err
+			}
+			seen[spec.SHA256] = true
+		}
+	}
+
+	return &b.manifest, nil
 }

@@ -139,6 +139,19 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "export-native" {
+		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[1]) {
+			fail("E_USAGE: %s", exportNativeUsage)
+		}
+		native, digest, ok := recoveryOptions(args[4:])
+		if !ok || native {
+			fail("E_USAGE: %s", exportNativeUsage)
+		}
+		if err := exportNativeSnapshot(exe, args[1], args[3], digest); err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "recover" {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[3]) {
 			fail("E_USAGE: %s", recoverHiveUsage)
@@ -251,6 +264,7 @@ func run() (status int) {
 		return 0
 	}
 	nativeUsage()
+	fmt.Fprintln(os.Stderr, "       "+exportNativeUsage)
 	return 2
 }
 func main() { os.Exit(run()) }

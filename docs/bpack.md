@@ -11,6 +11,9 @@ The restored Hive has its own file checksum. For a standalone Linux Bee executab
 with embedded native libraries, add `--native-snapshot` to preserve the entire
 executable byte for byte instead. This Hive needs the original OS and architecture;
 recovery verifies the embedded files without running them.
+Use `bvm export-native restored.hive -o app` to get that exact executable back
+without launching or rebuilding it. An optional `--expect-sha256 HEX` checks
+a saved receipt for the snapshot before extraction.
 
 For a pure B project, the standalone engine builds and runs the portable package, including on machines without Python, Node or Go:
 

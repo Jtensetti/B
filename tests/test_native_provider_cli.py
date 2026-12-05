@@ -141,6 +141,35 @@ def test_native_provider_check_build_and_run(tmp_path):
     assert subprocess.check_output([vm, "run", recovered], cwd=tmp_path,
                                    env=isolated, text=True, timeout=60) == ordinary
 
+    restored_app = tmp_path / "restored-app"
+    restored_app.write_bytes(b"existing output")
+    export = [vm, "export-native", recovered, "-o", restored_app]
+    wrong_receipt = subprocess.run([*export, "--expect-sha256", "0" * 64], cwd=tmp_path, env=isolated,
+                                   capture_output=True, timeout=60)
+    assert wrong_receipt.returncode and b"SHA-256 mismatch" in wrong_receipt.stderr
+    assert restored_app.read_bytes() == b"existing output"
+    same_file = subprocess.run([vm, "export-native", recovered, "-o", recovered], cwd=tmp_path,
+                               env=isolated, capture_output=True, timeout=60)
+    assert same_file.returncode and recovered.read_bytes() == before
+    for tamper, diagnostic in (("architecture", b"metadata differs"), ("corruption", b"checksum")):
+        altered = tmp_path / (tamper + ".hive")
+        copy = json.loads(json.dumps(manifest))
+        if tamper == "architecture":
+            copy["targets"][0]["arch"] = "arm64" if machine == "x86_64" else "amd64"
+        with ZipFile(altered, "w") as archive:
+            archive.writestr("bpack.json", json.dumps(copy))
+            archive.writestr(f"blobs/{receipt}", (b"!" + exact[1:]) if tamper == "corruption" else exact)
+        failed = subprocess.run([vm, "export-native", altered, "-o", restored_app], cwd=tmp_path,
+                                env=isolated, capture_output=True, timeout=60)
+        assert failed.returncode and diagnostic in failed.stderr, failed
+        assert restored_app.read_bytes() == b"existing output"
+    subprocess.run([*export, "--expect-sha256", hashlib.sha256(before).hexdigest()], cwd=tmp_path,
+                   env=isolated, check=True, timeout=60)
+    assert restored_app.read_bytes() == exact
+    recovered.unlink()
+    assert subprocess.check_output([restored_app], cwd=tmp_path, env=isolated,
+                                   text=True, timeout=60) == ordinary
+
 
 @pytest.mark.skipif(platform.system() != "Linux" or platform.machine() not in ("x86_64", "aarch64"),
                     reason="native examples require supported Linux")
