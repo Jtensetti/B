@@ -73,3 +73,29 @@ def test_cache_delete_retries_a_real_windows_lock(monkeypatch, tmp_path):
 
     assert sleeps == [0.05]
     assert not cache.exists()
+
+
+def test_replay_directory_retries_after_the_last_launch(monkeypatch, tmp_path):
+    target = tmp_path / "cold-replay"
+    target.mkdir()
+    monkeypatch.setattr(smoke.tempfile, "mkdtemp", lambda **kwargs: str(target))
+    attempts = []
+    sleeps = []
+    remove = smoke.shutil.rmtree
+
+    def try_remove(path):
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise windows_error(32)
+        remove(path)
+
+    monkeypatch.setattr(smoke.shutil, "rmtree", try_remove)
+    monkeypatch.setattr(smoke, "sleep", sleeps.append)
+    with smoke.replay_directory() as replay:
+        assert replay == target
+        (replay / "node.exe").write_bytes(b"fixture")
+        assert not attempts
+
+    assert attempts == [target, target]
+    assert sleeps == [0.05]
+    assert not target.exists()
