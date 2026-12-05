@@ -117,7 +117,15 @@ def _preview_option_scope(root):
            b'            right = self.infer(p[1], rhs_scope)\n')
     if source.count(old) != 1:
         raise BError("E_EDITION", "Invalid Boolean scope in the preview reader")
-    path.write_bytes(source.replace(old, new, 1))
+    summary = b'                value = self.infer(raw_value, elements)\n'
+    narrowed_summary = (
+        b'                value_scope = (_narrowed(raw_guard, elements, True)\n'
+        b'                               if raw_guard is not None else elements)\n'
+        b'                value = self.infer(raw_value, value_scope)\n'
+    )
+    if source.count(summary) != 1:
+        raise BError("E_EDITION", "Invalid summary scope in the preview reader")
+    path.write_bytes(source.replace(old, new, 1).replace(summary, narrowed_summary, 1))
 
 
 @contextmanager
