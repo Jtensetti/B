@@ -128,12 +128,34 @@ def _preview_option_scope(root):
     path.write_bytes(source.replace(old, new, 1).replace(summary, narrowed_summary, 1))
 
 
+def _preview_optional_list_context(root):
+    # A literal list is present even when its surrounding type permits none.
+    # Patch only the temporary preview reader, not the frozen archive.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    old = (
+        b'        if kind == "list":\n'
+        b'            elem_expected = expected_type.args[0] if (expected_type is not None and expected_type.name == "List") else None\n'
+    )
+    new = (
+        b'        if kind == "list":\n'
+        b'            list_hint = expected_type\n'
+        b'            while list_hint is not None and list_hint.name == "Option":\n'
+        b'                list_hint = list_hint.args[0]\n'
+        b'            elem_expected = list_hint.args[0] if (list_hint is not None and list_hint.name == "List") else None\n'
+    )
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid optional list context in the preview reader")
+    path.write_bytes(source.replace(old, new, 1))
+
+
 @contextmanager
 def host_reader(edition):
     """Stage platform-specific host tools in a disposable copy of a verified reader."""
     with reader(edition) as root:
         if edition == "0.39-preview":
             _preview_option_scope(root)
+            _preview_optional_list_context(root)
             worker = (HERE / "node_host.cjs").read_bytes()
             disabled = b"const optionalUndefinedAsNone = false;"
             if worker.count(disabled) != 1:
