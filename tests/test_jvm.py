@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import shutil
@@ -435,3 +436,55 @@ print jvm.amount(-1) ?? 8.5
         assert failed.returncode == 1 and not failed.stdout
         assert "Expected exact public static JVM signature" in failed.stderr, failed
         assert not (tmp_path / "wrong_return").exists()
+
+
+def test_jvm_boxed_arguments_preserve_null_and_require_exact_signature(tmp_path):
+    pytest.importorskip("jpype")
+    compiler = _javac()
+    source = tmp_path / "Classify.java"
+    source.write_text(
+        "package sample; public class Classify {"
+        'public static String route(Boolean value) { return value == null ? "missing" : value ? "yes" : "no"; }'
+        "public static long exact(Long id, Integer delta) { return id + delta; }"
+        "public static double fee(Double amount) { return amount == null ? 3.5 : amount; } }",
+        encoding="utf-8",
+    )
+    subprocess.run([*compiler, "-d", tmp_path, source], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Classify.class"
+    with ZipFile(tmp_path / "classify.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "provider.toml"
+    header = 'jars = ["classify.jar"]\n'
+
+    def declaration(method, args, result):
+        return (f'[functions.{method}]\nclass = "sample.Classify"\nmethod = "{method}"\n'
+                f'args = {json.dumps(args)}\nreturns = "{result}"\n')
+
+    manifest.write_text(header + declaration("route", ["Boolean?"], "String")
+                        + declaration("exact", ["Long", "Integer"], "long")
+                        + declaration("fee", ["Double?"], "double"))
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "classify_library"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    client = tmp_path / "client.bee"
+    imported = 'use py:classify_library as java\n'
+    cmd = [*CLI, "run", "--strict", "--edition", "0.38", client]
+    client.write_text(imported + """print java.route(false)
+print java.route(true)
+print java.route(none)
+print java.exact(9007199254740993, -1)
+print java.fee(none)
+print java.fee(2.5)
+""")
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == (
+        "no\nyes\nmissing\n9007199254740992\n3.5\n2.5\n"
+    )
+    for expression, message in (("java.exact(9223372036854775808, 0)", "does not fit Java Long"),
+                                ("java.exact(0, 2147483648)", "does not fit Java Integer")):
+        client.write_text(imported + f"print {expression}\n")
+        failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert failed.returncode and not failed.stdout and message in failed.stderr, failed
+    manifest.write_text(header + declaration("route", ["boolean"], "String"))
+    failed = subprocess.run([*bind, "wrong_signature"], cwd=tmp_path, env=ENV,
+                            capture_output=True, text=True, timeout=30)
+    assert failed.returncode == 1 and not failed.stdout and "route(boolean)" in failed.stderr, failed
+    assert not (tmp_path / "wrong_signature").exists()

@@ -65,7 +65,7 @@ def _java_type(j, kind):
 
 
 def _resolve_method(j, loader, paths, cls, name, args, result):
-    types = tuple(_java_type(j, t) for t in args)
+    types = tuple(_java_type(j, t.removesuffix("?")) for t in args)
     clazz = j.JClass("java.lang.Class").forName(cls, False, loader)
     method = clazz.getMethod(name, *(t.class_ for t in types))
     modifier = j.JClass("java.lang.reflect.Modifier")
@@ -107,7 +107,24 @@ def verify_signatures(paths, declarations):
 
 def call(origin, module, jars, cls, name, args, result, values):
     converted = []
+    reference_args = False
     for kind, value in zip(args, values, strict=True):
+        base = kind.removesuffix("?")
+        if base in _REFERENCE_TYPES:
+            reference_args = True
+            if value is None:
+                if not kind.endswith("?"):
+                    raise ValueError(f"Null is not a Bee {base} argument")
+            elif base in _REFERENCE_INTS:
+                limit = _LIMITS["int" if base == "Integer" else "long"]
+                if type(value) is not int or not -limit <= value < limit:
+                    raise ValueError(f"JVM argument does not fit Java {base}")
+            elif base == "Boolean" and type(value) is not bool:
+                raise ValueError("Java Boolean requires a Bee Bool")
+            elif base == "Double" and (type(value) is not float or not math.isfinite(value)):
+                raise ValueError("Java Double requires a finite Bee Float")
+            converted.append(value)
+            continue
         if kind in _LIMITS and (type(value) is not int or not -_LIMITS[kind] <= value < _LIMITS[kind]):
             raise ValueError(f"JVM argument does not fit Java {kind}")
         if kind == "byte[]":
@@ -135,13 +152,14 @@ def call(origin, module, jars, cls, name, args, result, values):
         converted.append(value)
     with _lock:
         method, types = _method(origin, module, jars, cls, name, args, result)
-    boxed = tuple(t(v) for t, v in zip(types, converted, strict=True))
-    if "String[]" in args:
+    if reference_args or "String[]" in args:
         import jpype as j
-        # A reference array alone also fits Method.invoke's Object... slot.
-        # Supply the outer argument vector explicitly so it stays one argument.
+        # Keep a null or a reference array as a single argument, rather than
+        # treating it as Method.invoke's entire Object... argument vector.
+        boxed = tuple(j.JObject(None, t) if v is None else t(v) for t, v in zip(types, converted, strict=True))
         value = method.invoke(None, j.JArray(j.JObject)(boxed))
     else:
+        boxed = tuple(t(v) for t, v in zip(types, converted, strict=True))
         value = method.invoke(None, *boxed)
     if value is None:
         if result.endswith("?"):
