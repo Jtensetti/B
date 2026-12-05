@@ -1,0 +1,14 @@
+record Entry { amount_cents: Int, status: Text }
+let rows: List[Entry] = read_json(read_input())
+assert tally(rows) <= 1000000
+assert total([1 for row in rows where row.status != "settled" and row.status != "pending"]) == 0
+assert total([1 for row in rows where row.amount_cents < 0 or row.amount_cents > 1000000000000]) == 0
+let settled = [row.amount_cents for row in rows where row.status == "settled"]
+let pending = [row.amount_cents for row in rows where row.status == "pending"]
+print write_typed_json({
+  "rows": tally(rows),
+  "settled_count": tally(settled),
+  "settled_cents": total(settled),
+  "pending_count": tally(pending),
+  "pending_cents": total(pending)
+})

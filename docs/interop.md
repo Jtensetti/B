@@ -55,9 +55,12 @@ a compatible recipient runs the bundled engine without Python or workers. Add
 `--self-contained -o app` instead to ship a single executable that includes
 the starter and can run without a separate `bvm` installation.
 
-This supports only trusted C functions with one or two homogeneous
+The basic signatures are trusted C functions with one or two homogeneous
 `i32` or `f64` arguments and the same result type, or no arguments and a C
-`unsigned long` result (`u64` here). The `u64_text` signature also binds
+`unsigned long` result (`u64` here). Mixed `f64_f64_i32` and
+`f64_i32_f64` signatures bind `(Float, Int) -> Float` and
+`(Int, Float) -> Float`, with the Int checked against C's 32-bit range.
+The `u64_text` signature also binds
 C `unsigned long(unsigned long, const unsigned char *, size_t)` as Bee
 `(Int, Text) -> Int`. The library may read the UTF-8 bytes during the
 call, but must not write or retain their address. Export names are checked
@@ -230,8 +233,12 @@ Install `b-language[jvm]`. Run `b bind-jvm provider.toml -o local_java`,
 then `use py:local_java as j`. Declare local filenames in `jars = [...]`
 and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
-with an exact `int`, `long`, `double`, `boolean` or `String` signature.
+with an exact `int`, `long`, `double`, `boolean`, `String` or `byte[]`
+signature. Bee represents `byte[]` as `List[Int]` with values 0–255.
 Supply every required JAR explicitly. JAR code must be trusted.
+Add `--verify` to check the actual signatures against the copied JARs before
+creating a usable provider. This needs a local JVM; it checks signatures
+without invoking methods and does not prove library behavior.
 
 For Linux Hive builds, add `--jvm-runtime PATH` with a self-contained Linux
 JRE for your architecture. Hive contains the JARs and Java runtime; the

@@ -116,3 +116,99 @@ def test_preview_python_artifact_runs_with_current_runtime(tmp_path, source_text
                             env={**os.environ, "PYTHONPATH": str(root)}, capture_output=True,
                             text=True, timeout=30)
     assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+
+def test_preview_json_agrees_with_or_without_a_target_type(tmp_path, frontends):
+    path = tmp_path / "json.bee"
+    path.write_text(
+        "fn count(values: List[Int]) -> Int = tally(values)\n"
+        'print read_json("[2,3]")\n'
+        r'let row = read_json("{\"z\":[true,null],\"id\":9007199254740993}")' "\n"
+        "print row\n"
+        'let checked: List[Int] = read_json("[4,5]")\n'
+        "print write_typed_json(checked)\n"
+        'print count(read_json("[1,2,3]"))\n',
+        encoding="utf-8",
+    )
+    expected = "[2, 3]\n{'z': [True, None], 'id': 9007199254740993}\n[4, 5]\n3\n"
+    for command in frontends:
+        run = invoke(command, path, "run")
+        assert (run.returncode, run.stdout, run.stderr) == (0, expected, ""), run
+    frozen = invoke(frontends[1], path, "check", "0.38")
+    assert frozen.returncode == 1 and "needs one input and a target type" in frozen.stderr
+
+
+@pytest.mark.parametrize("expr, diagnostic", [
+    ("read_json()", "E_ARITY:"),
+    ('read_json("1", "2")', "E_ARITY:"),
+    ("read_json(42)", "E_TYPE:"),
+])
+def test_preview_json_check_agrees_on_bad_calls(tmp_path, frontends, expr, diagnostic):
+    path = tmp_path / "bad-json-call.bee"
+    path.write_text(f"print {expr}\n", encoding="utf-8")
+    for command in frontends:
+        checked = invoke(command, path, "check")
+        assert checked.returncode == 1 and not checked.stdout and diagnostic in checked.stderr, checked
+
+
+def test_preview_json_type_annotation_still_checks_the_decoded_value(tmp_path, frontends):
+    path = tmp_path / "bad-json-boundary.bee"
+    path.write_text('let value: List[Int] = read_json("[1.2]")\nprint value\n', encoding="utf-8")
+    for command in frontends:
+        checked = invoke(command, path, "check")
+        run = invoke(command, path, "run")
+        assert checked.returncode == 0, checked
+        assert run.returncode == 1 and not run.stdout and "expected int" in run.stderr.lower(), run
+
+
+def test_preview_json_runs_from_hive_without_source(tmp_path, frontends):
+    source = tmp_path / "json.bee"
+    source.write_text('print read_json("[2,3]")\n', encoding="utf-8")
+    outputs = [tmp_path / f"json-{i}.hive" for i in range(len(frontends))]
+    for command, output in zip(frontends, outputs, strict=True):
+        built = invoke(command, source, "build", PREVIEW, "--target", "hive", "-o", output)
+        assert built.returncode == 0, built
+    source.unlink()
+    engine = frontends[1]
+    for output in outputs:
+        run = subprocess.run([*engine, "run", output], capture_output=True, text=True, timeout=30)
+        assert (run.returncode, run.stdout, run.stderr) == (0, "[2, 3]\n", ""), run
+
+
+@pytest.mark.parametrize("program", [
+    'let value = read_json("[2,3]")\nprint write_typed_json(value)\n',
+    'let value: Any = read_json("[2,3]")\nprint write_typed_json(value)\n',
+    'fn encode(value: Any) -> Text = write_typed_json(value)\nprint encode(3)\n',
+])
+def test_preview_typed_json_output_rejects_any_before_build(tmp_path, frontends, program):
+    source, hive = tmp_path / "bad-output.bee", tmp_path / "bad-output.hive"
+    source.write_text(program, encoding="utf-8")
+    for command in frontends:
+        for action, extra in (("check", ()), ("build", ("--target", "hive", "-o", hive))):
+            result = invoke(command, source, action, PREVIEW, *extra)
+            assert result.returncode == 1 and not result.stdout, result
+            assert "E_TYPE:" in result.stderr and "needs a typed value, got Any" in result.stderr, result
+            assert not hive.exists()
+
+
+def test_preview_keeps_the_dynamic_json_writer_and_typed_output(tmp_path, frontends):
+    source = tmp_path / "output.bee"
+    source.write_text(
+        'let value = read_json("[2,3]")\nprint write_json(value)\n'
+        'let verified: List[Int] = read_json("[4,5]")\nprint write_typed_json(verified)\n',
+        encoding="utf-8",
+    )
+    for command in frontends:
+        run = invoke(command, source, "run")
+        assert (run.returncode, run.stdout, run.stderr) == (0, "[2,3]\n[4, 5]\n", ""), run
+
+
+def test_preview_output_restriction_does_not_change_frozen_native_038(tmp_path, frontends):
+    source, hive = tmp_path / "old-output.bee", tmp_path / "old-output.hive"
+    source.write_text('let value: Any = read_json("[2,3]")\nprint write_typed_json(value)\n', encoding="utf-8")
+    engine = frontends[1]
+    result = invoke(engine, source, "build", "0.38", "--target", "hive", "-o", hive)
+    assert result.returncode == 0, result
+    source.unlink()
+    run = subprocess.run([*engine, "run", hive], capture_output=True, text=True, timeout=30)
+    assert (run.returncode, run.stdout, run.stderr) == (0, "[2, 3]\n", ""), run

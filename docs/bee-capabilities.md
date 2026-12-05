@@ -19,6 +19,15 @@ Docker. Separately, the registered package series 8 passed 54/54 offline runs
 across six targets after replacing the original dependencies. These are
 specific cases, not a promise that an arbitrary application works offline.
 
+With `bvm pack program.hive program`, a compact pure Bee Hive can become one
+executable for the current platform, without the original source. ZIP-based
+Hive archives, including ones with hosted dependencies, are not converted.
+Run `bvm verify --expect-sha256 HEX program.hive` to check the archive
+against a separately saved, trusted hash as well as its internal payloads.
+To inspect or verify a standalone Bee executable without starting it, pass
+`--standalone` immediately after the command. Inspection describes the embedded
+payload; an expected hash covers the entire executable.
+
 ## Known compiler differences
 
 The frozen 0.38 frontends disagree on some pure sources outside the replay
@@ -32,6 +41,7 @@ frozen source to close this gap. Agree on the rules in a future edition and
 compare the two frontends on both positive and negative conformance cases.
 
 Opt in with `--edition 0.39-preview` to check two-argument `round_number` consistently: an Int input produces an exact Int, ties to even. This does not change 0.38 or the default.
+The preview also lets the standalone compiler read JSON without an explicit target, matching the reference checker. A typed target still checks the decoded value.
 
 The [six-condition ledger](../experiments/permanence/GOAL.md) is the source
 of record for the broader claim. Cost, independent blind validation and

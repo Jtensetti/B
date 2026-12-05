@@ -302,7 +302,13 @@ func (c *checker) word(name string, kids []*expr) string {
 			fail("E_TYPE: text requires a scalar")
 		}
 		return "Text"
-	case "to_text", "json_encode", "to_json":
+	case "to_json":
+		if sourceProfiles()[c.parser.edition]["json_typed_output"] &&
+			(arg == "Any" || arg == "Function" || arg == "Module") {
+			fail("E_TYPE: to_json needs a typed value, got %s", arg)
+		}
+		return "Text"
+	case "to_text", "json_encode":
 		return "Text"
 	case "upper", "lower", "trim", "str_lower", "str_upper", "str_trim":
 		expectType("Text", arg)
@@ -325,9 +331,31 @@ func (c *checker) word(name string, kids []*expr) string {
 		for _, k := range kids {
 			expectType("Int", k.Type)
 		}
+		if sourceProfiles()[c.parser.edition]["euclidean_zero_check"] {
+			// A closed scalar expression is safe to fold here. Never use global
+			// constants in place of lexical bindings or runtime arguments.
+			if v, known := constantValue(kids[1], nil, c.proofMachine()); known && equal(v, integer(0)) {
+				fail("E_DIV_ZERO: guaranteed division by zero")
+			}
+		}
 		return "Int"
 	case "min", "max":
-		return unify(arg, kids[1].Type)
+		other := kids[1].Type
+		if sourceProfiles()[c.parser.edition]["order_pair_checks"] {
+			if arg == "Any" || other == "Any" {
+				fail("E_TYPE: %s of two values requires known ordered types", name)
+			}
+			result := unify(arg, other)
+			leaf := result
+			for strings.HasPrefix(leaf, "List[") {
+				leaf = itemType(leaf)
+			}
+			if !isNumericType(leaf) && !slices.Contains([]string{"Bool", "Text", "Any"}, leaf) {
+				fail("E_TYPE: %s cannot order values of type %s", name, result)
+			}
+			return result
+		}
+		return unify(arg, other)
 	case "sorted", "sum", "min_of", "max_of":
 		if !strings.HasPrefix(arg, "List[") {
 			fail("E_TYPE: %s expects a list", name)
@@ -338,7 +366,8 @@ func (c *checker) word(name string, kids []*expr) string {
 			for strings.HasPrefix(leaf, "List[") {
 				leaf = itemType(leaf)
 			}
-			if !slices.Contains([]string{"Int", "Float", "Text", "Any"}, leaf) {
+			boolLists := leaf == "Bool" && sourceProfiles()[c.parser.edition]["order_bool_lists"]
+			if !boolLists && !slices.Contains([]string{"Int", "Float", "Text", "Any"}, leaf) {
 				fail("E_TYPE: cannot sort %s", arg)
 			}
 			if name == "sorted" {
@@ -636,7 +665,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		if name == "from_json" {
 			c.parser.feature("word_from_json")
-			if len(k) != 2 || hint == "" {
+			if sourceProfiles()[c.parser.edition]["json_context_optional"] {
+				if len(k) != 2 {
+					fail("E_ARITY: from_json expects 1 argument, got %d", len(k)-1)
+				}
+				if hint == "" {
+					hint = "Any"
+				}
+			} else if len(k) != 2 || hint == "" {
 				fail("E_TYPE: from_json needs one input and a target type")
 			}
 			v := c.check(k[1], env, "Text")
