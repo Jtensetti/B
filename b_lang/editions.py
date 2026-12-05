@@ -184,6 +184,7 @@ def host_reader(edition):
             _preview_option_scope(root)
             _preview_optional_list_context(root)
             _preview_comprehension_context(root)
+            _preview_async_python(root)
             worker = (HERE / "node_host.cjs").read_bytes()
             for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults"):
                 prefix = b"const " + flag + b" = "
@@ -211,6 +212,27 @@ def host_reader(edition):
             _preview_dict_value_context(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
+
+
+def _preview_async_python(root):
+    # The enabled discovery and lowering are staged only for preview. Keep
+    # published readers and pre-existing Hives exactly as they were.
+    package = root / "b_lang"
+    discovery = (HERE / "discovery.py").read_bytes()
+    marker = b"ALLOW_ASYNC_PYTHON_DISCOVERY = False"
+    if discovery.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid Python preview discovery")
+    (package / "discovery.py").write_bytes(discovery.replace(marker, b"ALLOW_ASYNC_PYTHON_DISCOVERY = True", 1))
+    (package / "pyasync.py").write_bytes((HERE / "pyasync.py").read_bytes())
+    runtime_path = package / "runtime.py"
+    source = runtime_path.read_bytes()
+    old = b"def py_module(path: str):\n    return importlib.import_module(path)\n"
+    new = (b"def py_module(path: str):\n"
+           b"    from .pyasync import import_async_module\n"
+           b"    return import_async_module(path)\n")
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid Python preview runtime")
+    runtime_path.write_bytes(source.replace(old, new, 1))
 
 
 def _preview_fallback(root):

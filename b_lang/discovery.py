@@ -220,9 +220,12 @@ def _annotation(expr: ast.expr | None, env: dict[str, Type] | None = None) -> Ty
     return None
 
 
+ALLOW_ASYNC_PYTHON_DISCOVERY = False
+
+
 def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef, env: dict[str, Type] | None = None,
-               *, drop_first: bool = False) -> Signature | None:
-    if isinstance(node, ast.AsyncFunctionDef):
+               *, drop_first: bool = False, allow_async: bool = False) -> Signature | None:
+    if isinstance(node, ast.AsyncFunctionDef) and not allow_async:
         return None
     a = node.args
     if a.vararg or a.kwarg:
@@ -249,7 +252,7 @@ def _is_overload(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 
 
 def _extract_group_binding(group: list[ast.FunctionDef | ast.AsyncFunctionDef],
-                           env: dict[str, Type], *, drop_first: bool = False) -> tuple[Binding | None, str | None]:
+                           env: dict[str, Type], *, drop_first: bool = False, allow_async: bool = False) -> tuple[Binding | None, str | None]:
     overloads = [n for n in group if _is_overload(n)]
     ordinary = [n for n in group if not _is_overload(n)]
     if overloads:
@@ -269,7 +272,7 @@ def _extract_group_binding(group: list[ast.FunctionDef | ast.AsyncFunctionDef],
     node = group[0]
     if node.decorator_list:
         return None, "decorated function may change call behavior"
-    sig = _signature(node, env, drop_first=drop_first)
+    sig = _signature(node, env, drop_first=drop_first, allow_async=allow_async)
     if sig is None:
         return None, "unsupported or missing annotation"
     return sig, None
@@ -338,7 +341,7 @@ def inspect_python(module_path: str, *, _depth: int = 0) -> Discovery:
     signatures: dict[str, Binding] = {}
     skipped: dict[str, str] = {}
     for name, group in groups.items():
-        binding, err = _extract_group_binding(group, type_env)
+        binding, err = _extract_group_binding(group, type_env, allow_async=ALLOW_ASYNC_PYTHON_DISCOVERY)
         if binding is not None:
             signatures[name] = binding
         elif err is not None:
