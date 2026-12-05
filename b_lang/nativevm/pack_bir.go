@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"slices"
 )
 
@@ -29,13 +30,24 @@ func pureBundle(raw []byte, edition string, marked bool, requirements []string) 
 		slices.Sort(requirements)
 		manifest.ExternalRequirements = slices.Compact(requirements)
 	}
+	return encodePureZIP(raw, manifest, digest)
+}
+
+func encodePureZIP(raw []byte, manifest bundleManifest, digest string) ([]byte, error) {
+	metadata, err := json.Marshal(manifest)
+	if err != nil {
+		return nil, err
+	}
+	if len(metadata)+1 > 16<<20 {
+		return nil, errors.New("Hive manifest exceeds the bpack v1 limit")
+	}
 	var out bytes.Buffer
 	archive := zip.NewWriter(&out)
 	header, err := archive.Create("bpack.json")
 	if err != nil {
 		return nil, err
 	}
-	if err = json.NewEncoder(header).Encode(manifest); err != nil {
+	if _, err = header.Write(append(metadata, '\n')); err != nil {
 		return nil, err
 	}
 	blob, err := archive.Create("blobs/" + digest)

@@ -46,8 +46,15 @@ func replaceHiveLibrary(args []string) error {
 	if err != nil {
 		return err
 	}
-	if p == nil || usesNativeProvider(p) {
-		return errors.New("library replacement requires a compact pure Bee Hive")
+	var manifest *bundleManifest
+	if p == nil {
+		p, manifest, err = readZipReplacementHive(staged)
+		if err != nil {
+			return err
+		}
+	}
+	if usesNativeProvider(p) {
+		return errors.New(replacePortableOnly)
 	}
 	aliases := sortedModuleNames(replacements)
 	for _, alias := range aliases {
@@ -75,9 +82,14 @@ func replaceHiveLibrary(args []string) error {
 	}
 	raw = append(raw, '\n')
 	if len(raw) > maxCompactBIR {
-		return errors.New("replacement exceeds the compact Hive limit")
+		return errors.New("replacement exceeds the portable Comb limit")
 	}
-	archive, err := encodeCompact(raw)
+	var archive []byte
+	if manifest == nil {
+		archive, err = encodeCompact(raw)
+	} else {
+		archive, err = encodeZipReplacementHive(raw, *manifest)
+	}
 	if err != nil {
 		return err
 	}
