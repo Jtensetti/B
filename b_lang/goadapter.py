@@ -99,17 +99,90 @@ def _b_type(go: str) -> str | None:
     return None
 
 
+def _local_replacements(directory: str) -> tuple[tuple[str, str], ...]:
+    mod = Path(directory, "go.mod")
+    if not re.search(r"(?m)^[ \t]*replace[ \t(]", mod.read_text(encoding="utf-8")):
+        return ()
+    result = subprocess.run([_go(), "mod", "edit", "-json"], cwd=directory,
+                            env={**_env(), "GOWORK": "off"}, capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise BError("E_IMPORT", f"Could not read replacements in {mod}: {result.stderr.strip()[-600:]}")
+    replacements = []
+    for row in json.loads(result.stdout).get("Replace") or []:
+        old, new = row["Old"], row["New"]
+        if new.get("Version"):
+            continue  # Only explicitly local module directories at this boundary.
+        original = json.dumps(old["Path"], ensure_ascii=False)
+        if old.get("Version"):
+            original += " " + old["Version"]
+        target = (Path(directory) / new["Path"]).resolve()
+        replacements.append((original, str(target)))
+    return tuple(replacements)
+
+
+def _local_compiler_inputs(directory: str, replacements: tuple[tuple[str, str], ...]) -> list[Path]:
+    # Go supplies the active package files, including expanded embed patterns
+    # and assembly inputs. Do not glob arbitrary assets outside these modules.
+    cmd = [_go(), "list", "-mod=readonly", "-deps", "-json", "."]
+    result = subprocess.run(cmd, cwd=directory, env={**_env(), "GOWORK": "off"},
+                            capture_output=True, text=True, timeout=120)
+    if result.returncode:
+        raise BError("E_IMPORT", f"Could not list local Go inputs: {result.stderr.strip()[-600:]}")
+    roots = [Path(directory).resolve(), *(Path(path) for _, path in replacements)]
+    owned = lambda p: any(p.is_relative_to(root) for root in roots)
+    decoder = json.JSONDecoder()
+    inputs = set()
+    offset = 0
+    data = result.stdout
+    while offset < len(data):
+        if data[offset].isspace():
+            offset += 1
+            continue
+        package, offset = decoder.raw_decode(data, offset)
+        folder = Path(package["Dir"]).resolve()
+        if not owned(folder):
+            continue
+        for key in ("EmbedFiles", "SFiles", "SysoFiles"):
+            for name in package.get(key) or []:
+                path = (folder / name).resolve()
+                if not owned(path):
+                    raise BError("E_IMPORT", f"Local Go input is outside the declared module directories: {name}")
+                inputs.add(path)
+    return sorted(inputs)
+
+
+def _provider_digest(directory: str, replacements: tuple[tuple[str, str], ...]) -> str:
+    root = _source_digest(directory)
+    if not replacements:
+        return root
+    inputs = [(key, path, _source_digest(path)) for key, path in replacements]
+    digest = hashlib.sha256(json.dumps([root, inputs], ensure_ascii=False).encode())
+    for path in _local_compiler_inputs(directory, replacements):
+        with path.open("rb") as file:
+            digest.update(str(path).encode() + b"\0" + hashlib.file_digest(file, "sha256").digest())
+    return digest.hexdigest()
+
+
 _described: dict[str, tuple[str, dict[str, GoFunction]]] = {}
 
 
 def describe(path: str) -> dict[str, GoFunction]:
     target = resolve(path)
-    digest = _source_digest(target) if Path(target).is_absolute() else ""
+    local = Path(target).is_absolute()
+    replacements = _local_replacements(target) if local else ()
+    digest = _provider_digest(target, replacements) if local else ""
+    return _describe(path, target, replacements, digest)
+
+
+def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
+              digest: str) -> dict[str, GoFunction]:
     cached = _described.get(target)
     if cached is not None and cached[0] == digest:
         return cached[1]
-    done = subprocess.run([str(_describe_tool()), target], capture_output=True, text=True,
-                          env=_env(), timeout=120)
+    mode = ["--module-export"] if replacements else []
+    env = {**_env(), "GOWORK": "off"} if replacements else _env()
+    done = subprocess.run([str(_describe_tool()), target, *mode], capture_output=True, text=True,
+                          env=env, timeout=120)
     if done.returncode:
         raise BError("E_IMPORT", f"Go package {path} could not be read: {done.stderr.strip()[-500:]}")
     functions = {}
@@ -251,21 +324,26 @@ def _source_digest(directory: str) -> str:
 def host(path: str) -> Path:
     """Build (once) and return the host executable for a Go package."""
     target = resolve(path)
-    functions = describe(path)
     local = Path(target).is_absolute()
+    replacements = _local_replacements(target) if local else ()
+    digest = _provider_digest(target, replacements) if local else ""
+    functions = _describe(path, target, replacements, digest)
     import_path = _module_name(target) if local else target
     main = _host_source(import_path, functions)
     gomod = "module bhost\n\ngo 1.22\n"
     if local:
         gomod += f"\nrequire {import_path} v0.0.0\n\nreplace {import_path} => {json.dumps(Path(target).as_posix(), ensure_ascii=False)}\n"
-    key = hashlib.sha256((main + gomod + (_source_digest(target) if local else "")).encode()).hexdigest()[:20]
+    for original, replacement in replacements:
+        gomod += f"replace {original} => {json.dumps(Path(replacement).as_posix(), ensure_ascii=False)}\n"
+    key = hashlib.sha256((main + gomod + digest).encode()).hexdigest()[:20]
     folder = _CACHE / f"host-{key}"
     exe = folder / ("host.exe" if os.name == "nt" else "host")
     if not exe.is_file():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "main.go").write_text(main)
         (folder / "go.mod").write_text(gomod)
-        done = subprocess.run([_go(), "build", "-o", str(exe), "."], cwd=folder, env=_env(),
+        env = {**_env(), "GOWORK": "off"} if replacements else _env()
+        done = subprocess.run([_go(), "build", "-o", str(exe), "."], cwd=folder, env=env,
                               capture_output=True, text=True, timeout=600)
         if done.returncode:
             raise BError("E_IMPORT", f"Could not build the Go host for {path}: {done.stderr[-1200:]}")
