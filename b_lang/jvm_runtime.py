@@ -11,6 +11,7 @@ _lock = RLock()
 _BOXES = {"int": "JInt", "long": "JLong", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString"}
 _REFERENCE_INTS = {"Integer": "java.lang.Integer", "Long": "java.lang.Long"}
+_REFERENCE_TYPES = {**_REFERENCE_INTS, "Boolean": "java.lang.Boolean", "Double": "java.lang.Double"}
 _RESULTS = {"int": int, "long": int, "double": float, "boolean": bool, "String": str,
             **dict.fromkeys(_REFERENCE_INTS, int)}
 _LIMITS = {"int": 1 << 31, "long": 1 << 63}
@@ -58,8 +59,8 @@ def _method(origin, module, jars, cls, name, args, result):
 def _java_type(j, kind):
     if kind in _ARRAYS:
         return j.JArray(getattr(j, _ARRAYS[kind]))
-    if kind in _REFERENCE_INTS:
-        return j.JClass(_REFERENCE_INTS[kind])
+    if kind in _REFERENCE_TYPES:
+        return j.JClass(_REFERENCE_TYPES[kind])
     return getattr(j, _BOXES[kind])
 
 
@@ -165,4 +166,11 @@ def call(origin, module, jars, cls, name, args, result, values):
     if result in _ARRAYS:
         cast = _RESULTS[result[:-2]]
         return [cast(item) for item in value]
+    if result == "Boolean":
+        return bool(value.booleanValue())
+    if result == "Double":
+        observed = float(value.doubleValue())
+        if not math.isfinite(observed):
+            raise ValueError("Java Double result is not a finite Float")
+        return observed
     return _RESULTS[result](value)
