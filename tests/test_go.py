@@ -100,7 +100,8 @@ def test_rechecks_a_changed_signature_in_the_same_process(geo, tmp_path):
     compile_b(source.replace('Zone("1")', 'Zone("1", true)'), strict=True)
 
 
-def test_preview_go_named_byte_slice_results_in_hive(tmp_path):
+@pytest.mark.parametrize("route", ["hosted", "hive"])
+def test_preview_go_named_byte_slice_results(tmp_path, route):
     import ipaddress
     import os
     from pathlib import Path
@@ -124,17 +125,20 @@ def test_preview_go_named_byte_slice_results_in_hive(tmp_path):
     common = [str(client), "--strict", "--edition", "0.39-preview"]
     expected = "\n".join(str(list(ipaddress.IPv6Address(address).packed))
                          for address in ("::ffff:192.0.2.255", "2001:db8::ff")) + "\n"
-    old = subprocess.run([*cli, "check", str(client), "--strict", "--edition", "0.38"], cwd=tmp_path,
-                         env=env, capture_output=True, text=True, timeout=120)
-    assert old.returncode and "not a function" in old.stderr, old.stderr
-    result = subprocess.run([*cli, "run", *common], cwd=tmp_path, env=env, capture_output=True,
-                            text=True, timeout=180)
-    assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
-    bad = project / "bad.bee"
-    bad.write_text(import_ + 'print network.IPv4(256, 0, 2, 255)\n', encoding="utf-8")
-    outrange = subprocess.run([*cli, "run", str(bad), "--strict", "--edition", "0.39-preview"],
-                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
-    assert outrange.returncode and not outrange.stdout and "uint8" in outrange.stderr, outrange
+    if route == "hosted":
+        old = subprocess.run([*cli, "check", str(client), "--strict", "--edition", "0.38"], cwd=tmp_path,
+                             env=env, capture_output=True, text=True, timeout=120)
+        assert old.returncode and "not a function" in old.stderr, old.stderr
+        result = subprocess.run([*cli, "run", *common], cwd=tmp_path, env=env, capture_output=True,
+                                text=True, timeout=180)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+        bad = project / "bad.bee"
+        bad.write_text(import_ + 'print network.IPv4(256, 0, 2, 255)\n', encoding="utf-8")
+        outrange = subprocess.run([*cli, "run", str(bad), "--strict", "--edition", "0.39-preview"],
+                                  cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+        assert outrange.returncode and not outrange.stdout and "uint8" in outrange.stderr, outrange
+        return
+    pytest.importorskip("PyInstaller")
     hive = tmp_path / "network.hive"
     subprocess.run([*cli, "build", *common, "--target", "hive", "-o", hive], cwd=tmp_path,
                    env=env, check=True, timeout=180)
