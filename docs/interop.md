@@ -248,8 +248,9 @@ Install `b-language[jvm]`. Run `b bind-jvm provider.toml -o local_java`,
 then `use py:local_java as j`. Declare local filenames in `jars = [...]`
 and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
-with an exact `int`, `long`, `double`, `boolean`, `String` or `byte[]`
-signature. Bee represents `byte[]` as `List[Int]` with values 0–255. Use
+with an exact signature using `int`, `long`, `double`, `boolean`, `String`,
+`byte[]`, `int[]` or `long[]`. Bee maps these arrays to `List[Int]`; bytes
+are 0–255 and signed arrays keep their Java element ranges. Use
 `returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 Supply every required JAR explicitly. JAR code must be trusted.
