@@ -56,6 +56,18 @@ func recoverStandaloneHive(engine *os.File, input, output, digest string, native
 			return errors.New("output would overwrite the Bee engine")
 		}
 	}
+	// Native snapshot recovery authenticates the complete executable as it
+	// copies it into the output. Portable recovery consumes just its Comb,
+	// so it must parse that Comb from the exact receipt-authorized input.
+	if !native && digest != "" {
+		stage, err := stagePinnedFile(source, digest)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(stage.Name())
+		defer stage.Close()
+		source = stage
+	}
 	hasLibraries, err := hasNativeHiveTrailer(source)
 	if err != nil {
 		return err
@@ -65,9 +77,6 @@ func recoverStandaloneHive(engine *os.File, input, output, digest string, native
 			return errors.New("--native-snapshot requires a standalone Bee executable with embedded native libraries")
 		}
 		return recoverNativeSnapshot(source, info.Size(), output, digest, compress)
-	}
-	if err := verifyFileDigest(source, digest); err != nil {
-		return err
 	}
 	if hasLibraries {
 		return errors.New("only pure Bee standalone executables can be recovered as portable Hive; use --native-snapshot to retain the target ABI")
