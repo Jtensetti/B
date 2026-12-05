@@ -47,6 +47,8 @@ use the same private temporary copy. Allow temporary space for one archive.
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.
 It compares content rather than compression and does not prove behavioral equivalence.
+Add `--require-same` in CI: exit 0 for no changes, 3 for changes (with the same
+JSON report), and 1 if the inputs cannot be compared.
 For two recovered native Hives, add `--embedded-native` to verify and compare the files sealed inside each executable as well. This does not start either app. Add `--library-names` with both expected Hive SHA-256 receipts to list changed Linux library names where the verified library declares one; the report still identifies each version by its content hash.
 To check a separately saved delivery receipt before comparing, pass `--expect-before-sha256 HEX` or `--expect-after-sha256 HEX` (or both).
 

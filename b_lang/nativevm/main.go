@@ -184,6 +184,9 @@ func run() (status int) {
 			fail("E_USAGE: %s", diffHiveUsage)
 		}
 		if err := diffHiveWithOptions(before, after, opts, os.Stdout); err != nil {
+			if errors.Is(err, errHiveDifference) {
+				return 3
+			}
 			fail("E_BPACK: %v", err)
 		}
 		return 0

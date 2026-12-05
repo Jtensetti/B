@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,7 +10,9 @@ import (
 	"strings"
 )
 
-const diffHiveUsage = "bvm diff-hive [--embedded-native] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
+const diffHiveUsage = "bvm diff-hive [--require-same] [--embedded-native] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
+
+var errHiveDifference = errors.New("Hive deliveries differ")
 
 type hiveChange[T any] struct {
 	Before T `json:"before"`
@@ -49,6 +52,7 @@ func diffHive(before, after string, output io.Writer) error {
 }
 
 type hiveDiffOptions struct {
+	requireSame  bool
 	nested       bool
 	libraryNames bool
 	beforeDigest string
@@ -58,6 +62,12 @@ type hiveDiffOptions struct {
 func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 	for len(args) > 2 {
 		switch args[0] {
+		case "--require-same":
+			if opts.requireSame {
+				return "", "", false
+			}
+			opts.requireSame = true
+			args = args[1:]
 		case "--embedded-native":
 			if opts.nested {
 				return "", "", false
@@ -144,7 +154,18 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 	}
 	e := json.NewEncoder(output)
 	e.SetIndent("", "  ")
-	return e.Encode(result)
+	if err := e.Encode(result); err != nil {
+		return err
+	}
+	if opts.requireSame && result.changed() {
+		return errHiveDifference
+	}
+	return nil
+}
+
+func (d hiveDiff) changed() bool {
+	return d.Edition != nil || d.Requirements != nil || len(d.Targets) != 0 ||
+		len(d.Libraries) != 0 || (d.Embedded != nil && d.Embedded.changed())
 }
 
 // A recovered snapshot contains one verified original executable. Read its
