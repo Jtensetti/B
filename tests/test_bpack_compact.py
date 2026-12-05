@@ -209,3 +209,27 @@ def test_verify_matches_the_saved_hive_fingerprint_and_checks_its_contents(tmp_p
     check(["--expect-sha256", hosted_sha, "--no-declared-externals"], hosted, "not allowed")
     check(["--expect-sha256", "wrong"], old, "E_USAGE")
     check(["--expect-sha256", old_sha, "--expect-sha256", old_sha], old, "E_USAGE")
+
+
+def test_standalone_inspection_does_not_execute_the_program(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "must-not-run.bee"
+    src.write_text("print 42\nlet n: Int = read_json(read_input())\nassert n > 0\n")
+    binary = tmp_path / ("program.exe" if os.name == "nt" else "program")
+    subprocess.run([vm, "build", src, "--edition", "0.38", "--target", "native", "-o", binary],
+                   check=True, timeout=30)
+    archive = src.with_suffix(".hive")
+    subprocess.run([vm, "build", src, "--edition", "0.38", "--target", "hive", "-o", archive],
+                   check=True, timeout=30)
+    src.unlink()
+    inspect = subprocess.check_output([vm, "inspect", "--standalone", binary], text=True, timeout=30)
+    metadata = json.loads(inspect)
+    assert metadata.pop("embedded_payload") is True
+    assert metadata == json.loads(subprocess.check_output([vm, "inspect", archive], timeout=30))
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    result = subprocess.run([vm, "verify", "--standalone", "--expect-sha256", digest, binary],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and result.stdout.startswith("Verified") and not result.stderr, result
+    rejected = subprocess.run([vm, "inspect", "--standalone", archive], capture_output=True,
+                              text=True, timeout=30)
+    assert rejected.returncode == 1 and not rejected.stdout and "not a supported standalone" in rejected.stderr

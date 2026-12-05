@@ -10,7 +10,21 @@ import (
 	"strings"
 )
 
-const verifyHiveUsage = "bvm inspect PROGRAM.hive | bvm verify [--expect-sha256 HEX] [--no-declared-externals | --allow-requirement REQUIREMENT ...] PROGRAM.hive"
+const verifyHiveUsage = "bvm inspect [--standalone] FILE | bvm verify [--standalone] [--expect-sha256 HEX] [--no-declared-externals | --allow-requirement REQUIREMENT ...] FILE"
+const nativeHiveTrailer = "BEEHV01\n"
+
+func hasNativeHiveTrailer(file *os.File) (bool, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	var marker [len(nativeHiveTrailer)]byte
+	if info.Size() < int64(len(marker)) {
+		return false, nil
+	}
+	_, err = file.ReadAt(marker[:], info.Size()-int64(len(marker)))
+	return err == nil && string(marker[:]) == nativeHiveTrailer, err
+}
 
 func verifyOptions(args []string) (map[string]bool, string, bool) {
 	var allowed map[string]bool
@@ -49,7 +63,7 @@ func verifyOptions(args []string) (map[string]bool, string, bool) {
 	return allowed, digest, true
 }
 
-func inspectBundle(name string, verify bool, allowedRequirements map[string]bool, expectedSHA string) error {
+func inspectBundle(name string, verify, standalone bool, allowedRequirements map[string]bool, expectedSHA string) error {
 	file, err := os.Open(name)
 	if err != nil {
 		return err
@@ -77,12 +91,26 @@ func inspectBundle(name string, verify bool, allowedRequirements map[string]bool
 		}
 	}
 	// Both representations must inspect the same opened file that was hashed.
-	p, raw, err := checkedCompactFile(file)
-	if err != nil {
-		return err
-	}
-	if p != nil {
-		return printInspection(name, verify, 1, compactManifest(raw, p), allowedRequirements)
+	if standalone {
+		native, err := hasNativeHiveTrailer(file)
+		if err != nil {
+			return err
+		}
+		if !native {
+			raw, ok := readEmbedded(file, maxCompactBIR)
+			if !ok {
+				return errors.New("not a supported standalone Bee executable")
+			}
+			return printInspection(name, verify, standalone, 1, compactManifest(raw, loadProgram(raw)), allowedRequirements)
+		}
+	} else {
+		p, raw, err := checkedCompactFile(file)
+		if err != nil {
+			return err
+		}
+		if p != nil {
+			return printInspection(name, verify, standalone, 1, compactManifest(raw, p), allowedRequirements)
+		}
 	}
 	b, err := openBundleFile(file)
 	if err != nil {
@@ -108,10 +136,10 @@ func inspectBundle(name string, verify bool, allowedRequirements map[string]bool
 			}
 		}
 	}
-	return printInspection(name, verify, len(seen), &b.manifest, allowedRequirements)
+	return printInspection(name, verify, standalone, len(seen), &b.manifest, allowedRequirements)
 }
 
-func printInspection(name string, verify bool, count int, manifest *bundleManifest, allowedRequirements map[string]bool) error {
+func printInspection(name string, verify, standalone bool, count int, manifest *bundleManifest, allowedRequirements map[string]bool) error {
 	if allowedRequirements != nil {
 		var unexpected []string
 		for _, requirement := range manifest.ExternalRequirements {
@@ -129,5 +157,11 @@ func printInspection(name string, verify bool, count int, manifest *bundleManife
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
+	if standalone {
+		return encoder.Encode(struct {
+			*bundleManifest
+			EmbeddedPayload bool `json:"embedded_payload"`
+		}{manifest, true})
+	}
 	return encoder.Encode(manifest)
 }
