@@ -354,5 +354,5 @@ func bundlePath(file string) bool {
 }
 
 func nativeUsage() {
-	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--requires REQUIREMENT] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb|COMPACT.hive EXECUTABLE\n       "+verifyHiveUsage)
+	fmt.Fprintln(os.Stderr, "usage: bvm build SOURCE --target native|comb|hive|bir|bpack [-o FILE] [--edition EDITION] [--requires REQUIREMENT] [--library NAME=LIB.bir] [--bind NAME=MODULE.FUNCTION]\n       bvm run SOURCE | bvm PROGRAM.hive | bvm PROGRAM.comb | bvm check PROGRAM.comb | bvm pack PROGRAM.comb|COMPACT.hive EXECUTABLE\n       "+verifyHiveUsage+"\n       "+recoverHiveUsage)
 }
