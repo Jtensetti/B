@@ -25,7 +25,13 @@ func stagePinnedHive(name, digest string) (*os.File, error) {
 		return nil, err
 	}
 	defer source.Close()
-	info, err = source.Stat()
+	return stagePinnedFile(source, digest)
+}
+
+// Stage and authenticate the opened input, so operators consume the receipt's
+// bytes from the same private copy even if the original file later changes.
+func stagePinnedFile(source *os.File, digest string) (*os.File, error) {
+	info, err := source.Stat()
 	if err != nil {
 		return nil, err
 	}

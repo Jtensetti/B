@@ -36,8 +36,14 @@ func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
 			return errors.New("output would overwrite the snapshot or Bee engine")
 		}
 	}
-	if err := verifyFileDigest(source, digest); err != nil {
-		return err
+	if digest != "" {
+		stage, err := stagePinnedFile(source, digest)
+		if err != nil {
+			return err
+		}
+		defer os.Remove(stage.Name())
+		defer stage.Close()
+		source = stage
 	}
 
 	archive, err := openBundleFile(source)
