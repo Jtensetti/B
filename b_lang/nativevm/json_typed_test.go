@@ -45,7 +45,11 @@ func TestTypedJSONFastAndFallback(t *testing.T) {
 		{`[]`, true},
 		{" \t[ { \"amount\" : -9223372036854775808, \"status\":\"pågår🐝\"} ]\r\n", true},
 		{`[{"amount":9223372036854775807,"status":"settled"},{"amount":-0,"status":"pending"}]`, true},
-		{`[{"amount":9223372036854775808,"status":"settled"}]`, false},
+		{`[{"amount":9223372036854775808,"status":"settled"}]`, true},
+		{`[{"status":"paid","amount": -1844674407370955161618450}]`, true},
+		{`[{"amount":18446744073709551616.0,"status":"settled"}]`, false},
+		{`[{"amount":18446744073709551616e1,"status":"settled"}]`, false},
+		{`[{"amount":018446744073709551616,"status":"settled"}]`, false},
 		{`[{"status":"settled","amount":42}]`, true},
 		{`[{"amount":11,"amount":42,"status":"settled"}]`, false},
 		{`[{"status":"settled","status":"pending"}]`, false},
@@ -73,6 +77,8 @@ func TestTypedJSONFastAndFallback(t *testing.T) {
 func FuzzTypedJSON(f *testing.F) {
 	for _, seed := range []string{
 		`[{"amount":0,"status":"settled"}]`, `[]`,
+		`[{"amount": -9223372036854775809, "status": "settled"},{"amount":18446744073709551615,"status":"pending"}]`,
+		`[{"amount":9223372036854775808e0,"status":"settled"}]`,
 		`[{"status":"pågår🐝","amount":0}]`, `[{"amount":1,"status":"\u0061"}]`,
 		`[{"amount":7,"status":"settled"},{"status":"pending","amount":42}]`,
 		`[{"amount":7,"status":"settled"},]`,
@@ -91,7 +97,7 @@ func TestTypedJSONResumesWithCanonicalSuffix(t *testing.T) {
 	for _, tail := range []string{
 		`{"status":"p\u0065nding","amount":42}]`,
 		`{"amount":11,"amount":42,"status":"settled"}]`,
-		`{"amount":9223372036854775808,"status":"escaped text"}]`,
+		`{"amount":9223372036854775808,"status":"escaped \u0074ext"}]`,
 		`{"amount":"wrong type","status":"pending"},`,
 		`{"amount":"wrong type","status":"pending"}]`,
 		`{"status":"p\u0065nding","amount":42}] []`,
