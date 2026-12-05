@@ -49,7 +49,9 @@ app source (including imported Bee files), and never overwrites an existing outp
 without sealed examples, first seal the trusted old library with
 `--native-examples`. Changing the examples means creating a new baseline.
 Use `bvm inspect-native-contract FILE` to see the sealed examples and app
-fingerprint without running the app or needing its target's libraries.
+fingerprint without running the app or needing its target's libraries. Add
+`--expect-sha256 HEX` before the filename to require the saved artifact receipt
+before displaying that contract.
 
 ### Direct native Hive (opt-in)
 

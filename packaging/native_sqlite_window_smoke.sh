@@ -117,8 +117,18 @@ cp new "$delivery/window-new"
 # An operator with only the recovered old Hive can read the original examples
 # without loading the app or creating a launch cache.
 for artifact in old old.hive ordinary.hive new; do
+  digest=$(sha256sum "$artifact" | cut -d' ' -f1)
   BPACK_CACHE="$scratch/inspection-cache" "$compiler" inspect-native-contract "$artifact" > "$artifact.json"
+  BPACK_CACHE="$scratch/inspection-cache" "$compiler" inspect-native-contract --expect-sha256 "$digest" "$artifact" > "$artifact.pinned.json"
+  cmp "$artifact.json" "$artifact.pinned.json"
 done
+trusted=$(sha256sum old | cut -d' ' -f1)
+if BPACK_CACHE="$scratch/inspection-cache" "$compiler" inspect-native-contract --expect-sha256 "$trusted" new > rejected.json 2> rejected.log; then
+  echo "unexpected contract from a different valid delivery" >&2
+  exit 1
+fi
+test ! -s rejected.json
+grep 'E_NATIVE_CONTRACT: Hive SHA-256 mismatch:' rejected.log
 test ! -e "$scratch/inspection-cache"
 cmp old.json old.hive.json
 cmp old.json ordinary.hive.json

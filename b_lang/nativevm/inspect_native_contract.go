@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-const inspectNativeContractUsage = "bvm inspect-native-contract FILE"
+const inspectNativeContractUsage = "bvm inspect-native-contract [--expect-sha256 HEX] FILE"
 const nativeContractPath = "native-contract/v1.json"
 const maxNativeExamplesBytes = 16 << 10
 
@@ -46,15 +46,29 @@ func readNativeContract(b *bundle, target *bundleTarget) (nativeContract, error)
 }
 
 // Inspection never starts the artifact or needs its target's libraries.
-func inspectNativeContract(name string, output io.Writer) error {
-	info, err := os.Stat(name)
-	if err != nil {
-		return err
+func inspectNativeContract(name, digest string, output io.Writer) error {
+	var b *bundle
+	var err error
+	if digest != "" {
+		verified, checkErr := stagePinnedHive(name, digest)
+		if checkErr != nil {
+			return checkErr
+		}
+		defer os.Remove(verified.Name())
+		b, err = openBundleFile(verified)
+		if err != nil {
+			verified.Close()
+		}
+	} else {
+		info, statErr := os.Stat(name)
+		if statErr != nil {
+			return statErr
+		}
+		if !info.Mode().IsRegular() {
+			return errors.New("expected a regular Hive archive or executable")
+		}
+		b, err = openBundle(name)
 	}
-	if !info.Mode().IsRegular() {
-		return errors.New("expected a regular Hive archive or executable")
-	}
-	b, err := openBundle(name)
 	if err != nil {
 		return err
 	}

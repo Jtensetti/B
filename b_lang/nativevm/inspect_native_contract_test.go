@@ -79,7 +79,7 @@ func TestInspectNativeContractForDifferentArchitecture(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out bytes.Buffer
-		err = inspectNativeContract(path, &out)
+		err = inspectNativeContract(path, "", &out)
 		if tc.wantError != "" {
 			if err == nil || !strings.Contains(err.Error(), tc.wantError) || out.Len() != 0 {
 				t.Fatalf("damaged contract produced %q, %v", out.String(), err)
@@ -91,6 +91,20 @@ func TestInspectNativeContractForDifferentArchitecture(t *testing.T) {
 				report["application_sha256"] != hash || report["examples"] != examples {
 				t.Fatalf("reported %q, %v", out.String(), err)
 			}
+		}
+		verifiedHash := fmt.Sprintf("%x", sha256.Sum256(data.Bytes()))
+		var pinned bytes.Buffer
+		pinErr := inspectNativeContract(path, verifiedHash, &pinned)
+		if !bytes.Equal(out.Bytes(), pinned.Bytes()) ||
+			(err == nil) != (pinErr == nil) ||
+			(err != nil && err.Error() != pinErr.Error()) {
+			t.Fatalf("receipt changed inspection: %q, %v", pinned.String(), pinErr)
+		}
+		pinned.Reset()
+		wrongHash := strings.Repeat("0", 64)
+		if wrongErr := inspectNativeContract(path, wrongHash, &pinned); wrongErr == nil ||
+			!strings.Contains(wrongErr.Error(), "SHA-256 mismatch") || pinned.Len() != 0 {
+			t.Fatalf("unmatched receipt produced output: %q, %v", pinned.String(), wrongErr)
 		}
 		if _, err = os.Stat(cache); !os.IsNotExist(err) {
 			t.Fatalf("inspect touched runtime cache: %v", err)
