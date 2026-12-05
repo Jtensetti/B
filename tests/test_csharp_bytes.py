@@ -58,3 +58,40 @@ print to_json(data.Hex.RoundTrip(blocks))
 def test_byte_array_rejects_out_of_range_input(byte_project, monkeypatch, value):
     with pytest.raises(ForeignError, match="Byte at index 1 must be an integer from 0 to 255"):
         run(byte_project, monkeypatch, f"print data.Hex.Encode([0, {value}])\n")
+
+
+def test_preview_hive_replays_csharp_bytes_without_sdk(byte_project, tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    from b_lang import native
+
+    if sys.platform != "linux" or not shutil.which("go"):
+        pytest.skip("requires the Linux Hive builder and Go")
+    pytest.importorskip("PyInstaller")
+    source_root = tmp_path / "source"
+    shutil.copytree(byte_project / "Data", source_root / "Data",
+                    ignore=shutil.ignore_patterns("bin", "obj"))
+    source = source_root / "main.bee"
+    source.write_text(
+        'use cs:"./Data" as data\n'
+        'let bytes: List[Int] = data.Hex.Decode("007F80FF")\n'
+        'print write_typed_json(bytes)\nprint data.Hex.Encode(bytes)\n'
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    engine = native.engine()
+    hive = tmp_path / "delivery.hive"
+    subprocess.run(
+        [sys.executable, "-m", "b_lang.cli", "build", source, "--strict", "--edition",
+         "0.39-preview", "--target", "hive", "-o", hive],
+        cwd=source_root, env=env, check=True, timeout=180,
+    )
+    shutil.rmtree(source_root)
+    result = subprocess.run(
+        [engine, "run", hive], cwd=tmp_path,
+        env={"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")},
+        capture_output=True, timeout=60, check=True,
+    )
+    assert result.stdout == b"[0, 127, 128, 255]\n007F80FF\n"
