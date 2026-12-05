@@ -1,0 +1,86 @@
+package main
+
+import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+)
+
+const pinnedHiveUsage = "bvm run --expect-sha256 HEX FILE.hive [PROGRAM_ARGS...]"
+
+// Copy while hashing. A launch uses only that private byte-for-byte copy,
+// not a pathname that would have to be opened again after verification.
+func runPinnedHive(name, digest string, extra []string) (int, error) {
+	timing := startHiveTiming()
+	info, err := os.Stat(name)
+	if err != nil {
+		return 1, err
+	}
+	if !info.Mode().IsRegular() {
+		return 1, errors.New("expected a regular Hive archive")
+	}
+	source, err := os.Open(name)
+	if err != nil {
+		return 1, err
+	}
+	defer source.Close()
+	info, err = source.Stat()
+	if err != nil {
+		return 1, err
+	}
+	if !info.Mode().IsRegular() {
+		return 1, errors.New("expected a regular Hive archive")
+	}
+	stage, err := os.CreateTemp("", ".bee-pinned-*.hive")
+	if err != nil {
+		return 1, err
+	}
+	defer os.Remove(stage.Name())
+	defer stage.Close()
+	hash := sha256.New()
+	n, err := io.Copy(io.MultiWriter(stage, hash), io.NewSectionReader(source, 0, info.Size()))
+	if err != nil {
+		return 1, err
+	}
+	after, err := source.Stat()
+	if err != nil {
+		return 1, err
+	}
+	if n != info.Size() || n != after.Size() {
+		return 1, errors.New("Hive size changed during verification")
+	}
+	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != digest {
+		return 1, fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", digest, got)
+	}
+	if err := source.Close(); err != nil {
+		return 1, err
+	}
+	timing.mark("receipt_checked")
+
+	p, _, err := checkedCompactFile(stage)
+	if err != nil {
+		return 1, err
+	}
+	if p != nil {
+		if len(extra) != 0 {
+			return 1, errors.New("BIR program arguments are unsupported")
+		}
+		if err := stage.Close(); err != nil {
+			return 1, err
+		}
+		if err := os.Remove(stage.Name()); err != nil {
+			return 1, err
+		}
+		execute(p, os.Stdin, os.Stdout)
+		return 0, nil
+	}
+	b, err := openBundleFile(stage)
+	if err != nil {
+		return 1, err
+	}
+	// The staged name goes away before launch; don't publish a warm index for it.
+	b.stamp = fileStamp{}
+	return runOpenedBundle(b, extra, timing, func() error { return os.Remove(stage.Name()) })
+}

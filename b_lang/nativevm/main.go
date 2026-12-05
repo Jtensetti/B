@@ -201,6 +201,20 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 1 && args[0] == "run" && args[1] == "--expect-sha256" {
+		if len(args) < 4 || !bundlePath(args[3]) {
+			fail("E_USAGE: %s", pinnedHiveUsage)
+		}
+		_, digest, ok := verifyOptions(args[1:3])
+		if !ok {
+			fail("E_USAGE: %s", pinnedHiveUsage)
+		}
+		code, err := runPinnedHive(args[3], digest, args[4:])
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return code
+	}
 	bundleArgs := args
 	if len(args) > 0 && args[0] == "run" {
 		bundleArgs = args[1:]
