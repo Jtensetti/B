@@ -344,3 +344,69 @@ def test_recover_preserves_comb_after_losing_source_and_hive(tmp_path):
     failed = subprocess.run([vm, "recover", collision, "-o", collision], capture_output=True)
     assert failed.returncode and b"output would overwrite" in failed.stderr, failed.stderr
     assert collision.read_bytes() == saved.read_bytes()
+
+
+def test_exact_linux_snapshot_keeps_the_older_engine_and_program(tmp_path):
+    import platform
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    arches = {"x86_64": "amd64", "aarch64": "arm64"}
+    arch = arches.get(platform.machine())
+    if sys.platform != "linux" or not arch:
+        pytest.skip("exact executable snapshots currently use Linux ELF")
+    vm = str(Path(native.engine()).resolve())
+    src = tmp_path / "historical.bee"
+    src.write_text("let values: List[Int] = read_json(read_input())\nprint total(values)\n")
+    compact = tmp_path / "original.hive"
+    saved = tmp_path / "original"
+    subprocess.run([vm, "build", src, "--target", "hive", "--edition", "0.38", "-o", compact], check=True)
+    subprocess.run([vm, "pack", compact, saved], check=True)
+    src.unlink()
+    compact.unlink()
+
+    original = saved.read_bytes()
+    receipt = hashlib.sha256(original).hexdigest()
+    saved.chmod(0o600)  # Backup creation is inspection, not execution.
+    wrapped = tmp_path / "backup.hive"
+    isolated = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    base = [vm, "recover", saved, "-o", wrapped]
+    wrong_mode = subprocess.run([*base, "--native-snapshot"], cwd=tmp_path, env=isolated,
+                                capture_output=True, timeout=30)
+    assert wrong_mode.returncode and not wrapped.exists()
+    precise = [*base, "--executable-snapshot", "--compress", "--expect-sha256"]
+    wrong_receipt = subprocess.run([*precise, "0" * 64], cwd=tmp_path, env=isolated,
+                                   capture_output=True, timeout=30)
+    assert wrong_receipt.returncode and b"SHA-256 mismatch" in wrong_receipt.stderr and not wrapped.exists()
+    subprocess.run([*precise, receipt], cwd=tmp_path, env=isolated, check=True, timeout=30)
+    saved.unlink()
+
+    requirement = f"A compatible linux/{arch} system ABI"
+    with ZipFile(wrapped) as archive:
+        manifest = json.loads(archive.read("bpack.json"))
+        assert manifest["edition"] == "0.38"
+        assert manifest["external_requirements"] == [requirement]
+        assert manifest["targets"][0]["arch"] == arch
+        member = f"blobs/{receipt}"
+        assert archive.read(member) == original
+        assert archive.getinfo(member).compress_type == ZIP_DEFLATED
+
+    restored = tmp_path / "restored"
+    digest = hashlib.sha256(wrapped.read_bytes()).hexdigest()
+    export = [vm, "export-native", wrapped, "-o", restored, "--expect-sha256"]
+    subprocess.run([*export, digest], cwd=tmp_path, env=isolated, check=True, timeout=30)
+    assert restored.read_bytes() == original
+
+    wrong_arch = tmp_path / "wrong-arch.hive"
+    manifest["targets"][0]["arch"] = "arm64" if arch == "amd64" else "amd64"
+    with ZipFile(wrong_arch, "w") as archive:
+        archive.writestr("bpack.json", json.dumps(manifest))
+        archive.writestr(f"blobs/{receipt}", original)
+    rejected = subprocess.run([vm, "export-native", wrong_arch, "-o", restored], cwd=tmp_path,
+                              env=isolated, capture_output=True, timeout=30)
+    assert rejected.returncode and b"metadata differs" in rejected.stderr
+    assert restored.read_bytes() == original
+
+    for command in ([restored], [vm, "run", wrapped]):
+        run = subprocess.run(command, input=b"[9007199254740993,17]", cwd=tmp_path,
+                             env=isolated, capture_output=True, timeout=30)
+        assert (run.returncode, run.stdout, run.stderr) == (0, b"9007199254741010\n", b""), run

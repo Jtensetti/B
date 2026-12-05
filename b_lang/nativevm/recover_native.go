@@ -15,6 +15,12 @@ import (
 )
 
 func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA string, compress bool) error {
+	return writeExecutableSnapshot(source, size, output, expectedSHA, compress, verifiedNativeSnapshot)
+}
+
+func writeExecutableSnapshot(source *os.File, size int64, output, expectedSHA string, compress bool,
+	verify func(*os.File) (*bundleManifest, error),
+) error {
 	// Copy the complete original executable. That keeps the original engine,
 	// native dependencies and contract together without relinking anything.
 	digest := sha256.New()
@@ -29,7 +35,7 @@ func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA stri
 	if expectedSHA != "" && sum != expectedSHA {
 		return fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", expectedSHA, sum)
 	}
-	embedded, err := verifiedNativeSnapshot(source)
+	embedded, err := verify(source)
 	if err != nil {
 		return err
 	}
