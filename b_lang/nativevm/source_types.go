@@ -941,7 +941,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			local = narrowed(local, g, true)
 		}
 		for i := 1; i <= last; i++ {
-			k[i] = child.check(k[i], local, "")
+			valueHint := ""
+			if last == 1 && sourceProfiles()[c.parser.edition]["typed_list_comprehensions"] {
+				if base, args := descriptor(hint); base == "List" {
+					valueHint = args[0]
+				}
+			}
+			k[i] = child.check(k[i], local, valueHint)
 		}
 		if last == 2 {
 			expectType("Text", k[1].Type)
