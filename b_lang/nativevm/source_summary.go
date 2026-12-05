@@ -68,6 +68,7 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 	local[binder] = args[0]
 	var fields []field
 	seen := map[string]bool{}
+	previewFlow := sourceProfiles()[c.parser.edition]["flow_summary_guards"]
 	for _, row := range d["fields"].([][]any) {
 		key := row[0].(string)
 		if seen[key] {
@@ -75,16 +76,24 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 		}
 		seen[key] = true
 		t := "Int"
+		guard, hasGuard := row[3].(int)
+		valueScope := local
+		if previewFlow && hasGuard {
+			k[guard] = child.check(k[guard], local, "Bool")
+			expectType("Bool", k[guard].Type)
+			// A reducer only evaluates its own value after its filter passes.
+			valueScope = narrowed(local, k[guard], true)
+		}
 		if i, ok := row[2].(int); ok {
-			k[i] = child.check(k[i], local, "")
+			k[i] = child.check(k[i], valueScope, "")
 			t = k[i].Type
 			if !isNumericType(t) && t != "Any" {
 				fail("E_TYPE: numeric reduction expects a number")
 			}
 		}
-		if i, ok := row[3].(int); ok {
-			k[i] = child.check(k[i], local, "Bool")
-			expectType("Bool", k[i].Type)
+		if !previewFlow && hasGuard {
+			k[guard] = child.check(k[guard], local, "Bool")
+			expectType("Bool", k[guard].Type)
 		}
 		fields = append(fields, field{key, t})
 	}
