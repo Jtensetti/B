@@ -1,0 +1,7 @@
+record Invoice { number: Int, tags: List[Text], paid: Float, fee: Option[Float] }
+let invoice: Invoice = {number = 9007199254740993, tags = ["old"], paid = 0.0, fee = none}
+let updated = invoice with {tags: read_json(read_input()), paid: 25, fee: 7}
+print write_typed_json(invoice)
+print write_typed_json(updated)
+print updated.paid
+print updated.fee ?? 0.0

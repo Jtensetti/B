@@ -57,3 +57,38 @@ func (c *checker) checkRecordConstructor(name string, fields []field, args []*ex
 	}
 	return &expr{Op: "record_make", Type: name, Value: map[string]any{"record": name, "fields": keys}, Operands: values}
 }
+
+// Record updates inherit field types from the base, including contextual
+// JSON types, but still evaluate supplied updates in source order.
+func (c *checker) checkRecordUpdate(e *expr, env types) *expr {
+	e.Operands[0] = c.check(e.Operands[0], env, "")
+	typ := e.Operands[0].Type
+	fields, ok := c.records[typ]
+	if !ok {
+		fail("E_TYPE: with update requires a record value, got %s", typ)
+	}
+	names := e.Value.([]string)
+	typesByField := make(map[string]string, len(fields))
+	for _, f := range fields {
+		typesByField[f.Name] = f.Type
+	}
+	seen := map[string]bool{}
+	for i, name := range names {
+		want, ok := typesByField[name]
+		if !ok {
+			fail("E_NAME: Record %s has no field %s", typ, name)
+		}
+		if seen[name] {
+			fail("E_NAME: Duplicate field %s in with update", name)
+		}
+		seen[name] = true
+		v := c.check(e.Operands[i+1], env, want)
+		expectType(want, v.Type)
+		if numericWidening(v.Type, want) {
+			v = &expr{Op: "guard", Type: want, Operands: []*expr{v}}
+		}
+		e.Operands[i+1] = v
+	}
+	e.Type = typ
+	return e
+}

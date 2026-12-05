@@ -100,6 +100,27 @@ def _raise_walk_error(err):
     raise err
 
 
+def _check_locked_versions(lock, raw, installed):
+    """Check versions recorded by npm lock v2/v3, not file integrity."""
+    try:
+        data = json.loads(raw)
+    except (ValueError, UnicodeError) as exc:
+        raise _error(f"Cannot read npm lock {lock}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise _error(f"Expected an object in npm lock {lock}")
+    packages = data.get("packages")
+    if data.get("lockfileVersion") not in (2, 3) or not isinstance(packages, dict):
+        return
+    for path, current in installed:
+        declared = packages.get(path)
+        if not isinstance(declared, dict) or declared.get("link"):
+            continue
+        version = declared.get("version")
+        if isinstance(version, str) and version != current:
+            raise _error(f"npm lock {lock} records {path} at {version}, "
+                         f"but the installed version is {current!r}; reinstall from the lock before sealing")
+
+
 def snapshot(source: Path, stage: Path, targets: list[str], *, edition: str | None = None) -> None:
     """Capture B's synchronous js: bridge, resolved graph, installed lock and Node."""
     executable, version = _node_executable()
@@ -115,15 +136,20 @@ def snapshot(source: Path, stage: Path, targets: list[str], *, edition: str | No
     app.mkdir(parents=True)
     records = {}
     for parent in roots:
-        for package, installed in sorted(graph.items()):
-            if package.is_relative_to(parent / "node_modules"):
-                rel = package.relative_to(parent)
-                _copy_package(package, app / rel)
-                records[(app / rel).relative_to(dest).as_posix()] = installed
+        packages = [(package, version) for package, version in sorted(graph.items())
+                    if package.is_relative_to(parent / "node_modules")]
         for lock in ("npm-shrinkwrap.json", "package-lock.json"):
-            if (parent / lock).is_file():
-                shutil.copyfile(parent / lock, app / lock)
+            path = parent / lock
+            if path.is_file():
+                raw = path.read_bytes()
+                if edition == "0.39-preview":
+                    _check_locked_versions(path, raw, ((p.relative_to(parent).as_posix(), v) for p, v in packages))
+                (app / lock).write_bytes(raw)
                 break
+        for package, installed in packages:
+            rel = package.relative_to(parent)
+            _copy_package(package, app / rel)
+            records[(app / rel).relative_to(dest).as_posix()] = installed
         if parent != roots[-1]:
             app = app / "project"
             app.mkdir()

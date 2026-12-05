@@ -926,6 +926,10 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			e.Type = "List[" + k[1].Type + "]"
 		}
 		return e
+	case "record_with":
+		if sourceProfiles()[c.parser.edition]["record_update_parity"] {
+			return c.checkRecordUpdate(e, env)
+		}
 	case "summarize":
 		return c.checkSummary(e, env, hint)
 	case "history_count":
@@ -1156,6 +1160,32 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fail("E_TYPE: %s has no index", base)
 			}
 			expectType("Text", k[1].Type)
+			if sourceProfiles()[c.parser.edition]["record_known_key_types"] {
+				var known any
+				switch k[1].Op {
+				case "literal":
+					known = k[1].Value
+				case "name":
+					// Global let bindings are immutable. Do not infer named
+					// keys in nested scopes where a local may shadow one.
+					if !c.inLocalScope {
+						if n, ok := k[1].Value.(string); ok {
+							known = c.constants[n]
+						}
+					}
+				}
+				if key, ok := known.(string); ok {
+					for _, f := range fs {
+						if f.Name == key {
+							// A known key selects exactly one field, even when
+							// the record has fields of different types.
+							e.Op = "lookup"
+							e.Type = option(f.Type)
+							return e
+						}
+					}
+				}
+			}
 			t := "Any"
 			for _, f := range fs {
 				t = unify(t, f.Type)
@@ -1182,6 +1212,15 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		names := e.Value.([]string)
 		start := 0
 		target := hint
+		if op == "record" && sourceProfiles()[c.parser.edition]["record_constructor_parity"] {
+			for {
+				kind, nested := descriptor(target)
+				if kind != "Option" || len(nested) != 1 {
+					break
+				}
+				target = nested[0]
+			}
+		}
 		if e.Type != "" {
 			target = e.Type
 		}
