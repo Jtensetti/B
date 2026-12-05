@@ -104,11 +104,28 @@ def reader(edition):
         yield root
 
 
+def _preview_option_scope(root):
+    # The RHS of and runs only when the LHS is true; or runs when it is
+    # false. The standalone preview already narrows those proven Options.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    old = (b'        if kind in ("and", "or"):\n'
+           b'            left, right = self.infer(p[0], symbols), self.infer(p[1], symbols)\n')
+    new = (b'        if kind in ("and", "or"):\n'
+           b'            left = self.infer(p[0], symbols)\n'
+           b'            rhs_scope = _narrowed(p[0], symbols, kind == "and")\n'
+           b'            right = self.infer(p[1], rhs_scope)\n')
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid Boolean scope in the preview reader")
+    path.write_bytes(source.replace(old, new, 1))
+
+
 @contextmanager
 def host_reader(edition):
     """Stage platform-specific host tools in a disposable copy of a verified reader."""
     with reader(edition) as root:
         if edition == "0.39-preview":
+            _preview_option_scope(root)
             worker = (HERE / "node_host.cjs").read_bytes()
             disabled = b"const optionalUndefinedAsNone = false;"
             if worker.count(disabled) != 1:
