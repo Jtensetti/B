@@ -1,6 +1,7 @@
 """Both writers preserve the same compact wire contract; malformed capsules never start."""
 import hashlib
 import json
+import os
 import struct
 from pathlib import Path
 import subprocess
@@ -124,3 +125,165 @@ def test_oversized_compact_extent_rejected_before_decompression(tmp_path):
         stream.truncate((256 << 20) + 37)
     result = subprocess.run([vm, "verify", path], capture_output=True)
     assert result.returncode and b"oversized" in result.stderr
+
+
+def test_pack_compact_hive_as_an_executable_without_source(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "answer.bee"
+    src.write_text("let amount: Int = read_json(read_input())\nprint amount + 7\n")
+    capsule = src.with_suffix(".hive")
+    build = [vm, "build", src, "--target", "hive", "--edition", "0.38"]
+    subprocess.run(build, check=True, timeout=30)
+    raw_hive = capsule.read_bytes()
+    assert raw_hive.startswith(b"B2")
+    raw_comb = zlib.decompress(raw_hive[6:], wbits=-15)
+    legacy = tmp_path / "legacy.bpack"
+    legacy.write_bytes(b"BPB1" + hashlib.sha256(raw_hive[6:]).digest() + raw_hive[6:])
+    required = tmp_path / "needs-service.hive"
+    subprocess.run([*build, "--requires", "rates service", "-o", required], check=True, timeout=30)
+    damaged = tmp_path / "damaged.hive"
+    changed = bytearray(raw_hive)
+    changed[2] ^= 1
+    damaged.write_bytes(changed)
+    src.unlink()
+
+    recipient = tmp_path / "recipient"
+    recipient.mkdir()
+    env = {"PATH": "", "HOME": str(recipient)}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    for i, archive in enumerate((capsule, legacy)):
+        binary = recipient / (f"answer{i}.exe" if os.name == "nt" else f"answer{i}")
+        original = archive.read_bytes()
+        subprocess.run([vm, "pack", archive, binary], check=True, timeout=30)
+        packed = binary.read_bytes()
+        offset = len(packed) - (8 + 32 + 8)
+        assert packed[-8:] == b"BIRAPP01" and packed[offset - len(raw_comb):offset] == raw_comb
+        replay = subprocess.run([binary], input=b"35", cwd=recipient, env=env,
+                                capture_output=True, timeout=30)
+        assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"42\n", b"")
+        assert archive.read_bytes() == original
+
+    before = capsule.read_bytes()
+    same = subprocess.run([vm, "pack", capsule, capsule], capture_output=True, text=True, timeout=30)
+    assert same.returncode == 1 and "input and output must differ" in same.stderr
+    assert capsule.read_bytes() == before
+    for invalid, diagnostic in [(required, "only compact pure Bee Hive"), (damaged, "checksum mismatch")]:
+        prior = binary.read_bytes()
+        rejected = subprocess.run([vm, "pack", invalid, binary], capture_output=True, text=True, timeout=30)
+        assert rejected.returncode == 1 and diagnostic in rejected.stderr and not rejected.stdout
+        assert binary.read_bytes() == prior
+
+
+def test_verify_matches_the_saved_hive_fingerprint_and_checks_its_contents(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "answer.bee"
+    src.write_text("print 42\n")
+    old, new, hosted = (tmp_path / f"{name}.hive" for name in ("old", "new", "hosted"))
+    build = [vm, "build", src, "--target", "hive", "--edition", "0.38"]
+    subprocess.run([*build, "-o", old], check=True, timeout=30)
+    subprocess.run([*build, "-o", hosted, "--requires", "rates service"], check=True, timeout=30)
+    src.write_text("print 43\n")
+    subprocess.run([*build, "-o", new], check=True, timeout=30)
+    src.unlink()
+    old_sha = hashlib.sha256(old.read_bytes()).hexdigest()
+    hosted_sha = hashlib.sha256(hosted.read_bytes()).hexdigest()
+    base = [vm, "verify"]
+
+    def check(options, path, expected=None):
+        result = subprocess.run([*base, *options, path], capture_output=True, text=True, timeout=30)
+        if expected is None:
+            assert result.returncode == 0 and result.stdout.startswith("Verified"), result
+        else:
+            assert result.returncode == 1 and not result.stdout and expected in result.stderr, result
+
+    check(["--expect-sha256", old_sha.upper(), "--no-declared-externals"], old)
+    check([], new)  # A valid Hive is not necessarily the approved snapshot.
+    check(["--expect-sha256", old_sha], new, "Hive SHA-256 mismatch")
+    broken = tmp_path / "broken.hive"
+    damaged = bytearray(old.read_bytes())
+    damaged[2] ^= 1
+    broken.write_bytes(damaged)
+    check(["--expect-sha256", hashlib.sha256(damaged).hexdigest()], broken, "compact BIR checksum mismatch")
+    check(["--allow-requirement", "rates service", "--expect-sha256", hosted_sha], hosted)
+    check(["--expect-sha256", hosted_sha, "--no-declared-externals"], hosted, "not allowed")
+    check(["--expect-sha256", "wrong"], old, "E_USAGE")
+    check(["--expect-sha256", old_sha, "--expect-sha256", old_sha], old, "E_USAGE")
+
+
+def test_standalone_inspection_does_not_execute_the_program(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "must-not-run.bee"
+    src.write_text("print 42\nlet n: Int = read_json(read_input())\nassert n > 0\n")
+    binary = tmp_path / ("program.exe" if os.name == "nt" else "program")
+    subprocess.run([vm, "build", src, "--edition", "0.38", "--target", "native", "-o", binary],
+                   check=True, timeout=30)
+    archive = src.with_suffix(".hive")
+    subprocess.run([vm, "build", src, "--edition", "0.38", "--target", "hive", "-o", archive],
+                   check=True, timeout=30)
+    src.unlink()
+    inspect = subprocess.check_output([vm, "inspect", "--standalone", binary], text=True, timeout=30)
+    metadata = json.loads(inspect)
+    assert metadata.pop("embedded_payload") is True
+    assert metadata == json.loads(subprocess.check_output([vm, "inspect", archive], timeout=30))
+    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    result = subprocess.run([vm, "verify", "--standalone", "--expect-sha256", digest, binary],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and result.stdout.startswith("Verified") and not result.stderr, result
+    rejected = subprocess.run([vm, "inspect", "--standalone", archive], capture_output=True,
+                              text=True, timeout=30)
+    assert rejected.returncode == 1 and not rejected.stdout and "not a supported standalone" in rejected.stderr
+
+
+def test_recover_preserves_comb_after_losing_source_and_hive(tmp_path):
+    import shutil
+    vm = str(Path(native.engine()).resolve())
+    src = tmp_path / "invoice.bee"
+    src.write_text(
+        "record Invoice { cents: Int }\n"
+        "let rows: List[Invoice] = read_json(read_input())\n"
+        "assert tally(rows) > 0\n"
+        "print total([row.cents for row in rows])\n"
+    )
+    old_hive = tmp_path / "original.hive"
+    saved = tmp_path / ("saved.exe" if os.name == "nt" else "saved")
+    restored = tmp_path / "restored.hive"
+    subprocess.run([vm, "build", src, "--target", "hive", "--edition", "0.38", "-o", old_hive], check=True)
+    subprocess.run([vm, "pack", old_hive, saved], check=True)
+    manifest = json.loads(subprocess.check_output([vm, "inspect", old_hive]))
+    raw = zlib.decompress(old_hive.read_bytes()[6:], wbits=-15)
+    src.unlink()
+    old_hive.unlink()
+    binary_digest = hashlib.sha256(saved.read_bytes()).hexdigest()
+    cmd = [vm, "recover", saved, "-o", restored, "--expect-sha256", binary_digest]
+    env = {"PATH": ""}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    subprocess.run(cmd, check=True, input=b"not JSON", cwd=tmp_path, env=env, timeout=30)
+    assert hashlib.sha256(saved.read_bytes()).hexdigest() == binary_digest
+    assert json.loads(subprocess.check_output([vm, "inspect", restored])) == manifest
+    restored_data = restored.read_bytes()
+    assert zlib.decompress(restored_data[6:], wbits=-15) == raw
+    for target in (saved, restored):
+        args = [vm, "run", target] if target == restored else [target]
+        received = subprocess.run(args, input=b'[{"cents":125},{"cents":48}]',
+                                  check=True, capture_output=True, env=env)
+        assert received.stdout == b"173\n"
+    # A bad receipt, wrong artifact, and changed embedded payload leave prior output intact.
+    damaged = tmp_path / "damaged"
+    edited = bytearray(saved.read_bytes())
+    edited[-49] ^= 1
+    damaged.write_bytes(edited)
+    for args, diagnostic in (
+        ([*cmd[:-1], "0" * 64], b"SHA-256 mismatch"),
+        ([vm, "recover", damaged, "-o", restored], b"embedded program checksum mismatch"),
+        ([vm, "recover", restored, "-o", tmp_path / "other.hive"], b"not a supported standalone"),
+    ):
+        result = subprocess.run(args, capture_output=True, timeout=30)
+        assert result.returncode and not result.stdout and diagnostic in result.stderr, result.stderr
+        assert restored.read_bytes() == restored_data
+    collision = tmp_path / "same.hive"
+    shutil.copyfile(saved, collision)
+    failed = subprocess.run([vm, "recover", collision, "-o", collision], capture_output=True)
+    assert failed.returncode and b"output would overwrite" in failed.stderr, failed.stderr
+    assert collision.read_bytes() == saved.read_bytes()

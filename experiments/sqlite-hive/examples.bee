@@ -1,0 +1,5 @@
+example sql.total(0, "[]") == 0
+example sql.total(0, "[{\"status\":\"settled\",\"amount_cents\":240},{\"status\":\"pending\",\"amount_cents\":5}]") == 240
+example sql.total(0, "[{\"status\":\"settled\",\"amount_cents\":-1}]") == 18446744073709551615
+example sql.total(0, "[{\"status\":\"settled\",\"amount_cents\":true}]") == 18446744073709551615
+example sql.total(0, "[{status:'settled',amount_cents:240,},]") == 18446744073709551615

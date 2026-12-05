@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from time import sleep
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,21 @@ def check_output(command, expected, **kwargs):
     output = subprocess.check_output(command, text=True, **kwargs)
     if output.splitlines() != expected:
         raise AssertionError(f"{command}: expected {expected!r}, got {output!r}")
+
+
+def clear_replay_cache(cache: Path) -> None:
+    # On Windows a recently used bundled executable can briefly deny deletion.
+    # A cold replay still requires deletion; never swallow other or lasting errors.
+    delays = (0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2)
+    for delay in delays:
+        try:
+            shutil.rmtree(cache)
+            return
+        except PermissionError as error:
+            if getattr(error, "winerror", None) != 32:  # ERROR_SHARING_VIOLATION
+                raise
+            sleep(delay)
+    shutil.rmtree(cache)
 
 
 def main():
@@ -78,7 +94,7 @@ def main():
                            check=True, cwd=target, env=isolated)
             for _ in range(2):
                 check_output([engine, "run", package], EXPECTED, cwd=target, env=isolated)
-            shutil.rmtree(target / "cache")
+            clear_replay_cache(target / "cache")
             check_output([engine, "run", package], EXPECTED, cwd=target, env=isolated)
 
 

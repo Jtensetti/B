@@ -38,3 +38,41 @@ func TestLazyEvaluation(t *testing.T) {
 		t.Fatal(out.String())
 	}
 }
+
+func TestOwnedJSONGuardKeepsRecordSemantics(t *testing.T) {
+	for _, rules := range []int{1, 2} {
+		m := machine{
+			rules: rules,
+			records: map[string][]field{
+				"Entry": {{Name: "amount", Type: "Float"}, {Name: "note", Type: "Option[Text]"}},
+			},
+		}
+		for _, text := range []string{
+			`[{"amount":3,"note":null}]`,
+			`[{"amount":3,"note":"bee","amount":7}]`,
+			`[{"note":"bee","amount":3}]`,
+			`[{"amount":3,"extra":2}]`,
+			`[]`,
+		} {
+			got := render(m.guardOwnedJSON(parseJSON(text), "List[Entry]"), "compact")
+			want := render(m.guard(parseJSON(text), "List[Entry]"), "compact")
+			if got != want {
+				t.Errorf("rules %d input %s: got %s want %s", rules, text, got, want)
+			}
+		}
+	}
+}
+
+func TestOrdinaryRecordGuardDoesNotMutateSharedInput(t *testing.T) {
+	m := machine{
+		rules: 1,
+		records: map[string][]field{
+			"Entry": {{Name: "amount", Type: "Float"}},
+		},
+	}
+	input := parseJSON(`[{"amount":3}]`)
+	result := m.guard(input, "List[Entry]")
+	if render(input, "compact") != `[{"amount":3}]` || render(result, "compact") != `[{"amount":3.0}]` {
+		t.Fatal("ordinary guard failed to preserve the original value or widen the result")
+	}
+}

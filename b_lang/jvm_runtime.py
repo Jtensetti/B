@@ -34,20 +34,34 @@ def _loader(origin, module, jars):
             j.startJVM(classpath=[], convertStrings=False)
         directory = Path(origin).parent / "jvm_assets"
     paths = tuple((directory / name).resolve(strict=True) for name in jars)
+    return j, _jar_loader(j, paths), paths
+
+
+def _jar_loader(j, paths):
     file = j.JClass("java.io.File")
     urls = [file(str(path)).toURI().toURL() for path in paths]
     parent = j.JClass("java.lang.ClassLoader").getPlatformClassLoader()
-    return j, j.JClass("java.net.URLClassLoader")(urls, parent), paths
+    return j.JClass("java.net.URLClassLoader")(urls, parent)
 
 
 @lru_cache(maxsize=None)
 def _method(origin, module, jars, cls, name, args, result):
     j, loader, paths = _loader(origin, module, jars)
-    types = tuple(getattr(j, _BOXES[t]) for t in args)
+    return _resolve_method(j, loader, paths, cls, name, args, result)
+
+
+def _java_type(j, kind):
+    if kind == "byte[]":
+        return j.JArray(j.JByte)
+    return getattr(j, _BOXES[kind])
+
+
+def _resolve_method(j, loader, paths, cls, name, args, result):
+    types = tuple(_java_type(j, t) for t in args)
     clazz = j.JClass("java.lang.Class").forName(cls, False, loader)
     method = clazz.getMethod(name, *(t.class_ for t in types))
     modifier = j.JClass("java.lang.reflect.Modifier")
-    if not modifier.isStatic(method.getModifiers()) or method.getReturnType() != getattr(j, _BOXES[result]).class_:
+    if not modifier.isStatic(method.getModifiers()) or method.getReturnType() != _java_type(j, result).class_:
         raise RuntimeError(f"Expected exact public static JVM signature for {cls}.{name}")
     source = method.getDeclaringClass().getProtectionDomain().getCodeSource()
     if source is None or source.getLocation().getProtocol() != "file":
@@ -58,13 +72,46 @@ def _method(origin, module, jars, cls, name, args, result):
     return method, types
 
 
+def verify_signatures(paths, declarations):
+    """Resolve signatures from these JARs without calling or initializing their classes."""
+    try:
+        import jpype as j
+    except ImportError as error:
+        raise RuntimeError("Install b-language[jvm] to verify Java signatures") from error
+    with _lock:
+        try:
+            if not j.isJVMStarted():
+                j.startJVM(classpath=[], convertStrings=False)
+        except Exception as error:
+            raise RuntimeError(f"Could not start the Java runtime for signature verification: {error}") from error
+        resolved = tuple(path.resolve(strict=True) for path in paths)
+        loader = _jar_loader(j, resolved)
+        try:
+            for alias, cls, name, args, result in declarations:
+                try:
+                    _resolve_method(j, loader, resolved, cls, name, args, result)
+                except Exception as error:
+                    signature = f"{cls}.{name}({', '.join(args)}) -> {result}"
+                    raise RuntimeError(f"{alias}: no matching public static JVM method for {signature}: {error}") from error
+        finally:
+            loader.close()
+
+
 def call(origin, module, jars, cls, name, args, result, values):
+    converted = []
     for kind, value in zip(args, values, strict=True):
         if kind in _LIMITS and (type(value) is not int or not -_LIMITS[kind] <= value < _LIMITS[kind]):
             raise ValueError(f"JVM argument does not fit Java {kind}")
+        if kind == "byte[]":
+            if not isinstance(value, list) or any(type(x) is not int or not 0 <= x <= 255 for x in value):
+                raise ValueError("JVM byte[] expects a List[Int] with values from 0 to 255")
+            value = [x if x < 128 else x - 256 for x in value]
+        converted.append(value)
     with _lock:
         method, types = _method(origin, module, jars, cls, name, args, result)
-    value = method.invoke(None, *(t(v) for t, v in zip(types, values, strict=True)))
+    value = method.invoke(None, *(t(v) for t, v in zip(types, converted, strict=True)))
     if value is None:
         raise ValueError(f"Null is not a Bee {result} value")
+    if result == "byte[]":
+        return [int(x) & 255 for x in value]
     return _RESULTS[result](value)

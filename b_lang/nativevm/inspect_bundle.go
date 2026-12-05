@@ -1,26 +1,129 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
-func inspectBundle(name string, verify bool, allowedRequirements map[string]bool) error {
-	_, manifest, err := readCompact(name)
+const verifyHiveUsage = "bvm inspect [--standalone] FILE | bvm verify [--standalone] [--expect-sha256 HEX] [--no-declared-externals | --allow-requirement REQUIREMENT ...] FILE"
+const nativeHiveTrailer = "BEEHV01\n"
+
+func hasNativeHiveTrailer(file *os.File) (bool, error) {
+	info, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	var marker [len(nativeHiveTrailer)]byte
+	if info.Size() < int64(len(marker)) {
+		return false, nil
+	}
+	_, err = file.ReadAt(marker[:], info.Size()-int64(len(marker)))
+	return err == nil && string(marker[:]) == nativeHiveTrailer, err
+}
+
+func verifyOptions(args []string) (map[string]bool, string, bool) {
+	var allowed map[string]bool
+	var digest string
+	noExternals := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--expect-sha256":
+			if digest != "" || i+1 == len(args) {
+				return nil, "", false
+			}
+			i++
+			digest = strings.ToLower(args[i])
+			if !validHash(digest) {
+				return nil, "", false
+			}
+		case "--no-declared-externals":
+			if allowed != nil {
+				return nil, "", false
+			}
+			allowed = map[string]bool{}
+			noExternals = true
+		case "--allow-requirement":
+			if noExternals || i+1 == len(args) || strings.TrimSpace(args[i+1]) == "" {
+				return nil, "", false
+			}
+			if allowed == nil {
+				allowed = map[string]bool{}
+			}
+			i++
+			allowed[args[i]] = true
+		default:
+			return nil, "", false
+		}
+	}
+	return allowed, digest, true
+}
+
+func verifyFileDigest(file *os.File, expectedSHA string) error {
+	if expectedSHA == "" {
+		return nil
+	}
+	st, err := file.Stat()
 	if err != nil {
 		return err
 	}
-	if manifest != nil {
-		return printInspection(name, verify, 1, manifest, allowedRequirements)
+	if !st.Mode().IsRegular() {
+		return errors.New("expected a regular Hive archive")
 	}
-	b, err := openBundle(name)
+	hash := sha256.New()
+	n, err := io.Copy(hash, io.NewSectionReader(file, 0, st.Size()))
 	if err != nil {
 		return err
 	}
-	defer b.zip.Close()
+	if n != st.Size() {
+		return errors.New("Hive size changed during verification")
+	}
+	observed := fmt.Sprintf("%x", hash.Sum(nil))
+	if observed != expectedSHA {
+		return fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", expectedSHA, observed)
+	}
+	return nil
+}
+
+func inspectBundle(name string, verify, standalone bool, allowedRequirements map[string]bool, expectedSHA string) error {
+	file, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if err := verifyFileDigest(file, expectedSHA); err != nil {
+		return err
+	}
+	// Both representations must inspect the same opened file that was hashed.
+	if standalone {
+		native, err := hasNativeHiveTrailer(file)
+		if err != nil {
+			return err
+		}
+		if !native {
+			raw, ok := readEmbedded(file, maxCompactBIR)
+			if !ok {
+				return errors.New("not a supported standalone Bee executable")
+			}
+			return printInspection(name, verify, standalone, 1, compactManifest(raw, loadProgram(raw)), allowedRequirements)
+		}
+	} else {
+		p, raw, err := checkedCompactFile(file)
+		if err != nil {
+			return err
+		}
+		if p != nil {
+			return printInspection(name, verify, standalone, 1, compactManifest(raw, p), allowedRequirements)
+		}
+	}
+	b, err := openBundleFile(file)
+	if err != nil {
+		return err
+	}
 	if len(b.manifest.Targets) == 0 {
 		return errors.New("bpack has no targets")
 	}
@@ -41,10 +144,10 @@ func inspectBundle(name string, verify bool, allowedRequirements map[string]bool
 			}
 		}
 	}
-	return printInspection(name, verify, len(seen), &b.manifest, allowedRequirements)
+	return printInspection(name, verify, standalone, len(seen), &b.manifest, allowedRequirements)
 }
 
-func printInspection(name string, verify bool, count int, manifest *bundleManifest, allowedRequirements map[string]bool) error {
+func printInspection(name string, verify, standalone bool, count int, manifest *bundleManifest, allowedRequirements map[string]bool) error {
 	if allowedRequirements != nil {
 		var unexpected []string
 		for _, requirement := range manifest.ExternalRequirements {
@@ -62,5 +165,11 @@ func printInspection(name string, verify bool, count int, manifest *bundleManife
 	}
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
+	if standalone {
+		return encoder.Encode(struct {
+			*bundleManifest
+			EmbeddedPayload bool `json:"embedded_payload"`
+		}{manifest, true})
+	}
 	return encoder.Encode(manifest)
 }

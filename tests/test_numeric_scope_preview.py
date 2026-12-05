@@ -63,3 +63,39 @@ def test_preview_rejects_forbidden_shadows_as_name_errors(tmp_path, frontends, p
     for cmd in frontends:
         result = invoke(cmd, source, "check", PREVIEW)
         assert result.returncode == 1 and "E_NAME:" in result.stderr, result
+
+
+def test_preview_pure_bindings_shadow_globals_without_proof_facts(tmp_path, frontends):
+    source = tmp_path / "invoice.bee"
+    source.write_text(
+        "let saved = 0\n"
+        "let receipts = [1, 2]\n"
+        "fn identity(n: Int) -> Int pure = let saved = n in saved\n"
+        "fn label(n: Text) -> Text pure = let receipts = n in receipts\n"
+        "print identity(4)\n"
+        "print label(\"kept\")\n",
+        encoding="utf-8",
+    )
+    archives = []
+    for i, cmd in enumerate(frontends):
+        result = invoke(cmd, source, "run", PREVIEW)
+        assert (result.returncode, result.stdout, result.stderr) == (0, "4\nkept\n", ""), result
+        archive = tmp_path / f"invoice-{i}.hive"
+        built = invoke(cmd, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert built.returncode == 0, built
+        archives.append(archive)
+    source.unlink()
+    for archive in archives:
+        assert subprocess.check_output([*frontends[1], "run", archive], env={"PATH": ""}) == b"4\nkept\n"
+
+
+def test_preview_pure_local_does_not_hide_capture_outside_its_scope(tmp_path, frontends):
+    source = tmp_path / "escaped-shadow.bee"
+    source.write_text(
+        "let receipts = [1, 2]\n"
+        "fn capture(n: Int) -> List[Int] pure = let first = (let receipts = n in receipts) in receipts\n",
+        encoding="utf-8",
+    )
+    for cmd in frontends:
+        issue = invoke(cmd, source, "check", PREVIEW)
+        assert issue.returncode == 1 and "E_EFFECT:" in issue.stderr, issue
