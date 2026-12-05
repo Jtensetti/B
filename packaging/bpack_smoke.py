@@ -1,5 +1,6 @@
 """Build and relocate two .hive deliveries, removing their source and local providers."""
 import argparse
+from contextlib import contextmanager
 import platform
 import os
 from pathlib import Path
@@ -42,6 +43,16 @@ def clear_replay_cache(cache: Path) -> None:
     shutil.rmtree(cache)
 
 
+@contextmanager
+def replay_directory():
+    target = Path(tempfile.mkdtemp(prefix="bpack-target-"))
+    try:
+        yield target
+    finally:
+        # The final cold replay can briefly leave node.exe locked again.
+        clear_replay_cache(target)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("delivery", type=Path)
@@ -77,8 +88,7 @@ def main():
             subprocess.run([*cli, "build", source, "--target", "hive", "-o", delivery / "mixed.hive"],
                            check=True, env=env)
     # None of the input files, project modules, or original node_modules exist now.
-    with tempfile.TemporaryDirectory(prefix="bpack-target-") as folder:
-        target = Path(folder)
+    with replay_directory() as target:
         (target / "legacy_tariff.py").write_text("raise RuntimeError('wrong provider')\n", encoding="utf-8")
         fake = target / "node_modules/semver"
         fake.mkdir(parents=True)
