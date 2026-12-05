@@ -1,0 +1,89 @@
+package main
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+)
+
+const exportNativeUsage = "bvm export-native SNAPSHOT.hive -o EXECUTABLE [--expect-sha256 HEX]"
+
+func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
+	st, err := os.Stat(input)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return errors.New("expected a regular native Hive snapshot")
+	}
+	source, err := os.Open(input)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	st, err = source.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return errors.New("expected a regular native Hive snapshot")
+	}
+	if dest, err := os.Stat(output); err == nil {
+		own, err := engine.Stat()
+		if err != nil {
+			return err
+		}
+		if os.SameFile(st, dest) || os.SameFile(own, dest) {
+			return errors.New("output would overwrite the snapshot or Bee engine")
+		}
+	}
+	if err := verifyFileDigest(source, digest); err != nil {
+		return err
+	}
+
+	archive, err := openBundleFile(source)
+	if err != nil {
+		return err
+	}
+	if len(archive.manifest.Targets) != 1 || len(archive.members) != 2 {
+		return errors.New("expected a recovered Hive with exactly one native executable")
+	}
+	target := &archive.manifest.Targets[0]
+	if target.OS != "linux" || target.Entry != "app" || len(target.Args) != 0 {
+		return errors.New("expected a target-bound native Hive snapshot")
+	}
+	files, err := archive.validateFiles(target)
+	if err != nil {
+		return err
+	}
+	app := files["app"]
+	if len(files) != 1 || !app.Executable || app.Size <= 0 {
+		return errors.New("snapshot must contain only the original executable")
+	}
+	temp, err := os.CreateTemp(filepath.Dir(output), ".bee-export-native-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	// Use a writer wrapper so the checksum follows the standard ZIP reader,
+	// independent of optional host-specific extraction codecs.
+	if err := archive.writeBlob(struct{ io.Writer }{temp}, app); err != nil {
+		return err
+	}
+	embedded, err := verifiedNativeSnapshot(temp)
+	if err != nil {
+		return err
+	}
+	if embedded.Edition != archive.manifest.Edition || embedded.Targets[0].OS != target.OS ||
+		embedded.Targets[0].Arch != target.Arch ||
+		!slices.Equal(embedded.ExternalRequirements, archive.manifest.ExternalRequirements) {
+		return errors.New("snapshot metadata differs from the original executable")
+	}
+	if err := temp.Chmod(0755); err != nil {
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), output)
+}
