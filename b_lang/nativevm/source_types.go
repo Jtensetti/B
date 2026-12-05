@@ -1093,7 +1093,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			e.Type = unify(itemType(a), right)
 		}
 		k[0] = c.widen(k[0], option(e.Type), "coalesce")
-		k[1] = c.widen(k[1], e.Type, "coalesce")
+		if right == "Any" && e.Type != "Any" && sourceProfiles()[c.parser.edition]["guard_coalesce_fallback"] {
+			// Like the reference checker, apply the inferred type to the
+			// fallback itself, not to the result or the taken-left branch.
+			k[1] = guardAs(k[1], e.Type)
+		} else {
+			k[1] = c.widen(k[1], e.Type, "coalesce")
+		}
 	case "add", "sub", "mul", "div", "mod":
 		a, b := k[0].Type, k[1].Type
 		if op == "div" || op == "mod" {
