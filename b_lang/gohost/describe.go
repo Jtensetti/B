@@ -70,11 +70,23 @@ func main() {
 			f.Params = append(f.Params, types.TypeString(sig.Params().At(i).Type(), qualifier))
 		}
 		for i := 0; i < sig.Results().Len(); i++ {
-			f.Results = append(f.Results, types.TypeString(sig.Results().At(i).Type(), qualifier))
+			f.Results = append(f.Results, resultWireType(sig.Results().At(i).Type(), qualifier))
 		}
 		out = append(out, f)
 	}
 	json.NewEncoder(os.Stdout).Encode(map[string]any{"package": pkg.Name(), "functions": out})
+}
+
+// Only named slices whose elements really are Go bytes use the existing
+// byte-list wire conversion. Other named types still require a binding.
+func resultWireType(t types.Type, qualifier types.Qualifier) string {
+	if named, ok := types.Unalias(t).(*types.Named); ok {
+		if slice, ok := named.Underlying().(*types.Slice); ok &&
+			types.Identical(types.Unalias(slice.Elem()), types.Typ[types.Uint8]) {
+			return "[]byte"
+		}
+	}
+	return types.TypeString(t, qualifier)
 }
 
 func fail(err error) {

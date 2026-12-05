@@ -218,7 +218,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 		if e.Op == "lookup" {
 			name = arg(1).(string)
 		}
-		v, found := o.data[name]
+		v, found := o.lookup(name)
 		if !found && e.Op != "lookup" && !strings.HasPrefix(e.Type, "Option[") {
 			fail("E_VALUE: missing field %q", name)
 		}
@@ -248,8 +248,10 @@ func (m *machine) eval(e *expr, s *scope) any {
 		return o
 	case "match":
 		scrut := arg(0).(*object)
-		tag := scrut.data["__tag"].(string)
-		payload := scrut.data["__args"].([]any)
+		vtag, _ := scrut.lookup("__tag")
+		vargs, _ := scrut.lookup("__args")
+		tag := vtag.(string)
+		payload := vargs.([]any)
 		d := e.Value.(map[string]any)
 		arms := d["arms"].([]any)
 		for i, rawArm := range arms {
@@ -291,7 +293,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 			}
 			return false
 		case *object:
-			_, ok := v.data[needle.(string)]
+			_, ok := v.lookup(needle.(string))
 			return ok
 		}
 	case "core", "builtin":
@@ -367,8 +369,8 @@ func (m *machine) each(e *expr, s *scope) any {
 			visit(x, nil)
 		}
 	case *object:
-		for _, k := range v.keys {
-			visit(k, v.data[k])
+		for i, k := range v.keys {
+			visit(k, v.value(i))
 		}
 	default:
 		fail("E_TYPE: expected collection")

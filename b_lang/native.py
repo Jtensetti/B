@@ -62,7 +62,8 @@ def engine(program=None, *, cabi=False):
     return str(dest)
 
 
-def provider_command(source, providers, *, output=None, self_contained=False, examples=None, baseline=None, example_jobs=None):
+def provider_command(source, providers, *, output=None, self_contained=False, examples=None, baseline=None,
+                     baseline_digest=None, example_jobs=None):
     command = [engine(cabi=True), 'build-native-hive', str(source)]
     for declaration in providers:
         command.extend(('--provider', declaration))
@@ -70,6 +71,8 @@ def provider_command(source, providers, *, output=None, self_contained=False, ex
         command.extend(('--examples', str(examples)))
     if baseline is not None:
         command.extend(('--baseline', str(baseline)))
+    if baseline_digest is not None:
+        command.extend(('--baseline-sha256', baseline_digest))
     if example_jobs is not None:
         command.extend(('--example-jobs', str(example_jobs)))
     if output is None:

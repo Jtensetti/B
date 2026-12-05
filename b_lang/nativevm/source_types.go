@@ -935,8 +935,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		e.Type = "Int"
 		return e
 	}
-	for i, v := range k {
-		k[i] = c.check(v, env, "")
+	optionFlow := sourceProfiles()[c.parser.edition]["flow_option_operands"]
+	if optionFlow && (op == "and" || op == "or") {
+		k[0] = c.check(k[0], env, "")
+		k[1] = c.check(k[1], narrowed(env, k[0], op == "and"), "")
+	} else {
+		for i, v := range k {
+			k[i] = c.check(v, env, "")
+		}
 	}
 	switch op {
 	case "neg":
@@ -953,6 +959,17 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		e.Type = "Bool"
 	case "cmp", "example":
+		if optionFlow && op == "cmp" && e.Value != "==" && e.Value != "!=" {
+			for _, operand := range k {
+				leaf := operand.Type
+				for strings.HasPrefix(leaf, "List[") {
+					leaf = itemType(leaf)
+				}
+				if strings.HasPrefix(leaf, "Option[") {
+					fail("E_TYPE: cannot order %s without proving a value is present", operand.Type)
+				}
+			}
+		}
 		zeroDimension := func(a, b *expr) bool {
 			return strings.Contains(a.Type, "^") && intLiteral(b) != nil && intLiteral(b).Sign() == 0
 		}

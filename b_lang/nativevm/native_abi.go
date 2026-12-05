@@ -517,12 +517,12 @@ func writeNativeHive(output string, files map[string][]byte, launcher *os.File, 
 }
 
 func buildNativeHive(exe *os.File, args []string) int {
-	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained]"
+	const usage = "E_USAGE: bvm build-native-hive SOURCE -o APP --provider ALIAS=PROVIDER.json [--provider ...] [--self-contained] [--baseline OLD [--baseline-sha256 HEX]]"
 	if len(args) < 1 || !sourcePath(args[0]) {
 		fail(usage)
 	}
 	source := args[0]
-	var output, examples, baseline string
+	var output, examples, baseline, baselineDigest string
 	var selfContained, checkOnly bool
 	jobs := 0
 	manifests := map[string]string{}
@@ -562,6 +562,12 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			baseline = args[i]
+		case "--baseline-sha256":
+			digest := strings.ToLower(args[i])
+			if baselineDigest != "" || !validHash(digest) {
+				fail("E_USAGE: --baseline-sha256 requires one SHA-256 digest")
+			}
+			baselineDigest = digest
 		case "--example-jobs":
 			n, err := strconv.Atoi(args[i])
 			if err != nil || n < 1 || n > 8 || jobs != 0 {
@@ -581,6 +587,9 @@ func buildNativeHive(exe *os.File, args []string) int {
 	if len(manifests) == 0 || (checkOnly && (output != "" || selfContained)) ||
 		(!checkOnly && (output == "" || (!selfContained && filepath.Ext(output) != ".hive"))) {
 		fail(usage)
+	}
+	if baseline == "" && baselineDigest != "" {
+		fail("E_USAGE: --baseline-sha256 requires --baseline")
 	}
 	if baseline != "" && (examples != "" || checkOnly) {
 		fail("E_NATIVE_BASELINE: a replacement must use the sealed examples, not --examples")
@@ -608,7 +617,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 		if _, err := os.Lstat(output); !os.IsNotExist(err) {
 			fail("E_OUTPUT: a native replacement requires a new output path")
 		}
-		contract = nativeBaseline(baseline)
+		contract = nativeBaseline(baseline, baselineDigest)
 		label = baseline + ":" + nativeContractPath
 	} else if examples != "" {
 		protectInput(examples, output)

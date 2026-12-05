@@ -9,7 +9,22 @@ import (
 	"path/filepath"
 )
 
-func nativeBaseline(path string) nativeContract {
+func nativeBaseline(path, digest string) nativeContract {
+	if digest != "" {
+		verified, err := stagePinnedHive(path, digest)
+		if err != nil {
+			fail("E_NATIVE_BASELINE: %v", err)
+		}
+		defer os.Remove(verified.Name())
+		defer verified.Close()
+		bundle, err := openBundleFile(verified)
+		if err != nil {
+			fail("E_NATIVE_BASELINE: %v", err)
+		}
+		defer bundle.release()
+		return baselineContract(bundle)
+	}
+
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		fail("E_NATIVE_BASELINE: expected an existing Hive or standalone file: %s", path)
@@ -19,6 +34,10 @@ func nativeBaseline(path string) nativeContract {
 		fail("E_NATIVE_BASELINE: %v", err)
 	}
 	defer bundle.release()
+	return baselineContract(bundle)
+}
+
+func baselineContract(bundle *bundle) nativeContract {
 	if len(bundle.manifest.Targets) == 1 && bundle.manifest.Targets[0].Entry == "app" &&
 		len(bundle.manifest.Targets[0].Files) == 1 && bundle.manifest.Targets[0].Files[0].Path == "app" {
 		// A recovered Hive contains the original executable, not a second copy

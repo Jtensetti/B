@@ -98,3 +98,54 @@ def test_rechecks_a_changed_signature_in_the_same_process(geo, tmp_path):
     with pytest.raises(BError, match="argument"):
         compile_b(source, strict=True)
     compile_b(source.replace('Zone("1")', 'Zone("1", true)'), strict=True)
+
+
+@pytest.mark.parametrize("route", ["hosted", "hive"])
+def test_preview_go_named_byte_slice_results(tmp_path, route):
+    import ipaddress
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    from b_lang import native
+
+    project = tmp_path / "source"
+    project.mkdir()
+    client = project / "app.bee"
+    import_ = 'use go:"net" as network\n'
+    client.write_text(
+        import_ + 'let ipv4: List[Int] = network.IPv4(192, 0, 2, 255)\n'
+        'let ipv6: List[Int] = network.ParseIP("2001:db8::ff")\n'
+        'print write_typed_json(ipv4)\nprint write_typed_json(ipv6)\n',
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    common = [str(client), "--strict", "--edition", "0.39-preview"]
+    expected = "\n".join(str(list(ipaddress.IPv6Address(address).packed))
+                         for address in ("::ffff:192.0.2.255", "2001:db8::ff")) + "\n"
+    if route == "hosted":
+        old = subprocess.run([*cli, "check", str(client), "--strict", "--edition", "0.38"], cwd=tmp_path,
+                             env=env, capture_output=True, text=True, timeout=120)
+        assert old.returncode and "not a function" in old.stderr, old.stderr
+        result = subprocess.run([*cli, "run", *common], cwd=tmp_path, env=env, capture_output=True,
+                                text=True, timeout=180)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+        bad = project / "bad.bee"
+        bad.write_text(import_ + 'print network.IPv4(256, 0, 2, 255)\n', encoding="utf-8")
+        outrange = subprocess.run([*cli, "run", str(bad), "--strict", "--edition", "0.39-preview"],
+                                  cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+        assert outrange.returncode and not outrange.stdout and "uint8" in outrange.stderr, outrange
+        return
+    pytest.importorskip("PyInstaller")
+    hive = tmp_path / "network.hive"
+    subprocess.run([*cli, "build", *common, "--target", "hive", "-o", hive], cwd=tmp_path,
+                   env=env, check=True, timeout=180)
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    recipient = {**({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
+                 "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    replay = subprocess.run([engine, "run", hive], cwd=tmp_path, env=recipient, capture_output=True,
+                            text=True, timeout=60)
+    assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay

@@ -104,11 +104,28 @@ def reader(edition):
         yield root
 
 
+def _preview_option_scope(root):
+    # The RHS of and runs only when the LHS is true; or runs when it is
+    # false. The standalone preview already narrows those proven Options.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    old = (b'        if kind in ("and", "or"):\n'
+           b'            left, right = self.infer(p[0], symbols), self.infer(p[1], symbols)\n')
+    new = (b'        if kind in ("and", "or"):\n'
+           b'            left = self.infer(p[0], symbols)\n'
+           b'            rhs_scope = _narrowed(p[0], symbols, kind == "and")\n'
+           b'            right = self.infer(p[1], rhs_scope)\n')
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid Boolean scope in the preview reader")
+    path.write_bytes(source.replace(old, new, 1))
+
+
 @contextmanager
 def host_reader(edition):
     """Stage platform-specific host tools in a disposable copy of a verified reader."""
     with reader(edition) as root:
         if edition == "0.39-preview":
+            _preview_option_scope(root)
             worker = (HERE / "node_host.cjs").read_bytes()
             disabled = b"const optionalUndefinedAsNone = false;"
             if worker.count(disabled) != 1:
@@ -116,7 +133,8 @@ def host_reader(edition):
             (root / "b_lang/node_host.cjs").write_bytes(
                 worker.replace(disabled, b"const optionalUndefinedAsNone = true;", 1)
             )
-            (root / "b_lang/goadapter.py").write_bytes((HERE / "goadapter.py").read_bytes())
+            for filename in ("goadapter.py", "gohost/describe.go"):
+                (root / "b_lang" / filename).write_bytes((HERE / filename).read_bytes())
         for key, (old, new) in _HOST_REPAIRS.items():
             if sys.platform != 'win32' and key != 'b_lang/goadapter.py#mod':
                 continue
@@ -126,8 +144,29 @@ def host_reader(edition):
                 if old in source:
                     path.write_bytes(source.replace(old, new))
         if edition == "0.39-preview":
+            _preview_none_fallback(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
+
+
+def _preview_none_fallback(root):
+    # A None-typed left side always uses the fallback, but still evaluates
+    # once. Only patch the staged preview reader; frozen editions keep meaning.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    old = (b'        if kind == "coalesce":\n'
+           b'            left = self.infer(p[0], symbols)\n')
+    new = old + (
+        b'            if left.type == NONE:\n'
+        b'                right = self.infer(p[1], symbols)\n'
+        b'                const = right.constant if left.constant is None else NOT_CONST\n'
+        b'                result = self.val(right.type, "coalesce", left.node, right.node, constant=const)\n'
+        b'                result.known_fields = right.known_fields\n'
+        b'                return result\n'
+    )
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid fallback in the preview reader")
+    path.write_bytes(source.replace(old, new, 1))
 
 
 def invoke(file, edition, action, flags, *, capture=False):
