@@ -359,3 +359,29 @@ def test_preview_node_only_fatal_error_exits_with_active_library_timer(tmp_path)
     run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=recipient,
                          capture_output=True, timeout=8)
     assert run.returncode == 1 and not run.stdout and b"Expected Text at Bee boundary" in run.stderr, run
+
+
+@pytest.mark.parametrize("lock_version", [2, 3])
+def test_preview_npm_lock_version_checks_the_installed_transitive_path(tmp_path, monkeypatch, lock_version):
+    from pathlib import Path
+    monkeypatch.setattr(bpack_node, "_node_executable", lambda: (Path(__file__), "test"))
+    root = tmp_path / "source"
+    top = package(root, "codec", "exports.x = () => require('units').n;",
+                  dependencies={"units": "^1"})
+    package(top, "units", "exports.n = 7;", version="1.2.0")
+    package(root, "units", "exports.n = 9;", version="1.3.0")
+    lock_path = root / "package-lock.json"
+    nested = "node_modules/codec/node_modules/units"
+    lock = {"lockfileVersion": lock_version, "packages": {
+        "node_modules/codec": {"version": "1.0.0"},
+        nested: {"version": "1.1.0"},
+        "node_modules/units": {"version": "1.4.0"},
+    }}
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    with pytest.raises(BError, match=r"node_modules/codec/node_modules/units at 1\.1\.0.*1\.2\.0"):
+        bpack_node.snapshot(root / "app.bee", tmp_path / "stale", ["codec"], edition="0.39-preview")
+    lock["packages"][nested]["version"] = "1.2.0"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    bpack_node.snapshot(root / "app.bee", tmp_path / "ok", ["codec"], edition="0.39-preview")
+    assert (tmp_path / "ok/node/app/package-lock.json").read_bytes() == lock_path.read_bytes()
+    assert not (tmp_path / "ok/node/app/node_modules/units").exists()
