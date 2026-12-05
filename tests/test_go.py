@@ -276,7 +276,10 @@ def test_preview_go_local_module_inputs_are_rechecked_and_sealed(tmp_path, with_
         assert (result.returncode, result.stdout, result.stderr) == (0, f"{version}:test\n", ""), result
 
 
-def test_go_fixed_array_result_and_exact_input_length(tmp_path):
+@pytest.mark.parametrize("seal", [False, True], ids=["live", "hive"])
+def test_go_fixed_array_result_and_exact_input_length(tmp_path, seal):
+    if seal:
+        pytest.importorskip("PyInstaller")
     import os
     from pathlib import Path
     import subprocess
@@ -302,18 +305,20 @@ def test_go_fixed_array_result_and_exact_input_length(tmp_path):
 
     source.write_text(import_ + 'print wire.EncodeToString(hash.Sum256(wire.DecodeString("616263")))\n'
                       'print packet.Tag([0, 1, 127, 255])\n', encoding="utf-8")
-    live = invoke("run", "--strict")
-    assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
+    if not seal:
+        live = invoke("run", "--strict")
+        assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
+        for invalid in ("[0, 1, 127]", "[0, 1, 127, 255, 0]"):
+            source.write_text(import_ + f"print packet.Tag({invalid})\n", encoding="utf-8")
+            wrong = invoke("run", "--strict")
+            assert wrong.returncode and not wrong.stdout and "needs exactly 4 elements" in wrong.stderr, wrong
+        source.write_text(import_ + "print packet.Fold([[1, 2, 3], [4, 5, 6]])\n", encoding="utf-8")
+        nested = invoke("check", "--strict")
+        assert nested.returncode and "not a function" in nested.stderr, nested
+        return
     delivery = tmp_path / "sealed.hive"
     built = invoke("build", "--strict", "--target", "hive", "-o", str(delivery))
     assert built.returncode == 0, built
-    for invalid in ("[0, 1, 127]", "[0, 1, 127, 255, 0]"):
-        source.write_text(import_ + f"print packet.Tag({invalid})\n", encoding="utf-8")
-        wrong = invoke("run", "--strict")
-        assert wrong.returncode and not wrong.stdout and "needs exactly 4 elements" in wrong.stderr, wrong
-    source.write_text(import_ + "print packet.Fold([[1, 2, 3], [4, 5, 6]])\n", encoding="utf-8")
-    nested = invoke("check", "--strict")
-    assert nested.returncode and "not a function" in nested.stderr, nested
     source.unlink()
     shutil.rmtree(provider)
     from b_lang import native
