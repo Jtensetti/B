@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"math/big"
+	"math/bits"
 	"strings"
 	"testing"
 )
@@ -218,4 +220,45 @@ func TestTypedJSONTextReusePreservesCanonicalValues(t *testing.T) {
 	// The canonical suffix must agree even after earlier values were reused.
 	rows[len(rows)-1] = `{"amount":42,"status":"sett\u006ced"}`
 	assertTypedJSONMatches(t, m, "["+strings.Join(rows, ",")+"]")
+}
+
+func TestTypedJSONIntegerBlocksKeepExactIndependentValues(t *testing.T) {
+	if bits.UintSize != 64 {
+		t.Skip("the generic integer decoder is used on 32-bit targets")
+	}
+	var pool typedJSONIntegers
+	values := make([]*big.Int, 0, 3*typedJSONIntBlock)
+	oracle := []int64{0, -9223372036854775808, 9223372036854775807, -9007199254740993, 9007199254740993, 1, -3}
+	for i := 0; i < cap(values); i++ {
+		values = append(values, pool.box(oracle[i%len(oracle)]))
+	}
+	for i, value := range values {
+		exact := oracle[i%len(oracle)]
+		if !value.IsInt64() || value.Int64() != exact {
+			t.Fatalf("value %d: want %d, got %v", i, exact, value)
+		}
+	}
+	// The backing word is private to the returned integer.
+	values[1].SetInt64(17)
+	if values[1+len(oracle)].Int64() != oracle[1] {
+		t.Fatal("updating one value aliases another")
+	}
+}
+
+func TestTypedJSONLargeSignedValuesAndCanonicalSuffix(t *testing.T) {
+	m := typedJSONTestMachine()
+	prefix := "[" + strings.Repeat(
+		`{"amount":-9223372036854775808,"status":"settled"},{"status":"pending","amount":9223372036854775807},`, 1500)
+	for _, final := range []string{
+		`{"amount":-9007199254740993,"status":"pending"}]`,
+		`{"amount":9223372036854775808,"status":"settled"}]`,
+		`{"amount":"wrong","status":"pending"}]`,
+	} {
+		input := prefix + final
+		got, gotErr := jsonObservation(func() any { return m.decodeTypedJSON(input, "List[Entry]") })
+		want, wantErr := jsonObservation(func() any { return m.guard(parseJSON(input), "List[Entry]") })
+		if got != want || gotErr != wantErr {
+			t.Fatalf("large input ending in %s differed from the canonical parser", final)
+		}
+	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"math/big"
+	"math/bits"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -80,6 +81,8 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	}
 	rows := []any{}
 	var reuseText [32]typedJSONTextReuse
+	var integers typedJSONIntegers
+	pairIntegers := bits.UintSize == 64 && len(input) >= 128<<10
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -119,7 +122,11 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 				if !ok {
 					return rows, rowStart, false
 				}
-				obj.setTyped(index, big.NewInt(value))
+				if pairIntegers {
+					obj.setTyped(index, integers.box(value))
+				} else {
+					obj.setTyped(index, big.NewInt(value))
+				}
 			case "Text":
 				value, ok := p.text()
 				if !ok {
@@ -148,6 +155,40 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			return nil, "", false
 		}
 	}
+}
+
+// Keep each big.Int and its one-word magnitude together. Groups are small
+// so retaining one parsed value never keeps the input or an entire array alive.
+const typedJSONIntBlock = 32
+
+type typedJSONIntSlot struct {
+	value big.Int
+	word  [1]big.Word
+}
+
+type typedJSONIntegers struct {
+	current *[typedJSONIntBlock]typedJSONIntSlot
+	used    int
+}
+
+func (p *typedJSONIntegers) box(value int64) *big.Int {
+	if p.current == nil || p.used == typedJSONIntBlock {
+		p.current, p.used = new([typedJSONIntBlock]typedJSONIntSlot), 0
+	}
+	slot := &p.current[p.used]
+	p.used++
+	if value != 0 {
+		magnitude := uint64(value)
+		if value < 0 {
+			magnitude = -magnitude
+		}
+		slot.word[0] = big.Word(magnitude)
+		slot.value.SetBits(slot.word[:])
+		if value < 0 {
+			slot.value.Neg(&slot.value)
+		}
+	}
+	return &slot.value
 }
 
 // Short repeated category fields share their detached immutable string.
