@@ -188,8 +188,15 @@ func run() (status int) {
 		}
 		return 0
 	}
-	if len(args) == 2 && args[0] == "prepare" {
-		if err := prepareBundle(args[1]); err != nil {
+	if len(args) > 0 && args[0] == "prepare" {
+		if len(args) < 2 {
+			fail("E_USAGE: %s", prepareHiveUsage)
+		}
+		allowed, digest, ok := verifyOptions(args[1 : len(args)-1])
+		if !ok {
+			fail("E_USAGE: %s", prepareHiveUsage)
+		}
+		if err := prepareBundle(args[len(args)-1], allowed, digest); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0

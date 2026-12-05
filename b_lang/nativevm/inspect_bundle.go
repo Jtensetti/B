@@ -148,16 +148,8 @@ func inspectBundle(name string, verify, standalone bool, allowedRequirements map
 }
 
 func printInspection(name string, verify, standalone bool, count int, manifest *bundleManifest, allowedRequirements map[string]bool) error {
-	if allowedRequirements != nil {
-		var unexpected []string
-		for _, requirement := range manifest.ExternalRequirements {
-			if !allowedRequirements[requirement] {
-				unexpected = append(unexpected, requirement)
-			}
-		}
-		if len(unexpected) != 0 {
-			return fmt.Errorf("Hive declares external requirements not allowed by this check: %q", unexpected)
-		}
+	if err := checkExternalRequirements(manifest.ExternalRequirements, allowedRequirements); err != nil {
+		return err
 	}
 	if verify {
 		fmt.Printf("Verified %d distinct payloads in %s\n", count, name)
@@ -172,4 +164,19 @@ func printInspection(name string, verify, standalone bool, count int, manifest *
 		}{manifest, true})
 	}
 	return encoder.Encode(manifest)
+}
+
+func checkExternalRequirements(requirements []string, allowedRequirements map[string]bool) error {
+	if allowedRequirements != nil {
+		var unexpected []string
+		for _, requirement := range requirements {
+			if !allowedRequirements[requirement] {
+				unexpected = append(unexpected, requirement)
+			}
+		}
+		if len(unexpected) != 0 {
+			return fmt.Errorf("Hive declares external requirements not allowed by this check: %q", unexpected)
+		}
+	}
+	return nil
 }
