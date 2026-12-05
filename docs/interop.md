@@ -249,7 +249,9 @@ then `use py:local_java as j`. Declare local filenames in `jars = [...]`
 and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
 with an exact `int`, `long`, `double`, `boolean`, `String` or `byte[]`
-signature. Bee represents `byte[]` as `List[Int]` with values 0–255.
+signature. Bee represents `byte[]` as `List[Int]` with values 0–255. Use
+`returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
+`none`; empty text and arrays remain present, and unmarked returns reject null.
 Supply every required JAR explicitly. JAR code must be trusted.
 Add `--verify` to check the actual signatures against the copied JARs before
 creating a usable provider. This needs a local JVM; it checks signatures

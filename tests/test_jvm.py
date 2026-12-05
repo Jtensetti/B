@@ -66,7 +66,9 @@ def test_seal_jvm_with_its_runtime_and_transitive_jar(tmp_path):
     (folder / "Entry.java").write_text(
         "package sample; public class Entry { public static int twice(int x) {return Dep.twice(x);} "
         "public static boolean empty() {return false;} "
-        "public static byte[] decode(String x) {return Dep.decode(x);} }")
+        "public static byte[] decode(String x) {return Dep.decode(x);} "
+        "public static byte[] maybeDecode(String x, boolean has) {return has ? Dep.decode(x) : null;} "
+        "public static String maybeName(boolean has) {return has ? \"\" : null;} }")
     subprocess.run(["javac", "sample/Dep.java", "sample/Entry.java"], cwd=project, check=True)
     for jar, name in (("first.jar", "Dep"), ("second.jar", "Entry")):
         path = f"sample/{name}.class"
@@ -79,19 +81,42 @@ class = "sample.Entry"
 method = "decode"
 args = ["String"]
 returns = "byte[]"
+[functions.maybe_decode]
+class = "sample.Entry"
+method = "maybeDecode"
+args = ["String", "boolean"]
+returns = "byte[]?"
+[functions.maybe_name]
+class = "sample.Entry"
+method = "maybeName"
+args = ["boolean"]
+returns = "String?"
 ''')
     subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "sample_lib"], cwd=project, env=ENV, check=True)
-    client = CLIENT + 'print j.decode("AH+A/w==")\n'
+    client = CLIENT + ('print j.decode("AH+A/w==")\n'
+                       'print j.maybe_decode("/w==", true) ?? [99]\n'
+                       'print j.maybe_decode("", true) ?? [99]\n'
+                       'print j.maybe_decode("", false) ?? [99]\n'
+                       'print j.maybe_name(true) ?? "missing"\n'
+                       'print j.maybe_name(false) ?? "missing"\n')
     (project / "client.bee").write_text(client)
     common = ["--strict", "--edition", "0.38", "client.bee"]
     run = subprocess.check_output([*CLI, "run", *common], cwd=project, env=ENV, text=True)
-    assert run == "42\nFalse\n[0, 127, 128, 255]\n"
+    assert run == "42\nFalse\n[0, 127, 128, 255]\n[255]\n[]\n[99]\n\nmissing\n"
+    wrong = project / "wrong.bee"
+    wrong.write_text('use py:sample_lib as j\nlet bad: Text = j.maybe_name(true)\n')
+    rejected = subprocess.run([*CLI, "check", "--strict", "--edition", "0.38", wrong],
+                              cwd=project, env=ENV, capture_output=True, text=True)
+    assert rejected.returncode and "E_TYPE" in rejected.stderr, rejected.stderr
     # The Bee client mentions only a Python wrapper, not the Java provider.
     (project / "bridge.py").write_text(
         "from sample_lib import empty as _empty, twice as _twice, decode as _decode\n"
+        "from sample_lib import maybe_decode as _maybe_decode, maybe_name as _maybe_name\n"
         "def empty() -> bool: return _empty()\n"
         "def twice(x: int) -> int: return _twice(x)\n"
-        "def decode(x: str) -> list[int]: return _decode(x)\n")
+        "def decode(x: str) -> list[int]: return _decode(x)\n"
+        "def maybe_decode(x: str, has: bool) -> list[int] | None: return _maybe_decode(x, has)\n"
+        "def maybe_name(has: bool) -> str | None: return _maybe_name(has)\n")
     (project / "client.bee").write_text(client.replace("py:sample_lib", "py:bridge"))
     command = [*CLI, "build", "--target", "hive", *common, "-o", str(tmp_path / "app.hive")]
     missing = subprocess.run(command, cwd=project, env=ENV, capture_output=True, text=True)

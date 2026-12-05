@@ -61,7 +61,7 @@ def _resolve_method(j, loader, paths, cls, name, args, result):
     clazz = j.JClass("java.lang.Class").forName(cls, False, loader)
     method = clazz.getMethod(name, *(t.class_ for t in types))
     modifier = j.JClass("java.lang.reflect.Modifier")
-    if not modifier.isStatic(method.getModifiers()) or method.getReturnType() != _java_type(j, result).class_:
+    if not modifier.isStatic(method.getModifiers()) or method.getReturnType() != _java_type(j, result.removesuffix("?")).class_:
         raise RuntimeError(f"Expected exact public static JVM signature for {cls}.{name}")
     source = method.getDeclaringClass().getProtectionDomain().getCodeSource()
     if source is None or source.getLocation().getProtocol() != "file":
@@ -111,7 +111,10 @@ def call(origin, module, jars, cls, name, args, result, values):
         method, types = _method(origin, module, jars, cls, name, args, result)
     value = method.invoke(None, *(t(v) for t, v in zip(types, converted, strict=True)))
     if value is None:
+        if result.endswith("?"):
+            return None
         raise ValueError(f"Null is not a Bee {result} value")
+    result = result.removesuffix("?")
     if result == "byte[]":
         return [int(x) & 255 for x in value]
     return _RESULTS[result](value)
