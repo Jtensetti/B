@@ -72,6 +72,19 @@ def test_native_provider_check_build_and_run(tmp_path):
         rejected = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
                                   capture_output=True, text=True, timeout=60)
         assert rejected.returncode and "E_TYPE" in rejected.stderr, rejected.stderr
+    kept = tmp_path / "existing.hive"
+    kept.write_bytes(b"existing approved output")
+    for expression, position in (
+        ("maths.ldexp(1.25, 2147483647 + 1)", 2),
+        ("maths.jn(-2147483649, 0.0)", 1),
+    ):
+        app.write_text(f"print {expression}\n")
+        for action, extra in (("check", []), ("build", ["--target", "hive", "-o", kept])):
+            problem = subprocess.run([*CLI, action, app, *flags, *extra], cwd=project, env=env,
+                                     capture_output=True, timeout=60)
+            assert problem.returncode == 1 and not problem.stdout, problem
+            assert f"argument {position} does not fit i32".encode() in problem.stderr, problem
+            assert kept.read_bytes() == b"existing approved output"
     app.write_text(good + "assert maths.hypot(3.0, 4.0) == 6.0\n")
     for action, extra in (
         ("check", []),

@@ -236,7 +236,13 @@ func (c *checker) libraryCalls(libs map[string]*program) ([]stmt, map[string]str
 				}
 				params[i] = field{p.Name, qualify(t)}
 			}
-			imported = append(imported, stmt{Op: "fn", Name: n, Type: qualify(result), Parameters: params, Expression: literal(nil)})
+			interfaceExpr := literal(nil)
+			if f.Expression != nil && f.Expression.Op == "native_cabi_v1" {
+				// This is an in-memory checker interface, not an emitted function.
+				// Preserve the ABI shape so calls can prove constant bounds.
+				interfaceExpr = f.Expression
+			}
+			imported = append(imported, stmt{Op: "fn", Name: n, Type: qualify(result), Parameters: params, Expression: interfaceExpr})
 			links[n] = n
 		}
 	}
