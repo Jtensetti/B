@@ -985,8 +985,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[0] = c.check(k[0], env, "")
 		k[1] = c.check(k[1], narrowed(env, k[0], op == "and"), "")
 	} else {
+		elementHint := ""
+		if op == "list" && sourceProfiles()[c.parser.edition]["typed_list_literals"] {
+			if base, args := descriptor(hint); base == "List" {
+				elementHint = args[0]
+			}
+		}
 		for i, v := range k {
-			k[i] = c.check(v, env, "")
+			k[i] = c.check(v, env, elementHint)
 		}
 	}
 	switch op {
