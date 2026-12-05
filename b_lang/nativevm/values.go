@@ -13,12 +13,67 @@ import (
 
 // An object keeps source/JSON insertion order, including after key replacement.
 type object struct {
-	keys []string
-	data map[string]any
+	keys  []string
+	data  map[string]any
+	small *[4]any
+}
+
+// Typed JSON already has a stable schema. Inline its smallest rows in one
+// allocation, without a per-row hash table. The schema keys are shared.
+type smallObject struct {
+	object
+	cells [4]any
+}
+
+func newTypedObject(keys []string) *object {
+	if len(keys) > 4 {
+		return &object{keys: keys, data: make(map[string]any, len(keys))}
+	}
+	row := &smallObject{}
+	row.keys = keys
+	row.small = &row.cells
+	return &row.object
+}
+
+func (o *object) lookup(k string) (any, bool) {
+	if o.small != nil {
+		for i, key := range o.keys {
+			if key == k {
+				return o.small[i], true
+			}
+		}
+		return nil, false
+	}
+	v, ok := o.data[k]
+	return v, ok
+}
+
+func (o *object) value(i int) any {
+	if o.small != nil {
+		return o.small[i]
+	}
+	return o.data[o.keys[i]]
+}
+
+func (o *object) setTyped(i int, v any) {
+	if o.small != nil {
+		o.small[i] = v
+	} else {
+		o.data[o.keys[i]] = v
+	}
 }
 
 func newObject() *object { return &object{data: map[string]any{}} }
 func (o *object) set(k string, v any) {
+	if o.small != nil {
+		// A general write can add a field. Preserve order and avoid
+		// changing the shared schema or widening another row.
+		o.data = make(map[string]any, len(o.keys)+1)
+		for i, key := range o.keys {
+			o.data[key] = o.small[i]
+		}
+		o.small = nil
+	}
 	if _, ok := o.data[k]; !ok {
 		o.keys = append(o.keys, k)
 	}
@@ -26,8 +81,8 @@ func (o *object) set(k string, v any) {
 }
 func (o *object) copy() *object {
 	v := newObject()
-	for _, k := range o.keys {
-		v.set(k, o.data[k])
+	for i, k := range o.keys {
+		v.set(k, o.value(i))
 	}
 	return v
 }
@@ -185,7 +240,7 @@ func render(v any, mode string) string {
 	case *object:
 		parts := make([]string, len(x.keys))
 		for i, k := range x.keys {
-			parts[i] = quote(k, !isJSON) + colon + render(x.data[k], child)
+			parts[i] = quote(k, !isJSON) + colon + render(x.value(i), child)
 		}
 		return "{" + strings.Join(parts, sep) + "}"
 	}
@@ -328,17 +383,19 @@ func (m *machine) guardValue(v any, typ string, owned bool) any {
 	case "Dict":
 		if o, ok := v.(*object); ok {
 			out := newObject()
-			for _, k := range o.keys {
+			for i, k := range o.keys {
 				m.guard(k, args[0])
-				out.set(k, m.guardValue(o.data[k], args[1], owned))
+				out.set(k, m.guardValue(o.value(i), args[1], owned))
 			}
 			return out
 		}
 	default:
 		if variants, isEnum := m.enums[name]; isEnum {
 			if o, ok := v.(*object); ok {
-				tag, tok := o.data["__tag"].(string)
-				rawArgs, aok := o.data["__args"].([]any)
+				tagValue, _ := o.lookup("__tag")
+				argsValue, _ := o.lookup("__args")
+				tag, tok := tagValue.(string)
+				rawArgs, aok := argsValue.([]any)
 				if tok && aok {
 					if vfields, exists := variants[tag]; exists && len(rawArgs) == len(vfields) {
 						checked := make([]any, len(rawArgs))
@@ -380,7 +437,7 @@ func (m *machine) guardValue(v any, typ string, owned bool) any {
 					out = newObject()
 				}
 				for _, f := range fields {
-					x, exists := o.data[f.Name]
+					x, exists := o.lookup(f.Name)
 					if !exists && !strings.HasPrefix(f.Type, "Option[") {
 						fail("E_TYPE: missing field %s", f.Name)
 					}
