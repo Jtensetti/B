@@ -450,6 +450,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		value, guard int
 		empty        any
 		count        int64
+		predicate    rowPredicate
 		intSum       *big.Int
 	}
 	rows := make([]reduction, len(fields))
@@ -465,6 +466,9 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		}
 		if f[3] != nil {
 			r.guard = numericIndex(f[3])
+			if m.work == nil {
+				r.predicate = planRowPredicate(e.Operands[r.guard], binder)
+			}
 		}
 		var initial any
 		if r.op == "sum" || r.op == "count" {
@@ -488,8 +492,17 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		local.values[binder] = x
 		for i := range rows {
 			r := &rows[i]
-			if r.guard >= 0 && !m.eval(e.Operands[r.guard], local).(bool) {
-				continue
+			if r.guard >= 0 {
+				var pass, planned bool
+				if r.predicate != nil {
+					pass, planned = r.predicate(x)
+				}
+				if !planned {
+					pass = m.eval(e.Operands[r.guard], local).(bool)
+				}
+				if !pass {
+					continue
+				}
 			}
 			if r.op == "count" {
 				if uniqueKeys {
