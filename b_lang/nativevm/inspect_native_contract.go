@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -62,7 +63,9 @@ func inspectNativeContract(name string, output io.Writer) error {
 		return errors.New("expected one native target")
 	}
 	target := &b.manifest.Targets[0]
-	if target.Entry == "app" {
+	// Only recovered Hives wrap a single original executable. Ordinary
+	// native Hives have their own contract and files beside the entry.
+	if target.Entry == "app" && len(target.Files) == 1 {
 		original, err := os.CreateTemp("", ".bee-inspect-native-*")
 		if err != nil {
 			return err
@@ -84,7 +87,20 @@ func inspectNativeContract(name string, output io.Writer) error {
 
 func printNativeContract(output io.Writer, b *bundle) error {
 	target := &b.manifest.Targets[0]
-	if target.OS != "linux" || (target.Arch != "amd64" && target.Arch != "arm64") || target.Entry != "@bir" {
+	if target.OS != "linux" || (target.Arch != "amd64" && target.Arch != "arm64") {
+		return errors.New("expected a native library target")
+	}
+	switch target.Entry {
+	case "app":
+		entry := slices.ContainsFunc(target.Files, func(row bundleFile) bool {
+			return row.Path == "app" && row.Executable && row.Size > 0
+		})
+		if !entry || len(target.Args) != 0 {
+			return errors.New("expected a native application entry")
+		}
+	case "@bir":
+		// Native executable with a directly embedded Hive.
+	default:
 		return errors.New("expected a native library target")
 	}
 	contract, err := readNativeContract(b, target)

@@ -106,7 +106,10 @@ func inspectHiveManifest(name string, verify, standalone bool, expectedSHA strin
 	if err := verifyFileDigest(file, expectedSHA); err != nil {
 		return nil, 0, err
 	}
-	// Both representations must inspect the same opened file that was hashed.
+	return inspectOpenedHive(file, verify, standalone)
+}
+
+func inspectOpenedHive(file *os.File, verify, standalone bool) (*bundleManifest, int, error) {
 	if standalone {
 		native, err := hasNativeHiveTrailer(file)
 		if err != nil {

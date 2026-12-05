@@ -1,12 +1,15 @@
 """Freeze a checked Python lowering and its dependencies in a native onedir bundle."""
+from copy import copy
 import importlib.util
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+from zipfile import BadZipFile, ZipFile
 
 from . import editions
 from .types import BError
@@ -38,6 +41,34 @@ def _bind_archived_node(runtime, edition):
               "        self._proc = open_sealed_worker(Path(sys.executable).resolve().parent.parent)\n")
     adapter.write_text(archived.replace(_HISTORICAL_NODE_LAUNCH, launch), encoding="utf-8")
     shutil.copyfile(Path(__file__).with_name("bpack_node_launch.py"), package / "bpack_node_launch.py")
+
+
+def _stable_base_library(path: Path) -> None:
+    """Give PyInstaller's generated startup ZIP a stable member order."""
+    if not path.is_file() or path.is_symlink():
+        return
+    temp = None
+    try:
+        with ZipFile(path) as original:
+            files = original.infolist()
+            names = [entry.filename for entry in files]
+            # With duplicate names, ordering could change how an import resolves.
+            if names == sorted(names) or len(set(names)) != len(names):
+                return
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+                temp = Path(out.name)
+                with ZipFile(out, "w") as archive:
+                    archive.comment = original.comment
+                    for entry in sorted(files, key=lambda member: member.filename):
+                        with original.open(entry) as reader, archive.open(copy(entry), "w") as writer:
+                            shutil.copyfileobj(reader, writer)
+        temp.chmod(stat.S_IMODE(path.stat().st_mode))
+        temp.replace(path)
+    except BadZipFile as error:
+        raise BError('E_BPACK_HOST', f'Could not read Python startup archive: {error}') from error
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 
 def snapshot(source: Path, bir: Path, stage: Path, modules: list[str], *,
@@ -86,6 +117,7 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str], *,
         providers = json.loads((build / 'jvm-providers.json').read_text(encoding='utf-8'))
         bpack_jvm.snapshot(source, providers, stage, jvm_runtime, output)
         dist = (build / 'dist/bhost').resolve()
+        _stable_base_library(dist / '_internal/base_library.zip')
         # Keep relative framework and shared-object aliases until the archive writer
         # validates, traverses and deduplicates them. Some packagers emit absolute
         # links within the bundle; make these relative before relocating it.

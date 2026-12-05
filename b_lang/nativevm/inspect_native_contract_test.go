@@ -24,30 +24,45 @@ func TestInspectNativeContractForDifferentArchitecture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, damaged := range []bool{false, true} {
+	for _, tc := range []struct {
+		entry               string
+		executable, damaged bool
+		wantError           string
+	}{
+		{entry: "@bir"},
+		{entry: "@bir", damaged: true, wantError: "checksum mismatch"},
+		{entry: "app", executable: true},
+		{entry: "app", executable: true, damaged: true, wantError: "checksum mismatch"},
+		{entry: "app", wantError: "expected a native application entry"},
+	} {
 		dir := t.TempDir()
 		cache := filepath.Join(dir, "runtime-cache")
 		t.Setenv("BPACK_CACHE", cache)
 		var data bytes.Buffer
 		z := zip.NewWriter(&data)
-		target := bundleTarget{OS: "linux", Arch: arch, Entry: "@bir", Args: []string{"program.bir"}}
+		target := bundleTarget{OS: "linux", Arch: arch, Entry: tc.entry}
+		programPath := "app"
+		if tc.entry == "@bir" {
+			programPath = "program.bir"
+			target.Args = []string{programPath}
+		}
 		for _, file := range []struct {
 			path string
 			data []byte
-		}{{"program.bir", []byte("not executable by this test")}, {nativeContractPath, body}} {
+		}{{programPath, []byte("not executable by this test")}, {nativeContractPath, body}} {
 			digest := fmt.Sprintf("%x", sha256.Sum256(file.data))
 			member, err := z.Create("blobs/" + digest)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if damaged && file.path == nativeContractPath {
+			if tc.damaged && file.path == nativeContractPath {
 				file.data = append([]byte(nil), file.data...)
 				file.data[0] = ' '
 			}
 			if _, err := member.Write(file.data); err != nil {
 				t.Fatal(err)
 			}
-			target.Files = append(target.Files, bundleFile{Path: file.path, Size: int64(len(file.data)), SHA256: digest})
+			target.Files = append(target.Files, bundleFile{Path: file.path, Size: int64(len(file.data)), SHA256: digest, Executable: tc.executable && file.path == "app"})
 		}
 		manifest, err := z.Create("bpack.json")
 		if err != nil {
@@ -65,8 +80,8 @@ func TestInspectNativeContractForDifferentArchitecture(t *testing.T) {
 		}
 		var out bytes.Buffer
 		err = inspectNativeContract(path, &out)
-		if damaged {
-			if err == nil || !strings.Contains(err.Error(), "checksum mismatch") || out.Len() != 0 {
+		if tc.wantError != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantError) || out.Len() != 0 {
 				t.Fatalf("damaged contract produced %q, %v", out.String(), err)
 			}
 		} else {

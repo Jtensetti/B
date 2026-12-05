@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 )
 
-const diffHiveUsage = "bvm diff-hive BEFORE.hive AFTER.hive"
+const diffHiveUsage = "bvm diff-hive [--embedded-native] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
 
 type hiveChange[T any] struct {
 	Before T `json:"before"`
@@ -38,15 +39,81 @@ type hiveDiff struct {
 	Edition      *hiveChange[string]   `json:"edition,omitempty"`
 	Requirements *hiveChange[[]string] `json:"external_requirements,omitempty"`
 	Targets      []hiveTargetChange    `json:"targets"`
+	Embedded     *hiveDiff             `json:"embedded_native,omitempty"`
 }
 
 // Compare archive contents and declared requirements, not ZIP encoding or implementation behavior.
 func diffHive(before, after string, output io.Writer) error {
-	old, _, err := inspectHiveManifest(before, true, false, "")
+	return diffHiveLayers(before, after, false, output)
+}
+
+type hiveDiffOptions struct {
+	nested       bool
+	beforeDigest string
+	afterDigest  string
+}
+
+func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
+	for len(args) > 2 {
+		switch args[0] {
+		case "--embedded-native":
+			if opts.nested {
+				return "", "", false
+			}
+			opts.nested = true
+			args = args[1:]
+		case "--expect-before-sha256", "--expect-after-sha256":
+			want := &opts.beforeDigest
+			if args[0] == "--expect-after-sha256" {
+				want = &opts.afterDigest
+			}
+			digest := strings.ToLower(args[1])
+			if *want != "" || !validHash(digest) {
+				return "", "", false
+			}
+			*want = digest
+			args = args[2:]
+		default:
+			return "", "", false
+		}
+	}
+	if len(args) != 2 || !bundlePath(args[0]) || !bundlePath(args[1]) {
+		return "", "", false
+	}
+	return args[0], args[1], true
+}
+
+func diffHiveLayers(before, after string, nested bool, output io.Writer) error {
+	return diffHiveWithOptions(before, after, hiveDiffOptions{nested: nested}, output)
+}
+
+func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.Writer) error {
+	read := func(path, digest string) (*bundleManifest, *bundleManifest, error) {
+		var file *os.File
+		var err error
+		if digest == "" {
+			file, err = os.Open(path)
+		} else {
+			file, err = stagePinnedHive(path, digest)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if digest != "" {
+			defer os.Remove(file.Name())
+		}
+		defer file.Close()
+		if opts.nested {
+			return verifiedHiveLayers(file)
+		}
+		manifest, _, err := inspectOpenedHive(file, true, false)
+		return manifest, nil, err
+	}
+	old, oldNested, err := read(before, opts.beforeDigest)
 	if err != nil {
 		return fmt.Errorf("before Hive: %w", err)
 	}
-	next, _, err := inspectHiveManifest(after, true, false, "")
+	next, newNested, err := read(after, opts.afterDigest)
 	if err != nil {
 		return fmt.Errorf("after Hive: %w", err)
 	}
@@ -54,9 +121,36 @@ func diffHive(before, after string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if opts.nested {
+		embedded, err := compareHiveManifests(oldNested, newNested)
+		if err != nil {
+			return err
+		}
+		result.Embedded = &embedded
+	}
 	e := json.NewEncoder(output)
 	e.SetIndent("", "  ")
 	return e.Encode(result)
+}
+
+// A recovered snapshot contains one verified original executable. Read its
+// sealed file manifest without running it or exporting a runnable file.
+func verifiedHiveLayers(source *os.File) (*bundleManifest, *bundleManifest, error) {
+	archive, err := openBundleFile(source)
+	if err != nil {
+		return nil, nil, err
+	}
+	temp, err := os.CreateTemp("", ".bee-inspect-native-*")
+	if err != nil {
+		return nil, nil, err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	embedded, err := verifiedSnapshotManifest(archive, temp)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &archive.manifest, embedded, nil
 }
 
 func compareHiveManifests(before, after *bundleManifest) (hiveDiff, error) {
