@@ -20,6 +20,10 @@ def test_tally_comprehension_preserves_stream_and_effect_order(tmp_path):
 
     run('print tally([row for row in cut_text(read_input(), "\\r\\n") where begins_with(row, "paid,")])\n',
         "paid," + "Å" * 17000 + "\r\nunpaid\npaid,nested\r\npaid,tail\r\n", "2\n")
+    run('print tally([row for row in cut_text(read_input(), "\\r\\n") where "timeout 日本" in row])\n',
+        "code=timeout 日本 field" + "Å" * 17000 + "\r\nnot present\nembedded timeout 日本\r\n", "2\n")
+    run('print tally([row for row in cut_text(read_input(), "\\n") where "" in row])\n',
+        "one\n", "2\n")
     run('print tally([row for row in cut_text(read_input(), "\\n")])\n', "x\n", "2\n")
     run('print tally([next_line() for x in [1, 2, 3] where x != 2])\nprint next_line()\n',
         "one\ntwo\nthree\n", "2\nthree\n")

@@ -45,7 +45,7 @@ func TestFusedTextSummaryMatchesOrdinaryEvaluator(t *testing.T) {
 	}
 
 	e := textSegmentSummary("Å", ",")
-	e.Operands[1].Value = "str_contains"
+	e.Operands[1].Value = "str_lower"
 	if (&machine{}).summarizeTextSegments(e, &scope{}) != nil {
 		t.Fatal("an unsupported predicate must go through the ordinary evaluator")
 	}
@@ -72,6 +72,9 @@ func TestTextSummaryReaderMatchesSplitAcrossBuffers(t *testing.T) {
 		{kind: countTextPrefix, text: "å "},
 		{kind: countTextSuffix, text: " 日本"},
 		{kind: countTextSuffix, text: ""},
+		{kind: countTextSubstring, text: "å "},
+		{kind: countTextSubstring, text: "日本"},
+		{kind: countTextSubstring, text: ""},
 	}
 	long := "å " + strings.Repeat("x", 12300) + " 日本"
 	for _, sep := range []string{"\n", ":", "\x00", "\r\n", "::", "离", "ababa"} {

@@ -17,6 +17,7 @@ const (
 	countAllText uint8 = iota
 	countTextPrefix
 	countTextSuffix
+	countTextSubstring
 )
 
 // Fuse a fresh split feeding only pure count predicates. All other summaries,
@@ -70,11 +71,19 @@ func planTextSegmentGuard(guard *expr, binder string) (textSegmentCount, bool) {
 	if guard == nil {
 		return textSegmentCount{}, true
 	}
-	operation, _ := guard.Value.(string)
-	if (guard.Op != "core" && guard.Op != "builtin") || len(guard.Operands) != 2 {
+	if len(guard.Operands) != 2 {
 		return textSegmentCount{}, false
 	}
+	operation, _ := guard.Value.(string)
 	row, literal := guard.Operands[0], guard.Operands[1]
+	if guard.Op == "contains" {
+		// The infix needle-in-row expression stores its operands in reverse
+		// order from the text builtin. The split carrier guarantees Text.
+		row, literal = literal, row
+		operation = "str_contains"
+	} else if guard.Op != "core" && guard.Op != "builtin" {
+		return textSegmentCount{}, false
+	}
 	if row.Op != "name" || row.Value != binder || literal.Op != "literal" {
 		return textSegmentCount{}, false
 	}
@@ -87,6 +96,8 @@ func planTextSegmentGuard(guard *expr, binder string) (textSegmentCount, bool) {
 		return textSegmentCount{text: text, kind: countTextPrefix}, true
 	case "str_ends", "ends_with":
 		return textSegmentCount{text: text, kind: countTextSuffix}, true
+	case "str_contains", "contains":
+		return textSegmentCount{text: text, kind: countTextSubstring}, true
 	default:
 		return textSegmentCount{}, false
 	}
@@ -117,7 +128,8 @@ func countTextSegments(rest, separator string, rules []textSegmentCount) []int64
 		for i, r := range rules {
 			if r.kind == countAllText ||
 				r.kind == countTextPrefix && strings.HasPrefix(part, r.text) ||
-				r.kind == countTextSuffix && strings.HasSuffix(part, r.text) {
+				r.kind == countTextSuffix && strings.HasSuffix(part, r.text) ||
+				r.kind == countTextSubstring && strings.Contains(part, r.text) {
 				counts[i]++
 			}
 		}
@@ -163,7 +175,8 @@ func countTextReader(input *bufio.Reader, separator string, rules []textSegmentC
 		for i, r := range rules {
 			if r.kind == countAllText ||
 				r.kind == countTextPrefix && bytes.HasPrefix(part, []byte(r.text)) ||
-				r.kind == countTextSuffix && bytes.HasSuffix(part, []byte(r.text)) {
+				r.kind == countTextSuffix && bytes.HasSuffix(part, []byte(r.text)) ||
+				r.kind == countTextSubstring && bytes.Contains(part, []byte(r.text)) {
 				counts[i]++
 			}
 		}
