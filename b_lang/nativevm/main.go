@@ -165,6 +165,15 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "diff-hive" {
+		if len(args) != 3 || !bundlePath(args[1]) || !bundlePath(args[2]) {
+			fail("E_USAGE: %s", diffHiveUsage)
+		}
+		if err := diffHive(args[1], args[2], os.Stdout); err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "inspect-native-contract" {
 		if len(args) != 2 {
 			fail("E_USAGE: %s", inspectNativeContractUsage)
@@ -292,6 +301,7 @@ func run() (status int) {
 	}
 	nativeUsage()
 	fmt.Fprintln(os.Stderr, "       "+exportNativeUsage)
+	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)
 	fmt.Fprintln(os.Stderr, "       "+inspectNativeContractUsage)
 	return 2
 }

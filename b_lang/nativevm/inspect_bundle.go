@@ -90,61 +90,69 @@ func verifyFileDigest(file *os.File, expectedSHA string) error {
 }
 
 func inspectBundle(name string, verify, standalone bool, allowedRequirements map[string]bool, expectedSHA string) error {
-	file, err := os.Open(name)
+	manifest, count, err := inspectHiveManifest(name, verify, standalone, expectedSHA)
 	if err != nil {
 		return err
 	}
+	return printInspection(name, verify, standalone, count, manifest, allowedRequirements)
+}
+
+func inspectHiveManifest(name string, verify, standalone bool, expectedSHA string) (*bundleManifest, int, error) {
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, 0, err
+	}
 	defer file.Close()
 	if err := verifyFileDigest(file, expectedSHA); err != nil {
-		return err
+		return nil, 0, err
 	}
 	// Both representations must inspect the same opened file that was hashed.
 	if standalone {
 		native, err := hasNativeHiveTrailer(file)
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
 		if !native {
 			raw, ok := readEmbedded(file, maxCompactBIR)
 			if !ok {
-				return errors.New("not a supported standalone Bee executable")
+				return nil, 0, errors.New("not a supported standalone Bee executable")
 			}
-			return printInspection(name, verify, standalone, 1, compactManifest(raw, loadProgram(raw)), allowedRequirements)
+			return compactManifest(raw, loadProgram(raw)), 1, nil
 		}
 	} else {
 		p, raw, err := checkedCompactFile(file)
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
 		if p != nil {
-			return printInspection(name, verify, standalone, 1, compactManifest(raw, p), allowedRequirements)
+			return compactManifest(raw, p), 1, nil
 		}
 	}
 	b, err := openBundleFile(file)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	if len(b.manifest.Targets) == 0 {
-		return errors.New("bpack has no targets")
+		return nil, 0, errors.New("bpack has no targets")
 	}
 	seen := map[string]bool{}
 	for i := range b.manifest.Targets {
 		files, err := b.validateFiles(&b.manifest.Targets[i])
 		if err != nil {
-			return err
+			return nil, 0, err
 		}
 		if verify {
 			for _, file := range files {
 				if !seen[file.SHA256] {
 					if err := b.writeBlob(io.Discard, file); err != nil {
-						return err
+						return nil, 0, err
 					}
 					seen[file.SHA256] = true
 				}
 			}
 		}
 	}
-	return printInspection(name, verify, standalone, len(seen), &b.manifest, allowedRequirements)
+	return &b.manifest, len(seen), nil
 }
 
 func printInspection(name string, verify, standalone bool, count int, manifest *bundleManifest, allowedRequirements map[string]bool) error {

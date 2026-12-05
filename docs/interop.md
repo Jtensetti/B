@@ -115,7 +115,7 @@ Use when automatic discovery cannot represent the signature. Explicit declaratio
 
 In the opt-in `0.39-preview`, typed Go calls transport `[]byte` and
 `[]uint8` as `List[Int]` of 0–255, including within returned collections.
-Named byte-slice returns such as Go's `net.IP` use the same list representation.
+Named byte-slice arguments and returns such as Go's `net.IP` use the same list representation.
 
 
 ```b
@@ -187,7 +187,7 @@ The Node process resolves packages from the B source's directory on `b run`. A g
 
 The installed-package tests use two independently published packages and an uncurated named export. The three-runtime example uses Python to decode an artifact path, .NET to check its release channel and JavaScript to check the version range. [Examples and measured coverage](../experiments/node-interop/README.md).
 
-**Node-only Hive preview:** `b build app.bee --target hive --node-only` seals a strictly checked npm-only subset with Node and no Python at runtime. It accepts synchronous named CommonJS calls, scalar results, text-list arguments, and simple bindings, coalescing, prints and assertions. Project manifests and API locks fall outside the preview. It runs trusted packages in the application process, without the hosted worker's output separation or timeout. Leave the flag out for the standard Hive route.
+**Node-only Hive preview:** `b build app.bee --target hive --node-only` seals a strictly checked npm-only subset with Node and no Python at runtime. It accepts synchronous named calls, scalar results, text-list arguments, and simple bindings, coalescing, prints and assertions. With edition `0.39-preview` it also loads packages that expose only an ESM import entry. Project manifests and API locks fall outside the preview. It runs trusted packages in the application process, without the hosted worker's output separation or timeout. Leave the flag out for the standard Hive route.
 
 ### TypeScript package metadata and limits
 
@@ -252,8 +252,9 @@ then `use py:local_java as j`. Declare local filenames in `jars = [...]`
 and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
 with an exact signature using `int`, `long`, `double`, `boolean`, `String`,
-`byte[]`, `int[]` or `long[]`. Bee maps these arrays to `List[Int]`; bytes
-are 0–255 and signed arrays keep their Java element ranges. Use
+and `byte[]`, `int[]`, `long[]`, `boolean[]` or `String[]`. These map to
+`List[Int]`, `List[Bool]` and `List[Text]` according to element type. Bytes
+are 0–255, signed arrays keep their Java ranges, and text elements cannot be null. Use
 `returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 Supply every required JAR explicitly. JAR code must be trusted.

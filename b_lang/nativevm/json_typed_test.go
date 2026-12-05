@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func typedJSONTestMachine() *machine {
 	return &machine{rules: 1, records: map[string][]field{
@@ -187,5 +191,59 @@ func TestTypedJSONInlineRecordSemantics(t *testing.T) {
 	wide.setTyped(4, integer(7))
 	if wide.small != nil || wide.value(4).(interface{ String() string }).String() != "7" {
 		t.Fatal("wide record should retain its map")
+	}
+}
+
+func TestTypedJSONTextReusePreservesCanonicalValues(t *testing.T) {
+	m := typedJSONTestMachine()
+	statuses := []string{"settled", "", "pågår🐝", "settled",
+		strings.Repeat("x", 65), "pågår🐝", "pending", "settled"}
+	for i := 0; i < 32; i++ {
+		statuses = append(statuses, fmt.Sprintf("unique-%d", i))
+	}
+	statuses = append(statuses, "settled", "", "pågår🐝")
+	rows := make([]string, len(statuses))
+	for i, value := range statuses {
+		if i%2 == 0 {
+			rows[i] = fmt.Sprintf(`{"amount":%d,"status":%q}`, i, value)
+		} else {
+			rows[i] = fmt.Sprintf(`{"status":%q,"amount":%d}`, value, i)
+		}
+	}
+	fast := "[" + strings.Join(rows, ",") + "]"
+	if _, _, ok := m.scanTypedJSONRecords(fast, "List[Entry]"); !ok {
+		t.Fatal("expected ordinary text to stay on the typed fast path")
+	}
+	assertTypedJSONMatches(t, m, fast)
+	// The canonical suffix must agree even after earlier values were reused.
+	rows[len(rows)-1] = `{"amount":42,"status":"sett\u006ced"}`
+	assertTypedJSONMatches(t, m, "["+strings.Join(rows, ",")+"]")
+}
+
+func TestTypedJSONRowBlocksDoNotAliasValuesOrSchemaWrites(t *testing.T) {
+	m := typedJSONTestMachine()
+	rows := make([]string, 201)
+	for i := range rows {
+		rows[i] = fmt.Sprintf(`{"status":"queue","amount":%d}`, i)
+	}
+	input := "[" + strings.Repeat(" ", typedJSONBlockThreshold) + strings.Join(rows, ",") + "]"
+	assertTypedJSONMatches(t, m, input)
+	items := m.decodeTypedJSON(input, "List[Entry]").([]any)
+	for i, item := range items {
+		row := item.(*object)
+		amount, found := row.lookup("amount")
+		if !found || !equal(amount, integer(i)) {
+			t.Fatalf("row %d lost its value", i)
+		}
+	}
+	selected := items[64].(*object)
+	selected.set("note", "edited")
+	selected.set("amount", integer(-1))
+	for _, i := range []int{63, 65, 66, 128, 200} {
+		row := items[i].(*object)
+		amount, _ := row.lookup("amount")
+		if _, widened := row.lookup("note"); widened || !equal(amount, integer(i)) {
+			t.Fatalf("edit leaked into row %d", i)
+		}
 	}
 }
