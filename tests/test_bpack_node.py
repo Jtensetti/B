@@ -150,3 +150,61 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
         worker.stdin.flush()
         rejected = json.loads(worker.stdout.readline())
         assert not rejected["ok"] and "outside sealed npm tree" in rejected["error"], rejected
+
+
+def test_preview_npm_optional_undefined_matches_typescript_declaration(tmp_path):
+    import os
+    from pathlib import Path
+    import sys
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller")
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    root = Path(__file__).resolve().parents[1]
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    project = tmp_path / "source"
+    npm = package(project, "fixture-lookups", """
+        exports.find = key => ({a: 'value', b: null})[key];
+        exports.values = () => ({items: [undefined, 'present', null]});
+        exports.bad = () => undefined;
+    """, types="index.d.ts")
+    (npm / "index.d.ts").write_text("""
+        export declare function find(key: string): string | undefined;
+        export declare function bad(): string;
+    """)
+    source = project / "app.bee"
+    import_ = 'use js:"fixture-lookups" as lookups\n'
+    program = import_ + (
+        'foreign lookups.values() -> Dict[Text,List[Option[Text]]]\n'
+        'let found: Option[Text] = lookups.find("a")\n'
+        'print found ?? "absent"\n'
+        'print lookups.find("missing") ?? "absent"\n'
+        'print lookups.find("b") ?? "absent"\n'
+        'print write_typed_json(lookups.values())\n'
+    )
+    expected = b'value\nabsent\nabsent\n{"items": [null, "present", null]}\n'
+    source.write_text(program)
+    req = [str(source), "--strict", "--edition", "0.39-preview"]
+    cwd = tmp_path
+    assert subprocess.check_output([*cli, "run", *req], cwd=cwd, env=env, timeout=30) == expected
+    frozen = subprocess.run([*cli, "run", *req[:-1], "0.38"], cwd=cwd, env=env, capture_output=True, timeout=30)
+    assert frozen.returncode and b"did not return the declared Text value" in frozen.stderr, frozen
+    source.write_text(import_ + 'print lookups.bad()\n')
+    wrong = subprocess.run([*cli, "run", *req], cwd=cwd, env=env, capture_output=True, timeout=30)
+    assert wrong.returncode and not wrong.stdout and b"did not return the declared Text value" in wrong.stderr, wrong
+    source.write_text(program)
+    hive = tmp_path / "option.hive"
+    subprocess.run([*cli, "build", *req, "--target", "hive", "-o", hive], check=True,
+                   cwd=cwd, env=env, timeout=150)
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    recipient = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        recipient["SystemRoot"] = os.environ["SystemRoot"]
+    result = subprocess.run([engine, "run", hive], cwd=cwd, env=recipient, capture_output=True, timeout=60)
+    assert result.returncode == 0 and result.stdout == expected and not result.stderr, result

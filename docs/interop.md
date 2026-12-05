@@ -190,7 +190,7 @@ The installed-package tests use two independently published packages and an uncu
 
 For installed npm packages, Bee can read one declaration file selected from package metadata, an `index.d.ts`, or a local `@types` package. This static scan can register simple named function signatures without loading the package. It does not run the TypeScript compiler or validate general re-exports, overloads, or generics. There is no `ts:` backend or direct `.ts` source import; packages still run via Node and must expose functions the worker can load.
 
-**Known mismatch:** declaration discovery maps `string | undefined` (and similar nullable unions) to `Option[Text]`, but the Node return guard currently treats only `null` as `none`. An actual `undefined` return can pass static checking and then fail at the runtime boundary. The direct JS target's `Option` guard has the same limitation. A package wrapper can normalize this return to `null` before it crosses the boundary.
+In the hosted 0.39 preview and its normal Hive builds, a return declared as `Option` maps both JavaScript `undefined` and `null` to Bee `none`, including nested values. For example, `string | undefined` in a package declaration becomes `Option[Text]`. Earlier editions, the direct JS target and Node-only Hive still need a wrapper that returns `null`. Non-optional return types still reject `undefined`.
 
 ## Compiled C libraries
 
