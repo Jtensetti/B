@@ -24,6 +24,7 @@ bvm run app.hive
 
 With a trusted receipt for a compact pure Bee Hive, replace a linked library
 without the original source: `bvm replace-hive-library --expect-sha256 HEX OLD.hive --library rates=NEW.comb -o NEW.hive`.
+Repeat `--library` to validate and publish several replacements together.
 Every replaced operation the program calls must have sealed consumer examples.
 Bee checks signatures and runs those examples before writing a separate Hive.
 This tests the supplied cases, not every possible behavior.

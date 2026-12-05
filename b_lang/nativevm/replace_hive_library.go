@@ -10,19 +10,29 @@ import (
 	"strings"
 )
 
-const replaceHiveLibraryUsage = "bvm replace-hive-library --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb -o NEW.hive"
+const replaceHiveLibraryUsage = "bvm replace-hive-library --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb [--library ...] -o NEW.hive"
 
 func replaceHiveLibrary(args []string) error {
-	if len(args) != 7 || args[0] != "--expect-sha256" ||
-		!bundlePath(args[2]) || args[3] != "--library" || args[5] != "-o" || !bundlePath(args[6]) {
+	if len(args) < 7 || len(args)%2 == 0 || args[0] != "--expect-sha256" ||
+		!bundlePath(args[2]) || args[len(args)-2] != "-o" || !bundlePath(args[len(args)-1]) {
 		return errors.New(replaceHiveLibraryUsage)
 	}
 	digest := strings.ToLower(args[1])
-	alias, library, ok := strings.Cut(args[4], "=")
-	if !validHash(digest) || !ok || !ident(alias) || (filepath.Ext(library) != ".comb" && filepath.Ext(library) != ".bir") {
+	if !validHash(digest) {
 		return errors.New(replaceHiveLibraryUsage)
 	}
-	output := args[6]
+	replacements := map[string]string{}
+	for i := 3; i < len(args)-2; i += 2 {
+		alias, library, ok := strings.Cut(args[i+1], "=")
+		if args[i] != "--library" || !ok || !ident(alias) || (filepath.Ext(library) != ".comb" && filepath.Ext(library) != ".bir") {
+			return errors.New(replaceHiveLibraryUsage)
+		}
+		if _, repeated := replacements[alias]; repeated {
+			return fmt.Errorf("duplicate replacement for %s", alias)
+		}
+		replacements[alias] = library
+	}
+	output := args[len(args)-1]
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
 		return errors.New("replacement output must be a new path")
 	}
@@ -39,39 +49,27 @@ func replaceHiveLibrary(args []string) error {
 	if p == nil || usesNativeProvider(p) {
 		return errors.New("library replacement requires a compact pure Bee Hive")
 	}
-	if p.Modules[alias] == nil {
-		return fmt.Errorf("no embedded library %s", alias)
+	aliases := sortedModuleNames(replacements)
+	for _, alias := range aliases {
+		if p.Modules[alias] == nil {
+			return fmt.Errorf("no embedded library %s", alias)
+		}
+		if err := coveredHiveLibrary(p, alias); err != nil {
+			return err
+		}
 	}
-	if err := coveredHiveLibrary(p, alias); err != nil {
-		return err
+	for _, alias := range aliases {
+		next, err := readHiveReplacementLibrary(replacements[alias])
+		if err != nil {
+			return fmt.Errorf("%s: %w", alias, err)
+		}
+		p.Modules[alias] = next
 	}
-
-	info, err := os.Stat(library)
-	if err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("expected a regular Comb library at %s", library)
-	}
-	candidate, err := os.Open(library)
-	if err != nil {
-		return err
-	}
-	defer candidate.Close()
-	raw, err := io.ReadAll(io.LimitReader(candidate, maxCompactBIR+1))
-	if err != nil {
-		return err
-	}
-	if len(raw) > maxCompactBIR {
-		return errors.New("candidate Comb exceeds the compact Hive limit")
-	}
-	next := loadProgram(raw)
-	if usesNativeProvider(next) {
-		return errors.New("candidate Comb requires a native library host")
-	}
-	p.Modules[alias] = next
 	checkLinks(p)
 	for _, cases := range p.ConsumerExamples {
 		checkProviderCases(cases, p.Modules)
 	}
-	raw, err = json.Marshal(p)
+	raw, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
@@ -97,6 +95,30 @@ func replaceHiveLibrary(args []string) error {
 	}
 	// Recheck at publication: no output or baseline may be overwritten.
 	return os.Link(tmp.Name(), output)
+}
+
+func readHiveReplacementLibrary(library string) (*program, error) {
+	info, err := os.Stat(library)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular Comb library at %s", library)
+	}
+	candidate, err := os.Open(library)
+	if err != nil {
+		return nil, err
+	}
+	defer candidate.Close()
+	raw, err := io.ReadAll(io.LimitReader(candidate, maxCompactBIR+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxCompactBIR {
+		return nil, errors.New("candidate Comb exceeds the compact Hive limit")
+	}
+	next := loadProgram(raw)
+	if usesNativeProvider(next) {
+		return nil, errors.New("candidate Comb requires a native library host")
+	}
+	return next, nil
 }
 
 func coveredHiveLibrary(p *program, alias string) error {
