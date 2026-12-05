@@ -521,10 +521,10 @@ def test_native_preview_runs_typed_input_with_real_library_and_pins_baseline_edi
 
     project = tmp_path / "source"
     project.mkdir()
-    shutil.copyfile(library, project / "math.so")
+    shutil.copyfile(library, project / "libm.so.6")
     shutil.copyfile(license_file, project / "LICENSE")
     (project / "provider.json").write_text(json.dumps({
-        "library": "math.so", "license": "LICENSE",
+        "library": "libm.so.6", "license": "LICENSE",
         "functions": [{"name": "hypot", "symbol": "hypot", "type": "f64", "arity": 2}],
     }))
     (project / "expected.bee").write_text("example maths.hypot(3.0, 4.0) == 5.0\n")
