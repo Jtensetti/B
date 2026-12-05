@@ -141,8 +141,12 @@ def host_reader(edition):
             (root / "b_lang/node_host.cjs").write_bytes(
                 worker.replace(disabled, b"const optionalUndefinedAsNone = true;", 1)
             )
-            for filename in ("goadapter.py", "gohost/describe.go"):
+            for filename in ("goadapter.py", "gohost/describe.go", "csadapter.py"):
                 (root / "b_lang" / filename).write_bytes((HERE / filename).read_bytes())
+            from .host_sources import host_directory
+            cs_host = host_directory("cs")
+            target = root / "dotnet" / "B.CsHost" / "Program.cs"
+            target.write_bytes((cs_host / "Program.cs").read_bytes())
         for key, (old, new) in _HOST_REPAIRS.items():
             if sys.platform != 'win32' and key != 'b_lang/goadapter.py#mod':
                 continue

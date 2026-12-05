@@ -131,17 +131,20 @@ class _CsProcess:
         return reply.get("value")
 
 
-class _CsType:
-    def __init__(self, module: "CsModule", name: str):
-        self._module, self._name = module, name
+class _CsMember:
+    def __init__(self, module: "CsModule", path: str):
+        self._module, self._path = module, path
 
-    def __getattr__(self, method: str):
-        if method.startswith("_"):
-            raise AttributeError(method)
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return _CsMember(self._module, f"{self._path}.{name}")
 
-        def invoke(*args):
-            return self._module._session().call(self._module._path, self._name, method, args)
-        return invoke
+    def __call__(self, *args):
+        typ, sep, method = self._path.rpartition(".")
+        if not sep:
+            raise TypeError("C# imports must call a named static method")
+        return self._module._session().call(self._module._path, typ, method, args)
 
 
 class CsModule:
@@ -157,7 +160,7 @@ class CsModule:
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
-        return _CsType(self, name)
+        return _CsMember(self, name)
 
 
 def cs_module(path: str) -> CsModule:
