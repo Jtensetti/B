@@ -1153,6 +1153,19 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fail("E_TYPE: %s has no index", base)
 			}
 			expectType("Text", k[1].Type)
+			if sourceProfiles()[c.parser.edition]["record_literal_key_types"] && k[1].Op == "literal" {
+				if key, ok := k[1].Value.(string); ok {
+					for _, f := range fs {
+						if f.Name == key {
+							// A known key selects exactly one field, even when
+							// the record has fields of different types.
+							e.Op = "lookup"
+							e.Type = option(f.Type)
+							return e
+						}
+					}
+				}
+			}
 			t := "Any"
 			for _, f := range fs {
 				t = unify(t, f.Type)
