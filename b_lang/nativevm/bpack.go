@@ -535,10 +535,11 @@ func (b *bundle) materializeWithStamps(t *bundleTarget, files map[string]bundleF
 	} else if err != nil {
 		return "", nil, err
 	}
-	if err := validateTree(tree, files); err != nil {
+	stamps, err := validateTree(tree, files)
+	if err != nil {
 		return "", nil, fmt.Errorf("%w; remove the cached target %s to restore it from this .bpack", err, tree)
 	}
-	return tree, nil, nil
+	return tree, stamps, nil
 }
 
 // Keep the lock inode in the private cache. Closing its handle, including on
@@ -609,7 +610,7 @@ func rememberStamps(name string, stamps validationRecord) {
 	}
 }
 
-func validateTree(root string, files map[string]bundleFile) error {
+func validateTree(root string, files map[string]bundleFile) (validationRecord, error) {
 	recordFile := root + ".verified"
 	record := validationRecord{}
 	if raw, err := os.ReadFile(recordFile); err == nil {
@@ -619,6 +620,12 @@ func validateTree(root string, files map[string]bundleFile) error {
 		record = validationRecord{}
 	}
 	changed := false
+	// A new launch record can reuse only stamps seen on validated files,
+	// never entries copied wholesale from the previous on-disk record.
+	var verified validationRecord
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		verified = make(validationRecord, len(files))
+	}
 	directories := map[string]bool{".": true}
 	for name := range files {
 		for d := path.Dir(name); !directories[d]; d = path.Dir(d) {
@@ -651,6 +658,9 @@ func validateTree(root string, files map[string]bundleFile) error {
 		}
 		stamp := cacheStamp(info)
 		if stamp != (fileStamp{}) && record[s.Path] == stamp && info.Mode().IsRegular() && info.Size() == s.Size && (runtime.GOOS == "windows" || info.Mode().Perm() == s.mode()) {
+			if verified != nil {
+				verified[s.Path] = stamp
+			}
 			seen++
 			return nil
 		}
@@ -663,18 +673,24 @@ func validateTree(root string, files map[string]bundleFile) error {
 		}
 		if stamp != (fileStamp{}) {
 			record[s.Path] = stamp
+			if verified != nil {
+				verified[s.Path] = stamp
+			}
 			changed = true
 		}
 		seen++
 		return nil
 	})
-	if err == nil && seen != len(files) {
-		return errors.New("cached target is incomplete")
+	if err != nil {
+		return nil, err
 	}
-	if err == nil && changed {
+	if seen != len(files) {
+		return nil, errors.New("cached target is incomplete")
+	}
+	if changed {
 		rememberStamps(recordFile, record)
 	}
-	return err
+	return verified, nil
 }
 
 func runBundle(filename string, extra []string) (int, error) {
