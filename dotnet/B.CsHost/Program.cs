@@ -1,6 +1,7 @@
 // B.CsHost: a C# assembly as a relative of B. Reads public static methods by reflection
 // and invokes them across JSON lines. Usage: B.CsHost --describe <dll> | B.CsHost <dll>
 using System.Reflection;
+using System.Runtime.Loader;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -40,6 +41,23 @@ static class Program
         }
     }
 
+    sealed class ProviderContext(string path) : AssemblyLoadContext
+    {
+        readonly AssemblyDependencyResolver resolver = new(path);
+
+        protected override Assembly? Load(AssemblyName name)
+        {
+            string? resolved = resolver.ResolveAssemblyToPath(name);
+            return resolved is null ? null : LoadFromAssemblyPath(resolved);
+        }
+    }
+
+    static Assembly LoadProvider(string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        return new ProviderContext(fullPath).LoadFromAssemblyPath(fullPath);
+    }
+
     static string? BType(Type t)
     {
         var u = Nullable.GetUnderlyingType(t);
@@ -76,7 +94,7 @@ static class Program
     {
         if (args.Length == 2 && args[0] == "--describe")
         {
-            var asm = Assembly.LoadFrom(args[1]);
+            var asm = LoadProvider(args[1]);
             var outList = new JsonArray();
             foreach (var (type, m) in Methods(asm))
             {
@@ -91,7 +109,7 @@ static class Program
             return 0;
         }
         if (args.Length != 1) { Console.Error.WriteLine("usage: B.CsHost [--describe] <dll>"); return 2; }
-        var assembly = Assembly.LoadFrom(args[0]);
+        var assembly = LoadProvider(args[0]);
         var table = Methods(assembly).ToDictionary(x => x.type.Name + "." + x.method.Name, x => x.method);
         string? line;
         while ((line = Console.ReadLine()) is not null)
