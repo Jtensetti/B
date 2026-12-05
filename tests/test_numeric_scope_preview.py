@@ -1,4 +1,5 @@
 """Numeric proofs must follow preview lexical scope in both frontends."""
+from pathlib import Path
 import subprocess
 
 import pytest
@@ -67,15 +68,11 @@ def test_preview_rejects_forbidden_shadows_as_name_errors(tmp_path, frontends, p
 
 def test_preview_pure_bindings_shadow_globals_without_proof_facts(tmp_path, frontends):
     source = tmp_path / "invoice.bee"
-    source.write_text(
-        "let saved = 0\n"
-        "let receipts = [1, 2]\n"
-        "fn identity(n: Int) -> Int pure = let saved = n in saved\n"
-        "fn label(n: Text) -> Text pure = let receipts = n in receipts\n"
-        "print identity(4)\n"
-        "print label(\"kept\")\n",
-        encoding="utf-8",
-    )
+    # This specimen deliberately differs in the frozen 0.38 frontend.
+    fixture = Path(__file__).with_name("native_fixtures") / "preview_pure_shadow.bee"
+    source.write_bytes(fixture.read_bytes())
+    frozen = invoke(frontends[1], source, "check", "0.38")
+    assert frozen.returncode == 1 and "captures global receipts" in frozen.stderr, frozen
     archives = []
     for i, cmd in enumerate(frontends):
         result = invoke(cmd, source, "run", PREVIEW)
