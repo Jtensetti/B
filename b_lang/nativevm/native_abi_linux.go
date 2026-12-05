@@ -22,8 +22,8 @@ static void *bee_namespace_load(const char *file, Lmid_t *ns) {
 
 static unsigned long bee_z_u64(void *fn) { return ((unsigned long (*)(void))fn)(); }
 
-static unsigned long bee_u64_text(void *fn, unsigned long seed, const unsigned char *data, size_t size) {
-    // An empty Bee string is a zero-length buffer, not a null API sentinel.
+static unsigned long bee_u64_buffer(void *fn, unsigned long seed, const unsigned char *data, size_t size) {
+    // An empty Bee buffer is length zero, not a null API sentinel.
     static const unsigned char empty = 0;
     return ((unsigned long (*)(unsigned long, const unsigned char *, size_t))fn)
         (seed, size ? data : &empty, size);
@@ -181,6 +181,14 @@ func nativeI32(value any) C.int32_t {
 	return C.int32_t(v.Int64())
 }
 
+func nativeU64(value any) C.ulong {
+	v, ok := value.(*big.Int)
+	if !ok || !v.IsUint64() {
+		fail("E_NATIVE_ABI: argument does not fit u64")
+	}
+	return C.ulong(v.Uint64())
+}
+
 func nativeI64(value any) C.int64_t {
 	v, ok := value.(*big.Int)
 	if !ok || !v.IsInt64() {
@@ -230,19 +238,36 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 			return big.NewInt(int64(C.bee_i64_i64_i64(site.address(), a, b)))
 		}
 	}
-	if call.kind == "u64_text" {
-		seed, seedOK := args[0].(*big.Int)
-		value, textOK := args[1].(string)
-		if !seedOK || !seed.IsUint64() {
-			fail("E_NATIVE_ABI: argument does not fit u64")
-		}
-		if !textOK {
+	switch call.kind {
+	case "u64_text":
+		seed := nativeU64(args[0])
+		value, ok := args[1].(string)
+		if !ok {
 			fail("E_NATIVE_ABI: expected Text for a read-only buffer")
 		}
-		fn := site.address()
-		result := C.bee_u64_text(fn, C.ulong(seed.Uint64()),
+		result := C.bee_u64_buffer(site.address(), seed,
 			(*C.uchar)(unsafe.Pointer(unsafe.StringData(value))), C.size_t(len(value)))
 		runtime.KeepAlive(value)
+		return new(big.Int).SetUint64(uint64(result))
+	case "u64_bytes":
+		seed := nativeU64(args[0])
+		values, ok := args[1].([]any)
+		if !ok || len(values) > maxNativeInput {
+			fail("E_NATIVE_ABI: expected List[Int] of at most 128 MiB for a read-only byte buffer")
+		}
+		data := make([]byte, len(values))
+		for i, value := range values {
+			octet, fits := nativeByteValue(value)
+			if !fits {
+				fail("E_NATIVE_ABI: byte at index %d must be an Int from 0 to 255", i)
+			}
+			data[i] = octet
+		}
+		// The guarded copy contains no Go pointers. Only the duration of
+		// this synchronous call is covered by the borrowed buffer contract.
+		result := C.bee_u64_buffer(site.address(), seed,
+			(*C.uchar)(unsafe.Pointer(unsafe.SliceData(data))), C.size_t(len(data)))
+		runtime.KeepAlive(data)
 		return new(big.Int).SetUint64(uint64(result))
 	}
 	var a, b C.int32_t

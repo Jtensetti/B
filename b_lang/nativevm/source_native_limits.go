@@ -24,8 +24,18 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 		switch {
 		case kind == "i32", kind == "f64_i32_f64" && i == 0, kind == "f64_f64_i32" && i == 1:
 			kind = "i32"
-		case kind == "u64_text" && i == 0:
+		case (kind == "u64_text" || kind == "u64_bytes") && i == 0:
 			kind = "u64"
+		case kind == "u64_bytes" && i == 1:
+			raw, known := constantValue(arg, facts, c.proofMachine())
+			if bytes, ok := raw.([]any); known && ok {
+				for index, value := range bytes {
+					if _, fits := nativeByteValue(value); !fits {
+						fail("E_NATIVE_ABI: %s argument %d: byte at index %d must be an Int from 0 to 255", f.Name, i+1, index)
+					}
+				}
+			}
+			continue
 		case kind == "i64":
 		default:
 			continue
@@ -48,4 +58,12 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 			fail("E_NATIVE_ABI: %s argument %d does not fit %s", f.Name, i+1, kind)
 		}
 	}
+}
+
+func nativeByteValue(value any) (byte, bool) {
+	v, ok := value.(*big.Int)
+	if !ok || !v.IsUint64() || v.Uint64() > 255 {
+		return 0, false
+	}
+	return byte(v.Uint64()), true
 }

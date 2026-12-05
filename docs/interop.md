@@ -85,8 +85,11 @@ The basic signatures are trusted C functions with one or two homogeneous
 The `u64_text` signature also binds
 C `unsigned long(unsigned long, const unsigned char *, size_t)` as Bee
 `(Int, Text) -> Int`. The library may read the UTF-8 bytes during the
-call, but must not write or retain their address. Export names are checked
-but the manifest must match the real calling convention. Declare private
+call, but must not write or retain their address. Use `u64_bytes` for the
+same ABI with `(Int, List[Int]) -> Int`: Bee checks every value is 0–255 and
+passes the exact bytes without UTF-8 conversion. Empty buffers have length
+zero and are not null. Export names are checked but the manifest must match
+the real calling convention. Declare private
 dynamic dependencies and their licenses in the manifest; Bee checks the
 recursive SONAME graph and loads its pinned files in a separate glibc
 namespace. Custom loader paths, cycles, implicit private dependencies,
