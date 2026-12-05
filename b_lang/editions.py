@@ -144,12 +144,12 @@ def host_reader(edition):
                 if old in source:
                     path.write_bytes(source.replace(old, new))
         if edition == "0.39-preview":
-            _preview_none_fallback(root)
+            _preview_fallback(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
 
-def _preview_none_fallback(root):
+def _preview_fallback(root):
     # A None-typed left side always uses the fallback, but still evaluates
     # once. Only patch the staged preview reader; frozen editions keep meaning.
     path = root / "b_lang/compiler.py"
@@ -166,7 +166,17 @@ def _preview_none_fallback(root):
     )
     if source.count(old) != 1:
         raise BError("E_EDITION", "Invalid fallback in the preview reader")
-    path.write_bytes(source.replace(old, new, 1))
+    source = source.replace(old, new, 1)
+    # An empty literal can inherit a matching collection's element type,
+    # not turn a scalar into a list or a list into a dictionary.
+    empty = (b'                empty = p[1].kind in ("list", "dict") and not p[1].parts\n'
+             b'                if not empty and self._common_type(left.type, right.type) == ANY and ANY not in (left.type, right.type):\n')
+    same_shape = (b'                empty = (p[1].kind in ("list", "dict") and not p[1].parts\n'
+                  b'                         and left.type.name == right.type.name)\n'
+                  b'                if not empty and self._common_type(left.type, right.type) == ANY and ANY not in (left.type, right.type):\n')
+    if source.count(empty) != 1:
+        raise BError("E_EDITION", "Invalid empty fallback in the preview reader")
+    path.write_bytes(source.replace(empty, same_shape, 1))
 
 
 def invoke(file, edition, action, flags, *, capture=False):

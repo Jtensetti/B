@@ -2,6 +2,7 @@
 import inspect
 import json
 import os
+import sys
 import tempfile
 from dataclasses import replace
 from pathlib import Path
@@ -80,10 +81,18 @@ def _observe(fn, path, key):
     done = {}
 
     def call():
+        jpype = sys.modules.get("jpype")
+        jvm_was_running = jpype is not None and jpype.isJVMStarted()
         try:
             done["value"] = ("output", canonical(fn(*json.loads(key))))
         except BaseException as exc:  # noqa: BLE001 - classified below
             done["error"] = exc
+        finally:
+            # JNI treats the thread that starts a JVM as a non-daemon thread.
+            # A qualification worker is short-lived; detach it before shutdown.
+            jpype = sys.modules.get("jpype")
+            if not jvm_was_running and jpype is not None and jpype.isJVMStarted():
+                jpype.java.lang.Thread.detach()
 
     worker = threading.Thread(target=call, daemon=True)
     worker.start()

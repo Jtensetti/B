@@ -10,7 +10,8 @@ import (
 
 const pinnedHiveUsage = "bvm run --expect-sha256 HEX FILE.hive [PROGRAM_ARGS...]"
 
-// Copy while hashing. Consumers use only this private byte-for-byte copy.
+// Return a private copy whose exact bytes match the caller's receipt.
+// The caller owns the returned file and must remove it when finished.
 func stagePinnedHive(name, digest string) (*os.File, error) {
 	info, err := os.Stat(name)
 	if err != nil {
@@ -35,9 +36,9 @@ func stagePinnedHive(name, digest string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	keep := false
+	verified := false
 	defer func() {
-		if !keep {
+		if !verified {
 			stage.Close()
 			os.Remove(stage.Name())
 		}
@@ -57,10 +58,7 @@ func stagePinnedHive(name, digest string) (*os.File, error) {
 	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != digest {
 		return nil, fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", digest, got)
 	}
-	if err := source.Close(); err != nil {
-		return nil, err
-	}
-	keep = true
+	verified = true
 	return stage, nil
 }
 
