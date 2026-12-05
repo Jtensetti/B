@@ -139,6 +139,12 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "replace-hive-library" {
+		if err := replaceHiveLibrary(args[1:]); err != nil {
+			fail("E_HIVE_REPLACEMENT: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "slice-hive" {
 		if err := sliceHive(args[1:]); err != nil {
 			fail("E_BPACK: %v", err)

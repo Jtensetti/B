@@ -22,6 +22,12 @@ bvm build app.bee --target hive -o app.hive
 bvm run app.hive
 ```
 
+With a trusted receipt for a compact pure Bee Hive, replace a linked library
+without the original source: `bvm replace-hive-library --expect-sha256 HEX OLD.hive --library rates=NEW.comb -o NEW.hive`.
+Every replaced operation the program calls must have sealed consumer examples.
+Bee checks signatures and runs those examples before writing a separate Hive.
+This tests the supplied cases, not every possible behavior.
+
 For a B client with foreign imports, install the builder in the Python environment containing the intended library versions and install the toolchains needed by the selected providers. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
 
 ```sh
