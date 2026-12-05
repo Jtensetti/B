@@ -162,7 +162,7 @@ func run() (status int) {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[1]) {
 			fail("E_USAGE: %s", exportNativeUsage)
 		}
-		native, digest, ok := recoveryOptions(args[4:])
+		native, _, digest, ok := recoveryOptions(args[4:])
 		if !ok || native {
 			fail("E_USAGE: %s", exportNativeUsage)
 		}
@@ -175,11 +175,11 @@ func run() (status int) {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[3]) {
 			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		native, digest, ok := recoveryOptions(args[4:])
+		native, compress, digest, ok := recoveryOptions(args[4:])
 		if !ok {
 			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		if err := recoverStandaloneHive(exe, args[1], args[3], digest, native); err != nil {
+		if err := recoverStandaloneHive(exe, args[1], args[3], digest, native, compress); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0

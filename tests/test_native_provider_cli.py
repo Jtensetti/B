@@ -8,7 +8,7 @@ import platform
 import shutil
 import subprocess
 import sys
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 
@@ -161,6 +161,28 @@ def test_native_provider_check_build_and_run(tmp_path, prebuilt, monkeypatch):
     wrong = subprocess.run([*command, "0" * 64], cwd=tmp_path, env=isolated,
                            capture_output=True, timeout=60)
     assert wrong.returncode and b"SHA-256 mismatch" in wrong.stderr and recovered.read_bytes() == before
+    compressed = tmp_path / "compressed.hive"
+    wrong_flag = subprocess.run([vm, "recover", exe, "-o", compressed, "--compress"],
+                                cwd=tmp_path, env=isolated, capture_output=True, timeout=60)
+    assert wrong_flag.returncode == 1 and not compressed.exists()
+    compressed_command = [vm, "recover", exe, "-o", compressed, "--native-snapshot", "--compress", "--expect-sha256"]
+    wrong_pin = subprocess.run([*compressed_command, "0" * 64],
+                               cwd=tmp_path, env=isolated, capture_output=True, timeout=60)
+    assert wrong_pin.returncode == 1 and b"SHA-256 mismatch" in wrong_pin.stderr and not compressed.exists()
+    subprocess.run([*compressed_command, receipt], cwd=tmp_path, env=isolated, check=True, timeout=60)
+    with ZipFile(compressed) as archive:
+        assert archive.getinfo(f"blobs/{receipt}").compress_type == ZIP_DEFLATED
+        assert archive.read(f"blobs/{receipt}") == exact
+        assert json.loads(archive.read("bpack.json")) == manifest
+    assert compressed.stat().st_size < recovered.stat().st_size
+    subprocess.run([vm, "diff-hive", "--require-same", "--embedded-native", recovered, compressed],
+                   cwd=tmp_path, env=isolated, check=True, timeout=60)
+    restored_compressed = tmp_path / "restored-compressed"
+    subprocess.run([vm, "export-native", compressed, "-o", restored_compressed, "--expect-sha256",
+                    hashlib.sha256(compressed.read_bytes()).hexdigest()],
+                   cwd=tmp_path, env=isolated, check=True, timeout=60)
+    assert restored_compressed.read_bytes() == exact
+    assert subprocess.check_output([restored_compressed], cwd=tmp_path, env=isolated, text=True, timeout=60) == ordinary
     hive.unlink()
     exe.unlink()
     subprocess.run([vm, "verify", "--allow-requirement", requirement, recovered],
