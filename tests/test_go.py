@@ -274,3 +274,50 @@ def test_preview_go_local_module_inputs_are_rechecked_and_sealed(tmp_path, with_
         result = subprocess.run([engine, "run", file], cwd=tmp_path, env=recipient,
                                 capture_output=True, text=True, timeout=60)
         assert (result.returncode, result.stdout, result.stderr) == (0, f"{version}:test\n", ""), result
+
+
+def test_go_fixed_array_result_and_exact_input_length(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    provider = tmp_path / "packet"
+    provider.mkdir()
+    (provider / "go.mod").write_text("module example.org/packet\n\ngo 1.22\n", encoding="utf-8")
+    (provider / "packet.go").write_text(
+        'package packet\nimport "encoding/hex"\n'
+        'func Tag(b [4]byte) string { return hex.EncodeToString(b[:]) }\n'
+        'func Fold(x [2][3]int) int { return x[0][0] }\n',
+        encoding="utf-8")
+    source = tmp_path / "hashes.bee"
+    import_ = 'use go:"crypto/sha256" as hash\nuse go:"encoding/hex" as wire\nuse go:"./packet" as packet\n'
+    expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n00017fff\n"
+    command = [sys.executable, "-m", "b_lang.cli"]
+
+    def invoke(action, *args):
+        return subprocess.run([*command, action, str(source), "--edition", "0.39-preview", *args],
+                              cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+                              capture_output=True, text=True, timeout=180)
+
+    source.write_text(import_ + 'print wire.EncodeToString(hash.Sum256(wire.DecodeString("616263")))\n'
+                      'print packet.Tag([0, 1, 127, 255])\n', encoding="utf-8")
+    live = invoke("run", "--strict")
+    assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
+    delivery = tmp_path / "sealed.hive"
+    built = invoke("build", "--strict", "--target", "hive", "-o", str(delivery))
+    assert built.returncode == 0, built
+    for invalid in ("[0, 1, 127]", "[0, 1, 127, 255, 0]"):
+        source.write_text(import_ + f"print packet.Tag({invalid})\n", encoding="utf-8")
+        wrong = invoke("run", "--strict")
+        assert wrong.returncode and not wrong.stdout and "needs exactly 4 elements" in wrong.stderr, wrong
+    source.write_text(import_ + "print packet.Fold([[1, 2, 3], [4, 5, 6]])\n", encoding="utf-8")
+    nested = invoke("check", "--strict")
+    assert nested.returncode and "not a function" in nested.stderr, nested
+    source.unlink()
+    shutil.rmtree(provider)
+    from b_lang import native
+    closed = subprocess.run([native.engine(), "run", str(delivery)], cwd=tmp_path,
+                            env={**os.environ, "PATH": "", "BPACK_CACHE": str(tmp_path / "recipient-cache")},
+                            capture_output=True, text=True, timeout=120)
+    assert (closed.returncode, closed.stdout, closed.stderr) == (0, expected, ""), closed
