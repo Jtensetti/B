@@ -35,6 +35,7 @@ type machine struct {
 	rules           int
 	guardParameters bool
 	native          nativePlanCache
+	literals        map[json.Number]any
 	links           map[string]boundFunction
 }
 
@@ -48,7 +49,7 @@ type boundFunction struct {
 }
 
 func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
-	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, links: map[string]boundFunction{}}
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, literals: map[json.Number]any{}, links: map[string]boundFunction{}}
 	modules := map[string]*machine{}
 	for alias, module := range p.Modules {
 		modules[alias] = instantiate(module, input, output)
@@ -117,6 +118,21 @@ func (m *machine) call(f *stmt, args []any) any {
 	}
 	return v
 }
+
+// Runtime numbers are immutable inputs to arithmetic; reducers own
+// their separate mutable accumulators. Keep a bounded, per-machine cache for
+// repeated AST literals without changing evaluation order or Comb bytes.
+func (m *machine) numericLiteral(n json.Number) any {
+	if v, ok := m.literals[n]; ok {
+		return v
+	}
+	v := number(n)
+	if m.literals != nil && len(m.literals) < 256 {
+		m.literals[n] = v
+	}
+	return v
+}
+
 func (m *machine) eval(e *expr, s *scope) any {
 	if m.work != nil {
 		*m.work--
@@ -139,7 +155,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 		return m.native.invoke(e, args(0))
 	case "literal":
 		if n, ok := e.Value.(json.Number); ok {
-			return number(n)
+			return m.numericLiteral(n)
 		}
 		return e.Value
 	case "name":
