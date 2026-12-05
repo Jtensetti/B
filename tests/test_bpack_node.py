@@ -208,3 +208,63 @@ def test_preview_npm_optional_undefined_matches_typescript_declaration(tmp_path)
         recipient["SystemRoot"] = os.environ["SystemRoot"]
     result = subprocess.run([engine, "run", hive], cwd=cwd, env=recipient, capture_output=True, timeout=60)
     assert result.returncode == 0 and result.stdout == expected and not result.stderr, result
+
+
+def test_preview_node_only_option_replays_without_python(tmp_path):
+    import os
+    from pathlib import Path
+    import sys
+    from zipfile import ZipFile
+
+    from b_lang import native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    root = Path(__file__).resolve().parents[1]
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    project = tmp_path / "source"
+    npm = package(project, "fixture-lookups", """
+        exports.find = key => ({present: '', empty: null})[key];
+        exports.bad = () => undefined;
+    """, types="index.d.ts")
+    (npm / "index.d.ts").write_text("""
+        export declare function find(key: string): string | undefined;
+        export declare function bad(): string;
+    """)
+    source = project / "app.bee"
+    import_ = 'use js:"fixture-lookups" as lookups\n'
+    good = import_ + (
+        'print lookups.find("present") ?? "missing"\n'
+        'print lookups.find("missing") ?? "missing"\n'
+        'print lookups.find("empty") ?? "missing"\n'
+    )
+    archives = {}
+    for key, edition, program in (
+        ("preview", "0.39-preview", good),
+        ("frozen", "0.38", good),
+        ("bad", "0.39-preview", import_ + "print lookups.bad()\n"),
+    ):
+        source.write_text(program)
+        archive = tmp_path / f"{key}.hive"
+        subprocess.run([*cli, "build", source, "--edition", edition, "--target", "hive", "--node-only",
+                        "-o", archive], cwd=tmp_path, env=env, check=True, timeout=90)
+        archives[key] = archive
+    with ZipFile(archives["preview"]) as archive:
+        manifest = json.loads(archive.read("bpack.json"))
+        for target in manifest["targets"]:
+            assert target["entry"].startswith("node/bin/node")
+            assert all(file["path"].startswith("node/") for file in target["files"])
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    for key, archive in archives.items():
+        recipient = {**({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
+                     "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / f"{key}-cache")}
+        run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=recipient, capture_output=True,
+                             timeout=60)
+        if key == "preview":
+            assert (run.returncode, run.stdout, run.stderr) == (0, b"\nmissing\nmissing\n", b""), run
+        else:
+            assert run.returncode and b"Expected Text at Bee boundary" in run.stderr, run

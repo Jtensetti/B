@@ -43,8 +43,12 @@ const assert = v => { if (!v) throw new Error('Bee assertion failed'); };
 """
 
 
-def _program(ir):
-    names, imports, lines = {}, {}, [_JS]
+def _program(ir, *, optional_undefined=False):
+    runtime = _JS
+    if optional_undefined:
+        runtime = runtime.replace("return v === null ? null : check(",
+                                  "return v === null || v === undefined ? null : check(", 1)
+    names, imports, lines = {}, {}, [runtime]
 
     def expr(node):
         op, typ = node["op"], node["type"]
@@ -102,7 +106,7 @@ def _checked(source, edition):
     checked = editions.invoke(source, edition, "ir", ["--strict"], capture=True)
     if checked.returncode:
         raise _unsupported("Strict type checking failed")
-    return _program(json.loads(checked.stdout))
+    return _program(json.loads(checked.stdout), optional_undefined=edition == "0.39-preview")
 
 
 def build(source, output, edition):
@@ -113,7 +117,7 @@ def build(source, output, edition):
     if any((parent / "b.toml").exists() for parent in source.parents) or bpack.qualification.sidecar(source).exists():
         raise _unsupported("Project manifests and API locks are not supported")
     edition = editions.declared(source, edition) or editions.LIVE_EDITION
-    if edition not in {"0.37", "0.38"}:
+    if edition not in {"0.37", "0.38", "0.39-preview"}:
         raise _unsupported(f"Unsupported edition {edition}")
     code, targets = _checked(source, edition)
     with tempfile.TemporaryDirectory(prefix="bee-node-only-") as directory:
