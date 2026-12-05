@@ -27,6 +27,7 @@ from .types import BError, Signature, Type, parse_descriptor
 
 _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
+_FIXED_ARRAY = re.compile(r"\[([0-9]+)\](.+)")
 _INTS = {"byte", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
 
 
@@ -80,7 +81,7 @@ def _describe_tool() -> Path:
     return exe
 
 
-def _b_type(go: str) -> str | None:
+def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
     if go in _INTS:
         return "Int"
     if go in ("float64", "float32"):
@@ -89,6 +90,10 @@ def _b_type(go: str) -> str | None:
         return "Text"
     if go == "bool":
         return "Bool"
+    array = _FIXED_ARRAY.fullmatch(go) if fixed_array else None
+    if array:
+        inner = _b_type(array.group(2))
+        return f"List[{inner}]" if inner else None
     if go.startswith("[]"):
         inner = _b_type(go[2:])
         return f"List[{inner}]" if inner else None
@@ -198,8 +203,8 @@ def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
             results.pop()
         if f["variadic"] or len(results) != 1:
             continue
-        params = [_b_type(t) for t in f["params"]]
-        result = _b_type(results[0])
+        params = [_b_type(t, fixed_array=True) for t in f["params"]]
+        result = _b_type(results[0], fixed_array=True)
         if result is None or any(p is None for p in params):
             continue
         signature = Signature(tuple(parse_descriptor(p) for p in params), parse_descriptor(result))
@@ -220,8 +225,8 @@ def _module_name(directory: str) -> str:
 _BYTE_LIST_HELPER = """\
 func wireByteLists(v reflect.Value) any {
 	switch v.Kind() {
-	case reflect.Slice:
-		if v.IsNil() {
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.IsNil() {
 			return nil
 		}
 		items := make([]any, v.Len())
@@ -252,6 +257,15 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     for f in functions.values():
         lines = [f'\tcase "{f.name}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
         for i, t in enumerate(f.params):
+            array = _FIXED_ARRAY.fullmatch(t)
+            if array:
+                # Go's decoder silently pads or truncates fixed arrays.
+                length = array.group(1)
+                lines += [
+                    f"\t\tvar items{i} []json.RawMessage",
+                    f"\t\tif err := json.Unmarshal(q.Args[{i}], &items{i}); err != nil {{ return nil, err }}",
+                    f'\t\tif items{i} == nil || len(items{i}) != {length} {{ return nil, fmt.Errorf("{f.name} argument {i+1} needs exactly {length} elements") }}',
+                ]
             lines.append(f"\t\tvar a{i} {t}")
             lines.append(f"\t\tif err := json.Unmarshal(q.Args[{i}], &a{i}); err != nil {{ return nil, err }}")
         args = ", ".join(f"a{i}" for i in range(len(f.params)))
