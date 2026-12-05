@@ -14,7 +14,8 @@ from .types import BError
 
 
 _TYPES = {"int": "int", "long": "int", "double": "float", "boolean": "bool", "String": "str",
-          "byte[]": "list[int]", "int[]": "list[int]", "long[]": "list[int]"}
+          "byte[]": "list[int]", "int[]": "list[int]", "long[]": "list[int]", "double[]": "list[float]",
+          "boolean[]": "list[bool]", "String[]": "list[str]"}
 _RETURN_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None"}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 

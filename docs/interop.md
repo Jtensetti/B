@@ -250,8 +250,10 @@ then `use py:local_java as j`. Declare local filenames in `jars = [...]`
 and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
 with an exact signature using `int`, `long`, `double`, `boolean`, `String`,
-`byte[]`, `int[]` or `long[]`. Bee maps these arrays to `List[Int]`; bytes
-are 0–255 and signed arrays keep their Java element ranges. Use
+and `byte[]`, `int[]`, `long[]`, `double[]`, `boolean[]` or `String[]`. These map to
+`List[Int]`, `List[Float]`, `List[Bool]` and `List[Text]` according to element type.
+Bytes are 0–255, signed arrays keep their Java ranges, floats must be finite,
+and text elements cannot be null. Use
 `returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 Supply every required JAR explicitly. JAR code must be trusted.

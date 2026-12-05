@@ -73,6 +73,14 @@ func (env types) local() types {
 func isNumericType(t string) bool {
 	return t == "Int" || t == "Float" || strings.HasPrefix(t, "Int[") || strings.HasPrefix(t, "Float[")
 }
+
+// Relational operators can order scalars and lists of orderable values.
+func supportsSourceOrdering(t string) bool {
+	for strings.HasPrefix(t, "List[") {
+		t = itemType(t)
+	}
+	return isNumericType(t) || t == "Bool" || t == "Text" || t == "Any"
+}
 func option(t string) string {
 	if t == "None" || strings.HasPrefix(t, "Option[") {
 		return t
@@ -959,15 +967,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		e.Type = "Bool"
 	case "cmp", "example":
-		if optionFlow && op == "cmp" && e.Value != "==" && e.Value != "!=" {
-			for _, operand := range k {
-				leaf := operand.Type
-				for strings.HasPrefix(leaf, "List[") {
-					leaf = itemType(leaf)
-				}
-				if strings.HasPrefix(leaf, "Option[") {
-					fail("E_TYPE: cannot order %s without proving a value is present", operand.Type)
-				}
+		if sourceProfiles()[c.parser.edition]["order_cmp_checks"] && op == "cmp" && e.Value != "==" && e.Value != "!=" {
+			if !supportsSourceOrdering(k[0].Type) || !supportsSourceOrdering(k[1].Type) {
+				fail("E_TYPE: Operator %s cannot order %s and %s", e.Value, k[0].Type, k[1].Type)
 			}
 		}
 		zeroDimension := func(a, b *expr) bool {

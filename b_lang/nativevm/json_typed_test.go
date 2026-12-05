@@ -2,8 +2,8 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/big"
-	"math/bits"
 	"strings"
 	"testing"
 )
@@ -222,25 +222,54 @@ func TestTypedJSONTextReusePreservesCanonicalValues(t *testing.T) {
 	assertTypedJSONMatches(t, m, "["+strings.Join(rows, ",")+"]")
 }
 
-func TestTypedJSONIntegerBlocksKeepExactIndependentValues(t *testing.T) {
-	if bits.UintSize != 64 {
-		t.Skip("the generic integer decoder is used on 32-bit targets")
+func TestTypedJSONRowBlocksDoNotAliasValuesOrSchemaWrites(t *testing.T) {
+	m := typedJSONTestMachine()
+	rows := make([]string, 201)
+	for i := range rows {
+		rows[i] = fmt.Sprintf(`{"status":"queue","amount":%d}`, i)
 	}
-	var pool typedJSONIntegers
-	values := make([]*big.Int, 0, 3*typedJSONIntBlock)
-	oracle := []int64{0, -9223372036854775808, 9223372036854775807, -9007199254740993, 9007199254740993, 1, -3}
-	for i := 0; i < cap(values); i++ {
-		values = append(values, pool.box(oracle[i%len(oracle)]))
-	}
-	for i, value := range values {
-		exact := oracle[i%len(oracle)]
-		if !value.IsInt64() || value.Int64() != exact {
-			t.Fatalf("value %d: want %d, got %v", i, exact, value)
+	input := "[" + strings.Repeat(" ", typedJSONBlockThreshold) + strings.Join(rows, ",") + "]"
+	assertTypedJSONMatches(t, m, input)
+	items := m.decodeTypedJSON(input, "List[Entry]").([]any)
+	for i, item := range items {
+		row := item.(*object)
+		amount, found := row.lookup("amount")
+		if !found || !equal(amount, integer(i)) {
+			t.Fatalf("row %d lost its value", i)
 		}
 	}
-	// The backing word is private to the returned integer.
+	selected := items[64].(*object)
+	selected.set("note", "edited")
+	selected.set("amount", integer(-1))
+	for _, i := range []int{63, 65, 66, 128, 200} {
+		row := items[i].(*object)
+		amount, _ := row.lookup("amount")
+		if _, widened := row.lookup("note"); widened || !equal(amount, integer(i)) {
+			t.Fatalf("edit leaked into row %d", i)
+		}
+	}
+}
+
+func TestTypedJSONIntBlocksPreserveEachValue(t *testing.T) {
+	var blocks typedJSONIntBlocks
+	exact := []int64{0, math.MinInt64, -9007199254740993, -1, 1, 9007199254740993, math.MaxInt64}
+	values := make([]*big.Int, 0, 1000)
+	for i := 0; i < cap(values); i++ {
+		values = append(values, blocks.next(exact[i%len(exact)]))
+	}
+	for i, value := range values {
+		want := exact[i%len(exact)]
+		if !value.IsInt64() || value.Int64() != want {
+			t.Fatalf("slot %d: got %s, want %d", i, value, want)
+		}
+		probe := arithmetic("add", value, big.NewInt(1)).(*big.Int)
+		if probe.Cmp(new(big.Int).Add(big.NewInt(want), big.NewInt(1))) != 0 || value.Int64() != want {
+			t.Fatalf("slot %d: arithmetic changed input or rounded its value", i)
+		}
+	}
+	// No integer shares its backing word with another live parsed value.
 	values[1].SetInt64(17)
-	if values[1+len(oracle)].Int64() != oracle[1] {
+	if values[1+len(exact)].Int64() != exact[1] {
 		t.Fatal("updating one value aliases another")
 	}
 }
@@ -248,7 +277,10 @@ func TestTypedJSONIntegerBlocksKeepExactIndependentValues(t *testing.T) {
 func TestTypedJSONLargeSignedValuesAndCanonicalSuffix(t *testing.T) {
 	m := typedJSONTestMachine()
 	prefix := "[" + strings.Repeat(
-		`{"amount":-9223372036854775808,"status":"settled"},{"status":"pending","amount":9223372036854775807},`, 1500)
+		`{"amount":-9223372036854775808,"status":"settled"},{"status":"pending","amount":9223372036854775807},`, 23000)
+	if len(prefix) < typedJSONBlockThreshold {
+		t.Fatal("fixture no longer enters the batched path")
+	}
 	for _, final := range []string{
 		`{"amount":-9007199254740993,"status":"pending"}]`,
 		`{"amount":9223372036854775808,"status":"settled"}]`,

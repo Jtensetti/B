@@ -2,7 +2,6 @@ package main
 
 import (
 	"math/big"
-	"math/bits"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -81,8 +80,9 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	}
 	rows := []any{}
 	var reuseText [32]typedJSONTextReuse
-	var integers typedJSONIntegers
-	pairIntegers := bits.UintSize == 64 && len(input) >= 128<<10
+	var blocks typedJSONRowBlocks
+	var integers typedJSONIntBlocks
+	useBlocks := len(input) >= typedJSONBlockThreshold && len(fields) <= 4
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -93,7 +93,12 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		}
 		// As in the canonical typed guard, object order follows the schema
 		// rather than the input. Reject duplicates here by falling back.
-		obj := newTypedObject(keys)
+		var obj *object
+		if useBlocks {
+			obj = blocks.newRow(keys)
+		} else {
+			obj = newTypedObject(keys)
+		}
 		var seen uint32
 		for i, f := range fields {
 			if i != 0 && !p.take(',') {
@@ -122,8 +127,8 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 				if !ok {
 					return rows, rowStart, false
 				}
-				if pairIntegers {
-					obj.setTyped(index, integers.box(value))
+				if useBlocks {
+					obj.setTyped(index, integers.next(value))
 				} else {
 					obj.setTyped(index, big.NewInt(value))
 				}
@@ -157,40 +162,6 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	}
 }
 
-// Keep each big.Int and its one-word magnitude together. Groups are small
-// so retaining one parsed value never keeps the input or an entire array alive.
-const typedJSONIntBlock = 32
-
-type typedJSONIntSlot struct {
-	value big.Int
-	word  [1]big.Word
-}
-
-type typedJSONIntegers struct {
-	current *[typedJSONIntBlock]typedJSONIntSlot
-	used    int
-}
-
-func (p *typedJSONIntegers) box(value int64) *big.Int {
-	if p.current == nil || p.used == typedJSONIntBlock {
-		p.current, p.used = new([typedJSONIntBlock]typedJSONIntSlot), 0
-	}
-	slot := &p.current[p.used]
-	p.used++
-	if value != 0 {
-		magnitude := uint64(value)
-		if value < 0 {
-			magnitude = -magnitude
-		}
-		slot.word[0] = big.Word(magnitude)
-		slot.value.SetBits(slot.word[:])
-		if value < 0 {
-			slot.value.Neg(&slot.value)
-		}
-	}
-	return &slot.value
-}
-
 // Short repeated category fields share their detached immutable string.
 // Four slots per field bound the work and don't retain the input buffer.
 // High-cardinality fields go straight to Clone after 16 consecutive misses.
@@ -220,6 +191,67 @@ func (r *typedJSONTextReuse) boxed(value string) any {
 	r.next = (r.next + 1) % uint8(len(r.values))
 	r.misses++
 	return boxed
+}
+
+// Keep the simple allocator for small inputs. Only the large-input path
+// trades a bounded retention tail for fewer row allocations.
+const typedJSONBlockThreshold = 2 << 20
+
+// Batch small rows without ever pooling or overwriting a live record. Start
+// with one row and cap blocks so a surviving record retains at most 64 rows.
+type typedJSONRowBlocks struct {
+	remaining []smallObject
+	size      int
+}
+
+func (b *typedJSONRowBlocks) newRow(keys []string) *object {
+	if len(keys) > 4 {
+		return newTypedObject(keys)
+	}
+	if len(b.remaining) == 0 {
+		b.size = min(64, max(1, b.size*2))
+		b.remaining = make([]smallObject, b.size)
+	}
+	row := &b.remaining[0]
+	b.remaining = b.remaining[1:]
+	row.keys = keys
+	row.small = &row.cells
+	return &row.object
+}
+
+// Integers are immutable VM values. Assign each parsed Int its own word
+// and big.Int, but allocate both in bounded blocks rather than per value.
+type typedJSONIntSlot struct {
+	value big.Int
+	word  [1]big.Word
+}
+
+type typedJSONIntBlocks struct {
+	remaining []typedJSONIntSlot
+	size      int
+}
+
+func (b *typedJSONIntBlocks) next(value int64) *big.Int {
+	magnitude := uint64(value)
+	if value < 0 {
+		magnitude = 0 - magnitude
+	}
+	word := big.Word(magnitude)
+	if uint64(word) != magnitude {
+		return big.NewInt(value) // no reliance on a 64-bit Go word
+	}
+	if len(b.remaining) == 0 {
+		b.size = min(64, max(1, b.size*2))
+		b.remaining = make([]typedJSONIntSlot, b.size)
+	}
+	cell := &b.remaining[0]
+	b.remaining = b.remaining[1:]
+	cell.word[0] = word
+	cell.value.SetBits(cell.word[:])
+	if value < 0 {
+		cell.value.Neg(&cell.value)
+	}
+	return &cell.value
 }
 
 type orderedJSONCursor struct{ rest string }

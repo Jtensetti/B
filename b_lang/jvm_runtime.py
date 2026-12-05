@@ -1,5 +1,6 @@
 """Load selected JARs in one JVM, with a separate Java loader per provider."""
 from functools import lru_cache
+import math
 import os
 from pathlib import Path
 import sys
@@ -11,7 +12,8 @@ _BOXES = {"int": "JInt", "long": "JLong", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString"}
 _RESULTS = {"int": int, "long": int, "double": float, "boolean": bool, "String": str}
 _LIMITS = {"int": 1 << 31, "long": 1 << 63}
-_ARRAYS = {"byte[]": "JByte", "int[]": "JInt", "long[]": "JLong"}
+_ARRAYS = {"byte[]": "JByte", "int[]": "JInt", "long[]": "JLong", "double[]": "JDouble",
+           "boolean[]": "JBoolean", "String[]": "JString"}
 
 
 @lru_cache(maxsize=None)
@@ -107,6 +109,17 @@ def call(origin, module, jars, cls, name, args, result, values):
             if not isinstance(value, list) or any(type(x) is not int or not 0 <= x <= 255 for x in value):
                 raise ValueError("JVM byte[] expects a List[Int] with values from 0 to 255")
             value = [x if x < 128 else x - 256 for x in value]
+        elif kind == "double[]":
+            if not isinstance(value, list):
+                raise ValueError("JVM double[] expects a List[Float]")
+            for index, item in enumerate(value):
+                if type(item) is not float or not math.isfinite(item):
+                    raise ValueError(f"Java double[] argument needs a finite Float at index {index}")
+        elif kind in ("boolean[]", "String[]"):
+            kind_name = "Bool" if kind == "boolean[]" else "Text"
+            expected = _RESULTS[kind[:-2]]
+            if not isinstance(value, list) or any(type(item) is not expected for item in value):
+                raise ValueError(f"JVM {kind} expects a List[{kind_name}]")
         elif kind in _ARRAYS:
             limit = _LIMITS[kind[:-2]]
             if not isinstance(value, list):
@@ -117,7 +130,14 @@ def call(origin, module, jars, cls, name, args, result, values):
         converted.append(value)
     with _lock:
         method, types = _method(origin, module, jars, cls, name, args, result)
-    value = method.invoke(None, *(t(v) for t, v in zip(types, converted, strict=True)))
+    boxed = tuple(t(v) for t, v in zip(types, converted, strict=True))
+    if "String[]" in args:
+        import jpype as j
+        # A reference array alone also fits Method.invoke's Object... slot.
+        # Supply the outer argument vector explicitly so it stays one argument.
+        value = method.invoke(None, j.JArray(j.JObject)(boxed))
+    else:
+        value = method.invoke(None, *boxed)
     if value is None:
         if result.endswith("?"):
             return None
@@ -125,6 +145,20 @@ def call(origin, module, jars, cls, name, args, result, values):
     result = result.removesuffix("?")
     if result == "byte[]":
         return [int(x) & 255 for x in value]
+    if result == "String[]":
+        items = []
+        for index, item in enumerate(value):
+            if item is None:
+                raise ValueError(f"Null is not a Bee Text element at index {index}")
+            items.append(str(item))
+        return items
+    if result == "double[]":
+        floats = [float(item) for item in value]
+        for index, item in enumerate(floats):
+            if not math.isfinite(item):
+                raise ValueError(f"Java double[] result is not a finite Float at index {index}")
+        return floats
     if result in _ARRAYS:
-        return [int(x) for x in value]
+        cast = _RESULTS[result[:-2]]
+        return [cast(item) for item in value]
     return _RESULTS[result](value)

@@ -68,6 +68,11 @@ func TestNewTargetLaunchKeepsVerifiedFileIdentity(t *testing.T) {
 		t.Fatal("publishing the target invalidated its staged file stamps")
 	}
 
+	existing, checked, err := b.materializeWithStamps(target, files)
+	if err != nil || existing != root || checked[target.Entry] != verified[target.Entry] {
+		t.Fatalf("reopened cached target lost its verified entry stamp: %v, %v", checked, err)
+	}
+
 	// A file modified after staging must not get a newly trusted stamp when
 	// the launch record is created. The complete launch path rejects it.
 	time.Sleep(10 * time.Millisecond)
@@ -77,7 +82,7 @@ func TestNewTargetLaunchKeepsVerifiedFileIdentity(t *testing.T) {
 	if err = os.WriteFile(entry, []byte("modified"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	b.rememberLaunchWithStamps(root, entry, nil, files, verified)
+	b.rememberLaunchWithStamps(existing, entry, nil, files, checked)
 	if r := readLaunchRecord(t, cache, b.zip.Name()); r.unchanged() {
 		t.Fatal("launch record accepted a changed file's identity")
 	}

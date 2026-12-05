@@ -57,7 +57,7 @@ func (m *machine) word(name string, args []any) any {
 		return value
 	}
 	if name == "stdin_text" {
-		raw, err := io.ReadAll(m.in)
+		raw, err := readProgramInput(m.in, m.inputFile)
 		if err != nil {
 			fail("E_IO: %v", err)
 		}
