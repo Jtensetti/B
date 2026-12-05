@@ -3,10 +3,42 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 static class Program
 {
-    static readonly JsonSerializerOptions Json = new() { IncludeFields = true };
+    static readonly JsonSerializerOptions Json = new()
+    {
+        IncludeFields = true,
+        Converters = { new ByteArrayAsNumbers() }
+    };
+
+    // The reflected signature is List[Int]. System.Text.Json normally treats
+    // byte[] specially as base64, which disagrees with that signature.
+    sealed class ByteArrayAsNumbers : JsonConverter<byte[]>
+    {
+        public override byte[] Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.StartArray)
+                throw new JsonException("Expected a list of bytes");
+            var bytes = new List<byte>();
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndArray) return bytes.ToArray();
+                if (reader.TokenType != JsonTokenType.Number || !reader.TryGetByte(out byte value))
+                    throw new JsonException($"Byte at index {bytes.Count} must be an integer from 0 to 255");
+                bytes.Add(value);
+            }
+            throw new JsonException("Incomplete list of bytes");
+        }
+
+        public override void Write(Utf8JsonWriter writer, byte[] value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            foreach (byte item in value) writer.WriteNumberValue(item);
+            writer.WriteEndArray();
+        }
+    }
 
     static string? BType(Type t)
     {
