@@ -2,7 +2,6 @@
 import hashlib
 import json
 import os
-import os
 import struct
 from pathlib import Path
 import subprocess
@@ -218,7 +217,45 @@ def test_self_contained_hive_cli_matches_the_two_step_build(tmp_path, frontend):
     receiver.mkdir()
     target = receiver / direct.name
     direct.rename(target)
-    result = subprocess.run([target], cwd=receiver, env={"PATH": ""}, check=True, capture_output=True,
+    recipient_env = {"PATH": ""}
+    if os.name == "nt":
+        recipient_env["SystemRoot"] = os.environ["SystemRoot"]
+    result = subprocess.run([target], cwd=receiver, env=recipient_env, check=True, capture_output=True,
                             input=b'[{"amount_cents":125,"status":"settled"},{"amount_cents":50,"status":"pending"}]')
     assert result.stdout == b"125\n"
     assert list(receiver.iterdir()) == [target]
+
+def test_verify_matches_the_saved_hive_fingerprint_and_checks_its_contents(tmp_path):
+    vm = native.engine()
+    src = tmp_path / "answer.bee"
+    src.write_text("print 42\n")
+    old, new, hosted = (tmp_path / f"{name}.hive" for name in ("old", "new", "hosted"))
+    build = [vm, "build", src, "--target", "hive", "--edition", "0.38"]
+    subprocess.run([*build, "-o", old], check=True, timeout=30)
+    subprocess.run([*build, "-o", hosted, "--requires", "rates service"], check=True, timeout=30)
+    src.write_text("print 43\n")
+    subprocess.run([*build, "-o", new], check=True, timeout=30)
+    src.unlink()
+    old_sha = hashlib.sha256(old.read_bytes()).hexdigest()
+    hosted_sha = hashlib.sha256(hosted.read_bytes()).hexdigest()
+    base = [vm, "verify"]
+
+    def check(options, path, expected=None):
+        result = subprocess.run([*base, *options, path], capture_output=True, text=True, timeout=30)
+        if expected is None:
+            assert result.returncode == 0 and result.stdout.startswith("Verified"), result
+        else:
+            assert result.returncode == 1 and not result.stdout and expected in result.stderr, result
+
+    check(["--expect-sha256", old_sha.upper(), "--no-declared-externals"], old)
+    check([], new)  # A valid Hive is not necessarily the approved snapshot.
+    check(["--expect-sha256", old_sha], new, "Hive SHA-256 mismatch")
+    broken = tmp_path / "broken.hive"
+    damaged = bytearray(old.read_bytes())
+    damaged[2] ^= 1
+    broken.write_bytes(damaged)
+    check(["--expect-sha256", hashlib.sha256(damaged).hexdigest()], broken, "compact BIR checksum mismatch")
+    check(["--allow-requirement", "rates service", "--expect-sha256", hosted_sha], hosted)
+    check(["--expect-sha256", hosted_sha, "--no-declared-externals"], hosted, "not allowed")
+    check(["--expect-sha256", "wrong"], old, "E_USAGE")
+    check(["--expect-sha256", old_sha, "--expect-sha256", old_sha], old, "E_USAGE")

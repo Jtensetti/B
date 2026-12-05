@@ -1,0 +1,12 @@
+let invoice = read_input()
+let older = legacy.total(0, invoice)
+let newer = upgraded.total(0, invoice)
+assert older != 18446744073709551615
+assert newer != 18446744073709551615
+print older
+print newer
+print legacy.version()
+print upgraded.version()
+print legacy.version()
+print legacy.process_id()
+print upgraded.process_id()

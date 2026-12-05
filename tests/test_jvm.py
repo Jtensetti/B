@@ -72,7 +72,7 @@ def test_seal_jvm_with_its_runtime_and_transitive_jar(tmp_path):
             archive.write(project / path, path)
     manifest = project / "provider.toml"
     manifest.write_text(MANIFEST)
-    subprocess.run([*CLI, "bind-jvm", manifest, "-o", "sample_lib"], cwd=project, env=ENV, check=True)
+    subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "sample_lib"], cwd=project, env=ENV, check=True)
     (project / "client.bee").write_text(CLIENT)
     common = ["--strict", "--edition", "0.38", "client.bee"]
     run = subprocess.check_output([*CLI, "run", *common], cwd=project, env=ENV, text=True)
@@ -98,3 +98,67 @@ def test_seal_jvm_with_its_runtime_and_transitive_jar(tmp_path):
                                      env={"PATH": "", "BPACK_CACHE": str(tmp_path / "cache"),
                                           "JAVA_HOME": str(tmp_path / "absent")}, text=True)
     assert result == run
+
+
+def test_bind_jvm_can_verify_signatures_before_publishing(tmp_path):
+    pytest.importorskip("jpype")
+    javac = shutil.which("javac")
+    java = shutil.which("java")
+    if javac:
+        compiler = [javac]
+    elif java and "jdk.compiler@" in subprocess.check_output([java, "--list-modules"], text=True):
+        compiler = [java, "com.sun.tools.javac.Main"]
+    else:
+        pytest.skip("fixture requires the Java compiler module")
+    source = tmp_path / "Fee.java"
+    source.write_text(
+        "package sample; public class Fee {"
+        " public static long apply(long x) { return x + 7L; }"
+        " public long calculate(long x) { return x; } }",
+        encoding="utf-8",
+    )
+    dormant = tmp_path / "Dormant.java"
+    dormant.write_text(
+        "package sample; public class Dormant {"
+        ' static { if (Boolean.parseBoolean("true")) throw new Error("initialized"); }'
+        " public static long probe(long x) { return x; } }",
+        encoding="utf-8",
+    )
+    subprocess.run([*compiler, "-d", tmp_path, source, dormant], cwd=tmp_path, check=True, timeout=30)
+    with ZipFile(tmp_path / "provider.jar", "w") as archive:
+        for cls in ("Fee", "Dormant"):
+            path = f"sample/{cls}.class"
+            archive.write(tmp_path / path, path)
+    manifest = tmp_path / "provider.toml"
+    header = 'jars = ["provider.jar"]\n'
+    entry = (
+        '[functions.cost]\nclass = "sample.Fee"\nmethod = "apply"\n'
+        'args = ["long"]\nreturns = "long"\n'
+    )
+    manifest.write_text(header + entry + entry.replace("functions.cost", "functions.probe")
+                        .replace("sample.Fee", "sample.Dormant").replace('"apply"', '"probe"'))
+    output = tmp_path / "verified_fee"
+    base = [*CLI, "bind-jvm", manifest, "--verify"]
+    verified = subprocess.run([*base, "-o", output], cwd=tmp_path, env=ENV,
+                              capture_output=True, text=True, timeout=30)
+    assert verified.returncode == 0, verified.stderr
+    client = tmp_path / "client.bee"
+    client.write_text('use py:verified_fee as fee\nprint fee.cost(35)\n')
+    assert subprocess.check_output([*CLI, "run", "--strict", "--edition", "0.38", client],
+                                   cwd=tmp_path, env=ENV, text=True, timeout=30) == "42\n"
+    bad = [
+        (entry.replace('args = ["long"]', 'args = ["int"]'), "sample.Fee.apply(int) -> long"),
+        (entry.replace('returns = "long"', 'returns = "int"'), "sample.Fee.apply(long) -> int"),
+        (entry.replace('"apply"', '"calculate"'), "sample.Fee.calculate(long) -> long"),
+        (entry.replace("sample.Fee", "sample.Missing"), "sample.Missing.apply(long) -> long"),
+        (entry.replace("sample.Fee", "java.lang.Math").replace('"apply"', '"abs"'),
+         "not defined by a pinned JAR"),
+    ]
+    failed_output = tmp_path / "failed_fee"
+    for declaration, diagnostic in bad:
+        manifest.write_text(header + declaration)
+        failed = subprocess.run([*base, "-o", failed_output], cwd=tmp_path, env=ENV,
+                                capture_output=True, text=True, timeout=30)
+        assert failed.returncode == 1 and not failed.stdout, failed
+        assert "E_JVM" in failed.stderr and diagnostic in failed.stderr, failed.stderr
+        assert "Traceback" not in failed.stderr and not failed_output.exists()

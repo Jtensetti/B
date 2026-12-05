@@ -171,6 +171,8 @@ def _dispatch(argv: list[str]) -> int:
     bind_jvm = sub.add_parser("bind-jvm", help="Generate a typed package for Java static methods")
     bind_jvm.add_argument("manifest", type=Path)
     bind_jvm.add_argument("-o", "--output", type=Path, required=True, help="New Python provider package")
+    bind_jvm.add_argument("--verify", action="store_true",
+                          help="Resolve declared signatures in the copied JARs before publishing the provider")
     qualify_cmd = sub.add_parser("qualify", help="Record trusted calls to dependencies before an upgrade")
     qualify_cmd.add_argument("file", type=Path)
     qualify_cmd.add_argument("--cases", type=Path, required=True, help="JSON inputs by fully qualified dependency operation")
@@ -312,7 +314,10 @@ def _dispatch(argv: list[str]) -> int:
         else:
             from .jvm import generate
         try:
-            generate(args.manifest, args.output)
+            if args.command == "bind-jvm":
+                generate(args.manifest, args.output, verify=args.verify)
+            else:
+                generate(args.manifest, args.output)
         except (BError, OSError, ValueError) as exc:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1

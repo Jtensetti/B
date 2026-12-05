@@ -25,6 +25,9 @@ Hive archives, including ones with hosted dependencies, are not converted.
 Both `b build` and `bvm build` accept `--target hive --self-contained` to
 build the executable directly, without writing a separate archive.
 
+Run `bvm verify --expect-sha256 HEX program.hive` to check the archive
+against a separately saved, trusted hash as well as its internal payloads.
+
 ## Known compiler differences
 
 The frozen 0.38 frontends disagree on some pure sources outside the replay
