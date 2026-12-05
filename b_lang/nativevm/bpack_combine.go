@@ -9,14 +9,76 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
-// combineBundles retains the compressed, indexed bytes that the platform
-// builder produced. Only the single shared manifest and ZIP framing are new.
+const combineUsage = "bvm combine -o universal.hive first.hive second.hive ... (or put --expect-sha256 HEX before each input)"
+
+type combineInput struct {
+	path, digest string
+}
+
 func combineBundles(output string, inputs []string) error {
 	if len(inputs) < 2 || !bundlePath(output) {
-		return errors.New("usage: bvm combine -o universal.hive first.hive second.hive ...")
+		return errors.New(combineUsage)
 	}
+	pinned := inputs[0] == "--expect-sha256"
+	var parts []combineInput
+	if pinned {
+		if len(inputs) < 6 || len(inputs)%3 != 0 {
+			return errors.New(combineUsage)
+		}
+		for i := 0; i < len(inputs); i += 3 {
+			digest := strings.ToLower(inputs[i+1])
+			if inputs[i] != "--expect-sha256" || !validHash(digest) || !bundlePath(inputs[i+2]) {
+				return errors.New(combineUsage)
+			}
+			parts = append(parts, combineInput{path: inputs[i+2], digest: digest})
+		}
+		if _, err := os.Lstat(output); !os.IsNotExist(err) {
+			if err != nil {
+				return err
+			}
+			return errors.New("pinned combine output must be a new path")
+		}
+	} else {
+		for _, path := range inputs {
+			if path == "--expect-sha256" {
+				return errors.New(combineUsage)
+			}
+			parts = append(parts, combineInput{path: path})
+		}
+	}
+	return writeCombinedBundle(output, parts, pinned)
+}
+
+func openCombineInput(input combineInput) (*bundle, func(), error) {
+	if input.digest == "" {
+		part, err := openBundle(input.path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return part, func() { part.zip.Close() }, nil
+	}
+	staged, err := stagePinnedHive(input.path, input.digest)
+	if err != nil {
+		return nil, nil, err
+	}
+	done := func() {
+		staged.Close()
+		os.Remove(staged.Name())
+	}
+	part, err := openBundleFile(staged)
+	if err != nil {
+		done()
+		return nil, nil, err
+	}
+	return part, done, nil
+}
+
+// Retain the compressed, indexed bytes that the platform builder produced.
+// Only the shared manifest and ZIP framing are new.
+func writeCombinedBundle(output string, inputs []combineInput, pinned bool) error {
 	tmp, err := os.CreateTemp(filepath.Dir(output), ".b-combine-*")
 	if err != nil {
 		return err
@@ -31,13 +93,13 @@ func combineBundles(output string, inputs []string) error {
 	// A portable compact BIR is already universal. This operation combines
 	// target-specific ZIP deliveries chosen by the owner.
 	for _, input := range inputs {
-		protectInput(input, output)
-		part, err := openBundle(input)
+		protectInput(input.path, output)
+		part, done, err := openCombineInput(input)
 		if err != nil {
-			return fmt.Errorf("%s: %w", input, err)
+			return fmt.Errorf("%s: %w", input.path, err)
 		}
 		err = func() error {
-			defer part.zip.Close()
+			defer done()
 			if len(part.manifest.Targets) == 0 {
 				return errors.New("empty target list")
 			}
@@ -78,7 +140,7 @@ func combineBundles(output string, inputs []string) error {
 			return nil
 		}()
 		if err != nil {
-			return fmt.Errorf("%s: %w", input, err)
+			return fmt.Errorf("%s: %w", input.path, err)
 		}
 	}
 	for requirement := range required {
@@ -101,6 +163,9 @@ func combineBundles(output string, inputs []string) error {
 	}
 	if err = tmp.Close(); err != nil {
 		return err
+	}
+	if pinned {
+		return os.Link(tmp.Name(), output)
 	}
 	return os.Rename(tmp.Name(), output)
 }

@@ -123,6 +123,9 @@ compressed bytes and file digests, and stores shared blobs once. It rejects dupl
 OS/architecture pairs. The owner chooses matching application builds. A compact pure
 BIR package already runs unchanged on every supported engine.
 
+With saved receipts, put `--expect-sha256 HEX` before each input. Bee only
+combines those exact archives, and the output must be a new path.
+
 To distribute only one exact target from a trusted combined archive, use
 `bvm slice-hive --target linux/amd64 --expect-sha256 HEX app.hive -o linux.hive`.
 The new file preserves that target’s compressed payloads and the original
