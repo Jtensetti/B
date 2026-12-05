@@ -62,7 +62,9 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 		fail("E_TYPE: summarize needs a list")
 	}
 	local := env.local()
-	local[d["binder"].(string)] = args[0]
+	binder := d["binder"].(string)
+	c.checkPreviewBinder("summarize", binder, local)
+	local[binder] = args[0]
 	var fields []field
 	seen := map[string]bool{}
 	for _, row := range d["fields"].([][]any) {

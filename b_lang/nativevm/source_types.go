@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"strings"
@@ -22,6 +23,36 @@ type checker struct {
 	activePure bool
 }
 type types map[string]string
+
+func (c *checker) checkPreviewBinder(operation, name string, env types) {
+	if !sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
+		return
+	}
+	if env[name] != "" || c.funcs[name] != nil || strings.HasPrefix(name, "_b_") ||
+		slices.Contains([]string{"true", "false", "none", "if", "not"}, name) {
+		fail("E_NAME: %s cannot bind %s: name is already in scope or reserved", operation, name)
+	}
+}
+
+// Preview proofs must use binding identity, not just a matching global spelling.
+// Child facts only replace constants known from the parent in this lexical scope.
+func (c *checker) hidePreviewFacts(names ...string) checker {
+	child := *c
+	if !sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
+		return child
+	}
+	copied := false
+	for _, name := range names {
+		if _, exists := child.constants[name]; exists {
+			if !copied {
+				child.constants = maps.Clone(c.constants)
+				copied = true
+			}
+			delete(child.constants, name)
+		}
+	}
+	return child
+}
 
 func (env types) local() types {
 	n := types{}
@@ -286,6 +317,13 @@ func (c *checker) word(name string, kids []*expr) string {
 			fail("E_TYPE: to_fixed needs a number")
 		}
 		expectType("Int", kids[1].Type)
+		if sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
+			if value, known := constantValue(kids[1], c.constants, c.proofMachine()); known {
+				if precision, ok := value.(*big.Int); ok && precision.Sign() < 0 {
+					fail("E_TYPE: show_decimals decimals must be >= 0")
+				}
+			}
+		}
 		return "Text"
 	case "clamp":
 		if !isNumericType(arg) || !isNumericType(kids[1].Type) || !isNumericType(kids[2].Type) {
@@ -332,9 +370,11 @@ func (c *checker) word(name string, kids []*expr) string {
 			expectType("Int", k.Type)
 		}
 		if sourceProfiles()[c.parser.edition]["euclidean_zero_check"] {
-			// A closed scalar expression is safe to fold here. Never use global
-			// constants in place of lexical bindings or runtime arguments.
-			if v, known := constantValue(kids[1], nil, c.proofMachine()); known && equal(v, integer(0)) {
+			facts := map[string]any(nil)
+			if sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
+				facts = c.constants
+			}
+			if v, known := constantValue(kids[1], facts, c.proofMachine()); known && equal(v, integer(0)) {
 				fail("E_DIV_ZERO: guaranteed division by zero")
 			}
 		}
@@ -549,7 +589,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fail("E_MATCH_ARITY: %s.%s has %d field(s), got %d binder(s)", ed.Name, vname, len(vdef.Fields), len(binders))
 			}
 			local := env.local()
-			armChecker := *c
+			names := make([]string, len(binders))
+			for j, b := range binders {
+				names[j] = b.(string)
+			}
+			armChecker := c.hidePreviewFacts(names...)
 			armChecker.locals = c.locals.local()
 			for j, b := range binders {
 				local[b.(string)] = vdef.Fields[j].Type
@@ -745,8 +789,20 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if e.Type != "" {
 			v = guardAs(v, c.resolve(e.Type))
 		}
-		local[e.Value.(string)] = v.Type
-		body := c.check(k[1], local, hint)
+		name := e.Value.(string)
+		local[name] = v.Type
+		child := c.hidePreviewFacts(name)
+		if sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
+			child.locals = c.locals.local()
+			child.locals[name] = v.Type
+			if v.Type == "Int" {
+				if value, known := constantValue(v, c.constants, c.proofMachine()); known {
+					child.constants = maps.Clone(child.constants)
+					child.constants[name] = value
+				}
+			}
+		}
+		body := child.check(k[1], local, hint)
 		e.Operands = []*expr{v, body}
 		e.Type = body.Type
 		return e
@@ -858,8 +914,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_TYPE: history expects a list")
 		}
 		local := env.local()
-		local[d["past"].(string)] = itemType(k[0].Type)
-		local[d["current"].(string)] = itemType(k[0].Type)
+		past, current := d["past"].(string), d["current"].(string)
+		c.checkPreviewBinder("history", past, local)
+		local[past] = itemType(k[0].Type)
+		c.checkPreviewBinder("history", current, local)
+		local[current] = itemType(k[0].Type)
 		k[1] = c.check(k[1], local, "Bool")
 		expectType("Bool", k[1].Type)
 		e.Type = "Int"
@@ -1235,6 +1294,10 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 					fail("E_NAME: duplicate parameter %s", f.Name)
 				}
 				params[f.Name] = true
+				if sourceProfiles()[p.edition]["scoped_numeric_proofs"] &&
+					(env[f.Name] != "" || (f.Name != s.Name && c.funcs[f.Name] != nil) || strings.HasPrefix(f.Name, "_b_")) {
+					fail("E_NAME: parameters cannot shadow existing names or runtime internals")
+				}
 				t := c.resolve(f.Type)
 				s.Parameters[i].Type = t
 				local[f.Name] = t
@@ -1247,11 +1310,16 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 				c.locals[f.Name] = f.Type
 			}
 			c.activePure = p.pure[s.Name]
+			argNames := make([]string, len(s.Parameters))
+			for i, arg := range s.Parameters {
+				argNames[i] = arg.Name
+			}
+			bodyChecker := c.hidePreviewFacts(argNames...)
 			if s.Requires != nil {
-				s.Requires = c.check(s.Requires, local, "Bool")
+				s.Requires = bodyChecker.check(s.Requires, local, "Bool")
 				expectType("Bool", s.Requires.Type)
 			}
-			s.Expression = c.check(s.Expression, local, s.Type)
+			s.Expression = bodyChecker.check(s.Expression, local, s.Type)
 			if s.Type == "" {
 				s.Type = s.Expression.Type
 			} else {
@@ -1259,7 +1327,8 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 			if s.Ensures != nil {
 				local["result"] = s.Type
-				s.Ensures = c.check(s.Ensures, local, "Bool")
+				postChecker := bodyChecker.hidePreviewFacts("result")
+				s.Ensures = postChecker.check(s.Ensures, local, "Bool")
 				expectType("Bool", s.Ensures.Type)
 			}
 			c.verifyContracts(s)
@@ -1305,10 +1374,13 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			fail("E_HANDOFF: unknown function %s", row.name)
 		}
 		local := env.local()
-		for _, param := range f.Parameters {
+		argNames := make([]string, len(f.Parameters))
+		for i, param := range f.Parameters {
 			local[param.Name] = param.Type
+			argNames[i] = param.Name
 		}
-		cond := c.check(row.cond, local, "Bool")
+		child := c.hidePreviewFacts(argNames...)
+		cond := child.check(row.cond, local, "Bool")
 		expectType("Bool", cond.Type)
 		allowed := map[string]bool{}
 		for _, arg := range f.Parameters {
@@ -1317,7 +1389,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 		}
 		contractNames(cond, allowed)
-		next := c.check(row.value, local, f.Type)
+		next := child.check(row.value, local, f.Type)
 		expectType(f.Type, next.Type)
 		fallback := f.Expression
 		if fallback.Op == "guard" {
