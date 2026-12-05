@@ -304,6 +304,19 @@ int revision(void) {{ return {revision}; }}
         assert "main entry" not in failed.stdout
         assert output.read_bytes() == old
 
+    rejected_digest_path = tmp_path / "digest-rejected.hive"
+    marker.unlink(missing_ok=True)
+    bad_digest = call("build", "--target", "hive", "--native-baseline", recovered,
+                      "--native-baseline-sha256", "0" * 64, "-o", rejected_digest_path,
+                      checked=False, examples=False)
+    assert bad_digest.returncode == 1 and "SHA-256 mismatch" in bad_digest.stderr
+    assert not marker.exists() and not rejected_digest_path.exists()
+    digest = hashlib.sha256(recovered.read_bytes()).hexdigest().upper()
+    unchanged_receipt = call("build", "--target", "hive", "--native-baseline", recovered,
+                             "--native-baseline-sha256", digest, "-o", rejected_digest_path,
+                             checked=False, examples=False)
+    assert unchanged_receipt.returncode == 1 and "E_LIBRARY_BEHAVIOR" in unchanged_receipt.stderr
+    assert not rejected_digest_path.exists()
     for (flags, output), old in zip(outputs, original):
         examples_file.write_text("example tariff.vat(100.0) == 12.0\n")
         new = output.with_name("next-" + output.name)

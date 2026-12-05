@@ -76,6 +76,23 @@ test "$approved" = "$(sha256sum "$scratch/old")"
 
 # A newly approved consumer can deliberately choose the fixed behavior.
 "${base[@]}" --examples new-examples.bee -o "$scratch/new"
+"$compiler" recover "$scratch/new" -o "$scratch/new.hive" --native-snapshot
+new_archived=$(sha256sum "$scratch/new.hive")
+"${base[@]}" --baseline "$scratch/new.hive" --baseline-sha256 "${new_archived%% *}" -o "$scratch/approved-new"
+if "${base[@]}" --baseline "$scratch/new.hive" --baseline-sha256 "${archived%% *}" \
+  -o "$scratch/wrong-receipt" >out.log 2>err.log; then
+  echo 'a different valid baseline was accepted for the old receipt' >&2
+  exit 1
+fi
+grep -F 'E_NATIVE_BASELINE: Hive SHA-256 mismatch' err.log
+test ! -e "$scratch/wrong-receipt"
+if "${base[@]}" --baseline "$scratch/old.hive" --baseline-sha256 "${archived%% *}" \
+  -o "$scratch/changed-with-correct-receipt" >out.log 2>err.log; then
+  echo 'changed behavior was accepted for the correctly pinned old baseline' >&2
+  exit 1
+fi
+grep -F 'E_LIBRARY_BEHAVIOR' err.log
+test ! -e "$scratch/changed-with-correct-receipt"
 cd "$scratch"
 rm -rf source
 # A normal deployment may share one cache between old and new consumers.
