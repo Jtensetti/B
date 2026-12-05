@@ -178,6 +178,24 @@ if compare_contract "${archived%% *}" "${archived%% *}" old.hive new.hive > reje
 fi
 test ! -s rejected.json
 grep 'E_NATIVE_CONTRACT: after: Hive SHA-256 mismatch:' rejected.log
+# The release gate distinguishes a verified change from a failed verification.
+gate_contract() {
+  BPACK_CACHE="$scratch/inspection-cache" "$compiler" diff-native-contract --require-same \
+    --expect-before-sha256 "$1" --expect-after-sha256 "$2" "$3" "$4"
+}
+gate_contract "$trusted" "${archived%% *}" old old.hive > gated-same.json 2> gate.log
+cmp same-contract.json gated-same.json
+test ! -s gate.log
+status=0
+gate_contract "${archived%% *}" "${new_archived%% *}" old.hive new.hive > gated-change.json 2> gate.log || status=$?
+test "$status" = 3
+cmp changed-contract.json gated-change.json
+test ! -s gate.log
+status=0
+gate_contract "${archived%% *}" "${archived%% *}" old.hive new.hive > gated-error.json 2> gate.log || status=$?
+test "$status" = 1
+test ! -s gated-error.json
+grep 'E_NATIVE_CONTRACT: after: Hive SHA-256 mismatch:' gate.log
 test ! -e "$scratch/inspection-cache"
 python3 - <<'PY_COMPARE'
 from hashlib import sha256
