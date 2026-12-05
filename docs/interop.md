@@ -263,21 +263,21 @@ Install `b-language[jvm]`. Run `b bind-jvm provider.toml -o local_java`,
 then `use py:local_java as j`. Declare local filenames in `jars = [...]`
 and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
-with an exact signature using `int`, `long`, `double`, `boolean`, `String`,
-and `byte[]`, `int[]`, `long[]`, `double[]`, `boolean[]` or `String[]`. These map to
-`List[Int]`, `List[Float]`, `List[Bool]` and `List[Text]` according to element type.
-Bytes are 0–255, signed arrays keep their Java ranges, floats must be finite,
+with an exact signature using `byte`, `short`, `int`, `long`, `double`,
+`boolean`, `String`, or arrays of these types. Arrays map to Bee lists.
+Scalar `byte` and `short` are signed and checked before invocation. A
+`byte[]` still uses Bee integers 0–255; other integer arrays keep their Java
+ranges. Floats must be finite,
 and text elements cannot be null. Use
 `returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 `String?` and `byte[]?` parameters pass missing Bee values as Java null,
 not as empty text or an empty array.
-Boxed `Integer` and `Long` are also supported as returns. Mark them
-`Integer?` or `Long?` for Bee `Option[Int]`, for example with Guava’s
+Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
+Append `?` for `Option[Int]`, for example with Guava’s
 `Ints.tryParse` and `Longs.tryParse`. Boxed `Boolean` and finite `Double`
 map to `Bool` and `Float`; add `?` for nullable returns. Boxed returns are
-distinct from primitive signatures. These four boxed types are also accepted as
-arguments. Append `?` to pass Bee `none` as Java `null`.
+distinct from primitive signatures. The boxed types are also accepted as arguments. Append `?` to pass Bee `none` as Java `null`.
 Supply every required JAR explicitly. JAR code must be trusted.
 Add `--verify` to check the actual signatures against the copied JARs before
 creating a usable provider. This needs a local JVM; it checks signatures
