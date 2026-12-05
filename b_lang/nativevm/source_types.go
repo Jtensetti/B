@@ -607,8 +607,20 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			local := env.local()
 			names := make([]string, len(binders))
+			binderChecks := sourceProfiles()[c.parser.edition]["match_binder_checks"]
+			seenBinders := map[string]bool{}
 			for j, b := range binders {
-				names[j] = b.(string)
+				name := b.(string)
+				if binderChecks {
+					if seenBinders[name] {
+						fail("E_NAME: duplicate binder in match arm %s", pat)
+					}
+					if strings.HasPrefix(name, "_b_") || slices.Contains([]string{"true", "false", "none", "if", "not"}, name) {
+						fail("E_NAME: reserved match binder %s", name)
+					}
+					seenBinders[name] = true
+				}
+				names[j] = name
 			}
 			armChecker := c.hidePreviewFacts(names...)
 			armChecker.locals = c.locals.local()
@@ -638,7 +650,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		ops := make([]*expr, 0, len(armNodes)+1)
 		ops = append(ops, scrut)
 		for _, n := range armNodes {
-			ops = append(ops, c.widen(n, resType, "if"))
+			ops = append(ops, c.widen(n, resType, "match"))
 		}
 		return &expr{Op: "match", Type: resType, Value: map[string]any{"enum": ed.Name, "arms": armMeta}, Operands: ops}
 	case "invoke":
