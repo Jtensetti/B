@@ -45,18 +45,38 @@ def _env() -> dict:
     return env
 
 
-def _digest(folder: Path) -> str:
+def _digest(folder: Path, *, provider=False) -> str:
     digest = hashlib.sha256()
+    config_names = {"packages.lock.json", "nuget.config", "global.json", "directory.packages.props",
+                    "directory.build.props", "directory.build.targets"}
+
+    def include(name, file):
+        digest.update(name.encode() + b"\0" + hashlib.sha256(file.read_bytes()).digest())
+
     for file in sorted(folder.rglob("*")):
-        if file.is_file() and not {"bin", "obj"} & set(file.relative_to(folder).parts) and file.suffix in (".cs", ".csproj"):
-            digest.update(str(file.relative_to(folder)).encode() + b"\0" + file.read_bytes())
+        relative = file.relative_to(folder)
+        if not file.is_file() or {"bin", "obj"} & set(relative.parts):
+            continue
+        if file.suffix in (".cs", ".csproj") or (provider and
+                (file.suffix.lower() in (".props", ".targets") or file.name.lower() in config_names)):
+            include(relative.as_posix(), file)
+    if provider:
+        # MSBuild and NuGet may inherit configuration from ancestor directories.
+        ancestor_configs = ["Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
+                            "NuGet.Config", "NuGet.config", "nuget.config", "global.json"]
+        for depth, parent in enumerate(folder.parents, 1):
+            for name in ancestor_configs:
+                file = parent / name
+                if file.is_file():
+                    include(f"ancestor:{depth}:{name}", file)
     return digest.hexdigest()[:20]
 
 
-def _build(project: Path, out: Path) -> None:
+def _build(project: Path, out: Path, *, provider=False) -> None:
     if out.is_dir() and any(out.glob("*.dll")):
         return
-    done = subprocess.run([_dotnet(), "build", str(project), "-c", "Release", "-o", str(out), "--nologo", "-v", "q"],
+    options = ["--force", "-p:CopyLocalLockFileAssemblies=true"] if provider else []
+    done = subprocess.run([_dotnet(), "build", str(project), "-c", "Release", "-o", str(out), "--nologo", "-v", "q", *options],
                           capture_output=True, text=True, timeout=600, env=_env())
     if done.returncode:
         shutil.rmtree(out, ignore_errors=True)
@@ -82,8 +102,8 @@ def resolve(path: str) -> Path:
 
 def assembly(path: str) -> Path:
     project = resolve(path)
-    out = _CACHE / f"{project.stem}-{_digest(project.parent)}"
-    _build(project, out)
+    out = _CACHE / f"provider-{project.stem}-{_digest(project.parent, provider=True)}"
+    _build(project, out, provider=True)
     return out / f"{project.stem}.dll"
 
 
