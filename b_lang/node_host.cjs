@@ -3,9 +3,14 @@
 'use strict';
 const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
 
+// Only the opt-in preview reader enables normalization on its private copy.
+const optionalUndefinedAsNone = false;
+
 function serialize(value, type) {
     const [kind, inner, itemType] = type;
-    if (kind === 'Option') return value === null ? null : serialize(value, inner);
+    if (kind === 'Option') {
+        return value === null || (optionalUndefinedAsNone && value === undefined) ? null : serialize(value, inner);
+    }
     if (kind === 'Any') {
         // Plain JSON data only: B checks the shape where the value is used.
         if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
