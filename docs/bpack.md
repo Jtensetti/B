@@ -112,3 +112,8 @@ for their OS and architecture. The combiner retains each selected target's entry
 compressed bytes and file digests, and stores shared blobs once. It rejects duplicate
 OS/architecture pairs. The owner chooses matching application builds. A compact pure
 BIR package already runs unchanged on every supported engine.
+
+To distribute only one exact target from a trusted combined archive, use
+`bvm slice-hive --target linux/amd64 --expect-sha256 HEX app.hive -o linux.hive`.
+The new file preserves that target’s compressed payloads and the original
+external requirements; it does not rebuild or overwrite the input.
