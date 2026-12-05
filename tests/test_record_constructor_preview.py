@@ -1,5 +1,6 @@
 """A named record means the same thing on both 0.39 preview frontends."""
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -75,9 +76,14 @@ def test_preview_rejects_invalid_record_before_replacing_hive(tmp_path, frontend
         assert keep.read_bytes() == b"existing delivery"
 
 
-def test_preview_arity_does_not_change_frozen_native_constructor(tmp_path, frontends):
-    source = tmp_path / "frozen.bee"
-    source.write_text('record Invoice { number: Int, note: Option[Text] }\n'
-                      'let row = Invoice(1)\nprint row.note ?? "none"\n', encoding="utf-8")
-    frozen = invoke(frontends[1], source, "run", "0.38")
-    assert frozen.returncode == 0 and frozen.stdout == "none\n", frozen
+def test_preview_arity_does_not_change_frozen_native_constructor(frontends):
+    # This fixture deliberately tests a frozen divergence, not current
+    # source parity. Check both historical behaviors explicitly.
+    source = Path(__file__).parent / "native_fixtures/editions/record-missing-option-038.bee"
+    historical_reference = invoke(frontends[0], source, "run", "0.38")
+    assert historical_reference.returncode == 1 and "E_ARITY" in historical_reference.stderr
+    historical_native = invoke(frontends[1], source, "run", "0.38")
+    assert historical_native.returncode == 0 and historical_native.stdout == "none\n"
+    for command in frontends:
+        current = invoke(command, source, "check")
+        assert current.returncode == 1 and "E_ARITY" in current.stderr

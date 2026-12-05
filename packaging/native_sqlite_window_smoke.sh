@@ -43,6 +43,7 @@ base=("$compiler" build-native-hive app.bee --provider sql=provider.json --self-
 export BPACK_CACHE="$scratch/build-cache"
 adapter=$(sha256sum adapter.so)
 "${base[@]}" --examples old-examples.bee -o "$scratch/old"
+"$compiler" build-native-hive app.bee --provider sql=provider.json --examples old-examples.bee -o "$scratch/ordinary.hive"
 approved=$(sha256sum "$scratch/old")
 # An owner can keep just the recovered Hive, not a second executable.
 "$compiler" recover "$scratch/old" -o "$scratch/old.hive" --native-snapshot \
@@ -95,6 +96,28 @@ grep -F 'E_LIBRARY_BEHAVIOR' err.log
 test ! -e "$scratch/changed-with-correct-receipt"
 cd "$scratch"
 rm -rf source
+
+# Read labels only from the two validated snapshots, with no execution cache.
+BPACK_CACHE="$scratch/inspection-cache" "$compiler" diff-hive --embedded-native --library-names \
+  --expect-before-sha256 "${archived%% *}" --expect-after-sha256 "${new_archived%% *}" \
+  old.hive new.hive > names.json
+test ! -e "$scratch/inspection-cache"
+python3 - "$sources" <<'PY_NAMES'
+from hashlib import sha256
+import json
+from pathlib import Path
+import sys
+
+sources = Path(sys.argv[1])
+result = json.loads(Path("names.json").read_bytes())["embedded_native"]["library_names"]
+def digest(version):
+    return sha256((sources / version / "libsqlite3.so.0").read_bytes()).hexdigest()
+assert result == [{
+    "soname": "libsqlite3.so.0",
+    "before_sha256": [digest("3450100")],
+    "after_sha256": [digest("3460100")],
+}], result
+PY_NAMES
 # A normal deployment may share one cache between old and new consumers.
 # Loading the new snapshot must not replace the old same-SONAME dependency.
 runtime_cache="$scratch/shared-runtime-cache"
@@ -113,4 +136,22 @@ done
 test "$approved" = "$(sha256sum "$scratch/old")"
 cp old "$delivery/window-old"
 cp new "$delivery/window-new"
+# An operator with only the recovered old Hive can read the original examples
+# without loading the app or creating a launch cache.
+for artifact in old old.hive ordinary.hive new; do
+  BPACK_CACHE="$scratch/inspection-cache" "$compiler" inspect-native-contract "$artifact" > "$artifact.json"
+done
+test ! -e "$scratch/inspection-cache"
+cmp old.json old.hive.json
+cmp old.json ordinary.hive.json
+python3 - "$repo/experiments/sqlite-hive/window" <<'PY_INSPECTION'
+import json, sys
+from pathlib import Path
+
+fixtures = Path(sys.argv[1])
+reports = [json.loads(Path(f"{stage}.json").read_bytes()) for stage in ("old", "new")]
+assert reports[0]["application_sha256"] == reports[1]["application_sha256"]
+for stage, report in zip(("old", "new"), reports):
+    assert report["examples"].encode() == (fixtures / f"{stage}-examples.bee").read_bytes()
+PY_INSPECTION
 printf 'SQLite upgrade rejected for the old contract; both explicitly approved contracts replayed\n'

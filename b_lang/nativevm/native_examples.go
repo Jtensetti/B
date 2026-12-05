@@ -33,8 +33,6 @@ func (p *sourceParser) nativeExampleNumber(signed bool) string {
 	return sign + p.pop()
 }
 
-const maxNativeExamplesBytes = 16 << 10
-
 func readNativeExamples(path string) []byte {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
