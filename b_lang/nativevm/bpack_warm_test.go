@@ -26,7 +26,7 @@ func TestPreparePrimesHostedLaunchWithoutExecuting(t *testing.T) {
 	cache := t.TempDir()
 	t.Setenv("BPACK_CACHE", cache)
 	archive := writeTestBundle(t, []byte("not an executable"), runtime.GOOS, "bin/client")
-	if err := prepareBundle(archive); err != nil {
+	if err := prepareBundle(archive, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := archiveStamp(archive); err != nil {
@@ -39,7 +39,7 @@ func TestPreparePrimesHostedLaunchWithoutExecuting(t *testing.T) {
 	if err := os.Remove(r.Entry); err != nil {
 		t.Fatal(err)
 	}
-	if r.unchanged() || prepareBundle(archive) == nil {
+	if r.unchanged() || prepareBundle(archive, nil, "") == nil {
 		t.Fatal("installation accepted an incomplete cached target")
 	}
 }
