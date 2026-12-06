@@ -163,3 +163,46 @@ def test_preview_cli_checks_locked_npm_examples_before_sealing(tmp_path):
     replay = subprocess.run([engine, "run", node], cwd=tmp_path, env=isolated,
                             capture_output=True, text=True, timeout=30)
     assert replay.returncode == 0 and replay.stdout.splitlines() == ["1.2.3"] and not replay.stderr, replay
+
+
+def test_preview_node_only_reads_dynamic_npm_input_offline(tmp_path):
+    modules = Path(os.environ.get(
+        "BEE_TEST_NODE_MODULES", ROOT / "experiments" / "node-interop" / "node_modules"
+    ))
+    if not os.environ.get("BVM") or not (modules / "fastest-levenshtein").is_dir():
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("Node-only probe needs BVM and the pinned npm packages")
+        pytest.skip("Node-only probe needs BVM and the pinned npm packages")
+    engine = Path(os.environ["BVM"]).resolve(strict=True)
+    project = tmp_path / "source"
+    project.mkdir()
+    shutil.copytree(modules / "fastest-levenshtein", project / "node_modules" / "fastest-levenshtein")
+    source = project / "client.bee"
+    source.write_text('''use js:"fastest-levenshtein" as words
+let query = read_input()
+print words.closest(query, ["Trelleborg", "Malmö"])
+print query
+print read_input()
+''', encoding="utf-8")
+    archive = tmp_path / "client.hive"
+    subprocess.run([sys.executable, "-m", "b_lang.cli", "build", source, "--strict", "--edition",
+                    "0.39-preview", "--target", "hive", "--node-only", "-o", archive],
+                   check=True, timeout=150)
+    _, has_python = dependency_hashes(archive)
+    assert not has_python
+    shutil.rmtree(project)
+    env = isolated_env(tmp_path, tmp_path / "offline-receiver")
+
+    def replay(raw):
+        return subprocess.run([engine, "run", archive], input=raw, env=env, cwd=tmp_path,
+                              capture_output=True, timeout=30)
+
+    for raw, expected in (
+        (b"Trellebog", b"Trelleborg\nTrellebog\n\n"),
+        ("\ufeffMalmö\r\n\r".encode("utf-8"), "Malmö\n\ufeffMalmö\n\n\n\n".encode("utf-8")),
+        (b"", "Malmö\n\n\n".encode("utf-8")),
+    ):
+        good = replay(raw)
+        assert (good.returncode, good.stdout, good.stderr) == (0, expected, b""), good
+    bad = replay(b"\xff")
+    assert bad.returncode and not bad.stdout and b"ERR_ENCODING_INVALID_ENCODED_DATA" in bad.stderr, bad

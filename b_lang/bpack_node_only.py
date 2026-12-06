@@ -106,6 +106,17 @@ const waitPreview = async value => {
 """
 
 
+_PREVIEW_STDIN_JS = r"""
+const readBeeInput = () => {
+    const bytes = require('node:fs').readFileSync(0);
+    // Keep an explicit UTF-8 BOM, check decoding, and match the hosted
+    // Preview's universal newlines. File descriptor 0 remains at EOF.
+    const decoder = new (require('node:util').TextDecoder)('utf-8', {fatal: true, ignoreBOM: true});
+    return decoder.decode(bytes).replace(/\r\n?/g, '\n');
+};
+"""
+
+
 def _runtime(preview):
     if not preview:
         return _JS
@@ -116,10 +127,12 @@ def _runtime(preview):
 def _program(ir, *, preview=False):
     runtime = _runtime(preview)
     names, imports, lines = {}, {}, [runtime]
+    uses_stdin = False
     if preview:
         lines.extend(["async function beeMain() {", "let pending;"])
 
     def expr(node):
+        nonlocal uses_stdin
         op, typ = node["op"], node["type"]
         parts = node.get("operands", [])
         value = node.get("value")
@@ -129,6 +142,9 @@ def _program(ir, *, preview=False):
             if type(value) is int and abs(value) > 2**53 - 1:
                 raise _unsupported("Int literal exceeds Node's exact range")
             return json.dumps(value)
+        if preview and op == "builtin" and value == "stdin_text" and typ == "Text" and not parts:
+            uses_stdin = True
+            return "readBeeInput()"
         if op == "name" and value in names:
             return names[value]
         if op == "list" and typ == "List[Text]":
@@ -186,6 +202,8 @@ beeMain().catch(error => {
     process.exit(1);
   }
 });""")
+    if uses_stdin:
+        lines.insert(1, _PREVIEW_STDIN_JS)
     return "\n".join(lines) + "\n", sorted({target for _, target in imports.values()})
 
 
