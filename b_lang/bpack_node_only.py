@@ -48,11 +48,19 @@ const loadPreview = async name => {
   if (require('node:module').isBuiltin(name) || name === 'semver') {
     return {namespace: load(name)};
   }
+  let entry;
   try {
-    require.resolve(name);
+    entry = require.resolve(name);
   } catch (error) {
     if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
     return {namespace: await import(name)};
+  }
+  const url = require('node:url').pathToFileURL(entry);
+  const manifest = entry.endsWith('.js') ? require('node:module').findPackageJSON?.(url) : undefined;
+  if (entry.endsWith('.mjs') || (manifest &&
+      JSON.parse(require('node:fs').readFileSync(manifest, 'utf8').replace(/^\\uFEFF/, '')).type === 'module')) {
+    const namespace = await waitPreview(import(url.href));
+    return {namespace: Object.hasOwn(namespace, 'module.exports') ? namespace['module.exports'] : namespace};
   }
   // Errors from module initialization must not trigger a second load.
   return {namespace: load(name)};

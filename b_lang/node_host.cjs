@@ -49,7 +49,7 @@ function serialize(value, type) {
 }
 
 function runPackageWorker() {
-    const { createRequire, isBuiltin, registerHooks } = require('node:module');
+    const { createRequire, findPackageJSON, isBuiltin, registerHooks } = require('node:module');
     const { pathToFileURL } = require('node:url');
     const requireAtSource = createRequire(workerData);
     const modules = new Map();
@@ -57,10 +57,11 @@ function runPackageWorker() {
     const workerURL = pathToFileURL(__filename).href;
 
     async function load(target) {
+        let entry;
         try {
             // Resolve separately: a library exception must never be treated
             // as a reason to run its initialization a second way.
-            requireAtSource.resolve(target);
+            entry = requireAtSource.resolve(target);
         } catch (error) {
             if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED' || typeof registerHooks !== 'function') {
                 throw error;
@@ -77,6 +78,17 @@ function runPackageWorker() {
                 return {namespace: await import(target)};
             } finally {
                 hook.deregister();
+            }
+        }
+        if (allowNativePromiseResults && !isBuiltin(target)) {
+            const url = pathToFileURL(entry);
+            const manifest = entry.endsWith('.js') ? findPackageJSON?.(url) : undefined;
+            if (entry.endsWith('.mjs') || (manifest &&
+                    JSON.parse(require('node:fs').readFileSync(manifest, 'utf8').replace(/^\uFEFF/, '')).type === 'module')) {
+                // Use the exact resolved require-condition entry. Choosing
+                // the import condition could load a different package API.
+                const namespace = await import(url.href);
+                return {namespace: Object.hasOwn(namespace, 'module.exports') ? namespace['module.exports'] : namespace};
             }
         }
         return {namespace: requireAtSource(target)};

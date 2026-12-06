@@ -200,7 +200,8 @@ an import-only ES module entry on Node versions with `registerHooks`.
 Hosted preview calls can also await a native Node Promise from a named export.
 Declare the fulfilled value type; rejection and the existing call timeout still
 fail the call. Existing sealed Hives are unchanged. Newly built Node-only
-Preview Hives also accept native Promise results.
+Preview Hives also accept native Promise results. Preview awaits initialization of explicit ESM
+entries resolved by either route, without switching a package’s require condition.
 
 
 `use js:"node:path/posix" as path` gives B six static signatures for POSIX path operations. `use js:semver as versions` provides typed signatures for 21 functions: `satisfies`, `compare`, `valid`, `maxSatisfying`, `minSatisfying`, `clean`, `validRange`, `prerelease`, `gt`, `gte`, `lt`, `lte`, `eq`, `major`, `minor`, `patch`, `sort`, `rsort`, `diff`, `inc` and `intersects`. `use js:"fastest-levenshtein" as words` provides `distance` and `closest`. At execution B checks that the installed semver package is version 7. Inspect the catalog with `b inspect js:semver --json`. The catalog is available during compilation without starting Node or loading npm code.
