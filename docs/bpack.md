@@ -159,3 +159,10 @@ The new file preserves that target’s compressed payloads without rebuilding or
 overwriting the input. It keeps external requirements, except that a verified
 set of exact executable snapshots with only their respective system ABI
 requirements keeps just the selected ABI so it can be exported again.
+
+Recover an individual file, such as a Java JAR, from a receipt-pinned ZIP Hive
+without starting the program:
+`bvm export-hive-file --target linux/amd64 --expect-sha256 HEX app.hive jvm/providers/my_lib/library.jar -o library.jar`.
+Use the exact member path listed by `bvm inspect`. Bee verifies the archive
+receipt and the selected file. It writes a new data file, not an executable,
+and does not unpack the rest of the delivery.
