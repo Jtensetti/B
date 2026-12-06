@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -193,6 +194,41 @@ func TestDiffHivePinnedWholeSnapshotReportsOnlyChangedTarget(t *testing.T) {
 			t.Fatalf("wanted %q without partial report: %s, %v", test.want, out.Bytes(), err)
 		}
 	}
+	scoped := hiveDiffOptions{nested: true, requireEmbedded: true,
+		beforeDigest: opts.beforeDigest, afterDigest: opts.afterDigest}
+	scoped.target = "linux/arm64"
+	out.Reset()
+	if err := diffHiveWithOptions(before, after, scoped, &out); err != nil {
+		t.Fatalf("change to amd64 should not block an arm64-only gate: %v", err)
+	}
+	report = hiveDiff{}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil ||
+		report.SelectedTarget != scoped.target || report.changed() || report.Embedded == nil {
+		t.Fatalf("expected explicitly scoped no-change report: %s (%v)", out.Bytes(), err)
+	}
+	out.Reset()
+	scoped.target = "linux/amd64"
+	if err := diffHiveWithOptions(before, after, scoped, &out); err != errHiveDifference {
+		t.Fatalf("changed selected payload did not stop gate: %v", err)
+	}
+	report = hiveDiff{}
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || report.SelectedTarget != scoped.target ||
+		report.Embedded == nil || len(report.Embedded.Targets) != 1 || report.Embedded.Targets[0].Arch != "amd64" {
+		t.Fatalf("expected only selected target in report: %s (%v)", out.Bytes(), err)
+	}
+	scoped.target = "linux/arm64"
+	out.Reset()
+	scoped.afterDigest = receipt(arm)
+	if err := diffHiveWithOptions(before, arm, scoped, &out); err != nil {
+		t.Fatalf("comparison with the same single-target image: %v", err)
+	}
+	scoped.afterDigest = opts.afterDigest
+	scoped.target = "windows/amd64"
+	out.Reset()
+	if err := diffHiveWithOptions(before, after, scoped, &out); err == nil ||
+		!strings.Contains(err.Error(), "no exact target windows/amd64") || out.Len() != 0 {
+		t.Fatalf("unknown target must fail without a partial report: %s, %v", out.Bytes(), err)
+	}
 	if receipt(before) != opts.beforeDigest || receipt(after) != opts.afterDigest {
 		t.Fatal("original archive changed")
 	}
@@ -315,5 +351,29 @@ func TestExportFileFromExactNestedHiveTarget(t *testing.T) {
 	}
 	if digest(combined) != outerReceipt {
 		t.Fatal("export modified the original Hive")
+	}
+}
+
+func TestScopedDiffRequiresAnExplicitEmbeddedReceiptPair(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	base := []string{"--target", "linux/amd64", "--expect-before-sha256", digest, "--expect-after-sha256", digest}
+	for _, test := range []struct {
+		flags []string
+		ok    bool
+	}{
+		{base, false},
+		{append(slices.Clone(base), "--embedded-native"), true},
+		{append(slices.Clone(base), "--require-same-embedded"), true},
+		{append(slices.Clone(base), "--embedded-native", "--require-same"), false},
+		{append(slices.Clone(base), "--embedded-native", "--library-names"), false},
+		{append(slices.Clone(base), "--embedded-native", "--target", "linux/arm64"), false},
+		{[]string{"--embedded-native", "--target", "linux/amd64"}, false},
+		{[]string{"--require-same-embedded", "--target", "linux/amd64", "--expect-before-sha256", digest}, false},
+	} {
+		var opts hiveDiffOptions
+		_, _, ok := opts.parse(append(slices.Clone(test.flags), "old.hive", "new.hive"))
+		if ok != test.ok {
+			t.Fatalf("target parse %v = %t; want %t", test.flags, ok, test.ok)
+		}
 	}
 }

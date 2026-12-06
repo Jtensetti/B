@@ -77,6 +77,10 @@ prove that a replacement engine behaves identically.
 Library names remain available for single-target comparisons only.
 To check a separately saved delivery receipt before comparing, pass `--expect-before-sha256 HEX` or `--expect-after-sha256 HEX` (or both).
 
+With both receipts, add `--target OS/ARCH` to an embedded comparison to
+check only that exact target in both deliveries. The JSON names the
+`selected_target`; this does not verify the other embedded executables.
+
 Use `bvm verify --no-declared-externals app.hive` in CI to reject any Hive that
 lists external requirements. Hosted Hives always declare a compatible system ABI;
 in CI, use `bvm verify --allow-requirement "A compatible linux/amd64 system ABI" app.hive`

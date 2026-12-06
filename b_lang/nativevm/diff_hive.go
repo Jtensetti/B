@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const diffHiveUsage = "bvm diff-hive [--require-same | --require-same-embedded] [--embedded-native] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
+const diffHiveUsage = "bvm diff-hive [--require-same | --require-same-embedded] [--embedded-native] [--target OS/ARCH] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
 
 var errHiveDifference = errors.New("Hive deliveries differ")
 
@@ -39,11 +39,12 @@ type hiveTargetChange struct {
 }
 
 type hiveDiff struct {
-	Edition      *hiveChange[string]   `json:"edition,omitempty"`
-	Requirements *hiveChange[[]string] `json:"external_requirements,omitempty"`
-	Targets      []hiveTargetChange    `json:"targets"`
-	Libraries    []hiveLibraryChange   `json:"library_names,omitempty"`
-	Embedded     *hiveDiff             `json:"embedded_native,omitempty"`
+	SelectedTarget string                `json:"selected_target,omitempty"`
+	Edition        *hiveChange[string]   `json:"edition,omitempty"`
+	Requirements   *hiveChange[[]string] `json:"external_requirements,omitempty"`
+	Targets        []hiveTargetChange    `json:"targets"`
+	Libraries      []hiveLibraryChange   `json:"library_names,omitempty"`
+	Embedded       *hiveDiff             `json:"embedded_native,omitempty"`
 }
 
 // Compare archive contents and declared requirements, not ZIP encoding or implementation behavior.
@@ -56,6 +57,7 @@ type hiveDiffOptions struct {
 	requireEmbedded bool
 	nested          bool
 	libraryNames    bool
+	target          string
 	beforeDigest    string
 	afterDigest     string
 }
@@ -87,6 +89,13 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 			}
 			opts.libraryNames = true
 			args = args[1:]
+		case "--target":
+			host, arch, ok := strings.Cut(args[1], "/")
+			if opts.target != "" || !ok || !exactSnapshotPlatform(host, arch) {
+				return "", "", false
+			}
+			opts.target = args[1]
+			args = args[2:]
 		case "--expect-before-sha256", "--expect-after-sha256":
 			want := &opts.beforeDigest
 			if args[0] == "--expect-after-sha256" {
@@ -114,6 +123,10 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 	if opts.libraryNames && (!opts.nested || opts.beforeDigest == "" || opts.afterDigest == "") {
 		return "", "", false
 	}
+	if opts.target != "" && (!opts.nested || opts.requireSame || opts.libraryNames ||
+		opts.beforeDigest == "" || opts.afterDigest == "") {
+		return "", "", false
+	}
 	return args[0], args[1], true
 }
 
@@ -122,6 +135,10 @@ func diffHiveLayers(before, after string, nested bool, output io.Writer) error {
 }
 
 func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.Writer) error {
+	if opts.target != "" && (!opts.nested || opts.requireSame || opts.libraryNames ||
+		opts.beforeDigest == "" || opts.afterDigest == "") {
+		return fmt.Errorf("targeted comparison needs embedded mode and both exact receipts")
+	}
 	read := func(path, digest string) (*bundleManifest, *bundleManifest, map[string][]string, error) {
 		var file *os.File
 		var err error
@@ -138,7 +155,7 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 		}
 		defer file.Close()
 		if opts.nested {
-			return verifiedHiveLayers(file, opts.libraryNames, opts.beforeDigest != "" && opts.afterDigest != "")
+			return verifiedHiveLayers(file, opts.libraryNames, opts.beforeDigest != "" && opts.afterDigest != "", opts.target)
 		}
 		manifest, _, err := inspectOpenedHive(file, true, false)
 		return manifest, nil, nil, err
@@ -155,6 +172,7 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 	if err != nil {
 		return err
 	}
+	result.SelectedTarget = opts.target
 	if opts.nested {
 		embedded, err := compareHiveManifests(oldNested, newNested)
 		if err != nil {
@@ -184,7 +202,7 @@ func (d hiveDiff) changed() bool {
 
 // Read sealed file manifests without running or exporting the original
 // executables. Exact multi-target snapshots require receipts on both sides.
-func verifiedHiveLayers(source *os.File, includeNames, pinnedPair bool) (*bundleManifest, *bundleManifest, map[string][]string, error) {
+func verifiedHiveLayers(source *os.File, includeNames, pinnedPair bool, platform string) (*bundleManifest, *bundleManifest, map[string][]string, error) {
 	archive, err := openBundleFile(source)
 	if err != nil {
 		return nil, nil, nil, err
@@ -195,6 +213,10 @@ func verifiedHiveLayers(source *os.File, includeNames, pinnedPair bool) (*bundle
 	}
 	defer os.Remove(temp.Name())
 	defer temp.Close()
+	if platform != "" {
+		outer, inner, err := verifiedHiveTargetLayers(archive, temp, platform)
+		return outer, inner, nil, err
+	}
 	if len(archive.manifest.Targets) > 1 {
 		if !pinnedPair {
 			return nil, nil, nil, fmt.Errorf("multi-target embedded comparison requires both Hive receipts")
@@ -229,6 +251,32 @@ func verifiedHiveLayers(source *os.File, includeNames, pinnedPair bool) (*bundle
 		}
 	}
 	return &archive.manifest, embedded, names, nil
+}
+
+// Only the selected payload is decoded. The caller has already pinned the
+// complete archive bytes, so a scoped result is not a full verification.
+func verifiedHiveTargetLayers(archive *bundle, temp *os.File, platform string) (*bundleManifest, *bundleManifest, error) {
+	if len(archive.manifest.Targets) == 1 {
+		target := archive.manifest.Targets[0]
+		if target.OS+"/"+target.Arch != platform {
+			return nil, nil, fmt.Errorf("no exact target %s in Hive", platform)
+		}
+		inner, err := verifiedSnapshotManifest(archive, temp)
+		return &archive.manifest, inner, err
+	}
+	target, err := selectExactSnapshotTarget(archive, platform)
+	if err != nil {
+		return nil, nil, err
+	}
+	requirements := []string{snapshotABI(target.OS, target.Arch)}
+	inner, err := verifiedSnapshotTarget(archive, temp, target, requirements)
+	if err != nil {
+		return nil, nil, err
+	}
+	outer := archive.manifest
+	outer.Targets = []bundleTarget{*target}
+	outer.ExternalRequirements = requirements
+	return &outer, inner, nil
 }
 
 func compareHiveManifests(before, after *bundleManifest) (hiveDiff, error) {
