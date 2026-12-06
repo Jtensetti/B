@@ -299,6 +299,7 @@ array, not null elements.
 `BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
 binary rounding. Java's canonical text preserves scale and may use exponent
 notation. `BigDecimal?` additionally accepts or returns `none`.
+`BigDecimal[]` uses `List[Text]`; `BigDecimal[]?` permits a missing list, not null elements.
 Append `?` for `Option[Int]`, for example with Guava’s
 `Ints.tryParse` and `Longs.tryParse`. Boxed `Boolean` and finite `Double`
 map to `Bool` and `Float`; add `?` for nullable returns. Boxed returns are
