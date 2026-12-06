@@ -88,3 +88,36 @@ func TestStreamInputPreservesBufferedBinaryAndTerminalError(t *testing.T) {
 		input.Close()
 	}
 }
+
+func TestLargeInputTextKeepsBufferedBytesAndOffset(t *testing.T) {
+	remaining := strings.Repeat("räksmörgås 🐝\x00\xff\n", 140000)
+	path := filepath.Join(t.TempDir(), "input.txt")
+	prefix := "skip this prefix;first line\r\n"
+	if err := os.WriteFile(path, []byte(prefix+remaining), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Seek(int64(len("skip this prefix;")), io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(f)
+	if line, err := reader.ReadString('\n'); err != nil || line != "first line\r\n" || reader.Buffered() == 0 {
+		t.Fatalf("expected a partially buffered line read: %q, %v", line, err)
+	}
+	hint, pipe := inputCapacityHint(reader, f)
+	if hint != len(remaining) || pipe || hint < 2<<20 {
+		t.Fatalf("expected full large-file hint, got %d/%t", hint, pipe)
+	}
+	got, err := readProgramText(reader, f)
+	if err != nil || got != remaining {
+		t.Fatalf("wrong remainder: %d bytes, error %v", len(got), err)
+	}
+	got, err = readProgramText(reader, f)
+	if err != nil || got != "" {
+		t.Fatalf("second read should be empty: %d bytes, error %v", len(got), err)
+	}
+}
