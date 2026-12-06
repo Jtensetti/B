@@ -353,13 +353,26 @@ func (p *orderedJSONCursor) text() (string, bool) {
 	return "", false
 }
 
-// Decode just the escaped string with the canonical decoder, not the remaining records.
+// Decode common JSON escapes without restarting the generic decoder. A first
+// scan locates the closing quote and leaves Unicode escapes entirely to the
+// canonical reader, without constructing a partial decoded string.
 func (p *orderedJSONCursor) escapedText(start int) (string, bool) {
+	unicodeEscape := false
 	for i := start; i < len(p.rest); i++ {
 		switch p.rest[i] {
 		case '\\':
 			i++
+			if i == len(p.rest) {
+				return "", false
+			}
+			unicodeEscape = unicodeEscape || p.rest[i] == 'u'
 		case '"':
+			if !unicodeEscape {
+				if out, ok := simpleJSONEscapes(p.rest[:i], start); ok {
+					p.rest = p.rest[i+1:]
+					return out, true
+				}
+			}
 			raw := make([]byte, i+2)
 			raw[0] = '"'
 			copy(raw[1:], p.rest[:i+1])
@@ -373,6 +386,42 @@ func (p *orderedJSONCursor) escapedText(start int) (string, bool) {
 	}
 	return "", false
 }
+
+func simpleJSONEscapes(raw string, start int) (string, bool) {
+	var small [96]byte
+	out := append(small[:0], raw[:start]...)
+	for i := start; i < len(raw); i++ {
+		c := raw[i]
+		switch {
+		case c == '\\':
+			i++
+			switch raw[i] {
+			case '"', '\\', '/':
+				c = raw[i]
+			case 'b':
+				c = '\b'
+			case 'f':
+				c = '\f'
+			case 'n':
+				c = '\n'
+			case 'r':
+				c = '\r'
+			case 't':
+				c = '\t'
+			default:
+				return "", false
+			}
+		case c < 0x20:
+			return "", false
+		}
+		out = append(out, c)
+	}
+	if !utf8.Valid(out) {
+		return "", false
+	}
+	return string(out), true
+}
+
 func (p *orderedJSONCursor) int64() (int64, bool) {
 	token, ok := p.intToken()
 	if !ok {
