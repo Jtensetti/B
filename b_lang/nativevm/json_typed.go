@@ -164,9 +164,19 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			seen |= bit
 			switch f.Type {
 			case "Int":
+				start := p.rest
 				value, ok := p.int64()
 				if !ok {
-					return rows, rowStart, false
+					// The cursor advances past digits only for a valid
+					// integer token. Keep wide values exact, without
+					// sending the remaining records to the slower parser.
+					token := strings.TrimLeft(start[:len(start)-len(p.rest)], " \t\r\n")
+					wide, exact := new(big.Int).SetString(token, 10)
+					if !exact {
+						return rows, rowStart, false
+					}
+					obj.setTyped(index, wide)
+					continue
 				}
 				if useBlocks {
 					obj.setTyped(index, integers.next(value))
