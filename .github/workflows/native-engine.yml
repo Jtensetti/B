@@ -150,3 +150,10 @@ jobs:
         with:
           name: bvm-${{ matrix.platform }}
           path: ${{ matrix.binary }}
+      - name: Check publication while a Windows executable is held open
+        if: runner.os == 'Windows'
+        env:
+          BVM: ${{ github.workspace }}/${{ matrix.binary }}
+        run: >-
+          python -m pytest -v
+          tests/test_immortal_and_037.py::test_native_upgrade_waits_for_real_windows_file_handle

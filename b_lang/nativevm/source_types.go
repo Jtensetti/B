@@ -140,8 +140,8 @@ func unify(a, b string) string {
 // A dynamic branch does not acquire its sibling's concrete type. Keep
 // that property at Preview's branch joins, without changing historical
 // editions or typed joins for non-branch source expressions.
-func joinPreviewBranches(a, b string) string {
-	common := previewBranchType(a, b)
+func (c *checker) joinPreviewBranches(a, b string) string {
+	common := previewBranchTypeWith(a, b, c.previewSortedShapeJoin)
 	if common == "Any" && a != "Any" && b != "Any" {
 		fail("E_TYPE: incompatible %s and %s", a, b)
 	}
@@ -150,10 +150,6 @@ func joinPreviewBranches(a, b string) string {
 
 // A shared container still has a useful shape when its branches disagree
 // about a nested value. Only a shape-less, wholly incompatible join fails.
-func previewBranchType(a, b string) string {
-	return previewBranchTypeWith(a, b, nil)
-}
-
 func previewBranchTypeWith(a, b string, shapes func(string, string) string) string {
 	if a == b {
 		return a
@@ -200,6 +196,14 @@ func anonymousShape(t string) bool { return strings.HasPrefix(t, "$record") }
 // A runtime key can select either nested record. Order is not part of the
 // type, but a field from only one branch is not safe to treat as shared.
 func (c *checker) previewShapeJoin(a, b string) string {
+	return c.joinRecordShapes(a, b, false, c.previewShapeJoin)
+}
+
+func (c *checker) previewSortedShapeJoin(a, b string) string {
+	return c.joinRecordShapes(a, b, true, c.previewSortedShapeJoin)
+}
+
+func (c *checker) joinRecordShapes(a, b string, sorted bool, join func(string, string) string) string {
 	left, right := c.records[a], c.records[b]
 	if len(left) != len(right) {
 		return "Any"
@@ -214,11 +218,14 @@ func (c *checker) previewShapeJoin(a, b string) string {
 		if !found {
 			return "Any"
 		}
-		merged := previewBranchTypeWith(f.Type, other, c.previewShapeJoin)
+		merged := previewBranchTypeWith(f.Type, other, join)
 		if merged == "Any" && f.Type != "Any" && other != "Any" {
 			return "Any"
 		}
 		fields = append(fields, field{Name: f.Name, Type: merged})
+	}
+	if sorted {
+		slices.SortFunc(fields, func(a, b field) int { return strings.Compare(a.Name, b.Name) })
 	}
 	count := len(c.program.Records)
 	name := c.shape(fields)
@@ -380,6 +387,44 @@ func numericWidening(actual, want string) bool {
 	}
 	return a == "Int" && w == "Float" && slices.Equal(as, ws)
 }
+
+// Only chosen Preview branches adopt the common anonymous record shape.
+// Runtime key selection has separate rules and must keep raw field values.
+func (c *checker) widenBranch(e *expr, want, join string) *expr {
+	if c.parser.edition == "0.39-preview" && c.structuralBranchGuard(e.Type, want) {
+		return &expr{Op: "guard", Type: want, Operands: []*expr{e}}
+	}
+	return c.widen(e, want, join)
+}
+
+func (c *checker) structuralBranchGuard(actual, want string) bool {
+	if actual == want {
+		return false
+	}
+	a, as := descriptor(actual)
+	w, ws := descriptor(want)
+	if w == "Option" && len(ws) == 1 {
+		if a == "Option" && len(as) == 1 {
+			actual = as[0]
+		}
+		return c.structuralBranchGuard(actual, ws[0])
+	}
+	if a == w && (a == "List" || a == "Dict") && len(as) > 0 && len(ws) > 0 {
+		return c.structuralBranchGuard(as[len(as)-1], ws[len(ws)-1])
+	}
+	if !anonymousShape(actual) || !anonymousShape(want) {
+		return false
+	}
+	have, need := c.records[actual], c.records[want]
+	for i, f := range need {
+		if i >= len(have) || f.Name != have[i].Name ||
+			numericWidening(have[i].Type, f.Type) || c.structuralBranchGuard(have[i].Type, f.Type) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *checker) widen(e *expr, want, join string) *expr {
 	if sourceProfiles()[c.parser.edition]["widen_"+join] && numericWidening(e.Type, want) {
 		return &expr{Op: "guard", Type: want, Operands: []*expr{e}}
@@ -785,7 +830,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		previewJoin := sourceProfiles()[c.parser.edition]["match_dynamic_parity"]
 		for _, n := range armNodes[1:] {
 			if previewJoin {
-				resType = joinPreviewBranches(resType, n.Type)
+				resType = c.joinPreviewBranches(resType, n.Type)
 			} else {
 				resType = unify(resType, n.Type)
 			}
@@ -793,7 +838,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		ops := make([]*expr, 0, len(armNodes)+1)
 		ops = append(ops, scrut)
 		for _, n := range armNodes {
-			ops = append(ops, c.widen(n, resType, "match"))
+			ops = append(ops, c.widenBranch(n, resType, "match"))
 		}
 		return &expr{Op: "match", Type: resType, Value: map[string]any{"enum": ed.Name, "arms": armMeta}, Operands: ops}
 	case "invoke":
@@ -1004,7 +1049,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[1] = c.check(k[1], c.narrowed(env, k[0], true), hint)
 		k[2] = c.check(k[2], c.narrowed(env, k[0], false), hint)
 		if sourceProfiles()[c.parser.edition]["conditional_dynamic_parity"] {
-			e.Type = joinPreviewBranches(k[1].Type, k[2].Type)
+			e.Type = c.joinPreviewBranches(k[1].Type, k[2].Type)
 		} else {
 			e.Type = unify(k[1].Type, k[2].Type)
 		}
@@ -1012,7 +1057,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if k[i].Type == "Any" && e.Type != "Any" {
 				k[i] = guardAs(k[i], e.Type)
 			} else {
-				k[i] = c.widen(k[i], e.Type, "conditional")
+				k[i] = c.widenBranch(k[i], e.Type, "conditional")
 			}
 		}
 		return e
