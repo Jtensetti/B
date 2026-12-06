@@ -1,0 +1,55 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func testByteSummary() *expr {
+	source := &expr{Op: "core", Value: "stdin_bytes", Type: "List[Int]"}
+	value := &expr{Op: "name", Value: "b", Type: "Int"}
+	bound := &expr{Op: "literal", Value: json.Number("128"), Type: "Int"}
+	filter := &expr{Op: "cmp", Value: ">=", Type: "Bool", Operands: []*expr{value, bound}}
+	return &expr{Op: "summarize", Value: map[string]any{
+		"binder": "b", "fields": []any{
+			[]any{"total", "count", nil, nil, nil},
+			[]any{"high", "sum", json.Number("1"), json.Number("2"), nil},
+		}}, Operands: []*expr{source, value, filter}}
+}
+
+func TestBinaryHistogramMatchesMeteredEvaluation(t *testing.T) {
+	e := testByteSummary()
+	for _, data := range []string{"", "\x00\xff\xfe\r\n\x80", strings.Repeat("Malmö", 42000)} {
+		fast := (&machine{in: bufio.NewReader(strings.NewReader(data))}).summarizeInputOctets(e)
+		work := 2000000
+		base := (&machine{in: bufio.NewReader(strings.NewReader(data)), work: &work}).summarize(e, &scope{})
+		if fast == nil || !equal(fast, base) {
+			t.Fatalf("len=%d: stream %v differs from reference %v", len(data), fast, base)
+		}
+	}
+	e.Operands[2] = &expr{Op: "core", Value: "read_line", Type: "Bool"}
+	in := bufio.NewReader(strings.NewReader("untouched"))
+	if (&machine{in: in}).summarizeInputOctets(e) != nil {
+		t.Fatal("effectful guard must decline fusion")
+	}
+	if b, err := in.ReadByte(); err != nil || b != 'u' {
+		t.Fatal("falling back must not consume input")
+	}
+}
+
+type failedOctetInput struct{}
+
+func (failedOctetInput) Read([]byte) (int, error) { return 0, errors.New("input unavailable") }
+
+func TestBinaryHistogramReportsReadError(t *testing.T) {
+	defer func() {
+		r, ok := recover().(fault)
+		if !ok || !strings.Contains(r.msg, "E_IO: input unavailable") {
+			t.Fatalf("incorrect input error: %v", r)
+		}
+	}()
+	(&machine{in: bufio.NewReader(failedOctetInput{})}).summarizeInputOctets(testByteSummary())
+}

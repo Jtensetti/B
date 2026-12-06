@@ -106,3 +106,45 @@ def test_preview_binary_payload_survives_text_headers_and_python_export(tmp_path
         clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
     for archive in archives:
         check([*frontends[1], "run", archive], clean)
+
+
+def test_binary_summary_counts_invalid_text_and_keeps_stdin_position(tmp_path, frontends):
+    source = tmp_path / "inspect.bee"
+    source.write_text('''print next_line()
+let s = summarize byte in read_bytes() {
+  total: count
+  zeros: count where byte == 0
+  separators: count where byte == 10 or byte == 13
+  high: count where byte >= 128
+  nonzero_sum: sum byte where not (byte == 0)
+}
+print write_typed_json(s)
+print tally(read_bytes())
+''', encoding="utf-8")
+    inputs = (b"", b"\x00\xff\xfe\r\n\x80", bytes(range(256)) * 300)
+    def verify(cmd, env=None):
+        for data in inputs:
+            reply = subprocess.run(cmd, input=b"header\r\n" + data,
+                                   capture_output=True, timeout=30, env=env)
+            assert not reply.returncode and not reply.stderr, reply
+            header, report, tail = reply.stdout.splitlines()
+            assert header == b"header" and tail == b"0"
+            assert json.loads(report) == {
+                "total": len(data), "zeros": data.count(0),
+                "separators": data.count(10) + data.count(13),
+                "high": sum(b >= 128 for b in data), "nonzero_sum": sum(data),
+            }
+
+    hives = []
+    for i, cmd in enumerate(frontends):
+        verify([*cmd, "run", source, "--edition", PREVIEW])
+        archive = tmp_path / f"report-{i}.hive"
+        result = invoke(cmd, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert not result.returncode, result
+        hives.append(archive)
+    source.unlink()
+    receiver = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        receiver.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for hive in hives:
+        verify([*frontends[1], "run", hive], receiver)
