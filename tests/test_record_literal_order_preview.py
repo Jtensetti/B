@@ -83,3 +83,36 @@ print write_typed_json(explicit)
         receiver.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
     for delivery in archives:
         replay([*frontends[1], "run", delivery], receiver)
+
+
+def test_named_equals_literal_keeps_type_and_input_order(tmp_path, frontends):
+    source = tmp_path / "draft.bee"
+    source.write_text('''record Line { paid: Float, name: Text }
+record Draft { index: Int, lines: List[Line], note: Option[Text] }
+record Readings { zone: Text, status: Text }
+let draft = Draft { lines = [{name = "Malmö", paid = 25}], index = 9007199254740993 }
+let values = Readings { zone = next_line(), status = next_line() }
+print write_typed_json(draft)
+print write_typed_json(values)
+''', encoding="utf-8")
+    expected = ('{"index": 9007199254740993, "lines": [{"paid": 25.0, "name": "Malmö"}], "note": null}\n'
+                '{"zone": "north", "status": "ready"}\n')
+
+    def replay(command, env=None):
+        result = subprocess.run(command, input="ready\nnorth\n", capture_output=True,
+                                text=True, timeout=30, env=env)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+    archives = []
+    for i, front in enumerate(frontends):
+        replay([*front, "run", source, "--edition", PREVIEW])
+        delivery = tmp_path / f"named-{i}.hive"
+        built = invoke(front, source, "build", PREVIEW, "--target", "hive", "-o", delivery)
+        assert built.returncode == 0, built
+        archives.append(delivery)
+    source.unlink()
+    receiver = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        receiver.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for delivery in archives:
+        replay([*frontends[1], "run", delivery], receiver)
