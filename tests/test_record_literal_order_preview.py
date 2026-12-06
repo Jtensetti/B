@@ -44,3 +44,42 @@ def test_native_equals_record_order_preserves_038_semantics(tmp_path, frontends)
     source.write_text('print write_typed_json({zone = "north", warning = 4})\n', encoding="utf-8")
     result = invoke(frontends[1], source, "run", "0.38")
     assert (result.returncode, result.stdout, result.stderr) == (0, '{"zone": "north", "warning": 4}\n', ""), result
+
+
+def test_preview_contextual_records_preserve_evaluation_and_normalize_named_values(tmp_path, frontends):
+    source = tmp_path / "invoice.bee"
+    source.write_text('''record Line { paid: Float, label: Text }
+record Invoice { number: Text, lines: List[Line] }
+record Readings { zone: Text, status: Text }
+let row: Invoice = {lines = [{label = "Malmö", paid = 25}], number = "Å-42"}
+let alternative: Option[Invoice] = if true then record {lines: [], number: "Å-43"} else none
+let equals: Readings = {zone = next_line(), status = next_line()}
+let explicit: Readings = record {status: next_line(), zone: next_line()}
+print write_typed_json(row)
+print write_typed_json(alternative)
+print write_typed_json(equals)
+print write_typed_json(explicit)
+''', encoding="utf-8")
+    expected = ('{"number": "Å-42", "lines": [{"paid": 25.0, "label": "Malmö"}]}\n'
+                '{"number": "Å-43", "lines": []}\n'
+                '{"zone": "north", "status": "ready"}\n'
+                '{"zone": "south", "status": "pending"}\n')
+    data = "ready\nnorth\npending\nsouth\n"
+
+    def replay(command, env=None):
+        result = subprocess.run(command, input=data, capture_output=True, text=True, timeout=30, env=env)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+    archives = []
+    for i, front in enumerate(frontends):
+        replay([*front, "run", source, "--edition", PREVIEW])
+        delivery = tmp_path / f"invoice-{i}.hive"
+        built = invoke(front, source, "build", PREVIEW, "--target", "hive", "-o", delivery)
+        assert built.returncode == 0, built
+        archives.append(delivery)
+    source.unlink()
+    receiver = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        receiver.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for delivery in archives:
+        replay([*frontends[1], "run", delivery], receiver)
