@@ -166,3 +166,8 @@ without starting the program:
 Use the exact member path listed by `bvm inspect`. Bee verifies the archive
 receipt and the selected file. It writes a new data file, not an executable,
 and does not unpack the rest of the delivery.
+
+For a standalone executable with a directly embedded native Hive, add
+`--standalone` before `--target` and use the SHA-256 of the entire executable.
+For example, this can recover a pinned library without the original Hive,
+compiler, or source files.

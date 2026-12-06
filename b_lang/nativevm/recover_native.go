@@ -86,8 +86,9 @@ func writeExecutableSnapshot(source *os.File, size int64, output, expectedSHA st
 	return os.Rename(temp.Name(), output)
 }
 
-// Verify the embedded Bee archive and architecture without starting the executable.
-func verifiedNativeSnapshot(source *os.File) (*bundleManifest, error) {
+// Inspect the embedded archive's native target without starting the executable
+// or decompressing payloads. The caller still verifies any data it consumes.
+func openNativeSnapshot(source *os.File) (*bundle, error) {
 	marker, err := hasNativeHiveTrailer(source)
 	if err != nil {
 		return nil, err
@@ -124,6 +125,16 @@ func verifiedNativeSnapshot(source *os.File) (*bundleManifest, error) {
 		observedMachine != machine || (kind != elf.ET_EXEC && kind != elf.ET_DYN) {
 		return nil, errors.New("standalone ELF does not match the embedded target")
 	}
+	return b, nil
+}
+
+// Verify the embedded Bee archive and architecture without starting the executable.
+func verifiedNativeSnapshot(source *os.File) (*bundleManifest, error) {
+	b, err := openNativeSnapshot(source)
+	if err != nil {
+		return nil, err
+	}
+	target := &b.manifest.Targets[0]
 	files, err := b.validateFiles(target)
 	if err != nil {
 		return nil, err
