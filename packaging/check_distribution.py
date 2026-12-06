@@ -42,6 +42,13 @@ with tempfile.TemporaryDirectory() as work:
     ).splitlines()
     assert binary_result[0] == b"header"
     assert json.loads(binary_result[1]) == [0, 255, 128]
+    decimal_source = tmp / "decimal_input.bee"
+    decimal_source.write_text("print as_decimal(read_input())\n", encoding="utf-8")
+    decimal_result = subprocess.check_output(
+        [bundle / ("b" + exe), "run", decimal_source, "--edition", "0.39-preview"],
+        input="\U00011f54.\U00011f55".encode("utf-8"), env=env,
+    )
+    assert decimal_result.splitlines() == [b"4.5"]
     preview = tmp / ("preview" + exe)
     subprocess.run([bundle / ("b" + exe), "build", preview_source, "--edition", "0.39-preview",
                     "--target", "native", "-o", preview], env=env, check=True)
