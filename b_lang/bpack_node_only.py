@@ -44,6 +44,28 @@ const assert = v => { if (!v) throw new Error('Bee assertion failed'); };
 
 
 _PREVIEW_JS = """\
+// Dynamic import assimilates callable `then` exports. A private static
+// import exposes the namespace as a nested value instead.
+async function importBox(specifier) {
+    const { registerHooks } = require('node:module');
+    const workerURL = require('node:url').pathToFileURL(__filename).href;
+    const source = 'import * as ns from ' + JSON.stringify(specifier) + '; export {ns};';
+    const wrapper = 'data:text/javascript,' + encodeURIComponent(source);
+    const hook = registerHooks({resolve(request, context, nextResolve) {
+        if (request === wrapper && context.parentURL === workerURL) {
+            return {url: wrapper, shortCircuit: true};
+        }
+        if (context.parentURL === wrapper && request === specifier) {
+            return nextResolve(request, {...context, parentURL: workerURL});
+        }
+        return nextResolve(request, context);
+    }});
+    try {
+        return await import(wrapper);
+    } finally {
+        hook.deregister();
+    }
+}
 const loadPreview = async name => {
   if (require('node:module').isBuiltin(name) || name === 'semver') {
     return {namespace: load(name)};
@@ -53,13 +75,13 @@ const loadPreview = async name => {
     entry = require.resolve(name);
   } catch (error) {
     if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') throw error;
-    return {namespace: await import(name)};
+    return {namespace: (await waitPreview(importBox(name))).ns};
   }
   const url = require('node:url').pathToFileURL(entry);
   const manifest = entry.endsWith('.js') ? require('node:module').findPackageJSON?.(url) : undefined;
   if (entry.endsWith('.mjs') || (manifest &&
       JSON.parse(require('node:fs').readFileSync(manifest, 'utf8').replace(/^\\uFEFF/, '')).type === 'module')) {
-    const namespace = await waitPreview(import(url.href));
+    const {ns: namespace} = await waitPreview(importBox(url.href));
     return {namespace: Object.hasOwn(namespace, 'module.exports') ? namespace['module.exports'] : namespace};
   }
   // Errors from module initialization must not trigger a second load.

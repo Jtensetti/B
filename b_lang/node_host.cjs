@@ -56,6 +56,27 @@ function runPackageWorker() {
     const anchorURL = pathToFileURL(workerData).href;
     const workerURL = pathToFileURL(__filename).href;
 
+    // Dynamic import assimilates callable `then` exports. A private static
+    // import exposes the namespace as a nested value instead.
+    async function importBox(specifier, parentURL) {
+        const source = 'import * as ns from ' + JSON.stringify(specifier) + '; export {ns};';
+        const wrapper = 'data:text/javascript,' + encodeURIComponent(source);
+        const hook = registerHooks({resolve(request, context, nextResolve) {
+            if (request === wrapper && context.parentURL === workerURL) {
+                return {url: wrapper, shortCircuit: true};
+            }
+            if (context.parentURL === wrapper && request === specifier) {
+                return nextResolve(request, {...context, parentURL});
+            }
+            return nextResolve(request, context);
+        }});
+        try {
+            return await import(wrapper);
+        } finally {
+            hook.deregister();
+        }
+    }
+
     async function load(target) {
         let entry;
         try {
@@ -66,6 +87,7 @@ function runPackageWorker() {
             if (error.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED' || typeof registerHooks !== 'function') {
                 throw error;
             }
+            if (allowNativePromiseResults) return {namespace: (await importBox(target, anchorURL)).ns};
             // Only the entry resolution starts beside the Bee source. Its
             // descendants use ordinary Node resolution and any Hive guard.
             const hook = registerHooks({resolve(specifier, context, nextResolve) {
@@ -87,7 +109,7 @@ function runPackageWorker() {
                     JSON.parse(require('node:fs').readFileSync(manifest, 'utf8').replace(/^\uFEFF/, '')).type === 'module')) {
                 // Use the exact resolved require-condition entry. Choosing
                 // the import condition could load a different package API.
-                const namespace = await import(url.href);
+                const {ns: namespace} = await importBox(url.href, anchorURL);
                 return {namespace: Object.hasOwn(namespace, 'module.exports') ? namespace['module.exports'] : namespace};
             }
         }

@@ -105,6 +105,7 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
         "import { prefix } from 'prefix-unit';\n"
         "import { encode } from './wire.mjs';\n"
         "export const label = text => prefix + encode(text);\n"
+        "export function then() { throw new Error('must not assimilate namespace'); }\n"
         "export async function later(text) { return text; }\n"
         "export async function wrong() { return 7; }\n"
         "export async function reject() { throw new Error('test rejection'); }\n"
@@ -125,7 +126,7 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
     assert frozen.returncode and not frozen.stdout and b"exports" in frozen.stderr, frozen
     tla = package(project, "fixture-hosted-tla", "", type="module",
                   exports={"require": "./shared.js", "import": "./other.js"})
-    (tla / "shared.js").write_text("const ready = await Promise.resolve('hosted ready'); export const answer = () => ready;\n")
+    (tla / "shared.js").write_text("const ready = await Promise.resolve('hosted ready'); export const answer = () => ready; export function then() { throw new Error('must not assimilate namespace'); }\n")
     (tla / "other.js").write_text("export const answer = () => 'wrong condition';\n")
     program += ('foreign codec.later(Text) -> Text\nprint codec.later("x")\n'
                 'use js:"fixture-hosted-tla" as tla\nforeign tla.answer() -> Text\nprint tla.answer()\n')
@@ -314,6 +315,7 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
     (esm / "entry.mjs").write_text(
         "import { prefix } from 'fixture-prefix';\n"
         "export const label = v => v === '' ? undefined : prefix + encodeURIComponent(v);\n"
+        "export function then() { throw new Error('must not assimilate namespace'); }\n"
         "export async function later() { return 'later'; }\n"
         "export async function empty() { return undefined; }\n"
         "export async function wrong() { return 7; }\n"
@@ -327,6 +329,7 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
                   exports={"require": "./shared.mjs", "import": "./other.mjs"})
     (tla / "shared.mjs").write_text(
         "const ready = await Promise.resolve('direct ready');\n"
+        "export function then() { throw new Error('must not assimilate namespace'); }\n"
         "const api = {answer: () => ready}; export {api as 'module.exports'};\n")
     (tla / "other.mjs").write_text("export const answer = () => 'wrong condition';\n")
     source = project / "app.bee"
