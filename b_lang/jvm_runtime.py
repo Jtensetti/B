@@ -60,8 +60,8 @@ def _method(origin, module, jars, cls, name, args, result):
 
 
 def _java_type(j, kind):
-    if kind == "BigInteger[]":
-        return j.JArray(j.JClass(_REFERENCE_TYPES["BigInteger"]))
+    if kind in ("BigInteger[]", "BigDecimal[]"):
+        return j.JArray(j.JClass(_REFERENCE_TYPES[kind[:-2]]))
     if kind in _ARRAYS:
         return j.JArray(getattr(j, _ARRAYS[kind]))
     if kind in _REFERENCE_TYPES:
@@ -170,6 +170,13 @@ def call(origin, module, jars, cls, name, args, result, values):
             for index, item in enumerate(value):
                 if type(item) is not int:
                     raise ValueError(f"Java BigInteger[] requires a Bee Int at index {index}")
+        elif kind == "BigDecimal[]":
+            reference_args = True
+            if not isinstance(value, list):
+                raise ValueError("JVM BigDecimal[] expects a List[Text]")
+            for index, item in enumerate(value):
+                if type(item) is not str:
+                    raise ValueError(f"Java BigDecimal[] requires Bee Text at index {index}")
         elif kind in ("boolean[]", "String[]"):
             kind_name = "Bool" if kind == "boolean[]" else "Text"
             expected = _RESULTS[kind[:-2]]
@@ -200,6 +207,16 @@ def call(origin, module, jars, cls, name, args, result, values):
             if kind == "BigInteger[]":
                 component = j.JClass(_REFERENCE_TYPES["BigInteger"])
                 return t([_box_big_integer(j, component, item) for item in value])
+            if kind == "BigDecimal[]":
+                component = j.JClass(_REFERENCE_TYPES["BigDecimal"])
+                number_error = j.JClass("java.lang.NumberFormatException")
+                items = []
+                for index, item in enumerate(value):
+                    try:
+                        items.append(component(j.JString(item)))
+                    except number_error as error:
+                        raise ValueError(f"Invalid Java BigDecimal at index {index}") from error
+                return t(items)
             return t(value)
 
         boxed = tuple(box(k, t, v) for k, t, v in zip(args, types, converted, strict=True))
@@ -241,6 +258,13 @@ def call(origin, module, jars, cls, name, args, result, values):
             if item is None:
                 raise ValueError(f"Null is not a Bee Int element at index {index}")
             items.append(_unbox_big_integer(item))
+        return items
+    if result == "BigDecimal[]":
+        items = []
+        for index, item in enumerate(value):
+            if item is None:
+                raise ValueError(f"Null is not a Bee Text element at index {index}")
+            items.append(str(item.toString()))
         return items
     if result == "Boolean":
         return bool(value.booleanValue())

@@ -729,7 +729,11 @@ def test_jvm_decimal_text_preserves_precision_scale_and_null(tmp_path):
         "package sample; import java.math.BigDecimal; public class Ledger {"
         "public static BigDecimal add(BigDecimal a, BigDecimal b) {return a.add(b);}"
         "public static BigDecimal same(BigDecimal x) {return x;}"
-        "public static BigDecimal absent() {return null;} }", encoding="utf-8",
+        "public static BigDecimal absent() {return null;}"
+        "public static BigDecimal[] amounts(BigDecimal[] xs, BigDecimal tax) {"
+        "return java.util.Arrays.stream(xs).map(x -> x.add(tax)).toArray(BigDecimal[]::new);}"
+        "public static BigDecimal[] copy(BigDecimal[] xs, int n) {return java.util.Arrays.copyOf(xs,n);}"
+        "public static BigDecimal[] maybeAmounts(BigDecimal[] xs) {return xs;} }", encoding="utf-8",
     )
     subprocess.run([*_javac(), "-d", project, src], cwd=project, check=True, timeout=30)
     relative = "sample/Ledger.class"
@@ -752,6 +756,21 @@ class = "sample.Ledger"
 method = "absent"
 args = []
 returns = "BigDecimal"
+[functions.amounts]
+class = "sample.Ledger"
+method = "amounts"
+args = ["BigDecimal[]", "BigDecimal"]
+returns = "BigDecimal[]"
+[functions.copy]
+class = "sample.Ledger"
+method = "copy"
+args = ["BigDecimal[]", "int"]
+returns = "BigDecimal[]"
+[functions.maybe_amounts]
+class = "sample.Ledger"
+method = "maybeAmounts"
+args = ["BigDecimal[]?"]
+returns = "BigDecimal[]?"
 ''', encoding="utf-8")
     bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
     subprocess.run([*bind, "decimal_ledger"], cwd=project, env=ENV, check=True, timeout=30)
@@ -762,16 +781,37 @@ returns = "BigDecimal"
         ('ledger.add(1.0, "0.01")', "expected Text"),
         ('ledger.add("NaN", "1.00")', "NumberFormatException"),
         ('ledger.absent()', "Null is not a Bee BigDecimal value"),
+        ('ledger.amounts([1.00], "0.01")', "expected List[Text]"),
+        ('ledger.amounts(["1", "Infinity"], "0.01")', "Invalid Java BigDecimal at index 1"),
+        ('ledger.copy(["0.00"], 2)', "Null is not a Bee Text element at index 1"),
     ):
         source.write_text(imported + f"print {expr}\n", encoding="utf-8")
         rejected = subprocess.run(command, cwd=project, env=ENV, capture_output=True, text=True, timeout=30)
         assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+    wrong = project / "wrong.toml"
+    wrong.write_text(manifest.read_text(encoding="utf-8").replace('returns = "BigDecimal[]"', 'returns = "String[]"', 1),
+                     encoding="utf-8")
+    rejected = subprocess.run([*CLI, "bind-jvm", wrong, "--verify", "-o", "wrong_decimal"],
+                              cwd=project, env=ENV, capture_output=True, text=True, timeout=30)
+    assert rejected.returncode and not rejected.stdout and "amounts" in rejected.stderr, rejected
+    assert not (project / "wrong_decimal").exists()
     source.write_text(imported + '''print ledger.add("9007199254740993.00000000000001", "0.00000000000002")
 print ledger.maybe("1.2300E+7") ?? "missing"
 print ledger.maybe("0.00") ?? "missing"
 print ledger.maybe(none) ?? "missing"
+let amounts: List[Text] = ledger.amounts(["9007199254740993.00000000000001", "-1.0", "0.0000"], "0.00000000000002")
+print amounts[0]
+print amounts[1]
+print amounts[2]
+let exponents: List[Text] = ledger.maybe_amounts(["1.2300E+7", "0.00"]) ?? ["missing"]
+print exponents[0]
+print exponents[1]
+let empty: List[Text] = []
+print tally(ledger.maybe_amounts(none) ?? ["missing"])
+print tally(ledger.maybe_amounts(empty) ?? ["missing"])
 ''', encoding="utf-8")
-    expected = "9007199254740993.00000000000003\n1.2300E+7\n0.00\nmissing\n"
+    expected = ("9007199254740993.00000000000003\n1.2300E+7\n0.00\nmissing\n"
+                "9007199254740993.00000000000003\n-0.99999999999998\n2E-14\n1.2300E+7\n0.00\n1\n0\n")
     live = subprocess.run(command, cwd=project, env=ENV, capture_output=True, text=True, timeout=30)
     assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
     if sys.platform != "linux" or not shutil.which("go") or not os.environ.get("JAVA_HOME"):
