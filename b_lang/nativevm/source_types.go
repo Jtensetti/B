@@ -140,6 +140,16 @@ func unify(a, b string) string {
 // that property at Preview's branch joins, without changing historical
 // editions or typed joins for non-branch source expressions.
 func joinPreviewBranches(a, b string) string {
+	common := previewBranchType(a, b)
+	if common == "Any" && a != "Any" && b != "Any" {
+		fail("E_TYPE: incompatible %s and %s", a, b)
+	}
+	return common
+}
+
+// A shared container still has a useful shape when its branches disagree
+// about a nested value. Only a shape-less, wholly incompatible join fails.
+func previewBranchType(a, b string) string {
 	if a == b {
 		return a
 	}
@@ -159,19 +169,22 @@ func joinPreviewBranches(a, b string) string {
 		if rightOptional {
 			b = ys[0]
 		}
-		inner := joinPreviewBranches(a, b)
+		inner := previewBranchType(a, b)
 		if inner == "Any" {
 			return "Any"
 		}
 		return option(inner)
 	}
 	if x == "List" && y == "List" && len(xs) == 1 && len(ys) == 1 {
-		return "List[" + joinPreviewBranches(xs[0], ys[0]) + "]"
+		return "List[" + previewBranchType(xs[0], ys[0]) + "]"
 	}
 	if x == "Dict" && y == "Dict" && len(xs) == 2 && len(ys) == 2 && xs[0] == ys[0] {
-		return "Dict[" + xs[0] + ", " + joinPreviewBranches(xs[1], ys[1]) + "]"
+		return "Dict[" + xs[0] + ", " + previewBranchType(xs[1], ys[1]) + "]"
 	}
-	return unify(a, b)
+	if (a == "Int" && b == "Float") || (a == "Float" && b == "Int") {
+		return "Float"
+	}
+	return "Any"
 }
 
 func assignable(want, got string) bool {

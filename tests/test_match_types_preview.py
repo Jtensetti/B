@@ -1,4 +1,5 @@
 """Preview match arms retain the common type and reject ambiguous bindings."""
+import json
 import os
 import subprocess
 import sys
@@ -146,3 +147,54 @@ print approved
         refused = subprocess.run([*frontends[1], "run", bad], capture_output=True, text=True,
                                  cwd=tmp_path, env=isolated, timeout=30)
         assert refused.returncode and not refused.stdout and "expected int" in refused.stderr.lower(), refused
+
+
+def test_preview_preserves_mixed_report_shapes_before_typed_use(tmp_path, frontends):
+    setup = """enum Invoice { Report(total: Int), Draft(total: Int) }
+let posted: Bool = read_json(read_input())
+let state = if posted then Invoice.Report(125) else Invoice.Draft(125)
+let amounts: Dict[Text, Int] = {"row": 125}
+let statuses: Dict[Text, Text] = {"row": "unposted"}
+let report = match state { Invoice.Report(n) => amounts, Invoice.Draft(n) => statuses }
+"""
+    output = """let rows = if posted then [[125]] else [["unposted"]]
+print write_typed_json(report)
+print write_typed_json(rows)
+"""
+    typed = """let verified: Dict[Text, Int] = report
+let amount: Int = verified["row"] ?? 0
+print amount
+"""
+    source = tmp_path / "report.bee"
+    archived = []
+    cases = (("review", output), ("approval", typed))
+
+    def verify(command, operation, **kwargs):
+        for posted, value in (("true", 125), ("false", "unposted")):
+            result = subprocess.run(command, input=posted, capture_output=True, text=True, timeout=30, **kwargs)
+            if operation == "review":
+                assert result.returncode == 0 and not result.stderr, result
+                assert [json.loads(line) for line in result.stdout.splitlines()] == [{"row": value}, [[value]]]
+            elif posted == "true":
+                assert (result.returncode, result.stdout, result.stderr) == (0, "125\n", ""), result
+            else:
+                assert result.returncode and not result.stdout and "expected int" in result.stderr.lower(), result
+
+    for i, frontend in enumerate(frontends):
+        for operation, body in cases:
+            source.write_text(setup + body, encoding="utf-8")
+            verify([*frontend, "run", source, "--edition", PREVIEW], operation)
+            hive = tmp_path / f"{operation}-{i}.hive"
+            built = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", hive)
+            assert built.returncode == 0, built
+            archived.append((hive, operation))
+        source.write_text('print if true then 125 else "unposted"\n', encoding="utf-8")
+        refused = invoke(frontend, source, "run")
+        assert refused.returncode and not refused.stdout and "incompatible" in refused.stderr, refused
+
+    source.unlink()
+    isolated = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if sys.platform == "win32":
+        isolated.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for hive, operation in archived:
+        verify([*frontends[1], "run", hive], operation, cwd=tmp_path, env=isolated)
