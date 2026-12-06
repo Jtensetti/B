@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -121,17 +122,29 @@ func writeCombinedBundle(output string, inputs []combineInput, pinned bool) erro
 				}
 				selected[key] = true
 				manifest.Targets = append(manifest.Targets, target)
+				var payloads []bundleFile
 				for _, file := range target.Files {
-					if written[file.SHA256] {
-						continue
+					if !written[file.SHA256] {
+						payloads = append(payloads, file)
+						written[file.SHA256] = true
 					}
-					if err := part.writeBlob(io.Discard, file); err != nil {
+				}
+				if pinned {
+					// The receipt-pinned private copy cannot change between
+					// parallel verification and retaining the original order.
+					if err := part.verifyPayloads(slices.Clone(payloads)); err != nil {
 						return err
+					}
+				}
+				for _, file := range payloads {
+					if !pinned {
+						if err := part.writeBlob(io.Discard, file); err != nil {
+							return err
+						}
 					}
 					if err := archive.Copy(part.members["blobs/"+file.SHA256]); err != nil {
 						return err
 					}
-					written[file.SHA256] = true
 					if offsets := part.manifest.DeflateRestarts[file.SHA256]; len(offsets) != 0 {
 						manifest.DeflateRestarts[file.SHA256] = offsets
 					}
