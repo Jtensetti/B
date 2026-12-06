@@ -21,6 +21,11 @@ func testRecoveredHive(t *testing.T, data string) string {
 
 func testRecoveredHiveTarget(t *testing.T, data, arch string, machine elf.Machine, extraRequirements ...string) string {
 	t.Helper()
+	return testRecoveredHiveBuild(t, data, arch, machine, 0, extraRequirements...)
+}
+
+func testRecoveredHiveBuild(t *testing.T, data, arch string, machine elf.Machine, launcherStamp byte, extraRequirements ...string) string {
+	t.Helper()
 	tmp := t.TempDir()
 	executable, err := os.Create(filepath.Join(tmp, "original"))
 	if err != nil {
@@ -32,6 +37,7 @@ func testRecoveredHiveTarget(t *testing.T, data, arch string, machine elf.Machin
 	header[4], header[5] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB)
 	binary.LittleEndian.PutUint16(header[16:], uint16(elf.ET_EXEC))
 	binary.LittleEndian.PutUint16(header[18:], uint16(machine))
+	header[63] = launcherStamp
 	if _, err := executable.Write(header[:]); err != nil {
 		t.Fatal(err)
 	}
@@ -168,5 +174,67 @@ func TestDiffHivePinnedWholeSnapshotReportsOnlyChangedTarget(t *testing.T) {
 	}
 	if receipt(before) != opts.beforeDigest || receipt(after) != opts.afterDigest {
 		t.Fatal("original archive changed")
+	}
+}
+
+func TestEmbeddedRolloutPolicyAllowsOnlyTheOuterExecutableToDiffer(t *testing.T) {
+	approved := testRecoveredHive(t, "approved program")
+	engine := testRecoveredHiveBuild(t, "approved program", "amd64", elf.EM_X86_64, 1)
+	modified := testRecoveredHiveBuild(t, "changed program", "amd64", elf.EM_X86_64, 1)
+	external := testRecoveredHiveBuild(t, "approved program", "amd64", elf.EM_X86_64, 1, "rates service")
+	receipt := func(file string) string {
+		t.Helper()
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(raw))
+	}
+	args := func(policy string, target string) []string {
+		return []string{policy, "--expect-before-sha256", receipt(approved),
+			"--expect-after-sha256", receipt(target), approved, target}
+	}
+	apply := func(argv []string, out *bytes.Buffer) error {
+		t.Helper()
+		var opts hiveDiffOptions
+		before, after, ok := opts.parse(argv)
+		if !ok {
+			return fmt.Errorf("invalid flags")
+		}
+		return diffHiveWithOptions(before, after, opts, out)
+	}
+	var out, strict bytes.Buffer
+	if err := apply(args("--require-same-embedded", engine), &out); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(append([]string{"--embedded-native"}, args("--require-same", engine)...), &strict); err != errHiveDifference {
+		t.Fatalf("whole release equality did not detect the new launcher: %v", err)
+	}
+	var report hiveDiff
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || len(report.Targets) != 1 ||
+		report.Embedded == nil || report.Embedded.changed() || !bytes.Equal(out.Bytes(), strict.Bytes()) {
+		t.Fatalf("expected the same report with only an outer change, %s: %v", out.Bytes(), err)
+	}
+	for _, rejected := range []string{modified, external} {
+		out.Reset()
+		if err := apply(args("--require-same-embedded", rejected), &out); err != errHiveDifference || out.Len() == 0 {
+			t.Fatalf("embedded change gave wrong result: %s %v", out.Bytes(), err)
+		}
+	}
+	out.Reset()
+	wrong := args("--require-same-embedded", engine)
+	wrong[4] = receipt(approved)
+	if err := apply(wrong, &out); err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") || out.Len() != 0 {
+		t.Fatalf("bad receipt gave output: %s %v", out.Bytes(), err)
+	}
+	for _, bad := range [][]string{
+		{"--require-same-embedded", approved, engine},
+		append([]string{"--require-same"}, args("--require-same-embedded", engine)...),
+		append([]string{"--require-same-embedded"}, args("--require-same-embedded", engine)...),
+	} {
+		var opts hiveDiffOptions
+		if _, _, accepted := opts.parse(bad); accepted {
+			t.Fatalf("accepted insufficient or conflicting policy flags: %v", bad)
+		}
 	}
 }
