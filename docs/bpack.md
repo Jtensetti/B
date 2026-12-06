@@ -17,6 +17,8 @@ keeps the uncompressed representation to avoid decoding that outer layer.
 Use `bvm export-native restored.hive -o app` to get that exact executable back
 without launching or rebuilding it. An optional `--expect-sha256 HEX` checks
 a saved receipt for the snapshot before extraction.
+Use `bvm verify --embedded-native --expect-sha256 HEX restored.hive` to check
+the saved executable and its platform without publishing or starting it.
 
 For a pure B project, the standalone engine builds and runs the portable package, including on machines without Python, Node or Go:
 

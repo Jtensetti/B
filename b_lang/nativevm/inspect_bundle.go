@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const verifyHiveUsage = "bvm inspect [--standalone] FILE | bvm verify [--standalone] [--expect-sha256 HEX] [--no-declared-externals | --allow-requirement REQUIREMENT ...] FILE"
+const verifyHiveUsage = "bvm inspect [--standalone] FILE | bvm verify [--standalone | --embedded-native] [--expect-sha256 HEX] [--no-declared-externals | --allow-requirement REQUIREMENT ...] FILE"
 const nativeHiveTrailer = "BEEHV01\n"
 
 func hasNativeHiveTrailer(file *os.File) (bool, error) {

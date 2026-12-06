@@ -231,15 +231,22 @@ func run() (status int) {
 		file := args[len(args)-1]
 		options := args[1 : len(args)-1]
 		standalone := len(options) > 0 && options[0] == "--standalone"
-		if standalone {
+		embedded := len(options) > 0 && options[0] == "--embedded-native"
+		if standalone || embedded {
 			options = options[1:]
 		}
-		if (!standalone && !bundlePath(file)) || (!verify && len(options) != 0) {
+		if (!standalone && !bundlePath(file)) || (!verify && (embedded || len(options) != 0)) {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
 		allowed, digest, ok := verifyOptions(options)
 		if !ok {
 			fail("E_USAGE: %s", verifyHiveUsage)
+		}
+		if embedded {
+			if err := verifyNativeHiveSnapshot(file, allowed, digest); err != nil {
+				fail("E_BPACK: %v", err)
+			}
+			return 0
 		}
 		if err := inspectBundle(file, verify, standalone, allowed, digest); err != nil {
 			fail("E_BPACK: %v", err)
