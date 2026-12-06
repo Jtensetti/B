@@ -6,12 +6,13 @@ B's value proposition is reuse of existing software. The linked libraries execut
 
 | Target | What runs |
 | --- | --- |
-| Hosted `b run` | Python (`py:`), synchronous Node/npm (`js:`), Go (`go:`), local Rust (`rust:`), curated Rust (`rs:`), curated .NET (`net:`), and local C# (`cs:`), within the limits below. |
-| Sealed `--target hive` | Supported hosted dependencies may be shipped with their runtimes. This is snapshotting, not translation into Bee. |
+| Hosted `b run` | Python (`py:`), Node/npm (`js:`; synchronous by default, native Promise results in Preview), Go (`go:`), local Rust (`rust:`), curated Rust (`rs:`), curated .NET (`net:`), and local C# (`cs:`), within the limits below. |
+| Sealed `--target hive` | Ships supported dependencies with their original runtimes. For npm, hosted and [Node-only](#nodejs-and-npm-b-012) 0.39 Preview accept native Promise results; frozen Node-only editions remain synchronous. |
 | Standalone `bvm` | Pure Bee and supported linked Comb (BIR). The standalone source reader does not import foreign hosts. |
 | `--target js` / `--target web` | The JavaScript target supports direct npm calls. The web target emits standalone HTML, CSS and JavaScript for supported Bee UI and does not import external hosts. |
-| Compiled libraries with a C ABI | `b bind-c` generates a typed Python provider for an existing shared library. |
-| Not implemented | Direct JVM/Java, shell-command and WebAssembly component adapters. Calling them through a supported wrapper does not make the wrapped code statically verified. |
+| Compiled libraries with a C ABI | [Direct native providers](#native-providers-from-the-bee-cli) on glibc Linux x86-64/ARM64; `b bind-c` generates a Python-backed provider. |
+| Java libraries | [`b bind-jvm`](#java-libraries-jvm) builds typed providers; supported Linux Hives can ship the JRE. |
+| Not implemented | Direct shell-command and WebAssembly component adapters. Wrapping them does not make them statically verified. |
 
 ### Native providers from the Bee CLI
 
@@ -198,12 +199,13 @@ With `--edition 0.39-preview`, the hosted bridge can also load packages with
 an import-only ES module entry on Node versions with `registerHooks`.
 Hosted preview calls can also await a native Node Promise from a named export.
 Declare the fulfilled value type; rejection and the existing call timeout still
-fail the call. Existing sealed Hives and the synchronous Node-only preview are unchanged.
+fail the call. Existing sealed Hives are unchanged. Newly built Node-only
+Preview Hives also accept native Promise results.
 
 
 `use js:"node:path/posix" as path` gives B six static signatures for POSIX path operations. `use js:semver as versions` provides typed signatures for 21 functions: `satisfies`, `compare`, `valid`, `maxSatisfying`, `minSatisfying`, `clean`, `validRange`, `prerelease`, `gt`, `gte`, `lt`, `lte`, `eq`, `major`, `minor`, `patch`, `sort`, `rsort`, `diff`, `inc` and `intersects`. `use js:"fastest-levenshtein" as words` provides `distance` and `closest`. At execution B checks that the installed semver package is version 7. Inspect the catalog with `b inspect js:semver --json`. The catalog is available during compilation without starting Node or loading npm code.
 
-For a different installed package, quote scoped or hyphenated names and declare the synchronous export to be called:
+For a different installed package, quote scoped or hyphenated names and declare the named export to be called:
 
 ```bee
 use js:"fastest-levenshtein" as words
