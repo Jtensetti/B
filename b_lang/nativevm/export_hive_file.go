@@ -8,11 +8,15 @@ import (
 	"strings"
 )
 
-const exportHiveFileUsage = "bvm export-hive-file --target OS/ARCH --expect-sha256 HEX INPUT.hive MEMBER -o NEW"
+const exportHiveFileUsage = "bvm export-hive-file [--standalone] --target OS/ARCH --expect-sha256 HEX INPUT MEMBER -o NEW"
 
 func exportHiveFile(args []string) error {
+	standalone := len(args) > 0 && args[0] == "--standalone"
+	if standalone {
+		args = args[1:]
+	}
 	if len(args) != 8 || args[0] != "--target" || args[2] != "--expect-sha256" ||
-		args[6] != "-o" || !bundlePath(args[4]) || !localBundlePath(args[5]) {
+		args[6] != "-o" || (!standalone && !bundlePath(args[4])) || !localBundlePath(args[5]) {
 		return fmt.Errorf("E_USAGE: %s", exportHiveFileUsage)
 	}
 	host, arch, ok := strings.Cut(args[1], "/")
@@ -33,7 +37,11 @@ func exportHiveFile(args []string) error {
 	}
 	defer os.Remove(staged.Name())
 	defer staged.Close()
-	src, err := openBundleFile(staged)
+	open := openBundleFile
+	if standalone {
+		open = openNativeSnapshot
+	}
+	src, err := open(staged)
 	if err != nil {
 		return err
 	}

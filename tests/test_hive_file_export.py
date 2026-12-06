@@ -100,3 +100,60 @@ def test_export_hive_file_can_read_exact_portable_zip_target(tmp_path):
                             capture_output=True, text=True, timeout=30)
     assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
     assert output.read_bytes() == payload
+
+
+def test_export_file_from_receipt_pinned_standalone_native_program(tmp_path):
+    bvm = native.engine()
+    member = "native/libsqlite3.so"
+    library = b"pinned native library bytes"
+    fingerprint = hashlib.sha256(library).hexdigest()
+    comb = b"unrelated payload: do not verify or run this program"
+    comb_hash = hashlib.sha256(comb).hexdigest()
+    target = dict(os="linux", arch="arm64", entry="@bir", args=["program.bir"], files=[
+        dict(path=member, sha256=fingerprint, size=len(library), executable=False),
+        dict(path="program.bir", sha256=comb_hash, size=len(comb), executable=False),
+    ])
+    executable = tmp_path / "ledger"
+    # Enough ELF identification to verify the inner target without launching it.
+    elf = bytearray(64)
+    elf[:7] = b"\x7fELF\x02\x01\x01"
+    elf[16:20] = b"\x02\x00\xb7\x00"  # ET_EXEC, EM_AARCH64
+    executable.write_bytes(elf)
+    with ZipFile(executable, "a", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("bpack.json", json.dumps(dict(
+            format="bpack", version=1, edition="0.38", targets=[target],
+            external_requirements=["A compatible linux/arm64 system ABI"])))
+        archive.writestr("blobs/" + fingerprint, library)
+        archive.writestr("blobs/" + comb_hash, bytes(len(comb)))
+    with executable.open("ab") as output:
+        output.write(b"BEEHV01\n")
+    original = executable.read_bytes()
+    receipt = hashlib.sha256(original).hexdigest()
+    cache = tmp_path / "never-created"
+    env = {**os.environ, "BPACK_CACHE": str(cache)}
+    out = tmp_path / "recovered.so"
+
+    def extract(path, digest, arch="arm64"):
+        return subprocess.run([bvm, "export-hive-file", "--standalone", "--target", "linux/" + arch,
+                               "--expect-sha256", digest, path, member, "-o", out],
+                              env=env, capture_output=True, text=True, timeout=30)
+
+    wrong_elf = tmp_path / "other-machine"
+    wrong_elf.write_bytes(original[:18] + b"\x3e\x00" + original[20:])
+    absent_trailer = tmp_path / "no-trailer"
+    absent_trailer.write_bytes(original[:-8])
+    for path, digest, arch, diagnostic in (
+        (executable, "0" * 64, "arm64", "SHA-256 mismatch"),
+        (executable, receipt, "amd64", "no exact target"),
+        (wrong_elf, hashlib.sha256(wrong_elf.read_bytes()).hexdigest(), "arm64", "ELF does not match"),
+        (absent_trailer, hashlib.sha256(absent_trailer.read_bytes()).hexdigest(), "arm64", "with embedded native libraries"),
+    ):
+        rejected = extract(path, digest, arch)
+        assert rejected.returncode and diagnostic in rejected.stderr, rejected
+        assert not out.exists()
+    result = extract(executable, receipt)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
+    assert out.read_bytes() == library and executable.read_bytes() == original
+    assert not cache.exists()
+    if os.name == "posix":
+        assert not out.stat().st_mode & 0o111
