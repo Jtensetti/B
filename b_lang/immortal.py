@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+from time import sleep
 from pathlib import Path
 from typing import Any
 
@@ -354,6 +355,29 @@ def _publication_lock(capsule: Path):
         yield
 
 
+_WINDOWS = os.name == "nt"
+_NATIVE_REPLACE_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
+
+
+def _replace_native(staged: Path, binary: Path) -> None:
+    """Retry a brief Windows file hold without removing the current executable."""
+    delays = iter(_NATIVE_REPLACE_DELAYS if _WINDOWS else ())
+    while True:
+        try:
+            os.replace(staged, binary)
+        except OSError as exc:
+            # Access denied can also be permanent; never make it a success
+            # unless the same staged file actually replaces the destination.
+            if getattr(exc, "winerror", None) not in {5, 32, 33}:
+                raise
+            delay = next(delays, None)
+            if delay is None:
+                raise
+            sleep(delay)
+        else:
+            return
+
+
 def _publish(path: Path, capsule: dict[str, Any], bir: Path, bvm: str, binary: Path | None,
              *, expected: bytes | None = None) -> None:
     """Stage both outputs before replacing either. Detect concurrent upgrades at commit."""
@@ -382,7 +406,7 @@ def _publish(path: Path, capsule: dict[str, Any], bir: Path, bvm: str, binary: P
             os.replace(staged, path)
             if binary is not None:
                 try:
-                    os.replace(staged_binary, binary)
+                    _replace_native(staged_binary, binary)
                 except BaseException:
                     if previous.exists():
                         os.replace(previous, path)
