@@ -597,3 +597,48 @@ print write_typed_json(words.words([-32768, 0, 32767]))
     manifest.write_text(manifest.read_text().replace('returns = "byte"', 'returns = "short"', 1), encoding="utf-8")
     wrong = subprocess.run([*bind, "wrong_words"], cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
     assert wrong.returncode and "no matching public static JVM method" in wrong.stderr and not (tmp_path / "wrong_words").exists()
+
+
+def test_jvm_big_integers_keep_all_bits_and_distinguish_none(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "BigValues.java"
+    src.write_text(
+        "package sample; import java.math.BigInteger; public class BigValues {"
+        "public static BigInteger power(BigInteger x, int n) {return x.pow(n);}"
+        "public static BigInteger same(BigInteger x) {return x;} }",
+        encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/BigValues.class"
+    with ZipFile(tmp_path / "numbers.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "numbers.toml"
+    manifest.write_text('''
+jars = ["numbers.jar"]
+[functions.raised]
+class = "sample.BigValues"
+method = "power"
+args = ["BigInteger", "int"]
+returns = "BigInteger"
+[functions.maybe]
+class = "sample.BigValues"
+method = "same"
+args = ["BigInteger?"]
+returns = "BigInteger?"
+''', encoding="utf-8")
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "big_values"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "client.bee"
+    imported = "use py:big_values as values\n"
+    large = -(1 << 200) - 129
+    source.write_text(imported + "print values.raised(2, 200)\n"
+                      + f"print values.raised({large}, 1)\n"
+                      + "print values.maybe(none) ?? 99\nprint values.maybe(0) ?? 99\n"
+                      + "print values.maybe(-128) ?? 99\nprint values.maybe(128) ?? 99\n",
+                      encoding="utf-8")
+    cmd = [*CLI, "run", "--strict", "--edition", "0.38", source]
+    expected = f"{1 << 200}\n{large}\n99\n0\n-128\n128\n"
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == expected
+    source.write_text(imported + 'print values.raised("2", 200)\n', encoding="utf-8")
+    invalid = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
+    assert invalid.returncode and not invalid.stdout and b"E_TYPE" in invalid.stderr
