@@ -829,9 +829,19 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if c.funcs[e.Value.(string)] != nil {
 			fail("E_NAME: local binding hides a function")
 		}
-		v := c.check(k[0], env, e.Type)
-		if e.Type != "" {
-			v = guardAs(v, c.resolve(e.Type))
+		bindHint := e.Type
+		resolveFirst := c.parser.edition == "0.39-preview"
+		if bindHint != "" && resolveFirst {
+			// A contextual decoder must see the module's canonical
+			// type, not the spelling of the caller's import alias.
+			bindHint = c.resolve(bindHint)
+		}
+		v := c.check(k[0], env, bindHint)
+		if bindHint != "" {
+			if !resolveFirst {
+				bindHint = c.resolve(bindHint)
+			}
+			v = guardAs(v, bindHint)
 		}
 		name := e.Value.(string)
 		local[name] = v.Type
