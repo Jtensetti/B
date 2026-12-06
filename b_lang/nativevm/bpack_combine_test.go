@@ -1,7 +1,10 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -90,5 +93,90 @@ func TestPinnedCombineRequiresEveryReceiptAndNeverReplacesOutput(t *testing.T) {
 	left, err := os.ReadDir(stage)
 	if err != nil || len(left) != 0 {
 		t.Fatalf("staging files left behind: %v %v", left, err)
+	}
+}
+
+func TestCombineVerifiesLargeMembersWithoutChangingOrder(t *testing.T) {
+	dir := t.TempDir()
+	first, second := bytes.Repeat([]byte{25}, 2<<20), bytes.Repeat([]byte{20}, 3<<20)
+	firstHash, secondHash := fmt.Sprintf("%x", sha256.Sum256(first)), fmt.Sprintf("%x", sha256.Sum256(second))
+	edit := func(name string, corrupt bool) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		f, err := os.Create(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zip.NewWriter(f)
+		files := []bundleFile{
+			{Path: "app", SHA256: firstHash, Size: int64(len(first)), Executable: true},
+			{Path: "app-alias", SHA256: firstHash, Size: int64(len(first)), Executable: true},
+			{Path: "data", SHA256: secondHash, Size: int64(len(second))},
+		}
+		m := bundleManifest{Format: "bpack", Version: 1, Edition: "0.37",
+			Targets: []bundleTarget{{OS: "linux", Arch: runtime.GOARCH, Entry: "app", Files: files}}}
+		mf, err := z.Create("bpack.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = json.NewEncoder(mf).Encode(m); err != nil {
+			t.Fatal(err)
+		}
+		for i, file := range []struct {
+			hash string
+			data []byte
+		}{{firstHash, first}, {secondHash, second}} {
+			dst, err := z.CreateHeader(&zip.FileHeader{Name: "blobs/" + file.hash, Method: zip.Store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if corrupt && i == 1 {
+				file.data = bytes.Clone(file.data)
+				file.data[len(file.data)-1] ^= 1 // ZIP CRC correct, content address wrong.
+			}
+			if _, err := dst.Write(file.data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := z.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	digest := func(f string) string {
+		t.Helper()
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(b))
+	}
+	a, corrupt := edit("good.hive", false), edit("corrupt.hive", true)
+	b := writeTestBundle(t, []byte("second-platform"), "windows", "app.exe")
+	assemble := func(output, src string) error {
+		return combineBundles(output, []string{"--expect-sha256", digest(src), src, "--expect-sha256", digest(b), b})
+	}
+	out := filepath.Join(dir, "combined.hive")
+	if err := assemble(out, a); err != nil {
+		t.Fatal(err)
+	}
+	saved := digest(out)
+	z, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(z.File) != 4 || z.File[0].Name != "blobs/"+firstHash || z.File[1].Name != "blobs/"+secondHash {
+		t.Fatal("combination changed member order or failed to deduplicate aliases")
+	}
+	z.Close()
+	refused := filepath.Join(dir, "must-not-publish.hive")
+	if err := assemble(refused, corrupt); err == nil || !strings.Contains(err.Error(), "checksum mismatch: data") {
+		t.Fatalf("wrong content address was not rejected: %v", err)
+	}
+	if _, err := os.Lstat(refused); !os.IsNotExist(err) || digest(out) != saved {
+		t.Fatal("bad input published any output")
 	}
 }
