@@ -159,6 +159,12 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "export-hive-file" {
+		if err := exportHiveFile(args[1:]); err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "export-native" {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[1]) {
 			fail("E_USAGE: %s", exportNativeUsage)
@@ -377,6 +383,7 @@ func run() (status int) {
 	}
 	nativeUsage()
 	fmt.Fprintln(os.Stderr, "       "+exportNativeUsage)
+	fmt.Fprintln(os.Stderr, "       "+exportHiveFileUsage)
 	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)
 	fmt.Fprintln(os.Stderr, "       "+inspectNativeContractUsage)
 	return 2
