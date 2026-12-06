@@ -718,3 +718,75 @@ returns = "BigInteger[]?"
                                                  "BPACK_CACHE": str(tmp_path / "cache")},
                               capture_output=True, text=True, timeout=60)
     assert (restored.returncode, restored.stdout, restored.stderr) == (0, expected, ""), restored
+
+
+def test_jvm_decimal_text_preserves_precision_scale_and_null(tmp_path):
+    pytest.importorskip("jpype")
+    project = tmp_path / "source"
+    project.mkdir()
+    src = project / "Ledger.java"
+    src.write_text(
+        "package sample; import java.math.BigDecimal; public class Ledger {"
+        "public static BigDecimal add(BigDecimal a, BigDecimal b) {return a.add(b);}"
+        "public static BigDecimal same(BigDecimal x) {return x;}"
+        "public static BigDecimal absent() {return null;} }", encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", project, src], cwd=project, check=True, timeout=30)
+    relative = "sample/Ledger.class"
+    with ZipFile(project / "ledger.jar", "w") as archive:
+        archive.write(project / relative, relative)
+    manifest = project / "ledger.toml"
+    manifest.write_text('''jars = ["ledger.jar"]
+[functions.add]
+class = "sample.Ledger"
+method = "add"
+args = ["BigDecimal", "BigDecimal"]
+returns = "BigDecimal"
+[functions.maybe]
+class = "sample.Ledger"
+method = "same"
+args = ["BigDecimal?"]
+returns = "BigDecimal?"
+[functions.absent]
+class = "sample.Ledger"
+method = "absent"
+args = []
+returns = "BigDecimal"
+''', encoding="utf-8")
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "decimal_ledger"], cwd=project, env=ENV, check=True, timeout=30)
+    source = project / "invoice.bee"
+    imported = "use py:decimal_ledger as ledger\n"
+    command = [*CLI, "run", "--strict", "--edition", "0.38", source]
+    for expr, diagnostic in (
+        ('ledger.add(1.0, "0.01")', "expected Text"),
+        ('ledger.add("NaN", "1.00")', "NumberFormatException"),
+        ('ledger.absent()', "Null is not a Bee BigDecimal value"),
+    ):
+        source.write_text(imported + f"print {expr}\n", encoding="utf-8")
+        rejected = subprocess.run(command, cwd=project, env=ENV, capture_output=True, text=True, timeout=30)
+        assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+    source.write_text(imported + '''print ledger.add("9007199254740993.00000000000001", "0.00000000000002")
+print ledger.maybe("1.2300E+7") ?? "missing"
+print ledger.maybe("0.00") ?? "missing"
+print ledger.maybe(none) ?? "missing"
+''', encoding="utf-8")
+    expected = "9007199254740993.00000000000003\n1.2300E+7\n0.00\nmissing\n"
+    live = subprocess.run(command, cwd=project, env=ENV, capture_output=True, text=True, timeout=30)
+    assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
+    if sys.platform != "linux" or not shutil.which("go") or not os.environ.get("JAVA_HOME"):
+        return
+    pytest.importorskip("PyInstaller")
+    hive = tmp_path / "decimal.hive"
+    runtime = project / "runtime"
+    shutil.copytree(Path(os.environ["JAVA_HOME"]).resolve(), runtime,
+                    ignore=shutil.ignore_patterns("src.zip"), ignore_dangling_symlinks=True)
+    subprocess.run([*CLI, "build", source, "--strict", "--edition", "0.38", "--target", "hive",
+                    "--jvm-runtime", runtime, "-o", hive],
+                   cwd=project, env=ENV, check=True, timeout=180)
+    shutil.rmtree(project)
+    restored = subprocess.run([native.engine(), "run", hive],
+                              cwd=tmp_path, env={"PATH": "", "HOME": str(tmp_path),
+                                                 "BPACK_CACHE": str(tmp_path / "cache")},
+                              capture_output=True, text=True, timeout=60)
+    assert (restored.returncode, restored.stdout, restored.stderr) == (0, expected, ""), restored
