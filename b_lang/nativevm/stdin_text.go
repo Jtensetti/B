@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"math/big"
 	"os"
 )
 
@@ -30,4 +31,18 @@ func readProgramInput(input *bufio.Reader, file *os.File) ([]byte, error) {
 		}
 	}
 	return io.ReadAll(input)
+}
+
+// Bee Int values are immutable; the at most 256 boxed values can be
+// shared within this list. Each list still owns its element slots.
+func inputOctets(raw []byte) []any {
+	values := make([]any, len(raw))
+	var cached [256]*big.Int
+	for i, octet := range raw {
+		if cached[octet] == nil {
+			cached[octet] = integer(int(octet))
+		}
+		values[i] = cached[octet]
+	}
+	return values
 }

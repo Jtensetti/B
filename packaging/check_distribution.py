@@ -31,6 +31,17 @@ with tempfile.TemporaryDirectory() as work:
     # The preview stages host adapter sources even for a pure Bee program.
     preview_source = tmp / "preview.bee"
     preview_source.write_text("print 42\n", encoding="utf-8")
+    binary_source = tmp / "binary_input.bee"
+    binary_source.write_text(
+        "print next_line()\nprint write_typed_json(read_bytes())\n",
+        encoding="utf-8",
+    )
+    binary_result = subprocess.check_output(
+        [bundle / ("b" + exe), "run", binary_source, "--edition", "0.39-preview"],
+        input=b"header\r\n\x00\xff\x80", env=env,
+    ).splitlines()
+    assert binary_result[0] == b"header"
+    assert json.loads(binary_result[1]) == [0, 255, 128]
     preview = tmp / ("preview" + exe)
     subprocess.run([bundle / ("b" + exe), "build", preview_source, "--edition", "0.39-preview",
                     "--target", "native", "-o", preview], env=env, check=True)

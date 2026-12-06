@@ -749,6 +749,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			record.Type = name
 			return c.check(record, env, name)
 		}
+		if name == "read_bytes" && target.Op == "name" && env[name] == "" && c.funcs[name] == nil &&
+			c.parser.edition == "0.39-preview" {
+			if len(k) != 1 {
+				fail("E_ARITY: read_bytes expects 0 arguments, got %d", len(k)-1)
+			}
+			c.effect("console")
+			return &expr{Op: "core", Type: "List[Int]", Value: "stdin_bytes"}
+		}
 		// 0.38 uses a new public vocabulary but emits the original wire operations.
 		canonicalWord := false
 		if target.Op == "name" && env[name] == "" && c.funcs[name] == nil &&
@@ -1588,7 +1596,7 @@ func hasIO(e *expr, effects map[string]bool) bool {
 	if e == nil {
 		return false
 	}
-	if e.Op == "core" && (e.Value == "stdin_text" || e.Value == "read_line") {
+	if e.Op == "core" && (e.Value == "stdin_text" || e.Value == "stdin_bytes" || e.Value == "read_line") {
 		return true
 	}
 	if e.Op == "call" && len(e.Operands) > 0 && effects[e.Operands[0].Value.(string)] {
