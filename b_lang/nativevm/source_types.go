@@ -270,6 +270,15 @@ func (c *checker) widen(e *expr, want, join string) *expr {
 	return e
 }
 
+// Keep dynamic values checked at the point a Boolean expression is evaluated.
+func (c *checker) booleanOperand(e *expr) *expr {
+	if sourceProfiles()[c.parser.edition]["guard_dynamic_boolean"] {
+		return guardAs(e, "Bool")
+	}
+	expectType("Bool", e.Type)
+	return e
+}
+
 func (c *checker) effect(name string) {
 	if c.activePure {
 		fail("E_EFFECT: %s in a pure function", name)
@@ -851,8 +860,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		e.Type = body.Type
 		return e
 	case "conditional":
-		k[0] = c.check(k[0], env, "Bool")
-		expectType("Bool", k[0].Type)
+		k[0] = c.booleanOperand(c.check(k[0], env, "Bool"))
 		k[1] = c.check(k[1], c.narrowed(env, k[0], true), hint)
 		k[2] = c.check(k[2], c.narrowed(env, k[0], false), hint)
 		e.Type = unify(k[1].Type, k[2].Type)
@@ -1030,8 +1038,8 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		e.Type = k[0].Type
 	case "not", "and", "or":
-		for _, v := range k {
-			expectType("Bool", v.Type)
+		for i, v := range k {
+			k[i] = c.booleanOperand(v)
 		}
 		e.Type = "Bool"
 	case "cmp", "example":
