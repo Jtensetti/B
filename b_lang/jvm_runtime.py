@@ -13,7 +13,7 @@ _BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "d
 _REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long"}
 _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
                     "Boolean": "java.lang.Boolean", "Double": "java.lang.Double",
-                    "BigInteger": "java.math.BigInteger"}
+                    "BigInteger": "java.math.BigInteger", "BigDecimal": "java.math.BigDecimal"}
 _LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63}
 _RESULTS = {"double": float, "boolean": bool, "String": str,
             **dict.fromkeys((*_LIMITS, *_REFERENCE_INTS), int)}
@@ -143,6 +143,8 @@ def call(origin, module, jars, cls, name, args, result, values):
                     raise ValueError(f"JVM argument does not fit Java {kind}")
             elif kind == "BigInteger" and type(value) is not int:
                 raise ValueError("Java BigInteger requires a Bee Int")
+            elif kind == "BigDecimal" and type(value) is not str:
+                raise ValueError("Java BigDecimal requires Bee Text")
             elif kind == "Boolean" and type(value) is not bool:
                 raise ValueError("Java Boolean requires a Bee Bool")
             elif kind == "Double" and (type(value) is not float or not math.isfinite(value)):
@@ -193,6 +195,8 @@ def call(origin, module, jars, cls, name, args, result, values):
             kind = kind.removesuffix("?")
             if kind == "BigInteger":
                 return _box_big_integer(j, t, value)
+            if kind == "BigDecimal":
+                return t(j.JString(value))
             if kind == "BigInteger[]":
                 component = j.JClass(_REFERENCE_TYPES["BigInteger"])
                 return t([_box_big_integer(j, component, item) for item in value])
@@ -228,6 +232,9 @@ def call(origin, module, jars, cls, name, args, result, values):
         return [cast(item) for item in value]
     if result == "BigInteger":
         return _unbox_big_integer(value)
+    if result == "BigDecimal":
+        # Java's canonical representation round-trips both the value and scale.
+        return str(value.toString())
     if result == "BigInteger[]":
         items = []
         for index, item in enumerate(value):

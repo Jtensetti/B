@@ -296,6 +296,9 @@ Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
 `BigInteger` and `BigInteger?` use exact Bee integers, with no 64-bit limit.
 `BigInteger[]` uses exact `List[Int]` values. `BigInteger[]?` allows a null
 array, not null elements.
+`BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
+binary rounding. Java's canonical text preserves scale and may use exponent
+notation. `BigDecimal?` additionally accepts or returns `none`.
 Append `?` for `Option[Int]`, for example with Guava’s
 `Ints.tryParse` and `Longs.tryParse`. Boxed `Boolean` and finite `Double`
 map to `Bool` and `Float`; add `?` for nullable returns. Boxed returns are
