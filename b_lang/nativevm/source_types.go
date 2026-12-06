@@ -135,6 +135,45 @@ func unify(a, b string) string {
 	fail("E_TYPE: incompatible %s and %s", a, b)
 	return ""
 }
+
+// A dynamic branch does not acquire its sibling's concrete type. Keep
+// that property inside Preview's conditionals, without changing historical
+// editions or typed joins for other source expressions.
+func joinPreviewConditional(a, b string) string {
+	if a == b {
+		return a
+	}
+	if a == "Any" || b == "Any" {
+		return "Any"
+	}
+	if a == "None" || b == "None" {
+		return unify(a, b)
+	}
+	x, xs := descriptor(a)
+	y, ys := descriptor(b)
+	leftOptional, rightOptional := x == "Option" && len(xs) == 1, y == "Option" && len(ys) == 1
+	if leftOptional || rightOptional {
+		if leftOptional {
+			a = xs[0]
+		}
+		if rightOptional {
+			b = ys[0]
+		}
+		inner := joinPreviewConditional(a, b)
+		if inner == "Any" {
+			return "Any"
+		}
+		return option(inner)
+	}
+	if x == "List" && y == "List" && len(xs) == 1 && len(ys) == 1 {
+		return "List[" + joinPreviewConditional(xs[0], ys[0]) + "]"
+	}
+	if x == "Dict" && y == "Dict" && len(xs) == 2 && len(ys) == 2 && xs[0] == ys[0] {
+		return "Dict[" + xs[0] + ", " + joinPreviewConditional(xs[1], ys[1]) + "]"
+	}
+	return unify(a, b)
+}
+
 func assignable(want, got string) bool {
 	if want == got || want == "Any" || got == "Any" || want == "Float" && got == "Int" {
 		return true
@@ -881,7 +920,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[0] = c.booleanOperand(c.check(k[0], env, "Bool"))
 		k[1] = c.check(k[1], c.narrowed(env, k[0], true), hint)
 		k[2] = c.check(k[2], c.narrowed(env, k[0], false), hint)
-		e.Type = unify(k[1].Type, k[2].Type)
+		if sourceProfiles()[c.parser.edition]["conditional_dynamic_parity"] {
+			e.Type = joinPreviewConditional(k[1].Type, k[2].Type)
+		} else {
+			e.Type = unify(k[1].Type, k[2].Type)
+		}
 		for i := 1; i <= 2; i++ {
 			if k[i].Type == "Any" && e.Type != "Any" {
 				k[i] = guardAs(k[i], e.Type)
