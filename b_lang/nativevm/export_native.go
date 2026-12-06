@@ -79,14 +79,14 @@ func verifiedSnapshotManifest(archive *bundle, dest *os.File) (*bundleManifest, 
 		return nil, errors.New("expected a recovered Hive with exactly one native executable")
 	}
 	target := &archive.manifest.Targets[0]
-	if target.OS != "linux" || target.Entry != "app" || len(target.Args) != 0 {
+	if !exactSnapshotPlatform(target.OS, target.Arch) || target.Entry != snapshotEntry(target.OS) || len(target.Args) != 0 {
 		return nil, errors.New("expected a target-bound native Hive snapshot")
 	}
 	files, err := archive.validateFiles(target)
 	if err != nil {
 		return nil, err
 	}
-	app := files["app"]
+	app := files[target.Entry]
 	if len(files) != 1 || !app.Executable || app.Size <= 0 {
 		return nil, errors.New("snapshot must contain only the original executable")
 	}
