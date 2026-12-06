@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,5 +45,46 @@ func TestGenericInputKeepsExistingBytes(t *testing.T) {
 	got, err := readProgramInput(bufio.NewReader(bytes.NewReader(want)), nil)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("generic reader changed: %q, %v", got, err)
+	}
+}
+
+func TestStreamInputPreservesBufferedBinaryAndTerminalError(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		const prefix = "13\r\n"
+		payload := bytes.Repeat([]byte{0, '\n', 0x80, 0xff, '\r'}, 1<<19)
+		stream := append([]byte(prefix), payload...)
+		input, writer := io.Pipe()
+		problem := errors.New("producer stopped")
+		wrote := make(chan error, 1)
+		go func() {
+			_, err := writer.Write(stream)
+			if broken {
+				writer.CloseWithError(problem)
+			} else {
+				writer.Close()
+			}
+			wrote <- err
+		}()
+		reader := bufio.NewReader(input)
+		line, err := reader.ReadString('\n')
+		if err != nil || line != prefix || reader.Buffered() == 0 {
+			input.Close()
+			t.Fatalf("expected a buffered header: %q, %v", line, err)
+		}
+		got, err := readChunkedInput(reader)
+		if !bytes.Equal(got, payload) || (!broken && err != nil) || (broken && !errors.Is(err, problem)) {
+			input.Close()
+			t.Fatalf("streaming input changed: %d bytes, error %v (broken=%t)", len(got), err, broken)
+		}
+		if err := <-wrote; err != nil {
+			t.Fatal(err)
+		}
+		if !broken {
+			got, err := readChunkedInput(reader)
+			if len(got) != 0 || err != nil {
+				t.Fatalf("second stream drain should be empty: %d bytes, %v", len(got), err)
+			}
+		}
+		input.Close()
 	}
 }

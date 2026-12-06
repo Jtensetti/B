@@ -288,7 +288,7 @@ def test_inline_binary_input_replays_with_ordered_seed_and_no_remaining_bytes(tm
     assert built.returncode == 0, built.stderr
     shutil.rmtree(source)
     env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "offline")}
-    for payload in (b"", bytes(range(256)) * 2):
+    for payload in (b"", bytes(range(256)) * 2, bytes(range(256)) * 4097):
         result = subprocess.run([executable], input=b"13\r\n"+payload, cwd=tmp_path, env=env,
                                 capture_output=True, timeout=60)
         assert (result.returncode, result.stdout, result.stderr) == (
