@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const diffHiveUsage = "bvm diff-hive [--require-same] [--embedded-native] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
+const diffHiveUsage = "bvm diff-hive [--require-same | --require-same-embedded] [--embedded-native] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
 
 var errHiveDifference = errors.New("Hive deliveries differ")
 
@@ -52,11 +52,12 @@ func diffHive(before, after string, output io.Writer) error {
 }
 
 type hiveDiffOptions struct {
-	requireSame  bool
-	nested       bool
-	libraryNames bool
-	beforeDigest string
-	afterDigest  string
+	requireSame     bool
+	requireEmbedded bool
+	nested          bool
+	libraryNames    bool
+	beforeDigest    string
+	afterDigest     string
 }
 
 func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
@@ -67,6 +68,12 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 				return "", "", false
 			}
 			opts.requireSame = true
+			args = args[1:]
+		case "--require-same-embedded":
+			if opts.requireEmbedded {
+				return "", "", false
+			}
+			opts.requireEmbedded = true
 			args = args[1:]
 		case "--embedded-native":
 			if opts.nested {
@@ -97,6 +104,12 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 	}
 	if len(args) != 2 || !bundlePath(args[0]) || !bundlePath(args[1]) {
 		return "", "", false
+	}
+	if opts.requireEmbedded {
+		if opts.requireSame || opts.beforeDigest == "" || opts.afterDigest == "" {
+			return "", "", false
+		}
+		opts.nested = true
 	}
 	if opts.libraryNames && (!opts.nested || opts.beforeDigest == "" || opts.afterDigest == "") {
 		return "", "", false
@@ -157,7 +170,8 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 	if err := e.Encode(result); err != nil {
 		return err
 	}
-	if opts.requireSame && result.changed() {
+	if (opts.requireSame && result.changed()) ||
+		(opts.requireEmbedded && (result.Embedded == nil || result.Embedded.changed())) {
 		return errHiveDifference
 	}
 	return nil

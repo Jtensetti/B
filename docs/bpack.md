@@ -67,6 +67,10 @@ JSON report), and 1 if the inputs cannot be compared.
 For two recovered native Hives, add `--embedded-native` to verify and compare the files sealed inside each executable as well. This does not start either app. Add `--library-names` with both expected Hive SHA-256 receipts to list changed Linux library names where the verified library declares one; the report still identifies each version by its content hash.
 With multiple archived executables, use both saved receipts to compare all
 targets at once. The result groups the verified embedded changes by target.
+With both receipts, `--require-same-embedded` checks the verified embedded files
+and requirements, allowing the enclosing executable to change. The same JSON
+report is printed; exit 3 means the embedded inputs changed. This does not
+prove that a replacement engine behaves identically.
 Library names remain available for single-target comparisons only.
 To check a separately saved delivery receipt before comparing, pass `--expect-before-sha256 HEX` or `--expect-after-sha256 HEX` (or both).
 
