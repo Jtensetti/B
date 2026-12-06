@@ -126,7 +126,7 @@ func sliceHive(args []string) error {
 	return os.Link(tmp.Name(), output)
 }
 
-// A combined archive unions global requirements. For the two Linux native
+// A combined archive unions global requirements. For the two Linux exact
 // snapshot platforms, a verified embedded snapshot can distinguish its own ABI
 // from the discarded platform's ABI. Keep arbitrary requirements untouched.
 func sliceNativeRequirements(src *bundle, target *bundleTarget, dir string) ([]string, bool, error) {
@@ -159,7 +159,7 @@ func sliceNativeRequirements(src *bundle, target *bundleTarget, dir string) ([]s
 	if err := src.writeBlob(struct{ io.Writer }{file}, target.Files[0]); err != nil {
 		return nil, false, err
 	}
-	original, err := verifiedNativeSnapshot(file)
+	original, err := verifiedArchivedExecutable(file)
 	if err != nil || original.Edition != src.manifest.Edition ||
 		original.Targets[0].Arch != target.Arch || !slices.Equal(original.ExternalRequirements, []string{ownABI}) {
 		return requirements, true, nil

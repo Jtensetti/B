@@ -410,3 +410,33 @@ def test_exact_linux_snapshot_keeps_the_older_engine_and_program(tmp_path):
         run = subprocess.run(command, input=b"[9007199254740993,17]", cwd=tmp_path,
                              env=isolated, capture_output=True, timeout=30)
         assert (run.returncode, run.stdout, run.stderr) == (0, b"9007199254741010\n", b""), run
+
+    # Keep only the selected ABI if the recovered executable confirms it.
+    # An unselected member need not execute on this machine.
+    combined = tmp_path / "combined.hive"
+    with ZipFile(wrapped) as archive:
+        manifest = json.loads(archive.read("bpack.json"))
+    other_arch = "arm64" if arch == "amd64" else "amd64"
+    other_requirement = f"A compatible linux/{other_arch} system ABI"
+    manifest["targets"].append({**manifest["targets"][0], "arch": other_arch})
+    manifest["external_requirements"].append(other_requirement)
+    with ZipFile(combined, "w") as archive:
+        archive.writestr("bpack.json", json.dumps(manifest))
+        archive.writestr(f"blobs/{receipt}", original)
+    combined_digest = hashlib.sha256(combined.read_bytes()).hexdigest()
+    for chosen, requirements in ((arch, [requirement]), (other_arch, [requirement, other_requirement])):
+        sliced = tmp_path / f"{chosen}.hive"
+        subprocess.run([vm, "slice-hive", "--target", f"linux/{chosen}",
+                        "--expect-sha256", combined_digest, combined, "-o", sliced],
+                       cwd=tmp_path, env=isolated, check=True, timeout=30)
+        with ZipFile(sliced) as archive:
+            selected = json.loads(archive.read("bpack.json"))
+            assert [target["arch"] for target in selected["targets"]] == [chosen]
+            assert selected["external_requirements"] == requirements
+            assert archive.read(f"blobs/{receipt}") == original
+        if chosen == arch:
+            subprocess.run([vm, "verify", "--allow-requirement", requirement, sliced],
+                           cwd=tmp_path, env=isolated, check=True, timeout=30)
+            outcome = subprocess.run([vm, "run", sliced], input=b"[9007199254740993,17]", cwd=tmp_path,
+                                     env=isolated, capture_output=True, timeout=30)
+            assert (outcome.returncode, outcome.stdout, outcome.stderr) == (0, b"9007199254741010\n", b"")
