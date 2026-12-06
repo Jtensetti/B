@@ -705,8 +705,12 @@ returns = "BigInteger[]?"
         return
     pytest.importorskip("PyInstaller")
     hive = tmp_path / "arrays.hive"
+    runtime = project / "runtime"
+    # System JDKs may use links into host package-manager directories.
+    shutil.copytree(Path(os.environ["JAVA_HOME"]).resolve(), runtime,
+                    ignore=shutil.ignore_patterns("src.zip"), ignore_dangling_symlinks=True)
     subprocess.run([*CLI, "build", source, "--strict", "--edition", "0.38", "--target", "hive",
-                    "--jvm-runtime", os.environ["JAVA_HOME"], "-o", hive],
+                    "--jvm-runtime", runtime, "-o", hive],
                    cwd=project, env=ENV, check=True, timeout=180)
     shutil.rmtree(project)
     restored = subprocess.run([native.engine(), "run", hive],
