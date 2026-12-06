@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 )
 
-func nativeBaseline(path, digest string) nativeContract {
+func nativeBaseline(path, digest, edition string) nativeContract {
 	if digest != "" {
 		verified, err := stagePinnedHive(path, digest)
 		if err != nil {
@@ -22,7 +22,7 @@ func nativeBaseline(path, digest string) nativeContract {
 			fail("E_NATIVE_BASELINE: %v", err)
 		}
 		defer bundle.release()
-		return baselineContract(bundle)
+		return baselineContract(bundle, edition)
 	}
 
 	info, err := os.Stat(path)
@@ -34,10 +34,10 @@ func nativeBaseline(path, digest string) nativeContract {
 		fail("E_NATIVE_BASELINE: %v", err)
 	}
 	defer bundle.release()
-	return baselineContract(bundle)
+	return baselineContract(bundle, edition)
 }
 
-func baselineContract(bundle *bundle) nativeContract {
+func baselineContract(bundle *bundle, edition string) nativeContract {
 	if len(bundle.manifest.Targets) == 1 && bundle.manifest.Targets[0].Entry == "app" &&
 		len(bundle.manifest.Targets[0].Files) == 1 && bundle.manifest.Targets[0].Files[0].Path == "app" {
 		// A recovered Hive contains the original executable, not a second copy
@@ -56,12 +56,15 @@ func baselineContract(bundle *bundle) nativeContract {
 			fail("E_NATIVE_BASELINE: %v", err)
 		}
 		defer inner.release()
-		return readSealedNativeContract(inner)
+		return readSealedNativeContract(inner, edition)
 	}
-	return readSealedNativeContract(bundle)
+	return readSealedNativeContract(bundle, edition)
 }
 
-func readSealedNativeContract(bundle *bundle) nativeContract {
+func readSealedNativeContract(bundle *bundle, edition string) nativeContract {
+	if nativeSourceEdition(bundle.manifest.Edition) != edition {
+		fail("E_NATIVE_BASELINE: application edition %s differs from the accepted edition %s", edition, bundle.manifest.Edition)
+	}
 	target, err := bundle.selectTarget()
 	if err != nil {
 		fail("E_NATIVE_BASELINE: %v", err)

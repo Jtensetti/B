@@ -66,8 +66,10 @@ def engine(program=None, *, cabi=False):
 
 
 def provider_command(source, providers, *, output=None, self_contained=False, examples=None, baseline=None,
-                     baseline_digest=None, example_jobs=None):
+                     baseline_digest=None, example_jobs=None, edition=None):
     command = [engine(cabi=True), 'build-native-hive', str(source)]
+    if edition is not None:
+        command.extend(('--edition', edition))
     for declaration in providers:
         command.extend(('--provider', declaration))
     if examples is not None:
