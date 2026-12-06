@@ -1,5 +1,7 @@
 """Preview match arms retain the common type and reject ambiguous bindings."""
+import os
 import subprocess
+import sys
 
 import pytest
 
@@ -94,3 +96,53 @@ print match Event.Count(7) { Event.Count(_) => _ }
     for frontend in frontends:
         result = invoke(frontend, source, "check", PREVIEW)
         assert result.returncode and "E_NAME:" in result.stderr, result
+
+
+def test_preview_match_keeps_dynamic_results_until_the_typed_boundary(tmp_path, frontends):
+    class_sources = '''enum Invoice { Report(total: Int), Draft(total: Int) }
+let dynamic: Any = read_json("\\"unposted\\"")
+let incoming: List[Any] = read_json("[\\"unposted row\\"]")
+'''
+    body = '''let label = match Invoice.Report(25) { Invoice.Report(n) => dynamic, Invoice.Draft(n) => n }
+let rows = match Invoice.Report(25) { Invoice.Report(n) => incoming, Invoice.Draft(n) => [n] }
+let approved: Int = match Invoice.Draft(25) { Invoice.Report(n) => dynamic, Invoice.Draft(n) => n }
+print label
+print rows[0]
+print approved
+'''
+    invalid = 'let amount: Int = match Invoice.Report(25) { Invoice.Report(n) => dynamic, Invoice.Draft(n) => n }\nprint amount\n'
+    source = tmp_path / "invoice-review.bee"
+    binaries = []
+    for i, frontend in enumerate(frontends):
+        source.write_text(class_sources + body, encoding="utf-8")
+        good = tmp_path / f"invoice-{i}.hive"
+        direct = invoke(frontend, source, "run")
+        assert (direct.returncode, direct.stdout, direct.stderr) == (0, "unposted\nunposted row\n25\n", ""), direct
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", good)
+        assert not sealed.returncode, sealed
+
+        source.write_text(class_sources + invalid, encoding="utf-8")
+        bad = tmp_path / f"invalid-{i}.hive"
+        refused = invoke(frontend, source, "run")
+        assert refused.returncode and not refused.stdout and "expected int" in refused.stderr.lower(), refused
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", bad)
+        assert not sealed.returncode, sealed
+
+        source.write_text(class_sources + 'print write_typed_json(match Invoice.Draft(25) { Invoice.Report(n) => dynamic, Invoice.Draft(n) => n })\n', encoding="utf-8")
+        untouched = good.read_bytes()
+        rejected = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", good)
+        assert rejected.returncode and "needs a typed value" in rejected.stderr.lower(), rejected
+        assert good.read_bytes() == untouched
+        binaries.append((good, bad))
+
+    source.unlink()
+    isolated = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if sys.platform == "win32":
+        isolated.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for good, bad in binaries:
+        run = subprocess.run([*frontends[1], "run", good], capture_output=True, text=True,
+                             cwd=tmp_path, env=isolated, timeout=30)
+        assert (run.returncode, run.stdout, run.stderr) == (0, "unposted\nunposted row\n25\n", ""), run
+        refused = subprocess.run([*frontends[1], "run", bad], capture_output=True, text=True,
+                                 cwd=tmp_path, env=isolated, timeout=30)
+        assert refused.returncode and not refused.stdout and "expected int" in refused.stderr.lower(), refused

@@ -137,9 +137,9 @@ func unify(a, b string) string {
 }
 
 // A dynamic branch does not acquire its sibling's concrete type. Keep
-// that property inside Preview's conditionals, without changing historical
-// editions or typed joins for other source expressions.
-func joinPreviewConditional(a, b string) string {
+// that property at Preview's branch joins, without changing historical
+// editions or typed joins for non-branch source expressions.
+func joinPreviewBranches(a, b string) string {
 	if a == b {
 		return a
 	}
@@ -159,17 +159,17 @@ func joinPreviewConditional(a, b string) string {
 		if rightOptional {
 			b = ys[0]
 		}
-		inner := joinPreviewConditional(a, b)
+		inner := joinPreviewBranches(a, b)
 		if inner == "Any" {
 			return "Any"
 		}
 		return option(inner)
 	}
 	if x == "List" && y == "List" && len(xs) == 1 && len(ys) == 1 {
-		return "List[" + joinPreviewConditional(xs[0], ys[0]) + "]"
+		return "List[" + joinPreviewBranches(xs[0], ys[0]) + "]"
 	}
 	if x == "Dict" && y == "Dict" && len(xs) == 2 && len(ys) == 2 && xs[0] == ys[0] {
-		return "Dict[" + xs[0] + ", " + joinPreviewConditional(xs[1], ys[1]) + "]"
+		return "Dict[" + xs[0] + ", " + joinPreviewBranches(xs[1], ys[1]) + "]"
 	}
 	return unify(a, b)
 }
@@ -704,8 +704,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_MATCH: expected a match arm")
 		}
 		resType := armNodes[0].Type
+		previewJoin := sourceProfiles()[c.parser.edition]["match_dynamic_parity"]
 		for _, n := range armNodes[1:] {
-			resType = unify(resType, n.Type)
+			if previewJoin {
+				resType = joinPreviewBranches(resType, n.Type)
+			} else {
+				resType = unify(resType, n.Type)
+			}
 		}
 		ops := make([]*expr, 0, len(armNodes)+1)
 		ops = append(ops, scrut)
@@ -921,7 +926,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[1] = c.check(k[1], c.narrowed(env, k[0], true), hint)
 		k[2] = c.check(k[2], c.narrowed(env, k[0], false), hint)
 		if sourceProfiles()[c.parser.edition]["conditional_dynamic_parity"] {
-			e.Type = joinPreviewConditional(k[1].Type, k[2].Type)
+			e.Type = joinPreviewBranches(k[1].Type, k[2].Type)
 		} else {
 			e.Type = unify(k[1].Type, k[2].Type)
 		}
