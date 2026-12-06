@@ -531,6 +531,20 @@ def test_exact_platform_snapshot_keeps_the_older_engine_and_program(tmp_path):
                               "--allow-requirement", requirement, combined],
                              cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
     assert guarded.returncode and not guarded.stdout and other_requirement.encode() in guarded.stderr
+    target = [*verify_all, "--target", f"{host}/{arch}"]
+    good = subprocess.run([*target, "--expect-sha256", combined_digest, "--allow-requirement", requirement, combined],
+                          cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+    assert good.returncode == 0 and not good.stderr
+    assert good.stdout.startswith(f"Verified exact executable for {host}/{arch} ".encode())
+    for args, message in (
+        ([*target, combined], b"E_USAGE"),
+        ([*target, "--expect-sha256", "0" * 64, combined], b"SHA-256 mismatch"),
+        ([*target, "--expect-sha256", combined_digest, "--no-declared-externals", combined], requirement.encode()),
+        ([*verify_all, "--target", f"{host}/{other_arch}", "--expect-sha256", combined_digest, combined], b"metadata differs"),
+        ([*target, "--expect-sha256", hashlib.sha256(external.read_bytes()).hexdigest(), external], b"only its platform ABIs"),
+    ):
+        stopped = subprocess.run(args, cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+        assert stopped.returncode and not stopped.stdout and message in stopped.stderr, stopped
     refused = subprocess.run([*verify_all, "--expect-sha256", hashlib.sha256(external.read_bytes()).hexdigest(),
                               external], cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
     assert refused.returncode and not refused.stdout and b"only its platform ABIs" in refused.stderr
@@ -543,3 +557,7 @@ def test_exact_platform_snapshot_keeps_the_older_engine_and_program(tmp_path):
     refused = subprocess.run([*verify_all, "--expect-sha256", extra_pin, unrelated],
                              cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
     assert refused.returncode and not refused.stdout and b"outside the declared executables" in refused.stderr
+    targeted = subprocess.run([*target, "--expect-sha256", extra_pin, unrelated],
+                              cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+    assert targeted.returncode and not targeted.stdout and b"outside the declared executables" in targeted.stderr
+    assert hashlib.sha256(combined.read_bytes()).hexdigest() == combined_digest

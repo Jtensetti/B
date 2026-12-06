@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -99,28 +98,9 @@ func loadNativeContractTarget(name, digest, platform string) (inspectedNativeCon
 		if platform == "" || digest == "" {
 			return zero, errors.New("expected one native target")
 		}
-		if !exactSnapshotABISet(b) {
-			return zero, errors.New("contract comparison requires a multi-target executable Hive declaring only its platform ABIs")
-		}
-		host, arch, _ := strings.Cut(platform, "/")
-		var selected *bundleTarget
-		blobs := map[string]bool{}
-		for i := range b.manifest.Targets {
-			t := &b.manifest.Targets[i]
-			name := "blobs/" + t.Files[0].SHA256
-			if b.members[name] == nil {
-				return zero, errors.New("snapshot is missing a declared executable")
-			}
-			blobs[name] = true
-			if t.OS == host && t.Arch == arch {
-				selected = t
-			}
-		}
-		if len(b.members) != len(blobs)+1 {
-			return zero, errors.New("snapshot contains members outside the declared executables")
-		}
-		if selected == nil {
-			return zero, errors.New("no exact target " + platform + " in Hive")
+		selected, err := selectExactSnapshotTarget(b, platform)
+		if err != nil {
+			return zero, err
 		}
 		return inspectRecoveredContract(b, selected)
 	}
