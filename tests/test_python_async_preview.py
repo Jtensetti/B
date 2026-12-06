@@ -95,20 +95,51 @@ def test_sealed_python_coroutine_replays_without_source(project, tmp_path):
 
 def test_python_coroutine_bridge_does_not_nest_an_event_loop():
     import asyncio
-    from types import ModuleType
 
-    from b_lang.pyasync import _AsyncPythonModule
+    from b_lang.pyasync import py_preview_call
     from b_lang.runtime import BBoundaryError
 
     async def lookup():
         return 1250
 
-    module = ModuleType("test_loop")
-    module.lookup = lookup
-    adapter = _AsyncPythonModule(module)
-
     async def inside_loop():
         with pytest.raises(BBoundaryError, match="already running event loop"):
-            adapter.lookup()
+            py_preview_call(lookup)
 
     asyncio.run(inside_loop())
+
+
+def test_synchronous_apis_receive_actual_modules_and_functions(project, tmp_path):
+    project.write_text("""use py:async_invoice_provider as p
+use py:math as maths
+use py:inspect as inspection
+foreign inspection.ismodule(Any) -> Bool
+foreign inspection.iscoroutinefunction(Any) -> Bool
+print inspection.ismodule(maths)
+print inspection.ismodule(p)
+print inspection.iscoroutinefunction(p.total)
+print p.total("SE")
+""", encoding="utf-8")
+    expected = "True\nTrue\nTrue\n1250\n"
+    direct = invoke(project, "run")
+    assert (direct.returncode, direct.stdout, direct.stderr) == (0, expected, ""), direct
+
+    generated = project.parent / "generated.py"
+    built = invoke(project, "build", "0.39-preview", "--target", "py", "-o", generated)
+    assert built.returncode == 0, built
+    exported = subprocess.run([sys.executable, generated], cwd=project.parent,
+                              env={**os.environ, "PYTHONPATH": str(ROOT)},
+                              capture_output=True, text=True, timeout=30)
+    assert (exported.returncode, exported.stdout, exported.stderr) == (0, expected, ""), exported
+
+    if sys.platform != "linux" or not shutil.which("go"):
+        return
+    pytest.importorskip("PyInstaller")
+    hive = tmp_path / "identity.hive"
+    sealed = invoke(project, "build", "0.39-preview", "--target", "hive", "-o", hive)
+    assert sealed.returncode == 0, sealed
+    shutil.rmtree(project.parent)
+    restored = subprocess.run([native.engine(), "run", hive], cwd=tmp_path,
+                              env={"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")},
+                              capture_output=True, text=True, timeout=60)
+    assert (restored.returncode, restored.stdout, restored.stderr) == (0, expected, ""), restored

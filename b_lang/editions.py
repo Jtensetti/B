@@ -226,13 +226,25 @@ def _preview_async_python(root):
     (package / "pyasync.py").write_bytes((HERE / "pyasync.py").read_bytes())
     runtime_path = package / "runtime.py"
     source = runtime_path.read_bytes()
-    old = b"def py_module(path: str):\n    return importlib.import_module(path)\n"
-    new = (b"def py_module(path: str):\n"
-           b"    from .pyasync import import_async_module\n"
-           b"    return import_async_module(path)\n")
-    if source.count(old) != 1:
+    marker = b"def py_module(path: str):\n"
+    if source.count(marker) != 1:
         raise BError("E_EDITION", "Invalid Python preview runtime")
-    runtime_path.write_bytes(source.replace(old, new, 1))
+    runtime_path.write_bytes(source.replace(marker, b"from .pyasync import py_preview_call\n\n\n" + marker, 1))
+
+    lowering_path = package / "lowering.py"
+    source = lowering_path.read_bytes()
+    before = b'        if op == "call":\n'
+    after = before + (
+        b'            if (e.foreign_path or "").startswith("py:"):\n'
+        b'                return ast.Call(func=_load("_b_py_preview_call"),\n'
+        b'                                args=[self.expr(x) for x in children], keywords=[])\n'
+    )
+    marker = b'            ast.alias(name="py_module", asname="_b_py"),\n'
+    if source.count(before) != 1 or source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid Python coroutine preview lowering")
+    lowering_path.write_bytes(source.replace(before, after, 1).replace(
+        marker, marker + b'            ast.alias(name="py_preview_call", asname="_b_py_preview_call"),\n', 1))
+
 
 
 def _preview_fallback(root):
