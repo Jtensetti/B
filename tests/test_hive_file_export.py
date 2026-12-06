@@ -14,7 +14,9 @@ MARKER = b"archived entry must not be executed\n"
 
 def _archive(path, *, damaged=False):
     targets, blobs = [], {}
-    for host, arch, payload in (("linux", "amd64", b"v1"), ("windows", "arm64", b"v2")):
+    for host, arch, payload in (("linux", "amd64", b"v1"), ("windows", "arm64", b"v2"),
+                                ("linux", "arm", b"v3"), ("linux", "386", b"v4"),
+                                ("linux", "ppc64le", b"v5")):
         files = []
         for member, data, executable in (("app", MARKER, True), (JAR, payload, False)):
             digest = hashlib.sha256(data).hexdigest()
@@ -40,8 +42,9 @@ def test_export_hive_file_chooses_exact_target_without_launch(tmp_path):
                                digest, archive, member, "-o", output],
                               env=env, capture_output=True, text=True, timeout=30)
 
-    for target, expected in (("linux/amd64", b"v1"), ("windows/arm64", b"v2")):
-        out = tmp_path / (target.split("/")[0] + ".jar")
+    for target, expected in (("linux/amd64", b"v1"), ("windows/arm64", b"v2"),
+                             ("linux/arm", b"v3"), ("linux/386", b"v4"), ("linux/ppc64le", b"v5")):
+        out = tmp_path / (target.replace("/", "-") + ".jar")
         result = invoke(hive, receipt, JAR, out, target)
         assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
         assert out.read_bytes() == expected
@@ -62,6 +65,10 @@ def test_export_hive_file_chooses_exact_target_without_launch(tmp_path):
         (receipt, JAR, "darwin/arm64", "no exact target"),
         (receipt, "jvm/providers/absent.jar", "linux/amd64", "not declared"),
         (receipt, "../escaped.jar", "linux/amd64", "E_USAGE"),
+        (receipt, JAR, "linux/../arm", "E_USAGE"),
+        (receipt, JAR, "linux/any", "E_USAGE"),
+        (receipt, JAR, "any/arm", "E_USAGE"),
+        (receipt, JAR, " linux/arm", "E_USAGE"),
     ):
         rejected = invoke(hive, digest, member, uncommitted, target)
         assert rejected.returncode and diagnostic in rejected.stderr, rejected

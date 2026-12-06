@@ -17,7 +17,7 @@ func exportHiveFile(args []string) error {
 	}
 	host, arch, ok := strings.Cut(args[1], "/")
 	digest := strings.ToLower(args[3])
-	if !ok || (!exactSnapshotPlatform(host, arch) && args[1] != "any/any") || !validHash(digest) {
+	if !ok || !validExportTargetPart(host) || !validExportTargetPart(arch) || (host == "any") != (arch == "any") || !validHash(digest) {
 		return fmt.Errorf("E_USAGE: %s", exportHiveFileUsage)
 	}
 	name, member, output := args[4], args[5], args[7]
@@ -72,4 +72,19 @@ func exportHiveFile(args []string) error {
 		return err
 	}
 	return os.Link(temp.Name(), output)
+}
+
+// Exporting bytes does not execute the target. Accept syntactically valid
+// exact target labels from the manifest, not just executable snapshot CPUs.
+func validExportTargetPart(part string) bool {
+	if part == "" {
+		return false
+	}
+	for i, r := range part {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || i > 0 && (r == '_' || r == '-') {
+			continue
+		}
+		return false
+	}
+	return true
 }
