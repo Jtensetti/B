@@ -1,10 +1,13 @@
 """Opt-in Hive backend for a deliberately small, checked npm subset."""
+import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 
-from . import bpack, bpack_node, editions
+from . import bpack, bpack_node, editions, qualification
+from .bpack_node_launch import sealed_node_env
 from .types import BError
 
 
@@ -103,12 +106,15 @@ const waitPreview = async value => {
 """
 
 
+def _runtime(preview):
+    if not preview:
+        return _JS
+    return _JS.replace("return v === null ? null : check(",
+                       "return v === null || v === undefined ? null : check(", 1) + _PREVIEW_JS
+
+
 def _program(ir, *, preview=False):
-    runtime = _JS
-    if preview:
-        runtime = runtime.replace("return v === null ? null : check(",
-                                  "return v === null || v === undefined ? null : check(", 1)
-        runtime += _PREVIEW_JS
+    runtime = _runtime(preview)
     names, imports, lines = {}, {}, [runtime]
     if preview:
         lines.extend(["async function beeMain() {", "let pending;"])
@@ -183,24 +189,173 @@ beeMain().catch(error => {
     return "\n".join(lines) + "\n", sorted({target for _, target in imports.values()})
 
 
-def _checked(source, edition):
+def _lock_value(value, typ):
+    if typ.startswith("Option["):
+        return value is None or _lock_value(value, typ[7:-1])
+    if typ == "List[Text]":
+        return isinstance(value, list) and all(isinstance(item, str) for item in value)
+    if typ == "Int":
+        return type(value) is int and abs(value) <= 2**53 - 1
+    return type(value) is {"Text": str, "Bool": bool, "None": type(None)}.get(typ)
+
+
+def _lock_operations(lock, edition):
+    if not isinstance(lock, dict) or (lock.get("schema"), lock.get("version"), lock.get("edition")) != (
+            "b-api-lock", 1, edition):
+        raise BError("E_API_CONTRACT", f"Expected a dependency lock for source edition {edition}")
+    operations = lock.get("operations")
+    qualification._check_shape(operations, True)
+    return operations
+
+
+def _qualified_node_program(ir, lock, edition):
+    operations = _lock_operations(lock, edition)
+    imports = {s["name"]: s["target"] for s in ir["statements"] if s["op"] == "import"}
+    symbols = {symbol["path"]: symbol for symbol in ir["foreign_symbols"]}
+    used = {}
+
+    def visit(expr):
+        args = expr.get("operands", [])
+        if expr["op"] == "call" and (path := expr.get("foreign")):
+            method = args[0]
+            target = imports[method["operands"][0]["value"]]
+            binding = (target, method["value"])
+            if used.setdefault(path, binding) != binding:
+                raise BError("E_API_SIGNATURE", f"{path}: ambiguous checked calls")
+        for arg in args:
+            visit(arg)
+
+    for stmt in ir["statements"]:
+        if "expression" in stmt:
+            visit(stmt["expression"])
+    commands = [_runtime(True), "async function verify() {"]
+    loaded = {}
+    for target in imports.values():
+        if target not in loaded:
+            loaded[target] = f"lib{len(loaded)}"
+            commands.append(f"const {loaded[target]} = (await loadPreview({json.dumps(target)})).namespace;")
+    seen = set()
+    for path, spec in operations.items():
+        if path not in used or path not in symbols:
+            raise BError("E_API_SIGNATURE", f"{path}: missing from the program's checked library calls")
+        target, member = used[path]
+        interface = {k: v for k, v in symbols[path].items() if k in ("signatures", "semantics")}
+        if not qualification._preserves_interface(interface, spec["interface"]):
+            raise BError("E_API_SIGNATURE", f"{path}: the declared interface has changed")
+        signatures = interface["signatures"]
+        if len(signatures) != 1 or signatures[0]["result"] not in _SCALARS | _OPTIONS:
+            raise _unsupported(f"{path}: API lock needs a single scalar signature")
+        signature = signatures[0]
+        for row in spec["calls"]:
+            argv = row["args"]
+            if "error" in row or not signature["required"] <= len(argv) <= len(signature["parameters"]):
+                raise _unsupported(f"{path}: API locks need supported return-value examples")
+            required = signature["parameters"][:len(argv)]
+            if any(typ not in _TYPES or not _lock_value(value, typ) for value, typ in zip(argv, required)):
+                raise _unsupported(f"{path}: API lock uses unsupported argument values")
+            if not _lock_value(row["output"], signature["result"]):
+                raise BError("E_API_CONTRACT", f"{path}: invalid expected result in API lock")
+            key = qualification.canonical(argv)
+            if (path, key) in seen:
+                raise BError("E_API_CONTRACT", f"{path}: duplicate input {key}")
+            seen.add((path, key))
+            params = ", ".join(f"check({json.dumps(value)}, {json.dumps(typ)})"
+                               for value, typ in zip(argv, required))
+            expected = json.dumps(row["output"], allow_nan=False)
+            result = json.dumps(signature["result"])
+            message = json.dumps(f"E_API_BEHAVIOR: {path} on {key}: expected ")
+            commands.extend(("{",
+                f"const value = call({loaded[target]}, {json.dumps(member)}, [{params}]);",
+                f"const actual = check(isNativePromise(value) ? await waitPreview(value) : value, {result});",
+                f"const expected = check({expected}, {result});",
+                f"if (actual !== expected) throw Error({message} + JSON.stringify(expected) + "
+                "', observed ' + JSON.stringify(actual));", "}"))
+    commands.append("""}
+verify().then(() => {
+  require('node:fs').writeFileSync(process.argv[2], 'verified', {flag: 'wx'});
+  process.exit(0);
+}, error => {
+  require('node:fs').writeSync(2, error.message + '\\n');
+  process.exit(1);
+});""")
+    return "\n".join(commands) + "\n"
+
+
+def _staged_hashes(root):
+    hashes = {}
+    root = root.resolve(strict=True)
+    for path in bpack._files(root):
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        hashes[path.relative_to(root)] = digest.digest()
+    return hashes
+
+
+def _verify_staged_lock(root, anchor, code):
+    node = root / "node"
+    exe = node / "bin" / ("node.exe" if os.name == "nt" else "node")
+    # Keep the probe next to the application for exactly the same resolution
+    # context. It is not included in the shipped archive.
+    probe = anchor.with_name("program.cjs")
+    before = _staged_hashes(root)
+    probe.write_text(code, encoding="utf-8")
+    result = root.parent / "api-result"
+    try:
+        try:
+            checked = subprocess.run(
+                [str(exe), "--no-global-search-paths", "--require", str(node / "guard.cjs"), str(probe), str(result)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                timeout=60, env=sealed_node_env(), cwd=anchor.parent,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise BError("E_API_OBSERVATION", "The staged Node API check did not finish") from exc
+        if checked.returncode:
+            detail = checked.stderr.strip()
+            prefix = "E_API_BEHAVIOR: "
+            if detail.startswith(prefix):
+                raise BError("E_API_BEHAVIOR", detail[len(prefix):])
+            raise BError("E_API_OBSERVATION", detail or "The staged Node API check failed")
+        if not result.is_file() or result.read_bytes() != b"verified":
+            raise BError("E_API_OBSERVATION", "The staged Node process exited before verifying the lock")
+    finally:
+        probe.unlink(missing_ok=True)
+        result.unlink(missing_ok=True)
+    if _staged_hashes(root) != before:
+        raise BError("E_API_OBSERVATION", "Copied Node files changed during API verification")
+
+
+def _checked(source, edition, lock=None):
     checked = editions.invoke(source, edition, "ir", ["--strict"], capture=True)
     if checked.returncode:
         raise _unsupported("Strict type checking failed")
-    return _program(json.loads(checked.stdout), preview=edition == "0.39-preview")
+    ir = json.loads(checked.stdout)
+    code, targets = _program(ir, preview=edition == "0.39-preview")
+    return code, targets, None if lock is None else _qualified_node_program(ir, lock, edition)
 
 
 def build(source, output, edition, *, storage="fast-start"):
     source, output = source.resolve(strict=True), output.resolve()
     if output.suffix.lower() != ".hive":
         raise _unsupported("Use a .hive output")
-    bpack._check_outputs(output, None, [source])
-    if any((parent / "b.toml").exists() for parent in source.parents) or bpack.qualification.sidecar(source).exists():
-        raise _unsupported("Project manifests and API locks are not supported")
+    lock_path = qualification.sidecar(source)
+    bpack._check_outputs(output, None, [source, lock_path])
+    if any((parent / "b.toml").exists() for parent in source.parents):
+        raise _unsupported("Project manifests are not supported")
     edition = editions.declared(source, edition) or editions.LIVE_EDITION
+    lock = None
+    if lock_path.exists() or lock_path.is_symlink():
+        if edition != "0.39-preview":
+            raise _unsupported("API locks require edition 0.39-preview")
+        try:
+            lock = json.loads(lock_path.read_bytes())
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise BError("E_API_CONTRACT", "The API lock is not valid JSON") from exc
+        _lock_operations(lock, edition)
     if edition not in {"0.37", "0.38", "0.39-preview"}:
         raise _unsupported(f"Unsupported edition {edition}")
-    code, targets = _checked(source, edition)
+    code, targets, _ = _checked(source, edition)
     with tempfile.TemporaryDirectory(prefix="bee-node-only-") as directory:
         stage = Path(directory) / "payload"
         bpack_node.snapshot(source, stage, targets, edition=edition)
@@ -209,9 +364,12 @@ def build(source, output, edition, *, storage="fast-start"):
         anchor = node / manifest["anchor"]
         # Check against the copied declarations, not just the host installation.
         anchor.write_bytes(source.read_bytes())
-        if _checked(anchor, edition) != (code, targets):
+        staged_code, staged_targets, probe = _checked(anchor, edition, lock)
+        if (staged_code, staged_targets) != (code, targets):
             raise _unsupported("Source or dependency types changed while sealing")
         anchor.write_bytes(b"")
+        if probe is not None:
+            _verify_staged_lock(stage, anchor, probe)
         app = anchor.with_name("program.cjs")
         app.write_text(code, encoding="utf-8")
         (node / "host.cjs").unlink()
