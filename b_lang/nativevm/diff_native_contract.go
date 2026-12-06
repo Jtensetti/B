@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const diffNativeContractUsage = "bvm diff-native-contract [--require-same] [--show-example-lines] --expect-before-sha256 HEX --expect-after-sha256 HEX BEFORE AFTER"
+const diffNativeContractUsage = "bvm diff-native-contract [--require-same] [--show-example-lines] [--target linux/ARCH] --expect-before-sha256 HEX --expect-after-sha256 HEX BEFORE AFTER"
 
 type nativeContractIdentity struct {
 	Edition           string `json:"edition"`
@@ -67,12 +67,19 @@ func diffNativeExampleLines(before, after string) nativeExampleDelta {
 // Report equality of the sealed inputs, not behavior equivalence or author trust.
 func diffNativeContract(args []string, out io.Writer) (int, error) {
 	var requireSame, showExampleLines bool
+	var platform string
 	for len(args) > 0 {
 		switch {
 		case args[0] == "--require-same" && !requireSame:
 			requireSame = true
 		case args[0] == "--show-example-lines" && !showExampleLines:
 			showExampleLines = true
+		case args[0] == "--target" && platform == "" && len(args) > 1:
+			platform = args[1]
+			if platform != "linux/amd64" && platform != "linux/arm64" {
+				return 1, fmt.Errorf("E_USAGE: %s", diffNativeContractUsage)
+			}
+			args = args[1:]
 		default:
 			goto parsed
 		}
@@ -86,11 +93,11 @@ parsed:
 	if !validHash(beforeSHA) || !validHash(afterSHA) {
 		return 1, fmt.Errorf("E_USAGE: %s", diffNativeContractUsage)
 	}
-	before, err := loadNativeContract(args[4], beforeSHA)
+	before, err := loadNativeContractTarget(args[4], beforeSHA, platform)
 	if err != nil {
 		return 1, fmt.Errorf("E_NATIVE_CONTRACT: before: %w", err)
 	}
-	after, err := loadNativeContract(args[5], afterSHA)
+	after, err := loadNativeContractTarget(args[5], afterSHA, platform)
 	if err != nil {
 		return 1, fmt.Errorf("E_NATIVE_CONTRACT: after: %w", err)
 	}
