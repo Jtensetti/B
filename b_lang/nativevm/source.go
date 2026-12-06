@@ -414,7 +414,11 @@ func (p *sourceParser) primary(noIn bool) *expr {
 		}
 		if ident(p.peek()) && p.tokens[p.pos+1].text == "=" {
 			keys, vs := p.recordEntries("}", true)
-			e = expression("record", keys, vs...)
+			op := "record"
+			if p.edition == "0.39-preview" {
+				op = "record_equals"
+			}
+			e = expression(op, keys, vs...)
 			break
 		}
 		k := p.parse(0)
