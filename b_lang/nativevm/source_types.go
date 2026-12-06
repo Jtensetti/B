@@ -1523,7 +1523,8 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		_, declaredContext := c.records[context]
 		contextual := c.parser.edition == "0.39-preview" && op != "record_with" &&
 			e.Type == "" && declaredContext && !anonymousShape(context)
-		if op == "record_equals" && (hint == "" || contextual) {
+		namedLiteral := op == "record_equals" && e.Type != ""
+		if op == "record_equals" && (hint == "" || contextual || namedLiteral) {
 			// The reference checker visits operands in source order,
 			// then emits equals literals in field-name order.
 			type entry struct {
@@ -1611,7 +1612,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_TYPE: invalid record fields for %s", target)
 		}
 		e.Type = target
-		if contextual {
+		if contextual || namedLiteral {
 			return &expr{Op: "guard", Type: target, Operands: []*expr{e}}
 		}
 	default:

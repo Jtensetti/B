@@ -536,7 +536,11 @@ func (p *sourceParser) primary(noIn bool) *expr {
 	case ident(t) && unicode.IsUpper([]rune(t)[0]) && p.accept("{"):
 		p.feature("named_record_literal")
 		keys, vs := p.recordEntries("}", true)
-		e = expression("record", keys, vs...)
+		op := "record"
+		if p.edition == "0.39-preview" {
+			op = "record_equals"
+		}
+		e = expression(op, keys, vs...)
 		e.Type = t
 	case ident(t):
 		e = expression("name", t)
