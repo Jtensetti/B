@@ -61,6 +61,8 @@ To compare two saved contracts without running either artifact, use
 For automation, add `--require-same` before the receipt flags: exit 0 means
 match, 3 means the sealed inputs changed, and 1 means the comparison failed.
 The JSON report is unchanged. A match does not prove equivalent provider behavior.
+Add `--show-example-lines` to see added and removed sealed lines, without
+extracting either application. The comparison still checks exact contract bytes.
 
 ### Direct native Hive (opt-in)
 
