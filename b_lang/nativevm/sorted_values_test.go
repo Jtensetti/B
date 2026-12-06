@@ -35,3 +35,31 @@ func TestSortHomogeneousValuesKeepsExactOrderAndOriginalList(t *testing.T) {
 		}
 	}
 }
+
+func TestSortHomogeneousFloatsMatchesStableRepresentation(t *testing.T) {
+	rng := rand.New(rand.NewSource(11))
+	ns := []any{math.Copysign(0, -1), float64(0), math.Inf(-1), math.Inf(1),
+		-math.SmallestNonzeroFloat64, math.SmallestNonzeroFloat64}
+	for i := 0; i < 2048; i++ {
+		switch i % 4 {
+		case 0:
+			ns = append(ns, math.Copysign(0, -1))
+		case 1:
+			ns = append(ns, float64(rng.Intn(2048)-1024)/8)
+		case 2:
+			ns = append(ns, float64(0))
+		case 3:
+			ns = append(ns, float64(rng.Intn(201)-100))
+		}
+	}
+	for _, values := range [][]any{ns, append([]any{math.Float64frombits(0x7ff8000000000031)}, ns...)} {
+		want := append([]any{}, values...)
+		sort.SliceStable(want, func(a, b int) bool { return compare("<", want[a], want[b]) })
+		got := sortedValues(values)
+		for i := range got {
+			if math.Float64bits(got[i].(float64)) != math.Float64bits(want[i].(float64)) {
+				t.Fatalf("changed stable Float bits at index %d: %v vs %v", i, got[i], want[i])
+			}
+		}
+	}
+}

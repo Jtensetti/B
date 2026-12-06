@@ -341,8 +341,10 @@ func guardArgument(e *expr, t string, site *callSite, argument int) *expr {
 // converting the selected value. At an explicit annotation, match the
 // reference compiler's conversion without changing unannotated uses.
 func (c *checker) annotatedValue(e *expr, t string) *expr {
+	// A contextual JSON decoder already applies the same type to its
+	// own values. Do not copy a checked Float collection a second time.
 	if c.parser.edition == "0.39-preview" && e.Type == t &&
-		e.Op != "guard" && carriesPlainFloat(t) {
+		e.Op != "guard" && e.Op != "builtin_from_json" && carriesPlainFloat(t) {
 		return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
 	}
 	return guardAs(e, t)

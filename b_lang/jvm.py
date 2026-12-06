@@ -14,15 +14,15 @@ from .types import BError
 
 
 _TYPES = {"byte": "int", "short": "int", "int": "int", "long": "int",
-          "double": "float", "boolean": "bool", "String": "str",
+          "double": "float", "boolean": "bool", "String": "str", "BigDecimal": "str",
           "byte[]": "list[int]", "short[]": "list[int]", "int[]": "list[int]", "long[]": "list[int]",
           "double[]": "list[float]",
           "boolean[]": "list[bool]", "String[]": "list[str]", "BigInteger[]": "list[int]"}
-_RETURN_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
+_RETURN_TYPES = {**_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "byte[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
                  **{name + suffix: "int | None" if suffix else "int"
                     for name in ("Byte", "Short", "Integer", "Long", "BigInteger") for suffix in ("", "?")},
                  "Boolean": "bool", "Double": "float", "Boolean?": "bool | None", "Double?": "float | None"}
-_ARG_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
+_ARG_TYPES = {**_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "byte[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
               **{name + suffix: _RETURN_TYPES[name + suffix]
                            for name in ("Byte", "Short", "Integer", "Long", "BigInteger", "Boolean", "Double") for suffix in ("", "?")}}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)

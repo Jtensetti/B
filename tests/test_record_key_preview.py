@@ -160,3 +160,22 @@ print scoped
     source.unlink()
     for archive in archives:
         verify([*frontends[1], "run", archive])
+
+def test_preview_contextual_decoder_checks_float_list_once(tmp_path, frontends):
+    source = tmp_path / "decoded.bee"
+    source.write_text('let readings: List[Float] = read_json(read_input())\n'
+                      'print write_typed_json(readings)\n', encoding="utf-8")
+    engine = frontends[1]
+    ir = tmp_path / "decoded.comb"
+    result = invoke(engine, source, "build", PREVIEW, "--target", "comb", "-o", ir)
+    assert result.returncode == 0, result
+    statements = json.loads(ir.read_bytes())["statements"]
+    decoded = next(s["expression"] for s in statements if s.get("name") == "readings")
+    assert decoded["op"] == "builtin_from_json"
+    for front in frontends:
+        command = [*front, "run", source, "--edition", PREVIEW]
+        for given, expected in (('[1, -0.0, 3.5]', "[1.0, -0.0, 3.5]\n"), ('[]', "[]\n")):
+            accepted = subprocess.run(command, input=given, capture_output=True, text=True, timeout=30)
+            assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, expected, ""), accepted
+        denied = subprocess.run(command, input='[1, "wrong"]', capture_output=True, text=True, timeout=30)
+        assert denied.returncode and not denied.stdout and "expected float" in denied.stderr.lower(), denied
