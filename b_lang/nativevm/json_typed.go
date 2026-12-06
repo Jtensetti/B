@@ -237,6 +237,14 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			return rows, rowStart, false
 		}
 		rows = append(rows, obj)
+		if useBlocks && len(rows) == typedJSONReserveAfter && len(p.rest) >= typedJSONBlockThreshold {
+			capacity := typedJSONEstimatedRows(len(rows), len(input)-len(p.rest), len(p.rest))
+			if capacity > cap(rows)*2 {
+				larger := make([]any, len(rows), capacity)
+				copy(larger, rows)
+				rows = larger
+			}
+		}
 		if p.take(']') {
 			if !p.atEnd() {
 				return nil, "", false
@@ -283,6 +291,17 @@ func (r *typedJSONTextReuse) boxed(value string) any {
 // Keep the simple allocator for small inputs. Only the large-input path
 // trades a bounded retention tail for fewer row allocations.
 const typedJSONBlockThreshold = 2 << 20
+const typedJSONReserveAfter = 32 << 10
+const typedJSONReserveLimit = 1 << 20
+
+// Estimate only after the scanner already accepted a substantial prefix.
+// This is an allocation hint: later rows can be arbitrarily wider or shorter.
+// Bound speculation even when the remaining data is invalid or mostly space.
+func typedJSONEstimatedRows(rows, used, remaining int) int {
+	average := max(1, used/rows)
+	more := min(typedJSONReserveLimit, remaining/average)
+	return min(typedJSONReserveLimit, rows+more)
+}
 
 // Batch small rows without ever pooling or overwriting a live record. Start
 // with one row and cap blocks so a surviving record retains at most 64 rows.
