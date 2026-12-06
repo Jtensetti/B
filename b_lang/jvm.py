@@ -20,11 +20,11 @@ _TYPES = {"byte": "int", "short": "int", "int": "int", "long": "int",
           "boolean[]": "list[bool]", "String[]": "list[str]"}
 _RETURN_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None",
                  **{name + suffix: "int | None" if suffix else "int"
-                    for name in ("Byte", "Short", "Integer", "Long") for suffix in ("", "?")},
+                    for name in ("Byte", "Short", "Integer", "Long", "BigInteger") for suffix in ("", "?")},
                  "Boolean": "bool", "Double": "float", "Boolean?": "bool | None", "Double?": "float | None"}
 _ARG_TYPES = {**_TYPES, "String?": "str | None", "byte[]?": "list[int] | None",
               **{name + suffix: _RETURN_TYPES[name + suffix]
-                           for name in ("Byte", "Short", "Integer", "Long", "Boolean", "Double") for suffix in ("", "?")}}
+                           for name in ("Byte", "Short", "Integer", "Long", "BigInteger", "Boolean", "Double") for suffix in ("", "?")}}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 
 

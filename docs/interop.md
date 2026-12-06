@@ -286,6 +286,7 @@ and text elements cannot be null. Use
 `String?` and `byte[]?` parameters pass missing Bee values as Java null,
 not as empty text or an empty array.
 Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
+`BigInteger` and `BigInteger?` use exact Bee integers, with no 64-bit limit.
 Append `?` for `Option[Int]`, for example with Guava’s
 `Ints.tryParse` and `Longs.tryParse`. Boxed `Boolean` and finite `Double`
 map to `Bool` and `Float`; add `?` for nullable returns. Boxed returns are

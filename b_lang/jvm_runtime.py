@@ -12,7 +12,8 @@ _BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "d
           "boolean": "JBoolean", "String": "JString"}
 _REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long"}
 _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
-                    "Boolean": "java.lang.Boolean", "Double": "java.lang.Double"}
+                    "Boolean": "java.lang.Boolean", "Double": "java.lang.Double",
+                    "BigInteger": "java.math.BigInteger"}
 _LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63}
 _RESULTS = {"double": float, "boolean": bool, "String": str,
             **dict.fromkeys((*_LIMITS, *_REFERENCE_INTS), int)}
@@ -127,6 +128,8 @@ def call(origin, module, jars, cls, name, args, result, values):
                 limit = _LIMITS[_REFERENCE_INTS[kind]]
                 if type(value) is not int or not -limit <= value < limit:
                     raise ValueError(f"JVM argument does not fit Java {kind}")
+            elif kind == "BigInteger" and type(value) is not int:
+                raise ValueError("Java BigInteger requires a Bee Int")
             elif kind == "Boolean" and type(value) is not bool:
                 raise ValueError("Java Boolean requires a Bee Bool")
             elif kind == "Double" and (type(value) is not float or not math.isfinite(value)):
@@ -164,7 +167,17 @@ def call(origin, module, jars, cls, name, args, result, values):
         import jpype as j
         # Keep a null or a reference array as a single argument, rather than
         # treating it as Method.invoke's entire Object... argument vector.
-        boxed = tuple(j.JObject(None, t) if v is None else t(v) for t, v in zip(types, converted, strict=True))
+        def box(kind, t, value):
+            if value is None:
+                return j.JObject(None, t)
+            if kind.removesuffix("?") == "BigInteger":
+                # Both types agree on signed big-endian two's complement.
+                # This also avoids a decimal conversion length limit.
+                raw = value.to_bytes((value.bit_length() + 8) // 8, "big", signed=True)
+                return t(j.JArray(j.JByte)(raw))
+            return t(value)
+
+        boxed = tuple(box(k, t, v) for k, t, v in zip(args, types, converted, strict=True))
         value = method.invoke(None, j.JArray(j.JObject)(boxed))
     else:
         boxed = tuple(t(v) for t, v in zip(types, converted, strict=True))
@@ -192,6 +205,8 @@ def call(origin, module, jars, cls, name, args, result, values):
     if result in _ARRAYS:
         cast = _RESULTS[result[:-2]]
         return [cast(item) for item in value]
+    if result == "BigInteger":
+        return int.from_bytes(bytes(int(item) & 255 for item in value.toByteArray()), "big", signed=True)
     if result == "Boolean":
         return bool(value.booleanValue())
     if result == "Double":
