@@ -403,6 +403,26 @@ def test_exact_platform_snapshot_keeps_the_older_engine_and_program(tmp_path):
     subprocess.run([*export, digest], cwd=tmp_path, env=isolated, check=True, timeout=30)
     assert restored.read_bytes() == original
 
+    # Compare the embedded program as well as the enclosing engine.
+    src.write_text("let values: List[Int] = read_json(read_input())\nprint total(values) + 1\n")
+    revised = tmp_path / ("revised" + suffix)
+    revised_hive = tmp_path / "revised.hive"
+    subprocess.run([vm, "build", src, "--target", "hive", "--edition", "0.38",
+                    "--self-contained", "-o", revised], check=True, timeout=30)
+    subprocess.run([vm, "recover", revised, "-o", revised_hive, "--executable-snapshot"],
+                   cwd=tmp_path, env=isolated, check=True, timeout=30)
+    src.unlink()
+    revised.unlink()
+    pair = subprocess.run(
+        [vm, "diff-hive", "--embedded-native", "--require-same", "--expect-before-sha256", digest,
+         "--expect-after-sha256", hashlib.sha256(revised_hive.read_bytes()).hexdigest(),
+         wrapped, revised_hive], cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+    assert pair.returncode == 3 and not pair.stderr
+    inner, = json.loads(pair.stdout)["embedded_native"]["targets"]
+    assert (inner["os"], inner["arch"], inner["status"]) == (host, arch, "changed")
+    changed, = inner["files"]
+    assert changed["path"] == "program.bir" and changed["before"]["sha256"] != changed["after"]["sha256"]
+
     wrong_arch = tmp_path / "wrong-arch.hive"
     manifest["targets"][0]["arch"] = "arm64" if arch == "amd64" else "amd64"
     with ZipFile(wrong_arch, "w") as archive:

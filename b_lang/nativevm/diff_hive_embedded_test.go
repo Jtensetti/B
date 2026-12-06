@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -104,5 +105,68 @@ func TestDiffHiveCanVerifyAndCompareAnEmbeddedNativeLayer(t *testing.T) {
 	ordinary := writeTestBundle(t, []byte("only an ordinary app"), "linux", "app")
 	if err := diffHiveLayers(old, ordinary, true, &out); err == nil || out.Len() != 0 {
 		t.Fatalf("unverified embedded layer gave output: %s, %v", out.Bytes(), err)
+	}
+}
+
+func TestDiffHivePinnedWholeSnapshotReportsOnlyChangedTarget(t *testing.T) {
+	dir := t.TempDir()
+	oldX64 := testRecoveredHive(t, "previous")
+	newX64 := testRecoveredHive(t, "replacement")
+	arm := testRecoveredHiveTarget(t, "unchanged ARM", "arm64", elf.EM_AARCH64)
+	receipt := func(file string) string {
+		t.Helper()
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(raw))
+	}
+	combine := func(name, first, second string) string {
+		t.Helper()
+		name = filepath.Join(dir, name)
+		if err := combineBundles(name, []string{
+			"--expect-sha256", receipt(first), first, "--expect-sha256", receipt(second), second,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	before, after := combine("old.hive", oldX64, arm), combine("new.hive", arm, newX64)
+	opts := hiveDiffOptions{nested: true, requireSame: true,
+		beforeDigest: receipt(before), afterDigest: receipt(after)}
+	var out bytes.Buffer
+	if err := diffHiveWithOptions(before, after, opts, &out); err != errHiveDifference {
+		t.Fatalf("changed program did not stop gate: %v", err)
+	}
+	var report hiveDiff
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil || len(report.Targets) != 1 ||
+		report.Targets[0].Arch != "amd64" || report.Embedded == nil ||
+		len(report.Embedded.Targets) != 1 || report.Embedded.Targets[0].Arch != "amd64" ||
+		len(report.Embedded.Targets[0].Files) != 2 {
+		t.Fatalf("expected only the changed nested target: %s (%v)", out.Bytes(), err)
+	}
+	out.Reset()
+	same := opts
+	same.afterDigest = same.beforeDigest
+	if err := diffHiveWithOptions(before, before, same, &out); err != nil {
+		t.Fatalf("identical whole snapshots differ: %v", err)
+	}
+	for _, test := range []struct {
+		opts hiveDiffOptions
+		want string
+	}{
+		{hiveDiffOptions{nested: true}, "requires both Hive receipts"},
+		{hiveDiffOptions{nested: true, beforeDigest: opts.beforeDigest}, "requires both Hive receipts"},
+		{hiveDiffOptions{nested: true, beforeDigest: opts.beforeDigest, afterDigest: opts.beforeDigest}, "SHA-256 mismatch"},
+		{hiveDiffOptions{nested: true, beforeDigest: opts.beforeDigest, afterDigest: opts.afterDigest, libraryNames: true}, "requires single-target"},
+	} {
+		out.Reset()
+		if err := diffHiveWithOptions(before, after, test.opts, &out); err == nil ||
+			!strings.Contains(err.Error(), test.want) || out.Len() != 0 {
+			t.Fatalf("wanted %q without partial report: %s, %v", test.want, out.Bytes(), err)
+		}
+	}
+	if receipt(before) != opts.beforeDigest || receipt(after) != opts.afterDigest {
+		t.Fatal("original archive changed")
 	}
 }
