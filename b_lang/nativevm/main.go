@@ -249,12 +249,21 @@ func run() (status int) {
 		if (!standalone && !bundlePath(file)) || (!verify && (embedded || len(options) != 0)) {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
+		var target string
+		if embedded && len(options) >= 2 && options[0] == "--target" {
+			target = options[1]
+			host, arch, ok := strings.Cut(target, "/")
+			if !ok || !exactSnapshotPlatform(host, arch) {
+				fail("E_USAGE: %s", verifyHiveUsage)
+			}
+			options = options[2:]
+		}
 		allowed, digest, ok := verifyOptions(options)
-		if !ok {
+		if !ok || (target != "" && digest == "") {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
 		if embedded {
-			if err := verifyNativeHiveSnapshot(file, allowed, digest); err != nil {
+			if err := verifyNativeHiveSnapshot(file, allowed, digest, target); err != nil {
 				fail("E_BPACK: %v", err)
 			}
 			return 0
