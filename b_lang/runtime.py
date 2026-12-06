@@ -19,6 +19,8 @@ from .types import (
     is_dim_int, is_dim_float, parse_descriptor,
 )
 
+from .pyasync import py_preview_call
+
 _EXACT_SCALARS = {INT: int, BOOL: bool, TEXT: str}
 _EXACT_BY_DESCRIPTOR = {typ.name: native for typ, native in _EXACT_SCALARS.items()}
 
