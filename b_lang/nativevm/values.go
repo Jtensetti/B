@@ -142,11 +142,16 @@ func floatText(f float64) string {
 	return s
 }
 func quote(s string, repr bool) string {
+	var out strings.Builder
+	quoteInto(&out, s, repr)
+	return out.String()
+}
+
+func quoteInto(b *strings.Builder, s string, repr bool) {
 	q := '"'
 	if repr && (!strings.Contains(s, "'") || strings.Contains(s, "\"")) {
 		q = '\''
 	}
-	var b strings.Builder
 	b.WriteRune(q)
 	for _, r := range s {
 		switch r {
@@ -165,14 +170,14 @@ func quote(s string, repr bool) string {
 			} else if !repr && r == '\f' {
 				b.WriteString(`\f`)
 			} else if !repr && r < 32 {
-				fmt.Fprintf(&b, `\u%04x`, r)
+				fmt.Fprintf(b, `\u%04x`, r)
 			} else if repr && r != ' ' && !unicode.IsPrint(r) {
 				if r < 256 {
-					fmt.Fprintf(&b, `\x%02x`, r)
+					fmt.Fprintf(b, `\x%02x`, r)
 				} else if r <= 65535 {
-					fmt.Fprintf(&b, `\u%04x`, r)
+					fmt.Fprintf(b, `\u%04x`, r)
 				} else {
-					fmt.Fprintf(&b, `\U%08x`, r)
+					fmt.Fprintf(b, `\U%08x`, r)
 				}
 			} else {
 				b.WriteRune(r)
@@ -180,7 +185,6 @@ func quote(s string, repr bool) string {
 		}
 	}
 	b.WriteRune(q)
-	return b.String()
 }
 
 // mode is print/repr for language output, json/compact for the two JSON words.
@@ -189,6 +193,14 @@ func render(v any, mode string) string {
 	sep, colon := ", ", ": "
 	if mode == "compact" {
 		sep, colon = ",", ":"
+	}
+	if isJSON {
+		switch v.(type) {
+		case []any, *object:
+			var out strings.Builder
+			renderJSONInto(&out, v, mode, sep, colon)
+			return out.String()
+		}
 	}
 	child := mode
 	if !isJSON {
@@ -246,6 +258,45 @@ func render(v any, mode string) string {
 	}
 	fail("E_TYPE: not a printable B value")
 	return ""
+}
+
+// Render a whole JSON collection into one buffer. Its textual form is
+// unchanged, including order, spacing and the two policies for nonfinite
+// numbers. Scalar formatting continues to use the established rules.
+func renderJSONInto(out *strings.Builder, v any, mode, sep, colon string) {
+	switch x := v.(type) {
+	case []any:
+		out.WriteByte('[')
+		for i, value := range x {
+			if i != 0 {
+				out.WriteString(sep)
+			}
+			renderJSONInto(out, value, mode, sep, colon)
+		}
+		out.WriteByte(']')
+	case *object:
+		out.WriteByte('{')
+		for i, key := range x.keys {
+			if i != 0 {
+				out.WriteString(sep)
+			}
+			quoteInto(out, key, false)
+			out.WriteString(colon)
+			renderJSONInto(out, x.value(i), mode, sep, colon)
+		}
+		out.WriteByte('}')
+	case string:
+		quoteInto(out, x, false)
+	case *big.Int:
+		if x.IsInt64() {
+			var digits [20]byte
+			out.Write(strconv.AppendInt(digits[:0], x.Int64(), 10))
+		} else {
+			out.WriteString(x.String())
+		}
+	default:
+		out.WriteString(render(v, mode))
+	}
 }
 
 func parseJSON(s string) any {
