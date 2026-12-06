@@ -79,8 +79,12 @@ def generate(manifest: Path, output: Path, *, verify: bool = False):
     declarations = []
     for alias, spec in sorted(functions.items()):
         if (not _identifier(alias) or alias in vars(builtins) or not isinstance(spec, dict)
-                or set(spec) != {"class", "method", "args", "returns"}):
+                or not {"class", "method", "args", "returns"} <= set(spec)
+                <= {"class", "method", "args", "returns", "context_loader"}):
             raise _error(f"Invalid method declaration: {alias!r}")
+        context_loader = spec.get("context_loader", False)
+        if type(context_loader) is not bool:
+            raise _error(f"context_loader must be a Boolean for {alias!r}")
         cls, method, args, result = (spec[key] for key in ("class", "method", "args", "returns"))
         if (not isinstance(cls, str) or not _CLASS.fullmatch(cls) or not isinstance(method, str)
                 or not _identifier(method) or not isinstance(args, list) or len(args) > 16
@@ -90,8 +94,9 @@ def generate(manifest: Path, output: Path, *, verify: bool = False):
         declarations.append((alias, cls, method, tuple(args), result))
         params = ", ".join(f"a{i}: {_ARG_TYPES[t]}" for i, t in enumerate(args))
         values = "".join(f"a{i}, " for i in range(len(args)))
+        mode = ", context_loader=True" if context_loader else ""
         lines += [f"def {alias}({params}) -> {_RETURN_TYPES[result]}:",
-                  f"    return _call(__file__, __name__, {tuple(jars)!r}, {cls!r}, {method!r}, {tuple(args)!r}, {result!r}, ({values}))", ""]
+                  f"    return _call(__file__, __name__, {tuple(jars)!r}, {cls!r}, {method!r}, {tuple(args)!r}, {result!r}, ({values}){mode})", ""]
     output.mkdir()
     try:
         shutil.copyfile(Path(__file__).with_name("jvm_runtime.py"), output / "_runtime.py")

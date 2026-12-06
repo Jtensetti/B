@@ -830,3 +830,64 @@ print tally(ledger.maybe_amounts(empty) ?? ["missing"])
                                                  "BPACK_CACHE": str(tmp_path / "cache")},
                               capture_output=True, text=True, timeout=60)
     assert (restored.returncode, restored.stdout, restored.stderr) == (0, expected, ""), restored
+
+
+def test_scoped_context_loader_restores_on_success_and_failure():
+    from b_lang.jvm_runtime import _invoke
+
+    class Thread:
+        context = "ambient"
+
+        def getContextClassLoader(self):
+            return self.context
+
+        def setContextClassLoader(self, loader):
+            self.context = loader
+
+    thread = Thread()
+
+    class JVM:
+        def JClass(self, name):
+            assert name == "java.lang.Thread"
+            return type("JavaThread", (), {"currentThread": lambda: thread})
+
+    class Method:
+        def getDeclaringClass(self):
+            return self
+
+        def getClassLoader(self):
+            return "provider"
+
+        def invoke(self, receiver, should_raise):
+            assert receiver is None
+            if should_raise:
+                assert thread.context == "provider"
+                raise RuntimeError("library error")
+            return thread.context
+
+    method = Method()
+    assert _invoke(JVM(), method, (False,), False) == "ambient"
+    assert _invoke(JVM(), method, (False,), True) == "provider"
+    assert thread.context == "ambient"
+    with pytest.raises(RuntimeError, match="library error"):
+        _invoke(JVM(), method, (True,), True)
+    assert thread.context == "ambient"
+
+
+def test_jvm_context_loader_is_explicit_and_boolean(tmp_path):
+    for jar in ("first.jar", "second.jar"):
+        with ZipFile(tmp_path / jar, "w"):
+            pass
+    manifest = tmp_path / "provider.toml"
+    provider = tmp_path / "sample_lib"
+    manifest.write_text(MANIFEST + 'context_loader = "yes"\n')
+    with pytest.raises(BError, match="context_loader must be a Boolean"):
+        jvm.generate(manifest, provider)
+    assert not provider.exists()
+    manifest.write_text(MANIFEST + 'context_loader = true\n')
+    jvm.generate(manifest, provider)
+    lines = (provider / "__init__.py").read_text().splitlines()
+    calls = [line for line in lines if line.lstrip().startswith("return _call")]
+    assert len(calls) == 2
+    assert "'empty'" in calls[0] and "context_loader=True" in calls[0]
+    assert "'twice'" in calls[1] and "context_loader" not in calls[1]

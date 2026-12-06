@@ -121,7 +121,19 @@ def _unbox_big_integer(value):
     return int.from_bytes(bytes(int(item) & 255 for item in value.toByteArray()), "big", signed=True)
 
 
-def call(origin, module, jars, cls, name, args, result, values):
+def _invoke(j, method, boxed, context_loader):
+    if not context_loader:
+        return method.invoke(None, *boxed)
+    thread = j.JClass("java.lang.Thread").currentThread()
+    previous = thread.getContextClassLoader()
+    thread.setContextClassLoader(method.getDeclaringClass().getClassLoader())
+    try:
+        return method.invoke(None, *boxed)
+    finally:
+        thread.setContextClassLoader(previous)
+
+
+def call(origin, module, jars, cls, name, args, result, values, *, context_loader=False):
     converted = []
     reference_args = False
     for kind, value in zip(args, values, strict=True):
@@ -192,8 +204,8 @@ def call(origin, module, jars, cls, name, args, result, values):
         converted.append(value)
     with _lock:
         method, types = _method(origin, module, jars, cls, name, args, result)
+    import jpype as j
     if reference_args or "String[]" in args:
-        import jpype as j
         # Keep a null or a reference array as a single argument, rather than
         # treating it as Method.invoke's entire Object... argument vector.
         def box(kind, t, value):
@@ -220,10 +232,10 @@ def call(origin, module, jars, cls, name, args, result, values):
             return t(value)
 
         boxed = tuple(box(k, t, v) for k, t, v in zip(args, types, converted, strict=True))
-        value = method.invoke(None, j.JArray(j.JObject)(boxed))
+        invocation_args = (j.JArray(j.JObject)(boxed),)
     else:
-        boxed = tuple(t(v) for t, v in zip(types, converted, strict=True))
-        value = method.invoke(None, *boxed)
+        invocation_args = tuple(t(v) for t, v in zip(types, converted, strict=True))
+    value = _invoke(j, method, invocation_args, context_loader)
     if value is None:
         if result.endswith("?"):
             return None
