@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -9,11 +10,19 @@ import (
 )
 
 // decodeTypedJSON attempts a narrow, allocation-light decoder before the
-// canonical JSON parser. The shortcuts handle lists of exact integers
-// and lists of simple records. They never make a rejection decision.
+// canonical JSON parser. The shortcuts handle numeric lists and lists
+// of simple records. They never make a rejection decision.
 func (m *machine) decodeTypedJSON(input, typ string) any {
 	if typ == "List[Int]" {
 		if values, ok := scanTypedJSONInts(input); ok {
+			return values
+		}
+		return m.guardOwnedJSON(parseJSON(input), typ)
+	}
+	// Execution rules 2 intentionally keep the original Int representation
+	// at a Float boundary. Leave that historical converter unchanged.
+	if typ == "List[Float]" && m.rules != 2 {
+		if values, ok := scanTypedJSONFloats(input); ok {
 			return values
 		}
 		return m.guardOwnedJSON(parseJSON(input), typ)
@@ -31,6 +40,32 @@ func (m *machine) decodeTypedJSON(input, typ string) any {
 		// Report errors against the original input, not a rewritten suffix.
 	}
 	return m.guardOwnedJSON(parseJSON(input), typ)
+}
+
+// Parse only ordinary finite numbers. Leave wide Ints, invalid input and
+// non-finite floats to the canonical parser and its original diagnostic.
+func scanTypedJSONFloats(input string) ([]any, bool) {
+	p := orderedJSONCursor{rest: input}
+	if !p.take('[') {
+		return nil, false
+	}
+	values := []any{}
+	if p.take(']') {
+		return values, p.atEnd()
+	}
+	for {
+		value, ok := p.float64()
+		if !ok {
+			return nil, false
+		}
+		values = append(values, value)
+		if p.take(']') {
+			return values, p.atEnd()
+		}
+		if !p.take(',') {
+			return nil, false
+		}
+	}
 }
 
 // A plain integer array needs no JSON token objects or type-validation pass.
@@ -438,15 +473,56 @@ func (p *orderedJSONCursor) intToken() (string, bool) {
 		i++
 	}
 	first := i
-	for i < len(p.rest) && p.rest[i] >= '0' && p.rest[i] <= '9' {
-		i++
-	}
+	i = jsonDigits(p.rest, i)
 	if i == first || i-first > 1 && p.rest[first] == '0' {
 		return "", false
 	}
 	token := p.rest[:i]
 	p.rest = p.rest[i:]
 	return token, true
+}
+
+func (p *orderedJSONCursor) float64() (float64, bool) {
+	p.space()
+	raw := p.rest
+	integer, ok := p.intToken()
+	if !ok {
+		return 0, false
+	}
+	i := len(integer)
+	if i < len(raw) && raw[i] == '.' {
+		first := i + 1
+		i = jsonDigits(raw, first)
+		if i == first {
+			return 0, false
+		}
+	}
+	if i < len(raw) && (raw[i] == 'e' || raw[i] == 'E') {
+		first := i + 1
+		if first < len(raw) && (raw[first] == '+' || raw[first] == '-') {
+			first++
+		}
+		i = jsonDigits(raw, first)
+		if i == first {
+			return 0, false
+		}
+	}
+	p.rest = raw[i:]
+	if i == len(integer) {
+		// In the canonical parser the token -0 is an Int, not a Float
+		// with a negative sign bit as it would be in a direct ParseFloat.
+		value, err := strconv.ParseInt(integer, 10, 64)
+		return float64(value), err == nil
+	}
+	value, err := strconv.ParseFloat(raw[:i], 64)
+	return value, err == nil && !math.IsInf(value, 0)
+}
+
+func jsonDigits(raw string, i int) int {
+	for i < len(raw) && raw[i] >= '0' && raw[i] <= '9' {
+		i++
+	}
+	return i
 }
 
 func (p *orderedJSONCursor) boolean() (bool, bool) {
