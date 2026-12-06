@@ -60,6 +60,8 @@ def _method(origin, module, jars, cls, name, args, result):
 
 
 def _java_type(j, kind):
+    if kind == "BigInteger[]":
+        return j.JArray(j.JClass(_REFERENCE_TYPES["BigInteger"]))
     if kind in _ARRAYS:
         return j.JArray(getattr(j, _ARRAYS[kind]))
     if kind in _REFERENCE_TYPES:
@@ -108,6 +110,17 @@ def verify_signatures(paths, declarations):
             loader.close()
 
 
+def _box_big_integer(j, java_type, value):
+    # Both types agree on signed big-endian two's complement without a
+    # decimal conversion limit, for both scalars and arrays.
+    raw = value.to_bytes((value.bit_length() + 8) // 8, "big", signed=True)
+    return java_type(j.JArray(j.JByte)(raw))
+
+
+def _unbox_big_integer(value):
+    return int.from_bytes(bytes(int(item) & 255 for item in value.toByteArray()), "big", signed=True)
+
+
 def call(origin, module, jars, cls, name, args, result, values):
     converted = []
     reference_args = False
@@ -148,6 +161,13 @@ def call(origin, module, jars, cls, name, args, result, values):
             for index, item in enumerate(value):
                 if type(item) is not float or not math.isfinite(item):
                     raise ValueError(f"Java double[] argument needs a finite Float at index {index}")
+        elif kind == "BigInteger[]":
+            reference_args = True
+            if not isinstance(value, list):
+                raise ValueError("JVM BigInteger[] expects a List[Int]")
+            for index, item in enumerate(value):
+                if type(item) is not int:
+                    raise ValueError(f"Java BigInteger[] requires a Bee Int at index {index}")
         elif kind in ("boolean[]", "String[]"):
             kind_name = "Bool" if kind == "boolean[]" else "Text"
             expected = _RESULTS[kind[:-2]]
@@ -170,11 +190,12 @@ def call(origin, module, jars, cls, name, args, result, values):
         def box(kind, t, value):
             if value is None:
                 return j.JObject(None, t)
-            if kind.removesuffix("?") == "BigInteger":
-                # Both types agree on signed big-endian two's complement.
-                # This also avoids a decimal conversion length limit.
-                raw = value.to_bytes((value.bit_length() + 8) // 8, "big", signed=True)
-                return t(j.JArray(j.JByte)(raw))
+            kind = kind.removesuffix("?")
+            if kind == "BigInteger":
+                return _box_big_integer(j, t, value)
+            if kind == "BigInteger[]":
+                component = j.JClass(_REFERENCE_TYPES["BigInteger"])
+                return t([_box_big_integer(j, component, item) for item in value])
             return t(value)
 
         boxed = tuple(box(k, t, v) for k, t, v in zip(args, types, converted, strict=True))
@@ -206,7 +227,14 @@ def call(origin, module, jars, cls, name, args, result, values):
         cast = _RESULTS[result[:-2]]
         return [cast(item) for item in value]
     if result == "BigInteger":
-        return int.from_bytes(bytes(int(item) & 255 for item in value.toByteArray()), "big", signed=True)
+        return _unbox_big_integer(value)
+    if result == "BigInteger[]":
+        items = []
+        for index, item in enumerate(value):
+            if item is None:
+                raise ValueError(f"Null is not a Bee Int element at index {index}")
+            items.append(_unbox_big_integer(item))
+        return items
     if result == "Boolean":
         return bool(value.booleanValue())
     if result == "Double":
