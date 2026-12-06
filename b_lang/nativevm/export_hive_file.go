@@ -8,12 +8,16 @@ import (
 	"strings"
 )
 
-const exportHiveFileUsage = "bvm export-hive-file [--standalone] --target OS/ARCH --expect-sha256 HEX INPUT MEMBER -o NEW"
+const exportHiveFileUsage = "bvm export-hive-file [--standalone | --embedded-native] --target OS/ARCH --expect-sha256 HEX INPUT MEMBER -o NEW"
 
 func exportHiveFile(args []string) error {
-	standalone := len(args) > 0 && args[0] == "--standalone"
-	if standalone {
-		args = args[1:]
+	standalone, embedded := false, false
+	if len(args) > 0 {
+		standalone = args[0] == "--standalone"
+		embedded = args[0] == "--embedded-native"
+		if standalone || embedded {
+			args = args[1:]
+		}
 	}
 	if len(args) != 8 || args[0] != "--target" || args[2] != "--expect-sha256" ||
 		args[6] != "-o" || (!standalone && !bundlePath(args[4])) || !localBundlePath(args[5]) {
@@ -45,18 +49,21 @@ func exportHiveFile(args []string) error {
 	if err != nil {
 		return err
 	}
-	var target *bundleTarget
-	for i := range src.manifest.Targets {
-		t := &src.manifest.Targets[i]
-		if t.OS == host && t.Arch == arch {
-			if target != nil {
-				return fmt.Errorf("duplicate target %s in Hive", args[1])
-			}
-			target = t
+	if embedded {
+		executable, err := os.CreateTemp("", ".bee-export-embedded-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(executable.Name())
+		defer executable.Close()
+		src, err = openNestedExport(src, executable, args[1], host, arch)
+		if err != nil {
+			return err
 		}
 	}
-	if target == nil {
-		return fmt.Errorf("no exact target %s in Hive", args[1])
+	target, err := findFileExportTarget(src, args[1], host, arch)
+	if err != nil {
+		return err
 	}
 	files, err := src.validateFiles(target)
 	if err != nil {
@@ -80,6 +87,55 @@ func exportHiveFile(args []string) error {
 		return err
 	}
 	return os.Link(temp.Name(), output)
+}
+
+func findFileExportTarget(src *bundle, platform, host, arch string) (*bundleTarget, error) {
+	var target *bundleTarget
+	for i := range src.manifest.Targets {
+		t := &src.manifest.Targets[i]
+		if t.OS == host && t.Arch == arch {
+			if target != nil {
+				return nil, fmt.Errorf("duplicate target %s in Hive", platform)
+			}
+			target = t
+		}
+	}
+	if target == nil {
+		return nil, fmt.Errorf("no exact target %s in Hive", platform)
+	}
+	return target, nil
+}
+
+func openNestedExport(outer *bundle, executable *os.File, platform, host, arch string) (*bundle, error) {
+	target, err := findFileExportTarget(outer, platform, host, arch)
+	if err != nil {
+		return nil, err
+	}
+	requirements := outer.manifest.ExternalRequirements
+	if len(outer.manifest.Targets) > 1 {
+		if err := validateExactSnapshotMembers(outer); err != nil {
+			return nil, err
+		}
+		requirements = []string{snapshotABI(host, arch)}
+	} else if len(outer.members) != 2 {
+		return nil, fmt.Errorf("expected a recovered Hive with exactly one native executable")
+	}
+
+	// Verify the selected executable's checksum and its nested target
+	// metadata before reading even one inner file. Do not decompress
+	// other executables or inner files for a targeted recovery.
+	var inner *bundle
+	if _, err := readSnapshotTarget(outer, executable, target, requirements, func(file *os.File) (*bundleManifest, error) {
+		opened, err := openNativeSnapshot(file)
+		if err != nil {
+			return nil, err
+		}
+		inner = opened
+		return &inner.manifest, nil
+	}); err != nil {
+		return nil, err
+	}
+	return inner, nil
 }
 
 // Exporting bytes does not execute the target. Accept syntactically valid
