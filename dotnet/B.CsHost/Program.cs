@@ -1,5 +1,6 @@
 // B.CsHost: a C# assembly as a relative of B. Reads public static methods by reflection
 // and invokes them across JSON lines. Usage: B.CsHost --describe <dll> | B.CsHost <dll>
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
@@ -11,7 +12,7 @@ static class Program
     static readonly JsonSerializerOptions Json = new()
     {
         IncludeFields = true,
-        Converters = { new ByteArrayAsNumbers() }
+        Converters = { new ByteArrayAsNumbers(), new OffsetAsText() }
     };
 
     // The reflected signature is List[Int]. System.Text.Json normally treats
@@ -41,6 +42,23 @@ static class Program
         }
     }
 
+    // A round-trip string keeps the original offset and every 100 ns tick.
+    sealed class OffsetAsText : JsonConverter<DateTimeOffset>
+    {
+        public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            var text = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+            if (text == null ||
+                !DateTimeOffset.TryParseExact(text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value) ||
+                text != value.ToString("O", CultureInfo.InvariantCulture))
+                throw new JsonException("Expected a round-trip DateTimeOffset with seven fractional digits and a numeric offset");
+            return value;
+        }
+
+        public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value.ToString("O", CultureInfo.InvariantCulture));
+    }
+
     sealed class ProviderContext(string path) : AssemblyLoadContext
     {
         readonly AssemblyDependencyResolver resolver = new(path);
@@ -64,7 +82,7 @@ static class Program
         if (u != null) { var inner = BType(u); return inner == null ? null : $"Option[{inner}]"; }
         if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte)) return "Int";
         if (t == typeof(double) || t == typeof(float) || t == typeof(decimal)) return "Float";
-        if (t == typeof(string) || t == typeof(Guid)) return "Text";
+        if (t == typeof(string) || t == typeof(Guid) || t == typeof(DateTimeOffset)) return "Text";
         if (t == typeof(bool)) return "Bool";
         if (t.IsArray && t.GetArrayRank() == 1) { var e = BType(t.GetElementType()!); return e == null ? null : $"List[{e}]"; }
         if (t.IsGenericType)

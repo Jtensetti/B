@@ -167,6 +167,7 @@ B reads a Go package with Go's own type checker (`go/types`), and a Rust crate's
 - **The border:** calls cross a JSON-lines process boundary to a host that B generates for the package. B builds it once with the relative's own toolchain and caches it by content hash. Results are checked against the B type at runtime, and units at the border work as for Python (`foreign geo.HaversineKm(Float, Float, Float, Float) -> Length[km]`).
 
 Literal C# project references also invalidate the provider build cache when their source changes.
+In Preview, C# `DateTimeOffset` crosses as round-trip `Text`, with seven fractional digits and a numeric offset (for example `2026-03-29T01:59:59.9999999+05:45`).
 
 ## A call that can fail
 
