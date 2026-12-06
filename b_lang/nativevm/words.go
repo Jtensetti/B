@@ -180,13 +180,14 @@ func (m *machine) word(name string, args []any) any {
 		return exactInt(num(v))
 	case "to_float", "to_float_preview":
 		if s, ok := v.(string); ok {
-			s = strings.TrimSpace(s)
 			if name == "to_float_preview" {
 				s = decimalInput(s)
 				unsigned := strings.TrimPrefix(strings.TrimPrefix(s, "+"), "-")
 				if strings.HasPrefix(unsigned, "0x") || strings.HasPrefix(unsigned, "0X") {
 					fail("E_VALUE: invalid Float")
 				}
+			} else {
+				s = strings.TrimSpace(s)
 			}
 			f, err := strconv.ParseFloat(s, 64)
 			if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {

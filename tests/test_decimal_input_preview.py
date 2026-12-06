@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 
 from test_rounding_preview import PREVIEW, frontends, invoke
 
@@ -19,8 +20,9 @@ def test_preview_decimal_text_is_portable_to_hive(tmp_path, frontends):
         "5.": 5.0,
         "1e-500": 0.0,
         "𝟏𝟐.𝟓": 12.5,
+        "\U00011f54.\U00011f55": 4.5,
     }
-    bad = ("0x1.8p+2", "-0X1p0", "1__2", "1e_2", "²", "٣٫٥", "NaN", "1e999", "")
+    bad = ("0x1.8p+2", "-0X1p0", "1__2", "1e_2", "²", "٣٫٥", "\U00010d40", "NaN", "1e999", "")
     clean = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
     if os.name == "nt":
         clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
@@ -40,6 +42,10 @@ def test_preview_decimal_text_is_portable_to_hive(tmp_path, frontends):
         verify([*frontend, "run", source, "--edition", PREVIEW])
         if i == 0:
             verify([*frontend, "run", source, "--edition", PREVIEW, "--backend", "native"])
+            exported = tmp_path / "exported_decimal_app.py"
+            generated = invoke(frontend, source, "build", PREVIEW, "--target", "py", "-o", exported)
+            assert not generated.returncode, generated
+            verify([sys.executable, exported])
         archive = tmp_path / f"report-{i}.hive"
         sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", archive)
         assert not sealed.returncode, sealed
