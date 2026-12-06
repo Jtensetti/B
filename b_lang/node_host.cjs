@@ -61,6 +61,8 @@ function runPackageWorker() {
     async function importBox(specifier, parentURL) {
         const source = 'import * as ns from ' + JSON.stringify(specifier) + '; export {ns};';
         const wrapper = 'data:text/javascript,' + encodeURIComponent(source);
+        // Without hooks only the already-resolved absolute file is passed here.
+        if (typeof registerHooks !== 'function') return import(wrapper);
         const hook = registerHooks({resolve(request, context, nextResolve) {
             if (request === wrapper && context.parentURL === workerURL) {
                 return {url: wrapper, shortCircuit: true};

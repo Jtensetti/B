@@ -130,6 +130,15 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
     (tla / "other.js").write_text("export const answer = () => 'wrong condition';\n")
     program += ('foreign codec.later(Text) -> Text\nprint codec.later("x")\n'
                 'use js:"fixture-hosted-tla" as tla\nforeign tla.answer() -> Text\nprint tla.answer()\n')
+    # A resolved absolute ESM entry needs no hooks for a hosted run.
+    # Archived Hive loading still requires hooks to enforce its package graph.
+    no_hooks = tmp_path / "no-hooks.cjs"
+    no_hooks.write_text("require('node:module').registerHooks = undefined;\n")
+    source.write_text('use js:"fixture-hosted-tla" as tla\n'
+                      'foreign tla.answer() -> Text\nprint tla.answer()\n')
+    assert subprocess.check_output(
+        [*cli, "run", *req], cwd=cwd, env={**env, "NODE_OPTIONS": f'--require "{no_hooks}"'}, timeout=30,
+    ) == b"hosted ready\n"
     expected = b"unit:a%20b\nx\nhosted ready\n"
     source.write_text(program)
     assert subprocess.check_output([*cli, "run", *req], cwd=cwd, env=env, timeout=30) == expected
