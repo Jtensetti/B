@@ -309,7 +309,11 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
     (esm / "entry.mjs").write_text(
         "import { prefix } from 'fixture-prefix';\n"
         "export const label = v => v === '' ? undefined : prefix + encodeURIComponent(v);\n"
-        "export async function later() { return 'later'; }\n")
+        "export async function later() { return 'later'; }\n"
+        "export async function empty() { return undefined; }\n"
+        "export async function wrong() { return 7; }\n"
+        "export async function reject() { throw new Error('test rejection'); }\n"
+        "export function pending() { return new Promise(() => {}); }\n")
     dep = package(project, "fixture-prefix", "", type="module", exports={"import": "./prefix.mjs"})
     (dep / "prefix.mjs").write_text("export const prefix = 'unit:';\n")
     cjs = package(project, "fixture-cjs", "exports.label = v => 'cjs:' + v;")
@@ -322,7 +326,12 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
         'print modern.label("") ?? "none"\nprint cjs.label("works")\n'
     )
     archives = {}
-    for key, program in (("normal", good), ("async", import_ + 'foreign modern.later() -> Text\nprint modern.later()\n')):
+    succeed = good + ('foreign modern.later() -> Text\nforeign modern.empty() -> Option[Text]\n'
+                      'print cjs.label(modern.later())\nprint modern.empty() ?? "missing"\n')
+    cases = {"normal": good, "async": succeed}
+    for name in ("wrong", "reject", "pending"):
+        cases[name] = import_ + f"foreign modern.{name}() -> Text\nprint modern.{name}()\nprint \"not reached\"\n"
+    for key, program in cases.items():
         source.write_text(program)
         archive = tmp_path / f"{key}.hive"
         subprocess.run([*cli, "build", source, "--edition", "0.39-preview", "--target", "hive", "--node-only",
@@ -338,13 +347,18 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
     shutil.rmtree(project)
     for key, archive in archives.items():
         recipient = {**({"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}),
-                     "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / f"{key}-cache")}
+                     "PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
         run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=recipient, capture_output=True,
                              timeout=60)
         if key == "normal":
             assert (run.returncode, run.stdout, run.stderr) == (0, b"unit:a%20b\nnone\ncjs:works\n", b""), run
+        elif key == "async":
+            assert (run.returncode, run.stdout, run.stderr) == (
+                0, b"unit:a%20b\nnone\ncjs:works\ncjs:later\nmissing\n", b""), run
         else:
-            assert run.returncode and not run.stdout and b"Async Node exports are unsupported" in run.stderr, run
+            error = {"wrong": b"Expected Text at Bee boundary", "reject": b"test rejection",
+                     "pending": b"Node request timed out"}[key]
+            assert run.returncode == 1 and not run.stdout and error in run.stderr, run
 
 
 def test_preview_node_only_fatal_error_exits_with_active_library_timer(tmp_path):
