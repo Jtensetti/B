@@ -257,6 +257,13 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		return v
 	case "record", "record_make", "record_with":
+		if plan := e.record; plan != nil {
+			o := newTypedObject(plan.keys)
+			for i := range plan.keys {
+				o.setTyped(i, arg(i))
+			}
+			return o
+		}
 		o := newObject()
 		keys := e.Value
 		start := 0

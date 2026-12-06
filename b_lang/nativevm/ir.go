@@ -10,6 +10,7 @@ import (
 )
 
 type expr struct {
+	record   *recordLayout    // private ordered layout for a small named record
 	delete   *asciiDeletePlan // private execution plan, never serialized
 	site     *callSite        // source-only; never serialized in Comb
 	exact    *big.Rat         // compile-time value of a folded physical quantity
@@ -155,4 +156,5 @@ func validate(e *expr) {
 		validate(child)
 	}
 	e.delete = planASCIIDeletes(e)
+	e.record = planRecordLayout(e)
 }
