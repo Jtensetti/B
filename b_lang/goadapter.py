@@ -4,7 +4,7 @@
 module next to the program (a directory with go.mod). B reads every exported, non-generic function whose
 parameter and result types it can represent, and skips the rest; it never invents a signature.
 
-Type mapping: int and sized ints -> Int, float64/float32 -> Float, string -> Text, bool -> Bool,
+Type mapping: int, sized ints and rune -> Int, float64/float32 -> Float, string -> Text, bool -> Bool,
 []T -> List[T], map[string]T -> Dict[Text, T]. A result (T, error) becomes T, and a non-nil error stops
 the program with the Go error message.
 
@@ -28,7 +28,7 @@ from .types import BError, Signature, Type, parse_descriptor
 _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
 _FIXED_ARRAY = re.compile(r"\[([0-9]+)\](.+)")
-_INTS = {"byte", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
+_INTS = {"byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
 
 
 @dataclass(frozen=True)
