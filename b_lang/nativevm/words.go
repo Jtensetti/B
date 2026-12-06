@@ -59,11 +59,11 @@ func (m *machine) word(name string, args []any) any {
 		return value
 	}
 	if name == "stdin_text" {
-		raw, err := readProgramInput(m.in, m.inputFile)
+		text, err := readProgramText(m.in, m.inputFile)
 		if err != nil {
 			fail("E_IO: %v", err)
 		}
-		return string(raw)
+		return text
 	}
 	if name == "stdin_bytes" {
 		raw, err := readProgramInput(m.in, m.inputFile)
