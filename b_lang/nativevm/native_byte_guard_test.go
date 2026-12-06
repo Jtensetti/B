@@ -38,3 +38,44 @@ func TestReadOnlyNativeByteGuardRequiresDirectUncontractedLeaf(t *testing.T) {
 		t.Fatal("different operand prevents read-only forwarding")
 	}
 }
+
+func TestInlineNativeBytesRequiresDirectBuiltinAndUncontractedLeaf(t *testing.T) {
+	fields := []field{{Name: "seed", Type: "Int"}, {Name: "payload", Type: "List[Int]"}}
+	leaf := &stmt{Op: "fn", Name: "leaf", Type: "Int", Parameters: fields, Expression: &expr{
+		Op: "native_cabi_v1", Type: "Int", Value: "digest:symbol:u64_bytes", Operands: []*expr{
+			{Op: "name", Value: "seed", Type: "Int"},
+			{Op: "name", Value: "payload", Type: "List[Int]"},
+		},
+	}}
+	m := &machine{guardParameters: true}
+	owner := &machine{guardParameters: true}
+	operands := []*expr{nil, nil, {Op: "core", Value: "stdin_bytes", Type: "List[Int]"}}
+	if got, _ := m.inlineNativeByteLeaf(leaf, operands); got != m {
+		t.Fatal("direct native leaf should accept the inline builtin")
+	}
+	wrapper := &stmt{Op: "fn", Name: "wrapper", Type: "Int", Parameters: fields}
+	m.links = map[string]boundFunction{"wrapper": {owner, leaf}}
+	if got, _ := m.inlineNativeByteLeaf(wrapper, operands); got != owner {
+		t.Fatal("checked one-hop wrapper should not box the builtin's bytes")
+	}
+	work := 10
+	owner.work = &work
+	if got, _ := m.inlineNativeByteLeaf(wrapper, operands); got != nil {
+		t.Fatal("scalar work accounting must not be bypassed")
+	}
+	owner.work = nil
+	owner.links = map[string]boundFunction{"leaf": {m, wrapper}}
+	if got, _ := m.inlineNativeByteLeaf(wrapper, operands); got != nil {
+		t.Fatal("forwarded target cannot use the inline path")
+	}
+	owner.links = nil
+	leaf.Ensures = &expr{Op: "literal", Value: true}
+	if got, _ := m.inlineNativeByteLeaf(wrapper, operands); got != nil {
+		t.Fatal("contracted target cannot use the inline path")
+	}
+	leaf.Ensures = nil
+	operands[2] = &expr{Op: "name", Value: "stdin_bytes", Type: "List[Int]"}
+	if got, _ := m.inlineNativeByteLeaf(wrapper, operands); got != nil {
+		t.Fatal("stored or user-defined values must use ordinary list guards")
+	}
+}

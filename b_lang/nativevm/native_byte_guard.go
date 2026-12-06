@@ -46,3 +46,30 @@ func (m *machine) checkReadOnlyIntList(value any) {
 		}
 	}
 }
+
+// A raw input buffer owned by this invocation, never exposed as a Bee value.
+type inlineNativeOctets []byte
+
+// Recognize the same direct or one-hop, contract-free C ABI as call's
+// read-only list path. Match the builtin AST, never a user function name.
+func (m *machine) inlineNativeByteLeaf(f *stmt, operands []*expr) (*machine, *stmt) {
+	if m.work != nil || len(operands) != 3 || !m.guardParameters || !nativeByteSignature(f) {
+		return nil, nil
+	}
+	input := operands[2]
+	if input == nil || input.Op != "core" || input.Type != "List[Int]" ||
+		input.Value != "stdin_bytes" || len(input.Operands) != 0 {
+		return nil, nil
+	}
+	if target, linked := m.links[f.Name]; linked {
+		if _, forwarded := target.owner.links[target.function.Name]; !forwarded &&
+			target.owner.work == nil && target.owner.guardParameters && isNativeByteLeaf(target.function) {
+			return target.owner, target.function
+		}
+		return nil, nil
+	}
+	if isNativeByteLeaf(f) {
+		return m, f
+	}
+	return nil, nil
+}
