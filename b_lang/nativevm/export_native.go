@@ -109,6 +109,12 @@ func verifiedSnapshotManifest(archive *bundle, dest *os.File) (*bundleManifest, 
 }
 
 func verifiedSnapshotTarget(archive *bundle, dest *os.File, target *bundleTarget, requirements []string) (*bundleManifest, error) {
+	return readSnapshotTarget(archive, dest, target, requirements, verifiedArchivedExecutable)
+}
+
+func readSnapshotTarget(archive *bundle, dest *os.File, target *bundleTarget, requirements []string,
+	inspect func(*os.File) (*bundleManifest, error),
+) (*bundleManifest, error) {
 	if !exactSnapshotPlatform(target.OS, target.Arch) || target.Entry != snapshotEntry(target.OS) || len(target.Args) != 0 {
 		return nil, errors.New("expected a target-bound native Hive snapshot")
 	}
@@ -125,7 +131,7 @@ func verifiedSnapshotTarget(archive *bundle, dest *os.File, target *bundleTarget
 	if err := archive.writeBlob(struct{ io.Writer }{dest}, app); err != nil {
 		return nil, err
 	}
-	embedded, err := verifiedArchivedExecutable(dest)
+	embedded, err := inspect(dest)
 	if err != nil {
 		return nil, err
 	}

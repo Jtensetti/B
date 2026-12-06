@@ -259,3 +259,61 @@ func TestEmbeddedRolloutPolicyAllowsOnlyTheOuterExecutableToDiffer(t *testing.T)
 		}
 	}
 }
+
+func TestExportFileFromExactNestedHiveTarget(t *testing.T) {
+	x64 := testRecoveredHive(t, "original x64 library")
+	arm := testRecoveredHiveTarget(t, "original arm64 library", "arm64", elf.EM_AARCH64)
+	digest := func(path string) string {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	dir := t.TempDir()
+	combined := filepath.Join(dir, "combined.hive")
+	if err := combineBundles(combined, []string{
+		"--expect-sha256", digest(arm), arm, "--expect-sha256", digest(x64), x64,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	read := func(path, target, receipt, member, output string) error {
+		return exportHiveFile([]string{"--embedded-native", "--target", target, "--expect-sha256",
+			receipt, path, member, "-o", output})
+	}
+	outerReceipt := digest(combined)
+	for _, test := range []struct{ path, arch, want string }{
+		{x64, "amd64", "original x64 library"}, {combined, "amd64", "original x64 library"},
+		{combined, "arm64", "original arm64 library"},
+	} {
+		result := filepath.Join(t.TempDir(), "copied.so")
+		if err := read(test.path, "linux/"+test.arch, digest(test.path), "native/library.so", result); err != nil {
+			t.Fatal(err)
+		}
+		if content, err := os.ReadFile(result); err != nil || string(content) != test.want {
+			t.Fatalf("wrong output: %q, %v", content, err)
+		}
+		if err := read(test.path, "linux/"+test.arch, digest(test.path), "native/library.so", result); err == nil {
+			t.Fatal("overwrote an existing result")
+		}
+	}
+	result := filepath.Join(dir, "must-not-exist")
+	for _, test := range []struct{ target, receipt, member, want string }{
+		{"linux/amd64", strings.Repeat("0", 64), "native/library.so", "SHA-256 mismatch"},
+		{"darwin/arm64", outerReceipt, "native/library.so", "no exact target"},
+		{"linux/amd64", outerReceipt, "native/not-here.so", "not declared"},
+		{"linux/amd64", outerReceipt, "../outside.so", "E_USAGE"},
+	} {
+		err := read(combined, test.target, test.receipt, test.member, result)
+		if err == nil || !strings.Contains(err.Error(), test.want) {
+			t.Fatalf("wanted %q, got %v", test.want, err)
+		}
+		if _, err := os.Stat(result); !os.IsNotExist(err) {
+			t.Fatal("a denied read created an output")
+		}
+	}
+	if digest(combined) != outerReceipt {
+		t.Fatal("export modified the original Hive")
+	}
+}

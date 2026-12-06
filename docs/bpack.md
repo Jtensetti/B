@@ -171,3 +171,8 @@ For a standalone executable with a directly embedded native Hive, add
 `--standalone` before `--target` and use the SHA-256 of the entire executable.
 For example, this can recover a pinned library without the original Hive,
 compiler, or source files.
+
+For a receipt-pinned Hive containing recovered executables, use
+`--embedded-native` before `--target` to take one file from the specified
+executable's embedded native Hive. The receipt is for the outer archive.
+Only the chosen executable is staged, and it is never run or published.
