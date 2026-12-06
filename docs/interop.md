@@ -35,8 +35,9 @@ rejected before delivery. Values supplied at runtime are checked at each call.
 With `--native-examples examples.bee`, check or build first runs explicit
 consumer examples against the exact captured libraries, not the main
 program. For example, put `example alias.hypot(3.0, 4.0) == 5.0` in the
-file. Arguments may be numeric or Text literals; expected results are numeric
-with optional `within` tolerance.
+file. Arguments may be numeric or Text literals, or literal byte lists such
+as `[0, 128, 255]` for `u64_bytes`. Expected results are numeric, with optional
+`within` tolerance.
 A failed example leaves any existing output untouched. This opt-in executes
 trusted native code with your permissions; it is not a sandbox or a proof.
 Examples run in order by default. Use `--native-example-jobs 4` only if
