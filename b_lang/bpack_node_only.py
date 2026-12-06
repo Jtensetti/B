@@ -18,6 +18,7 @@ def _unsupported(detail):
 _SCALARS = {"Text", "Int", "Bool", "None"}
 _OPTIONS = {f"Option[{name}]" for name in ("Text", "Int", "Bool")}
 _TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
+_PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
 _JS = """\
 'use strict';
 const check = (v, t) => {
@@ -120,14 +121,25 @@ const readBeeInput = () => {
 def _runtime(preview):
     if not preview:
         return _JS
-    return _JS.replace("return v === null ? null : check(",
-                       "return v === null || v === undefined ? null : check(", 1) + _PREVIEW_JS
+    return (_JS.replace("return v === null ? null : check(",
+                        "return v === null || v === undefined ? null : check(", 1)
+            .replace("return v.map(item => check(item, 'Text'));", """{
+    if (Reflect.ownKeys(v).length !== v.length + 1) throw new TypeError('Expected a dense List[Text]');
+    const result = [];
+    for (let i = 0; i < v.length; i++) {
+      const field = Object.getOwnPropertyDescriptor(v, String(i));
+      if (!field || !Object.hasOwn(field, 'value')) throw new TypeError('Expected List[Text] data values');
+      result.push(check(field.value, 'Text'));
+    }
+    return result;
+  }""", 1) + _PREVIEW_JS)
 
 
 def _program(ir, *, preview=False):
     runtime = _runtime(preview)
     names, imports, lines = {}, {}, [runtime]
     uses_stdin = False
+    results = _PREVIEW_RESULT_TYPES if preview else _SCALARS | _OPTIONS
     if preview:
         lines.extend(["async function beeMain() {", "let pending;"])
 
@@ -153,7 +165,7 @@ def _program(ir, *, preview=False):
             return f"check({expr(parts[0])}, {json.dumps(typ)})"
         if op == "coalesce":
             return f"({expr(parts[0])} ?? {expr(parts[1])})"
-        if op == "call" and typ in _SCALARS | _OPTIONS:
+        if op == "call" and typ in results:
             member = parts[0]
             module = member.get("operands", [])
             if (member["op"] == "attr" and len(module) == 1 and module[0]["op"] == "name"
@@ -261,8 +273,8 @@ def _qualified_node_program(ir, lock, edition):
         if not qualification._preserves_interface(interface, spec["interface"]):
             raise BError("E_API_SIGNATURE", f"{path}: the declared interface has changed")
         signatures = interface["signatures"]
-        if len(signatures) != 1 or signatures[0]["result"] not in _SCALARS | _OPTIONS:
-            raise _unsupported(f"{path}: API lock needs a single scalar signature")
+        if len(signatures) != 1 or signatures[0]["result"] not in _PREVIEW_RESULT_TYPES:
+            raise _unsupported(f"{path}: API lock needs a single supported signature")
         signature = signatures[0]
         for row in spec["calls"]:
             argv = row["args"]
@@ -282,11 +294,13 @@ def _qualified_node_program(ir, lock, edition):
             expected = json.dumps(row["output"], allow_nan=False)
             result = json.dumps(signature["result"])
             message = json.dumps(f"E_API_BEHAVIOR: {path} on {key}: expected ")
+            equal = ("actual.length === expected.length && actual.every((item, i) => item === expected[i])"
+                     if signature["result"] == "List[Text]" else "actual === expected")
             commands.extend(("{",
                 f"const value = call({loaded[target]}, {json.dumps(member)}, [{params}]);",
                 f"const actual = check(isNativePromise(value) ? await waitPreview(value) : value, {result});",
                 f"const expected = check({expected}, {result});",
-                f"if (actual !== expected) throw Error({message} + JSON.stringify(expected) + "
+                f"if (!({equal})) throw Error({message} + JSON.stringify(expected) + "
                 "', observed ' + JSON.stringify(actual));", "}"))
     commands.append("""}
 verify().then(() => {
