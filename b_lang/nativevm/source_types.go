@@ -337,6 +337,28 @@ func guardArgument(e *expr, t string, site *callSite, argument int) *expr {
 	return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
 }
 
+// A Preview expression can infer Float from a structural join without
+// converting the selected value. At an explicit annotation, match the
+// reference compiler's conversion without changing unannotated uses.
+func (c *checker) annotatedValue(e *expr, t string) *expr {
+	if c.parser.edition == "0.39-preview" && e.Type == t &&
+		e.Op != "guard" && carriesPlainFloat(t) {
+		return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
+	}
+	return guardAs(e, t)
+}
+
+func carriesPlainFloat(t string) bool {
+	base, args := descriptor(t)
+	switch base {
+	case "Float":
+		return len(args) == 0
+	case "Option", "List", "Dict":
+		return len(args) != 0 && carriesPlainFloat(args[len(args)-1])
+	}
+	return false
+}
+
 // Numeric joins changed across releases. Preserve the value representation
 // the selected compiler produced, including within nested collections.
 func numericWidening(actual, want string) bool {
@@ -956,7 +978,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if !resolveFirst {
 				bindHint = c.resolve(bindHint)
 			}
-			v = guardAs(v, bindHint)
+			v = c.annotatedValue(v, bindHint)
 		}
 		name := e.Value.(string)
 		local[name] = v.Type
@@ -1645,7 +1667,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			if s.Type == "" {
 				s.Type = s.Expression.Type
 			} else {
-				s.Expression = guardAs(s.Expression, s.Type)
+				s.Expression = c.annotatedValue(s.Expression, s.Type)
 			}
 			if s.Ensures != nil {
 				local["result"] = s.Type
@@ -1666,7 +1688,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 			s.Expression = c.check(s.Expression, env, s.Type)
 			if s.Type != "" {
-				s.Expression = guardAs(s.Expression, s.Type)
+				s.Expression = c.annotatedValue(s.Expression, s.Type)
 			}
 			s.Type = s.Expression.Type
 			env[s.Name] = s.Type

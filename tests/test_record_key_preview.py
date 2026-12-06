@@ -119,3 +119,44 @@ def test_preview_runtime_key_retains_shared_nested_record_type(tmp_path, fronten
     source.unlink()
     for archive in archives:
         verify([*frontends[1], "run", archive])
+
+
+def test_preview_runtime_key_widens_at_annotations_not_untyped_reads(tmp_path, frontends):
+    source = tmp_path / "rates.bee"
+    source.write_text('''let ledger = {a = {value = 1, rates = [1], optional = 7},
+              b = {value = 2.5, rates = [2.5], optional = 3.25}}
+let key: Text = read_input()
+let chosen = ledger[key] ?? {value = 0.0, rates = [0.0], optional = none}
+let raw = chosen.value
+let amount: Float = raw
+let rates: List[Float] = chosen.rates
+let optional: Option[Float] = chosen.optional
+let scoped = let v: Float = chosen.value in v
+print raw
+print amount
+print write_typed_json(chosen.rates)
+print write_typed_json(rates)
+print write_typed_json(optional)
+print scoped
+''', encoding="utf-8")
+    expected = {
+        "a": "1\n1.0\n[1]\n[1.0]\n7.0\n1.0\n",
+        "b": "2.5\n2.5\n[2.5]\n[2.5]\n3.25\n2.5\n",
+        "missing": "0.0\n0.0\n[0.0]\n[0.0]\nnull\n0.0\n",
+    }
+
+    def verify(command):
+        for key, stdout in expected.items():
+            run = subprocess.run(command, input=key, capture_output=True, text=True, timeout=30)
+            assert (run.returncode, run.stdout, run.stderr) == (0, stdout, ""), run
+
+    archives = []
+    for i, frontend in enumerate(frontends):
+        verify([*frontend, "run", source, "--edition", PREVIEW])
+        archive = tmp_path / f"rates-{i}.hive"
+        result = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert result.returncode == 0, result
+        archives.append(archive)
+    source.unlink()
+    for archive in archives:
+        verify([*frontends[1], "run", archive])

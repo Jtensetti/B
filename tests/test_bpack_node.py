@@ -440,3 +440,89 @@ def test_preview_npm_lock_version_checks_the_installed_transitive_path(tmp_path,
     bpack_node.snapshot(root / "app.bee", tmp_path / "ok", ["codec"], edition="0.39-preview")
     assert (tmp_path / "ok/node/app/package-lock.json").read_bytes() == lock_path.read_bytes()
     assert not (tmp_path / "ok/node/app/node_modules/units").exists()
+
+
+def test_preview_node_only_api_lock_uses_the_copied_runtime(tmp_path, monkeypatch):
+    from pathlib import Path
+    from zipfile import ZipFile
+
+    from b_lang import bpack_node_only, qualification
+    from b_lang import native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    edition = "0.39-preview"
+    project = tmp_path / "source"
+    module = package(project, "fixture-locked", "", type="module", exports={"import": "./entry.mjs"})
+    entry = module / "entry.mjs"
+    first = "export async function label(value) { return value + ':approved'; }\n"
+    entry.write_text(first, encoding="utf-8")
+    source = project / "app.bee"
+    source.write_text('use js:"fixture-locked" as fixture\n'
+                      'foreign fixture.label(Text) -> Text\nprint fixture.label("paid")\n')
+    lock = qualification.for_edition(source, {"js:fixture-locked.label": [["paid"]]}, edition)
+    lock_file = qualification.sidecar(source)
+    qualification.write_lock(lock_file, lock)
+    original_lock = lock_file.read_bytes()
+    with pytest.raises(BError, match="API locks require edition 0.39-preview"):
+        bpack_node_only.build(source, tmp_path / "historical.hive", "0.38")
+    approved = tmp_path / "approved.hive"
+    bpack_node_only.build(source, approved, edition)
+    approved_bytes = approved.read_bytes()
+
+    snapshot = bpack_node.snapshot
+
+    # Keep the source installation approved; change only the staged copy.
+    def changed(*args, **kwargs):
+        snapshot(*args, **kwargs)
+        staged_entry, = args[1].glob("node/app/**/fixture-locked/entry.mjs")
+        staged_entry.write_text(first.replace(":approved", ":changed"), encoding="utf-8")
+
+    monkeypatch.setattr(bpack_node, "snapshot", changed)
+    with pytest.raises(BError, match=r'E_API_BEHAVIOR: js:fixture-locked.label.*observed "paid:changed"'):
+        bpack_node_only.build(source, approved, edition)
+    assert approved.read_bytes() == approved_bytes
+    assert lock_file.read_bytes() == original_lock
+    assert entry.read_text() == first
+
+    def exited(*args, **kwargs):
+        snapshot(*args, **kwargs)
+        staged_entry, = args[1].glob("node/app/**/fixture-locked/entry.mjs")
+        staged_entry.write_text("export function label() { process.exit(0); }\n", encoding="utf-8")
+
+    monkeypatch.setattr(bpack_node, "snapshot", exited)
+    absent = tmp_path / "absent.hive"
+    with pytest.raises(BError, match="exited before verifying"):
+        bpack_node_only.build(source, absent, edition)
+    assert not absent.exists()
+
+    def generates_file(*args, **kwargs):
+        snapshot(*args, **kwargs)
+        staged_entry, = args[1].glob("node/app/**/fixture-locked/entry.mjs")
+        staged_entry.write_text(
+            "import {writeFileSync} from 'node:fs';\n"
+            "writeFileSync(new URL('./initialization.txt', import.meta.url), 'generated');\n" + first,
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(bpack_node, "snapshot", generates_file)
+    with pytest.raises(BError, match="Copied Node files changed"):
+        bpack_node_only.build(source, absent, edition)
+    assert not absent.exists()
+
+    lock["operations"]["js:fixture-locked.label"]["calls"][0] = {"args": ["paid"], "error": "NodeError"}
+    qualification.write_lock(lock_file, lock)
+    with pytest.raises(BError, match="supported return-value examples"):
+        bpack_node_only.build(source, absent, edition)
+    assert not absent.exists()
+
+    with ZipFile(approved) as archive:
+        manifest = json.loads(archive.read("bpack.json"))
+        assert all(not f["path"].endswith("api-result") and not f["path"].endswith(".api-lock.json")
+                   for target in manifest["targets"] for f in target["files"])
+    engine = Path(native.engine()).resolve()
+    shutil.rmtree(project)
+    result = subprocess.run([engine, "run", approved], cwd=tmp_path, capture_output=True, timeout=30)
+    assert result.returncode == 0 and result.stdout == b"paid:approved\n" and not result.stderr, result
