@@ -105,6 +105,7 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
         "import { prefix } from 'prefix-unit';\n"
         "import { encode } from './wire.mjs';\n"
         "export const label = text => prefix + encode(text);\n"
+        "export function then() { throw new Error('must not assimilate namespace'); }\n"
         "export async function later(text) { return text; }\n"
         "export async function wrong() { return 7; }\n"
         "export async function reject() { throw new Error('test rejection'); }\n"
@@ -123,8 +124,22 @@ def test_preview_preserves_import_only_npm_entry_in_hive(tmp_path):
     frozen = subprocess.run([*cli, "run", str(source), "--strict", "--edition", "0.38"],
                             cwd=cwd, env=env, capture_output=True, timeout=30)
     assert frozen.returncode and not frozen.stdout and b"exports" in frozen.stderr, frozen
-    program += 'foreign codec.later(Text) -> Text\nprint codec.later("x")\n'
-    expected = b"unit:a%20b\nx\n"
+    tla = package(project, "fixture-hosted-tla", "", type="module",
+                  exports={"require": "./shared.js", "import": "./other.js"})
+    (tla / "shared.js").write_text("const ready = await Promise.resolve('hosted ready'); export const answer = () => ready; export function then() { throw new Error('must not assimilate namespace'); }\n")
+    (tla / "other.js").write_text("export const answer = () => 'wrong condition';\n")
+    program += ('foreign codec.later(Text) -> Text\nprint codec.later("x")\n'
+                'use js:"fixture-hosted-tla" as tla\nforeign tla.answer() -> Text\nprint tla.answer()\n')
+    # A resolved absolute ESM entry needs no hooks for a hosted run.
+    # Archived Hive loading still requires hooks to enforce its package graph.
+    no_hooks = tmp_path / "no-hooks.cjs"
+    no_hooks.write_text("require('node:module').registerHooks = undefined;\n")
+    source.write_text('use js:"fixture-hosted-tla" as tla\n'
+                      'foreign tla.answer() -> Text\nprint tla.answer()\n')
+    assert subprocess.check_output(
+        [*cli, "run", *req], cwd=cwd, env={**env, "NODE_OPTIONS": f'--require "{no_hooks}"'}, timeout=30,
+    ) == b"hosted ready\n"
+    expected = b"unit:a%20b\nx\nhosted ready\n"
     source.write_text(program)
     assert subprocess.check_output([*cli, "run", *req], cwd=cwd, env=env, timeout=30) == expected
     for member, error in (("wrong", b"did not return the declared Text value"),
@@ -309,6 +324,7 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
     (esm / "entry.mjs").write_text(
         "import { prefix } from 'fixture-prefix';\n"
         "export const label = v => v === '' ? undefined : prefix + encodeURIComponent(v);\n"
+        "export function then() { throw new Error('must not assimilate namespace'); }\n"
         "export async function later() { return 'later'; }\n"
         "export async function empty() { return undefined; }\n"
         "export async function wrong() { return 7; }\n"
@@ -318,12 +334,20 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
     (dep / "prefix.mjs").write_text("export const prefix = 'unit:';\n")
     cjs = package(project, "fixture-cjs", "exports.label = v => 'cjs:' + v;")
     assert cjs.is_dir()
+    tla = package(project, "fixture-direct-tla", "",
+                  exports={"require": "./shared.mjs", "import": "./other.mjs"})
+    (tla / "shared.mjs").write_text(
+        "const ready = await Promise.resolve('direct ready');\n"
+        "export function then() { throw new Error('must not assimilate namespace'); }\n"
+        "const api = {answer: () => ready}; export {api as 'module.exports'};\n")
+    (tla / "other.mjs").write_text("export const answer = () => 'wrong condition';\n")
     source = project / "app.bee"
     import_ = 'use js:"fixture-modern" as modern\n'
     good = import_ + (
         'use js:"fixture-cjs" as cjs\nforeign modern.label(Text) -> Option[Text]\n'
         'foreign cjs.label(Text) -> Text\nprint modern.label("a b") ?? "none"\n'
         'print modern.label("") ?? "none"\nprint cjs.label("works")\n'
+        'use js:"fixture-direct-tla" as tla\nforeign tla.answer() -> Text\nprint tla.answer()\n'
     )
     archives = {}
     succeed = good + ('foreign modern.later() -> Text\nforeign modern.empty() -> Option[Text]\n'
@@ -351,10 +375,10 @@ def test_preview_node_only_import_condition_with_transitive_esm(tmp_path):
         run = subprocess.run([engine, "run", archive], cwd=tmp_path, env=recipient, capture_output=True,
                              timeout=60)
         if key == "normal":
-            assert (run.returncode, run.stdout, run.stderr) == (0, b"unit:a%20b\nnone\ncjs:works\n", b""), run
+            assert (run.returncode, run.stdout, run.stderr) == (0, b"unit:a%20b\nnone\ncjs:works\ndirect ready\n", b""), run
         elif key == "async":
             assert (run.returncode, run.stdout, run.stderr) == (
-                0, b"unit:a%20b\nnone\ncjs:works\ncjs:later\nmissing\n", b""), run
+                0, b"unit:a%20b\nnone\ncjs:works\ndirect ready\ncjs:later\nmissing\n", b""), run
         else:
             error = {"wrong": b"Expected Text at Bee boundary", "reject": b"test rejection",
                      "pending": b"Node request timed out"}[key]
