@@ -1514,8 +1514,28 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 		}
 		fail("E_TYPE: %s has no field %s", k[0].Type, n)
-	case "record", "record_with":
+	case "record", "record_equals", "record_with":
 		names := e.Value.([]string)
+		if op == "record_equals" && hint == "" {
+			// The reference checker infers operands in source order, then
+			// emits unannotated equals literals in field-name order. A
+			// contextual record keeps its existing construction path.
+			type entry struct {
+				name  string
+				value *expr
+			}
+			fields := make([]entry, len(names))
+			for i, name := range names {
+				fields[i] = entry{name, k[i]}
+			}
+			slices.SortStableFunc(fields, func(a, b entry) int { return strings.Compare(a.name, b.name) })
+			for i, f := range fields {
+				names[i], k[i] = f.name, f.value
+			}
+		}
+		if op == "record_equals" {
+			op, e.Op = "record", "record"
+		}
 		start := 0
 		target := hint
 		if op == "record" && sourceProfiles()[c.parser.edition]["record_constructor_parity"] {
