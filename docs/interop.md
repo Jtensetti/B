@@ -287,6 +287,8 @@ and text elements cannot be null. Use
 not as empty text or an empty array.
 Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
 `BigInteger` and `BigInteger?` use exact Bee integers, with no 64-bit limit.
+`BigInteger[]` uses exact `List[Int]` values. `BigInteger[]?` allows a null
+array, not null elements.
 Append `?` for `Option[Int]`, for example with Guava’s
 `Ints.tryParse` and `Longs.tryParse`. Boxed `Boolean` and finite `Double`
 map to `Bool` and `Float`; add `?` for nullable returns. Boxed returns are

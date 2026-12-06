@@ -642,3 +642,75 @@ returns = "BigInteger?"
     source.write_text(imported + 'print values.raised("2", 200)\n', encoding="utf-8")
     invalid = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
     assert invalid.returncode and not invalid.stdout and b"E_TYPE" in invalid.stderr
+
+
+def test_jvm_big_integer_arrays_preserve_wide_values_and_null_container(tmp_path):
+    import os
+    import shutil
+    import sys
+
+    pytest.importorskip("jpype")
+    from b_lang import native
+
+    project = tmp_path / "source"
+    project.mkdir()
+    src = project / "BigArrays.java"
+    src.write_text(
+        "package sample; import java.math.BigInteger; public class BigArrays {"
+        "public static BigInteger[] copy(BigInteger[] a, int n) {return java.util.Arrays.copyOf(a,n);}"
+        "public static BigInteger[] same(BigInteger[] a) {return a;} }",
+        encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", project, src], cwd=project, check=True, timeout=30)
+    relative = "sample/BigArrays.class"
+    with ZipFile(project / "arrays.jar", "w") as archive:
+        archive.write(project / relative, relative)
+    manifest = project / "arrays.toml"
+    manifest.write_text('''jars = ["arrays.jar"]
+[functions.copy]
+class = "sample.BigArrays"
+method = "copy"
+args = ["BigInteger[]", "int"]
+returns = "BigInteger[]"
+[functions.maybe]
+class = "sample.BigArrays"
+method = "same"
+args = ["BigInteger[]?"]
+returns = "BigInteger[]?"
+''', encoding="utf-8")
+    subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "big_arrays"],
+                   cwd=project, env=ENV, check=True, timeout=30)
+    source = project / "invoice.bee"
+    imported = "use py:big_arrays as j\n"
+    cmd = [*CLI, "run", "--strict", "--edition", "0.38", source]
+    for expr, diagnostic in (
+        ('j.copy(["wrong"], 1)', "expected List[Int]"),
+        ('j.copy([17], 2)', "Null is not a Bee Int element at index 1"),
+    ):
+        source.write_text(imported + f"print {expr}\n", encoding="utf-8")
+        rejected = subprocess.run(cmd, cwd=project, env=ENV, capture_output=True, text=True, timeout=30)
+        assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+
+    values = [-(1 << 215) + 19, 1 << 200, 0, 127, -128]
+    template = (
+        imported + f"let values: List[Int] = j.copy({values}, 5)\n"
+        + "".join(f"print values[{i}]\n" for i in range(len(values)))
+        + "let empty: List[Int] = []\nprint tally(j.maybe(none) ?? [99])\nprint tally(j.maybe(empty) ?? [99])\n"
+    )
+    expected = "".join(f"{n}\n" for n in values) + "1\n0\n"
+    source.write_text(template, encoding="utf-8")
+    run = subprocess.run(cmd, cwd=project, env=ENV, capture_output=True, text=True, timeout=30)
+    assert (run.returncode, run.stdout, run.stderr) == (0, expected, ""), run
+    if sys.platform != "linux" or not shutil.which("go") or not os.environ.get("JAVA_HOME"):
+        return
+    pytest.importorskip("PyInstaller")
+    hive = tmp_path / "arrays.hive"
+    subprocess.run([*CLI, "build", source, "--strict", "--edition", "0.38", "--target", "hive",
+                    "--jvm-runtime", os.environ["JAVA_HOME"], "-o", hive],
+                   cwd=project, env=ENV, check=True, timeout=180)
+    shutil.rmtree(project)
+    restored = subprocess.run([native.engine(), "run", hive],
+                              cwd=tmp_path, env={"PATH": "", "HOME": str(tmp_path),
+                                                 "BPACK_CACHE": str(tmp_path / "cache")},
+                              capture_output=True, text=True, timeout=60)
+    assert (restored.returncode, restored.stdout, restored.stderr) == (0, expected, ""), restored
