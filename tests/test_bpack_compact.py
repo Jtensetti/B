@@ -458,3 +458,39 @@ def test_exact_platform_snapshot_keeps_the_older_engine_and_program(tmp_path):
             outcome = subprocess.run([vm, "run", sliced], input=b"[9007199254740993,17]", cwd=tmp_path,
                                      env=isolated, capture_output=True, timeout=30)
             assert (outcome.returncode, outcome.stdout, outcome.stderr) == (0, b"9007199254741010\n", b"")
+
+    direct = tmp_path / ("direct" + suffix)
+    command = [vm, "export-native", combined, "-o", direct, "--target"]
+    for platform_name, pin, expected_error in (
+        (f"{host}/{arch}", "0" * 64, b"SHA-256 mismatch"),
+        (f"{cross_host}/{arch}", combined_digest, b"metadata differs"),
+        (f"{host}/{other_arch}", combined_digest, b"metadata differs"),
+        ("any/any", combined_digest, b"E_USAGE"),
+    ):
+        rejected = subprocess.run([*command, platform_name, "--expect-sha256", pin],
+                                  cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+        assert rejected.returncode and not direct.exists() and expected_error in rejected.stderr, rejected
+
+    selected = [*command, f"{host}/{arch}", "--expect-sha256", combined_digest]
+    missing_pin = subprocess.run(selected[:-2], cwd=tmp_path, env=isolated,
+                                 capture_output=True, timeout=30)
+    assert missing_pin.returncode and b"E_USAGE" in missing_pin.stderr and not direct.exists()
+    subprocess.run(selected, cwd=tmp_path, env=isolated, check=True, timeout=30)
+    assert direct.read_bytes() == original
+    duplicate = subprocess.run(selected, cwd=tmp_path, env=isolated,
+                               capture_output=True, timeout=30)
+    assert duplicate.returncode and direct.read_bytes() == original
+    assert hashlib.sha256(combined.read_bytes()).hexdigest() == combined_digest
+
+    external = tmp_path / "external.hive"
+    manifest["external_requirements"] = [*all_requirements, "A licensed report provider"]
+    with ZipFile(external, "w") as archive:
+        archive.writestr("bpack.json", json.dumps(manifest))
+        archive.writestr(f"blobs/{receipt}", original)
+    rejected_dest = tmp_path / ("rejected" + suffix)
+    rejected = subprocess.run(
+        [vm, "export-native", external, "-o", rejected_dest, "--target", f"{host}/{arch}",
+         "--expect-sha256", hashlib.sha256(external.read_bytes()).hexdigest()],
+        cwd=tmp_path, env=isolated, capture_output=True, timeout=30,
+    )
+    assert rejected.returncode and b"only its platform ABIs" in rejected.stderr and not rejected_dest.exists()

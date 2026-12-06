@@ -126,25 +126,34 @@ func sliceHive(args []string) error {
 	return os.Link(tmp.Name(), output)
 }
 
-// A combined archive unions global requirements. When every target declares
-// only its system ABI, keep only the chosen ABI after verifying the payload.
-func sliceNativeRequirements(src *bundle, target *bundleTarget, dir string) ([]string, bool, error) {
+// Never discard a non-platform requirement, or guess from a partial set.
+func exactSnapshotABISet(src *bundle) bool {
 	requirements := src.manifest.ExternalRequirements
 	if len(src.manifest.Targets) < 2 || len(requirements) != len(src.manifest.Targets) {
-		return requirements, false, nil
+		return false
 	}
 	known := map[string]bool{}
 	for i := range src.manifest.Targets {
 		t := &src.manifest.Targets[i]
 		if !exactSnapshotPlatform(t.OS, t.Arch) || t.Entry != snapshotEntry(t.OS) ||
 			len(t.Args) != 0 || len(t.Files) != 1 || t.Files[0].Path != t.Entry || !t.Files[0].Executable {
-			return requirements, false, nil
+			return false
 		}
 		abi := snapshotABI(t.OS, t.Arch)
 		if known[abi] || !slices.Contains(requirements, abi) {
-			return requirements, false, nil
+			return false
 		}
 		known[abi] = true
+	}
+	return true
+}
+
+// A combined archive unions global requirements. When every target declares
+// only its system ABI, keep only the chosen ABI after verifying the payload.
+func sliceNativeRequirements(src *bundle, target *bundleTarget, dir string) ([]string, bool, error) {
+	requirements := src.manifest.ExternalRequirements
+	if !exactSnapshotABISet(src) {
+		return requirements, false, nil
 	}
 	ownABI := snapshotABI(target.OS, target.Arch)
 	file, err := os.CreateTemp(dir, ".bee-slice-native-*")
