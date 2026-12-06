@@ -17,6 +17,7 @@ type checker struct {
 	program      *program
 	funcs        map[string]*stmt
 	records      map[string][]field
+	joinedShapes map[string]bool
 	enums        map[string]enumDecl
 	dimensions   map[string]string
 	effects      map[string]bool
@@ -150,6 +151,10 @@ func joinPreviewBranches(a, b string) string {
 // A shared container still has a useful shape when its branches disagree
 // about a nested value. Only a shape-less, wholly incompatible join fails.
 func previewBranchType(a, b string) string {
+	return previewBranchTypeWith(a, b, nil)
+}
+
+func previewBranchTypeWith(a, b string, shapes func(string, string) string) string {
 	if a == b {
 		return a
 	}
@@ -169,22 +174,58 @@ func previewBranchType(a, b string) string {
 		if rightOptional {
 			b = ys[0]
 		}
-		inner := previewBranchType(a, b)
+		inner := previewBranchTypeWith(a, b, shapes)
 		if inner == "Any" {
 			return "Any"
 		}
 		return option(inner)
 	}
 	if x == "List" && y == "List" && len(xs) == 1 && len(ys) == 1 {
-		return "List[" + previewBranchType(xs[0], ys[0]) + "]"
+		return "List[" + previewBranchTypeWith(xs[0], ys[0], shapes) + "]"
 	}
 	if x == "Dict" && y == "Dict" && len(xs) == 2 && len(ys) == 2 && xs[0] == ys[0] {
-		return "Dict[" + xs[0] + ", " + previewBranchType(xs[1], ys[1]) + "]"
+		return "Dict[" + xs[0] + ", " + previewBranchTypeWith(xs[1], ys[1], shapes) + "]"
 	}
 	if (a == "Int" && b == "Float") || (a == "Float" && b == "Int") {
 		return "Float"
 	}
+	if shapes != nil && anonymousShape(a) && anonymousShape(b) {
+		return shapes(a, b)
+	}
 	return "Any"
+}
+
+func anonymousShape(t string) bool { return strings.HasPrefix(t, "$record") }
+
+// A runtime key can select either nested record. Order is not part of the
+// type, but a field from only one branch is not safe to treat as shared.
+func (c *checker) previewShapeJoin(a, b string) string {
+	left, right := c.records[a], c.records[b]
+	if len(left) != len(right) {
+		return "Any"
+	}
+	byName := make(map[string]string, len(right))
+	for _, f := range right {
+		byName[f.Name] = f.Type
+	}
+	fields := make([]field, 0, len(left))
+	for _, f := range left {
+		other, found := byName[f.Name]
+		if !found {
+			return "Any"
+		}
+		merged := previewBranchTypeWith(f.Type, other, c.previewShapeJoin)
+		if merged == "Any" && f.Type != "Any" && other != "Any" {
+			return "Any"
+		}
+		fields = append(fields, field{Name: f.Name, Type: merged})
+	}
+	count := len(c.program.Records)
+	name := c.shape(fields)
+	if len(c.program.Records) != count {
+		c.joinedShapes[name] = true
+	}
+	return name
 }
 
 func assignable(want, got string) bool {
@@ -1170,10 +1211,14 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				}
 				l, _ := descriptor(left)
 				r, _ := descriptor(right)
-				if l == r && (l == "List" || l == "Dict") {
-					// The collection remains typed even if individual values
-					// can come from either of two incompatible leaf types.
-					return joinPreviewBranches(left, right)
+				if l == r && (l == "List" || l == "Dict") ||
+					anonymousShape(left) && anonymousShape(right) {
+					// Retain the shared collection or anonymous record shape.
+					common := previewBranchTypeWith(left, right, c.previewShapeJoin)
+					if common == "Any" {
+						fail("E_TYPE: incompatible %s and %s", left, right)
+					}
+					return common
 				}
 			}
 			return unify(left, right)
@@ -1377,7 +1422,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				if preview {
 					// An unknown key can select any declared field. Keep
 					// heterogeneous leaves dynamic, not falsely concrete.
-					t = previewBranchType(t, f.Type)
+					t = previewBranchTypeWith(t, f.Type, c.previewShapeJoin)
 				} else {
 					t = unify(t, f.Type)
 				}
@@ -1448,7 +1493,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		if target == "" {
 			for n, fs := range c.records {
-				if valid(fs) {
+				// A synthetic join describes existing values; it is not
+				// another candidate for inferring a new literal's type.
+				if !c.joinedShapes[n] && valid(fs) {
 					if target != "" {
 						fail("E_TYPE: ambiguous record fields")
 					}
@@ -1462,6 +1509,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				fs = append(fs, field{k, actual[k]})
 			}
 			target = c.shape(fs)
+			delete(c.joinedShapes, target)
 		}
 		fs, exists := c.records[target]
 		if !exists || !valid(fs) {
@@ -1507,7 +1555,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 
 	pr := p.read()
 	p.expandDecisions(pr)
-	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, enums: map[string]enumDecl{}, dimensions: dims, effects: map[string]bool{}}
+	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, joinedShapes: map[string]bool{}, enums: map[string]enumDecl{}, dimensions: dims, effects: map[string]bool{}}
 	for _, ed := range pr.Enums {
 		if _, ok := c.enums[ed.Name]; ok || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, ed.Name) {
 			fail("E_NAME: duplicate enum %s", ed.Name)
