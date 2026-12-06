@@ -118,6 +118,11 @@ Each path can be read independently during publication. A reader opening both pa
 
 `b qualify app.bee --cases calls.json` records the declared interfaces and outputs of the selected calls beside the program. For example, if the program calls Python's `math.sqrt`, the input file could contain `{"py:math.sqrt": [[0.0], [4.0], [9.0]]}`. The report identifies the operations used by the program that lack examples. Run qualification against a trusted known-good dependency. Calls must be suitable for repeatable execution with JSON inputs and outputs. After an upgrade, `b verify-api app.bee`, `b check app.bee`, `b build app.bee` and `b run app.bee` verify the default lock before proceeding. Verification imports and invokes dependency code. It leaves the application's top-level statements and standard input untouched. A result on an input outside the contract can still change.
 
+Use `b verify-api app.bee --require-examples` as a release preflight to reject
+a lock with no example for a statically identified dependency operation,
+even if all its existing examples pass. This does not cover untested inputs
+or calls made internally by the dependency.
+
 The inputs for one operation are a list of argument lists, `{"int_range": [low, high]}` for every integer in an inclusive range, or `{"grid": [[values of argument 1], [values of argument 2], ...]}` for every combination, at most 10,000 calls. The lock records each result exactly. When the trusted library raises an error for an input, the lock records the error's kind instead: the Python exception class, `ForeignError` for an error or panic from Go, Rust or C#, or `NodeError` for a JavaScript exception. Error messages are not compared. Each call must return within 30 seconds.
 
 With a lock, `b check`, `b build` and `b run` report these diagnostics before the program starts. Each names the locked operation, such as `py:fees.rate`:

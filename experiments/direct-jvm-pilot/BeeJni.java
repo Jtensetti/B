@@ -1,4 +1,5 @@
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.lang.reflect.Method;
@@ -11,12 +12,14 @@ public final class BeeJni {
     public static void open(String oldName, String newName) throws Exception {
         String[] jars = {oldName, newName};
         for (int i=0; i<jars.length; i++) {
-            Path jar = Path.of(jars[i]).toRealPath();
+            // Preserve the loader's ASCII path. Compare filesystem identity
+            // separately instead of replacing that path with an encoded name.
+            Path jar = Path.of(jars[i]).toAbsolutePath().normalize();
             loaders[i] = new URLClassLoader(new URL[] {jar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
             Class<?> type = Class.forName("org.apache.commons.lang3.BooleanUtils", false, loaders[i]);
             Method method = type.getDeclaredMethod("xor", boolean[].class);
             var source = method.getDeclaringClass().getProtectionDomain().getCodeSource();
-            if (source == null || !Path.of(source.getLocation().toURI()).toRealPath().equals(jar) ||
+            if (source == null || !Files.isSameFile(Path.of(source.getLocation().toURI()), jar) ||
                 method.getReturnType() != boolean.class || !Modifier.isStatic(method.getModifiers()) ||
                 !Modifier.isPublic(method.getModifiers())) throw new IllegalStateException("Pinned xor(boolean[]) -> boolean unavailable");
             methods[i] = method;

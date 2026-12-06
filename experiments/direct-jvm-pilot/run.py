@@ -82,16 +82,27 @@ def main():
         target = {key: value for key, value in target.items() if key != "files"}
         hive = output / "java-in-bee.hive"
         _archive(stage, hive, manifest["edition"], target, manifest["external_requirements"], "fast-start")
-    with TemporaryDirectory(prefix="bee-jni-receiver-", dir=output) as temp:
-        private = Path(temp)
-        receipt = sha(hive)
-        observed = run([bvm, "run", "--expect-sha256", receipt, hive], cwd=private,
-                       env={"PATH": "/no-installed-tools", "HOME": str(private),
-                            "TMPDIR": str(private), "BPACK_CACHE": str(private / "cache")})
-        if observed != expected:
-            raise ValueError(f"Bee and direct Java differ: {observed!r} vs {expected!r}")
-        print(json.dumps({"archive_bytes": hive.stat().st_size, "sha256": receipt,
-                          "observed": observed.decode().splitlines()}))
+    samples = (
+        ("ordinary", "archive.hive", None),
+        ("bee-Å🐝", "archive.hive", None),
+        ("ordinary", "arkiv-Å🐝.hive", "C"),
+        ("bee-Å🐝", "archive.hive", "C.UTF-8"),
+    )
+    receipt = sha(hive)
+    for cache_name, archive_name, locale in samples:
+        with TemporaryDirectory(prefix="bee-jni-receiver-", dir=output) as temp:
+            private = Path(temp)
+            delivery = private / archive_name
+            shutil.copyfile(hive, delivery)
+            env = {"PATH": "/no-installed-tools", "HOME": str(private), "TMPDIR": str(private),
+                   "BPACK_CACHE": str(private / cache_name)}
+            if locale is not None:
+                env["LC_ALL"] = locale
+            observed = run([bvm, "run", "--expect-sha256", receipt, delivery], cwd=private, env=env)
+            if observed != expected:
+                raise ValueError(f"Bee and direct Java differ: {observed!r} vs {expected!r}")
+    print(json.dumps({"archive_bytes": hive.stat().st_size, "sha256": receipt,
+                      "observed": expected.decode().splitlines(), "replay_cases": len(samples)}))
 
 
 if __name__ == "__main__":

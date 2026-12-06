@@ -1,11 +1,14 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <jni.h>
 #include <limits.h>
+#include <locale.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 typedef jint (*create_jvm_fn)(JavaVM **, void **, void *);
 static pthread_t worker;
@@ -20,29 +23,58 @@ static int build_path(char out[PATH_MAX], const char *root, const char *suffix) 
     return length<0 || length>=PATH_MAX;
 }
 
+// Define the known bootstrap class from verified Hive bytes. A JVM's
+// application classpath can canonicalize /proc paths using its locale.
+static jclass define_glue(JNIEnv *env, const char *path) {
+    FILE *file=fopen(path,"rb");
+    if (!file) return NULL;
+    unsigned char data[16384];
+    size_t n=fread(data,1,sizeof data,file);
+    int ok=!ferror(file) && feof(file) && n>0;
+    fclose(file);
+    if (!ok) return NULL;
+    jclass loader_class=(*env)->FindClass(env,"java/lang/ClassLoader");
+    if (!loader_class) return NULL;
+    jmethodID getter=(*env)->GetStaticMethodID(env,loader_class,"getSystemClassLoader","()Ljava/lang/ClassLoader;");
+    if (!getter) return NULL;
+    jobject loader=(*env)->CallStaticObjectMethod(env,loader_class,getter);
+    if (!loader || (*env)->ExceptionCheck(env)) return NULL;
+    jclass out=(*env)->DefineClass(env,"BeeJni",loader,(const jbyte *)data,(jsize)n);
+    (*env)->DeleteLocalRef(env,loader);
+    (*env)->DeleteLocalRef(env,loader_class);
+    return out;
+}
+
 static void *run(void *arg) {
     (void)arg;
     const char *root=getenv("BPACK_ROOT");
-    char home[PATH_MAX], library[PATH_MAX], glue[PATH_MAX], one[PATH_MAX], two[PATH_MAX];
+    int rootfd=-1;
+    locale_t utf8=newlocale(LC_CTYPE_MASK,"C.UTF-8",(locale_t)0);
+    locale_t previous=utf8?uselocale(utf8):(locale_t)0;
+    char alias[64], home[PATH_MAX], library[PATH_MAX], glue[PATH_MAX], one[PATH_MAX], two[PATH_MAX];
     JavaVM *vm=NULL;
     JNIEnv *env=NULL;
     jclass klass=NULL;
     jmethodID open_id=NULL, probe_id=NULL, close_id=NULL;
     int opened=0;
-    if (!root || build_path(home,root,"jvm") || build_path(library,home,"lib/server/libjvm.so") ||
-        build_path(glue,root,"glue") || build_path(one,root,"jars/commons-lang3-3.1.jar") ||
-        build_path(two,root,"jars/commons-lang3-3.2.jar")) goto initialized;
-    char classpath[PATH_MAX+32], javahome[PATH_MAX+32];
-    snprintf(classpath,sizeof classpath,"-Djava.class.path=%s",glue);
+    // Keep an ASCII alias to the pinned extraction root for both JVM
+    // options and JNI strings, even if its real Linux path is not ASCII.
+    if (!root || (rootfd=open(root,O_RDONLY|O_DIRECTORY|O_CLOEXEC))<0) goto initialized;
+    int alias_size=snprintf(alias,sizeof alias,"/proc/self/fd/%d",rootfd);
+    if (alias_size<0 || (size_t)alias_size>=sizeof alias ||
+        build_path(home,alias,"jvm") || build_path(library,home,"lib/server/libjvm.so") ||
+        build_path(glue,alias,"glue/BeeJni.class") || build_path(one,alias,"jars/commons-lang3-3.1.jar") ||
+        build_path(two,alias,"jars/commons-lang3-3.2.jar")) goto initialized;
+    char javahome[PATH_MAX+32];
     snprintf(javahome,sizeof javahome,"-Djava.home=%s",home);
     void *handle=dlopen(library,RTLD_NOW|RTLD_LOCAL);
     if (!handle) { fprintf(stderr,"JVM load: %s\n",dlerror()); goto initialized; }
     create_jvm_fn create=(create_jvm_fn)dlsym(handle,"JNI_CreateJavaVM");
     if (!create) goto initialized;
-    JavaVMOption options[]={{classpath,NULL},{javahome,NULL},{"-Xrs",NULL}};
+    JavaVMOption options[]={{"-Djava.class.path=",NULL},{javahome,NULL},{"-Xrs",NULL}};
     JavaVMInitArgs settings={JNI_VERSION_1_8,3,options,JNI_FALSE};
     if (create(&vm,(void**)&env,&settings)!=JNI_OK) goto initialized;
-    klass=(*env)->FindClass(env,"BeeJni");
+    klass=define_glue(env,glue);
     if (!klass) goto initialized;
     open_id=(*env)->GetStaticMethodID(env,klass,"open","(Ljava/lang/String;Ljava/lang/String;)V");
     probe_id=(*env)->GetStaticMethodID(env,klass,"probe","(II)I");
@@ -63,6 +95,9 @@ initialized:
     if (!ok) {
         pthread_mutex_unlock(&lock);
         if (vm) (*vm)->DestroyJavaVM(vm);
+        if (rootfd>=0) close(rootfd);
+        if (previous) uselocale(previous);
+        if (utf8) freelocale(utf8);
         return NULL;
     }
     for (;;) {
@@ -83,6 +118,9 @@ initialized:
         if (operation==2) break;
     }
     pthread_mutex_unlock(&lock);
+    close(rootfd);
+    if (previous) uselocale(previous);
+    if (utf8) freelocale(utf8);
     return NULL;
 }
 

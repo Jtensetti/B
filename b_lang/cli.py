@@ -182,6 +182,8 @@ def _dispatch(argv: list[str]) -> int:
     verify_cmd = sub.add_parser("verify-api", help="Replay locked calls without executing the application")
     verify_cmd.add_argument("file", type=Path)
     verify_cmd.add_argument("--lock", type=Path)
+    verify_cmd.add_argument("--require-examples", action="store_true",
+                            help="Fail if any statically identified dependency operation lacks an example")
     lock_cmd = sub.add_parser("lock", help="Create or verify a behavioral dependency lockfile")
     lock_cmd.add_argument("file", type=Path, help="B source file")
     lock_cmd.add_argument("--out", type=Path, metavar="LOCK.json", help="Lockfile path (default: FILE.lock.json)")
@@ -456,8 +458,15 @@ def _dispatch(argv: list[str]) -> int:
             if args.command == "verify-api" or lock.is_file():
                 if args.command == "verify-api" and args.lock:
                     lock = args.lock
-                for_edition(program, json.loads(lock.read_text(encoding="utf-8")), args.edition, verify=True)
+                report = for_edition(program, json.loads(lock.read_text(encoding="utf-8")), args.edition, verify=True)
                 if args.command == "verify-api":
+                    if args.require_examples:
+                        coverage = report.get("coverage")
+                        missing = coverage.get("without_examples") if isinstance(coverage, dict) else None
+                        if not isinstance(missing, list) or not all(isinstance(op, str) for op in missing):
+                            raise BError("E_API_COVERAGE", "Dependency operation coverage is unavailable")
+                        if missing:
+                            raise BError("E_API_COVERAGE", "No locked examples for " + ", ".join(sorted(missing)))
                     print("Dependency calls verified")
                     return 0
         except (BError, OSError, ValueError, RuntimeError, AttributeError) as exc:

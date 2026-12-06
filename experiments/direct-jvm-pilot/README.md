@@ -17,4 +17,6 @@ PYTHONPATH=. python experiments/direct-jvm-pilot/run.py \
 
 This is a fixed fixture, not a Java binding or runtime sandbox. The script
 packages an existing native build with its runtime and tests process exit
-with a timeout. It does not change `b bind-jvm` or the supported Hive format.
+with a timeout, including Unicode archive and cache paths. The pilot uses
+Linux procfs and a UTF-8 thread locale for the JVM. It does not change
+`b bind-jvm` or the supported Hive format.
