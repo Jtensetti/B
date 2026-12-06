@@ -6,11 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
-const exportNativeUsage = "bvm export-native SNAPSHOT.hive -o EXECUTABLE [--expect-sha256 HEX]"
+const exportNativeUsage = "bvm export-native SNAPSHOT.hive -o EXECUTABLE [--expect-sha256 HEX] | bvm export-native SNAPSHOT.hive -o NEW --target OS/ARCH --expect-sha256 HEX"
 
-func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
+func exportNativeSnapshot(engine *os.File, input, output, digest, platform string) error {
 	st, err := os.Stat(input)
 	if err != nil {
 		return err
@@ -56,14 +57,40 @@ func exportNativeSnapshot(engine *os.File, input, output, digest string) error {
 	}
 	defer os.Remove(temp.Name())
 	defer temp.Close()
-	if err := verifiedSnapshotExecutable(archive, temp); err != nil {
-		return err
+	if platform == "" {
+		if err := verifiedSnapshotExecutable(archive, temp); err != nil {
+			return err
+		}
+	} else {
+		if !exactSnapshotABISet(archive) {
+			return errors.New("target export requires a multi-target executable Hive declaring only its platform ABIs")
+		}
+		host, arch, _ := strings.Cut(platform, "/")
+		var target *bundleTarget
+		for i := range archive.manifest.Targets {
+			t := &archive.manifest.Targets[i]
+			if t.OS == host && t.Arch == arch {
+				target = t
+				break
+			}
+		}
+		if target == nil {
+			return errors.New("no exact target " + platform + " in Hive")
+		}
+		if _, err := verifiedSnapshotTarget(archive, temp, target, []string{snapshotABI(host, arch)}); err != nil {
+			return err
+		}
 	}
 	if err := temp.Chmod(0755); err != nil {
 		return err
 	}
 	if err := temp.Close(); err != nil {
 		return err
+	}
+	if platform != "" {
+		// Targeted recovery never replaces an existing path, even if one
+		// appeared after receipt verification.
+		return os.Link(temp.Name(), output)
 	}
 	return os.Rename(temp.Name(), output)
 }
@@ -78,7 +105,10 @@ func verifiedSnapshotManifest(archive *bundle, dest *os.File) (*bundleManifest, 
 	if len(archive.manifest.Targets) != 1 || len(archive.members) != 2 {
 		return nil, errors.New("expected a recovered Hive with exactly one native executable")
 	}
-	target := &archive.manifest.Targets[0]
+	return verifiedSnapshotTarget(archive, dest, &archive.manifest.Targets[0], archive.manifest.ExternalRequirements)
+}
+
+func verifiedSnapshotTarget(archive *bundle, dest *os.File, target *bundleTarget, requirements []string) (*bundleManifest, error) {
 	if !exactSnapshotPlatform(target.OS, target.Arch) || target.Entry != snapshotEntry(target.OS) || len(target.Args) != 0 {
 		return nil, errors.New("expected a target-bound native Hive snapshot")
 	}
@@ -101,7 +131,7 @@ func verifiedSnapshotManifest(archive *bundle, dest *os.File) (*bundleManifest, 
 	}
 	if embedded.Edition != archive.manifest.Edition || embedded.Targets[0].OS != target.OS ||
 		embedded.Targets[0].Arch != target.Arch ||
-		!slices.Equal(embedded.ExternalRequirements, archive.manifest.ExternalRequirements) {
+		!slices.Equal(embedded.ExternalRequirements, requirements) {
 		return nil, errors.New("snapshot metadata differs from the original executable")
 	}
 	return embedded, nil

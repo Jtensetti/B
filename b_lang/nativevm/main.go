@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const engineVersion = "1.1"
@@ -162,11 +163,21 @@ func run() (status int) {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[1]) {
 			fail("E_USAGE: %s", exportNativeUsage)
 		}
-		snapshot, _, digest, ok := recoveryOptions(args[4:])
-		if !ok || snapshot != "" {
+		opts := args[4:]
+		var platform string
+		if len(opts) >= 2 && opts[0] == "--target" {
+			host, arch, ok := strings.Cut(opts[1], "/")
+			if !ok || !exactSnapshotPlatform(host, arch) {
+				fail("E_USAGE: %s", exportNativeUsage)
+			}
+			platform = opts[1]
+			opts = opts[2:]
+		}
+		snapshot, _, digest, ok := recoveryOptions(opts)
+		if !ok || snapshot != "" || (platform != "" && digest == "") {
 			fail("E_USAGE: %s", exportNativeUsage)
 		}
-		if err := exportNativeSnapshot(exe, args[1], args[3], digest); err != nil {
+		if err := exportNativeSnapshot(exe, args[1], args[3], digest, platform); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
