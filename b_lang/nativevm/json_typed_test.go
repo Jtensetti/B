@@ -55,7 +55,7 @@ func TestTypedJSONFastAndFallback(t *testing.T) {
 		{`[{"status":"settled","status":"pending"}]`, false},
 		{`[{"status":"settled","unknown":42}]`, false},
 		{`[{"amount":1,"status":"settled","extra":0}]`, false},
-		{`[{"amount":0,"status":"p\u0065nding"}]`, false},
+		{`[{"amount":0,"status":"p\u0065nding"}]`, true},
 		{`[{"amount":true,"status":"pending"}]`, false},
 		{`[{"amount":1.0,"status":"settled"}]`, false},
 		{`[{"amount":1e1,"status":"settled"}]`, false},
@@ -68,6 +68,26 @@ func TestTypedJSONFastAndFallback(t *testing.T) {
 	}
 	for _, c := range cases {
 		if _, _, ok := m.scanTypedJSONRecords(c.input, "List[Entry]"); ok != c.fast {
+			t.Errorf("unexpected fast-path eligibility for %q", c.input)
+		}
+		assertTypedJSONMatches(t, m, c.input)
+	}
+}
+
+func TestTypedJSONEscapedKeysAndText(t *testing.T) {
+	m := typedJSONTestMachine()
+	cases := []struct {
+		input string
+		fast  bool
+	}{
+		{`[{"amou\u006et":7,"status":"a\\b\"c"},{"amount":42,"status":"\ud83d\udc1d"}]`, true},
+		{`[{"amount":7,"status":"\ud800"},{"amount":42,"status":"x\/y\t"}]`, true},
+		{`[{"amou\u006et":7,"amount":42,"status":"settled"}]`, false},
+		{`[{"amount":7,"status":"\x20"},{"amount":42,"status":"settled"}]`, false},
+		{`[{"amount":7,"status":"unfinished\`, false},
+	}
+	for _, c := range cases {
+		if _, _, got := m.scanTypedJSONRecords(c.input, "List[Entry]"); got != c.fast {
 			t.Errorf("unexpected fast-path eligibility for %q", c.input)
 		}
 		assertTypedJSONMatches(t, m, c.input)
@@ -95,12 +115,12 @@ func TestTypedJSONResumesWithCanonicalSuffix(t *testing.T) {
 	m := typedJSONTestMachine()
 	const first = `[{"amount":7,"status":"settled"},`
 	for _, tail := range []string{
-		`{"status":"p\u0065nding","amount":42}]`,
+		`{"status":"p\u0065nding","amount":42,"extra":null}]`,
 		`{"amount":11,"amount":42,"status":"settled"}]`,
-		`{"amount":9223372036854775808,"status":"escaped \u0074ext"}]`,
+		`{"amount":9223372036854775808,"status":"escaped \u0074ext","extra":null}]`,
 		`{"amount":"wrong type","status":"pending"},`,
 		`{"amount":"wrong type","status":"pending"}]`,
-		`{"status":"p\u0065nding","amount":42}] []`,
+		`{"status":"p\u0065nding","amount":42,"extra":null}] []`,
 		`]`,
 	} {
 		input := first + tail
