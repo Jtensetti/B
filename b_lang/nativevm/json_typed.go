@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"math/big"
 	"strconv"
 	"strings"
@@ -333,8 +334,31 @@ func (p *orderedJSONCursor) text() (string, bool) {
 			out := p.rest[:i]
 			p.rest = p.rest[i+1:]
 			return out, utf8.ValidString(out)
-		case c == '\\' || c < 0x20:
+		case c == '\\':
+			return p.escapedText(i)
+		case c < 0x20:
 			return "", false
+		}
+	}
+	return "", false
+}
+
+// Decode just the escaped string with the canonical decoder, not the remaining records.
+func (p *orderedJSONCursor) escapedText(start int) (string, bool) {
+	for i := start; i < len(p.rest); i++ {
+		switch p.rest[i] {
+		case '\\':
+			i++
+		case '"':
+			raw := make([]byte, i+2)
+			raw[0] = '"'
+			copy(raw[1:], p.rest[:i+1])
+			var out string
+			if err := json.Unmarshal(raw, &out); err != nil {
+				return "", false
+			}
+			p.rest = p.rest[i+1:]
+			return out, true
 		}
 	}
 	return "", false
