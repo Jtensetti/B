@@ -85,6 +85,14 @@ jobs:
           PYTHONUTF8: '1'
           BVM: ${{ github.workspace }}/${{ matrix.binary }}
         run: python experiments/immortal-compat/run_benchmark.py --out "$RUNNER_TEMP/permanence/swaps.json"
+      - name: Check exact Hive recovery on this platform
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+          BVM: ${{ github.workspace }}/${{ matrix.binary }}
+        run: >-
+          python -m pytest -q
+          tests/test_bpack_compact.py::test_exact_platform_snapshot_keeps_the_older_engine_and_program
       - name: Compare acceptance and execution of source snippets
         if: matrix.platform == 'linux-amd64'
         env:

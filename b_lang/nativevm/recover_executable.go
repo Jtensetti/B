@@ -3,12 +3,14 @@ package main
 import (
 	"debug/buildinfo"
 	"debug/elf"
+	"debug/macho"
+	"debug/pe"
 	"errors"
 	"os"
 	"strings"
 )
 
-// Recognize the original Bee engine without executing it. ELF identity and
+// Recognize the original Bee engine without executing it. The file header and
 // the engine build settings must agree before declaring a pure snapshot target.
 func verifiedArchivedExecutable(source *os.File) (*bundleManifest, error) {
 	native, err := hasNativeHiveTrailer(source)
@@ -26,12 +28,7 @@ func verifiedArchivedExecutable(source *os.File) (*bundleManifest, error) {
 	if strings.TrimSpace(program.Edition) == "" || usesNativeProvider(program) {
 		return nil, errors.New("exact pure Bee recovery needs an explicit edition and no native libraries")
 	}
-	engine, err := elf.NewFile(source)
-	if err != nil || engine.Class != elf.ELFCLASS64 || engine.Data != elf.ELFDATA2LSB ||
-		(engine.Type != elf.ET_EXEC && engine.Type != elf.ET_DYN) {
-		return nil, errors.New("exact executable snapshots currently require a Linux ELF Bee engine")
-	}
-	arch := map[elf.Machine]string{elf.EM_X86_64: "amd64", elf.EM_AARCH64: "arm64"}[engine.Machine]
+	host, arch := archivedExecutablePlatform(source)
 	info, err := buildinfo.Read(source)
 	if arch == "" || err != nil || info.Path != "b-lang/bvm" {
 		return nil, errors.New("unsupported Bee engine or architecture for an exact executable snapshot")
@@ -40,12 +37,47 @@ func verifiedArchivedExecutable(source *os.File) (*bundleManifest, error) {
 	for _, entry := range info.Settings {
 		settings[entry.Key] = entry.Value
 	}
-	if settings["GOOS"] != "linux" || settings["GOARCH"] != arch {
-		return nil, errors.New("Bee engine build settings do not match the Linux executable header")
+	if settings["GOOS"] != host || settings["GOARCH"] != arch {
+		return nil, errors.New("Bee engine build settings do not match the executable header")
 	}
 	return &bundleManifest{
 		Format: "bpack", Version: 1, Edition: program.Edition,
-		ExternalRequirements: []string{"A compatible linux/" + arch + " system ABI"},
-		Targets:              []bundleTarget{{OS: "linux", Arch: arch}},
+		ExternalRequirements: []string{snapshotABI(host, arch)},
+		Targets:              []bundleTarget{{OS: host, Arch: arch}},
 	}, nil
+}
+
+// Require a supported 64-bit executable image. Its platform must separately
+// match the embedded Go build information; neither is an authenticity check.
+func archivedExecutablePlatform(source *os.File) (string, string) {
+	if file, err := elf.NewFile(source); err == nil && file.Class == elf.ELFCLASS64 &&
+		file.Data == elf.ELFDATA2LSB && (file.Type == elf.ET_EXEC || file.Type == elf.ET_DYN) {
+		return "linux", map[elf.Machine]string{elf.EM_X86_64: "amd64", elf.EM_AARCH64: "arm64"}[file.Machine]
+	}
+	if file, err := pe.NewFile(source); err == nil &&
+		file.Characteristics&pe.IMAGE_FILE_EXECUTABLE_IMAGE != 0 && file.Characteristics&pe.IMAGE_FILE_DLL == 0 {
+		if _, ok := file.OptionalHeader.(*pe.OptionalHeader64); ok {
+			return "windows", map[uint16]string{pe.IMAGE_FILE_MACHINE_AMD64: "amd64", pe.IMAGE_FILE_MACHINE_ARM64: "arm64"}[file.Machine]
+		}
+	}
+	if file, err := macho.NewFile(source); err == nil && file.Magic == macho.Magic64 &&
+		file.Type == macho.TypeExec {
+		return "darwin", map[macho.Cpu]string{macho.CpuAmd64: "amd64", macho.CpuArm64: "arm64"}[file.Cpu]
+	}
+	return "", ""
+}
+
+func exactSnapshotPlatform(host, arch string) bool {
+	return (host == "linux" || host == "windows" || host == "darwin") && (arch == "amd64" || arch == "arm64")
+}
+
+func snapshotABI(host, arch string) string {
+	return "A compatible " + host + "/" + arch + " system ABI"
+}
+
+func snapshotEntry(host string) string {
+	if host == "windows" {
+		return "app.exe"
+	}
+	return "app"
 }

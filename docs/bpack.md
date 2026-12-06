@@ -14,6 +14,8 @@ recovery verifies the embedded files without running them.
 For archived storage, add `--compress` after `--native-snapshot`. This changes
 the outer archive and its hash, not the executable it restores. The default
 keeps the uncompressed representation to avoid decoding that outer layer.
+Use `--executable-snapshot` instead for a pure Bee executable on 64-bit Linux,
+Windows or macOS. Export Windows programs to a filename ending in `.exe`.
 Use `bvm export-native restored.hive -o app` to get that exact executable back
 without launching or rebuilding it. An optional `--expect-sha256 HEX` checks
 a saved receipt for the snapshot before extraction.
@@ -141,5 +143,5 @@ To distribute only one exact target from a trusted combined archive, use
 `bvm slice-hive --target linux/amd64 --expect-sha256 HEX app.hive -o linux.hive`.
 The new file preserves that target’s compressed payloads without rebuilding or
 overwriting the input. It keeps external requirements, except that a verified
-two-architecture Linux native snapshot with only the respective system ABI
+set of exact executable snapshots with only their respective system ABI
 requirements keeps just the selected ABI so it can be exported again.

@@ -126,30 +126,27 @@ func sliceHive(args []string) error {
 	return os.Link(tmp.Name(), output)
 }
 
-// A combined archive unions global requirements. For the two Linux exact
-// snapshot platforms, a verified embedded snapshot can distinguish its own ABI
-// from the discarded platform's ABI. Keep arbitrary requirements untouched.
+// A combined archive unions global requirements. When every target declares
+// only its system ABI, keep only the chosen ABI after verifying the payload.
 func sliceNativeRequirements(src *bundle, target *bundleTarget, dir string) ([]string, bool, error) {
 	requirements := src.manifest.ExternalRequirements
-	snapshotTarget := func(t *bundleTarget) bool {
-		return t.OS == "linux" && (t.Arch == "amd64" || t.Arch == "arm64") &&
-			t.Entry == "app" && len(t.Args) == 0 && len(t.Files) == 1 &&
-			t.Files[0].Path == "app" && t.Files[0].Executable
-	}
-	if len(src.manifest.Targets) != 2 || len(requirements) != 2 || !snapshotTarget(target) {
+	if len(src.manifest.Targets) < 2 || len(requirements) != len(src.manifest.Targets) {
 		return requirements, false, nil
 	}
-	var otherABI string
+	known := map[string]bool{}
 	for i := range src.manifest.Targets {
 		t := &src.manifest.Targets[i]
-		if t != target && snapshotTarget(t) && t.Arch != target.Arch {
-			otherABI = "A compatible linux/" + t.Arch + " system ABI"
+		if !exactSnapshotPlatform(t.OS, t.Arch) || t.Entry != snapshotEntry(t.OS) ||
+			len(t.Args) != 0 || len(t.Files) != 1 || t.Files[0].Path != t.Entry || !t.Files[0].Executable {
+			return requirements, false, nil
 		}
+		abi := snapshotABI(t.OS, t.Arch)
+		if known[abi] || !slices.Contains(requirements, abi) {
+			return requirements, false, nil
+		}
+		known[abi] = true
 	}
-	ownABI := "A compatible linux/" + target.Arch + " system ABI"
-	if otherABI == "" || !slices.Contains(requirements, otherABI) || !slices.Contains(requirements, ownABI) {
-		return requirements, false, nil
-	}
+	ownABI := snapshotABI(target.OS, target.Arch)
 	file, err := os.CreateTemp(dir, ".bee-slice-native-*")
 	if err != nil {
 		return nil, false, err
@@ -161,7 +158,7 @@ func sliceNativeRequirements(src *bundle, target *bundleTarget, dir string) ([]s
 	}
 	original, err := verifiedArchivedExecutable(file)
 	if err != nil || original.Edition != src.manifest.Edition ||
-		original.Targets[0].Arch != target.Arch || !slices.Equal(original.ExternalRequirements, []string{ownABI}) {
+		original.Targets[0].OS != target.OS || original.Targets[0].Arch != target.Arch || !slices.Equal(original.ExternalRequirements, []string{ownABI}) {
 		return requirements, true, nil
 	}
 	return []string{ownABI}, true, nil

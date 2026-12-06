@@ -346,19 +346,21 @@ def test_recover_preserves_comb_after_losing_source_and_hive(tmp_path):
     assert collision.read_bytes() == saved.read_bytes()
 
 
-def test_exact_linux_snapshot_keeps_the_older_engine_and_program(tmp_path):
+def test_exact_platform_snapshot_keeps_the_older_engine_and_program(tmp_path):
     import platform
     from zipfile import ZIP_DEFLATED, ZipFile
 
-    arches = {"x86_64": "amd64", "aarch64": "arm64"}
-    arch = arches.get(platform.machine())
-    if sys.platform != "linux" or not arch:
-        pytest.skip("exact executable snapshots currently use Linux ELF")
+    arches = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+    arch = arches.get(platform.machine().lower())
+    host = {"linux": "linux", "win32": "windows", "darwin": "darwin"}.get(sys.platform)
+    if not host or not arch:
+        pytest.skip("exact executable snapshots need a supported 64-bit platform")
+    suffix = ".exe" if host == "windows" else ""
     vm = str(Path(native.engine()).resolve())
     src = tmp_path / "historical.bee"
     src.write_text("let values: List[Int] = read_json(read_input())\nprint total(values)\n")
     compact = tmp_path / "original.hive"
-    saved = tmp_path / "original"
+    saved = tmp_path / ("original" + suffix)
     subprocess.run([vm, "build", src, "--target", "hive", "--edition", "0.38", "-o", compact], check=True)
     subprocess.run([vm, "pack", compact, saved], check=True)
     src.unlink()
@@ -369,6 +371,9 @@ def test_exact_linux_snapshot_keeps_the_older_engine_and_program(tmp_path):
     saved.chmod(0o600)  # Backup creation is inspection, not execution.
     wrapped = tmp_path / "backup.hive"
     isolated = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if host == "windows":
+        isolated.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path),
+                        TMP=str(tmp_path), TEMP=str(tmp_path))
     base = [vm, "recover", saved, "-o", wrapped]
     wrong_mode = subprocess.run([*base, "--native-snapshot"], cwd=tmp_path, env=isolated,
                                 capture_output=True, timeout=30)
@@ -380,17 +385,19 @@ def test_exact_linux_snapshot_keeps_the_older_engine_and_program(tmp_path):
     subprocess.run([*precise, receipt], cwd=tmp_path, env=isolated, check=True, timeout=30)
     saved.unlink()
 
-    requirement = f"A compatible linux/{arch} system ABI"
+    requirement = f"A compatible {host}/{arch} system ABI"
     with ZipFile(wrapped) as archive:
         manifest = json.loads(archive.read("bpack.json"))
         assert manifest["edition"] == "0.38"
         assert manifest["external_requirements"] == [requirement]
         assert manifest["targets"][0]["arch"] == arch
+        assert manifest["targets"][0]["os"] == host
+        assert manifest["targets"][0]["entry"] == "app" + suffix
         member = f"blobs/{receipt}"
         assert archive.read(member) == original
         assert archive.getinfo(member).compress_type == ZIP_DEFLATED
 
-    restored = tmp_path / "restored"
+    restored = tmp_path / ("restored" + suffix)
     digest = hashlib.sha256(wrapped.read_bytes()).hexdigest()
     export = [vm, "export-native", wrapped, "-o", restored, "--expect-sha256"]
     subprocess.run([*export, digest], cwd=tmp_path, env=isolated, check=True, timeout=30)
@@ -417,24 +424,35 @@ def test_exact_linux_snapshot_keeps_the_older_engine_and_program(tmp_path):
     with ZipFile(wrapped) as archive:
         manifest = json.loads(archive.read("bpack.json"))
     other_arch = "arm64" if arch == "amd64" else "amd64"
-    other_requirement = f"A compatible linux/{other_arch} system ABI"
+    other_requirement = f"A compatible {host}/{other_arch} system ABI"
     manifest["targets"].append({**manifest["targets"][0], "arch": other_arch})
-    manifest["external_requirements"].append(other_requirement)
+    cross_host = "darwin" if host == "windows" else "windows"
+    cross_entry = "app.exe" if cross_host == "windows" else "app"
+    selected_file = manifest["targets"][0]["files"][0]
+    manifest["targets"].append({
+        **manifest["targets"][0], "os": cross_host, "entry": cross_entry,
+        "files": [{**selected_file, "path": cross_entry}],
+    })
+    all_requirements = [requirement, other_requirement, f"A compatible {cross_host}/{arch} system ABI"]
+    manifest["external_requirements"] = all_requirements
     with ZipFile(combined, "w") as archive:
         archive.writestr("bpack.json", json.dumps(manifest))
         archive.writestr(f"blobs/{receipt}", original)
     combined_digest = hashlib.sha256(combined.read_bytes()).hexdigest()
-    for chosen, requirements in ((arch, [requirement]), (other_arch, [requirement, other_requirement])):
-        sliced = tmp_path / f"{chosen}.hive"
-        subprocess.run([vm, "slice-hive", "--target", f"linux/{chosen}",
+    for os_name, chosen, requirements in (
+        (host, arch, [requirement]), (host, other_arch, all_requirements),
+        (cross_host, arch, all_requirements),
+    ):
+        sliced = tmp_path / f"{os_name}-{chosen}.hive"
+        subprocess.run([vm, "slice-hive", "--target", f"{os_name}/{chosen}",
                         "--expect-sha256", combined_digest, combined, "-o", sliced],
                        cwd=tmp_path, env=isolated, check=True, timeout=30)
         with ZipFile(sliced) as archive:
             selected = json.loads(archive.read("bpack.json"))
-            assert [target["arch"] for target in selected["targets"]] == [chosen]
+            assert [(target["os"], target["arch"]) for target in selected["targets"]] == [(os_name, chosen)]
             assert selected["external_requirements"] == requirements
             assert archive.read(f"blobs/{receipt}") == original
-        if chosen == arch:
+        if os_name == host and chosen == arch:
             subprocess.run([vm, "verify", "--allow-requirement", requirement, sliced],
                            cwd=tmp_path, env=isolated, check=True, timeout=30)
             outcome = subprocess.run([vm, "run", sliced], input=b"[9007199254740993,17]", cwd=tmp_path,

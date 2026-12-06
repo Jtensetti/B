@@ -44,8 +44,8 @@ func writeExecutableSnapshot(source *os.File, size int64, output, expectedSHA st
 	manifest := bundleManifest{
 		Format: embedded.Format, Version: embedded.Version, Edition: embedded.Edition,
 		ExternalRequirements: embedded.ExternalRequirements,
-		Targets: []bundleTarget{{OS: target.OS, Arch: target.Arch, Entry: "app", Args: []string{},
-			Files: []bundleFile{{Path: "app", SHA256: sum, Size: size, Executable: true}}}},
+		Targets: []bundleTarget{{OS: target.OS, Arch: target.Arch, Entry: snapshotEntry(target.OS), Args: []string{},
+			Files: []bundleFile{{Path: snapshotEntry(target.OS), SHA256: sum, Size: size, Executable: true}}}},
 	}
 	temp, err := os.CreateTemp(filepath.Dir(output), ".bee-recover-native-*")
 	if err != nil {
