@@ -427,3 +427,73 @@ def test_python_reexport_and_npm_dts_discovery(tmp_path: Path, monkeypatch: pyte
     prog.write_text('use js:"acme-stats" as s\nprint s.avg2(10.0, 20.0)\n', encoding="utf-8")
     r = subprocess.run([sys.executable, "-m", "b_lang.cli", "check", str(prog), "--strict"], cwd=str(ROOT), capture_output=True, text=True)
     assert r.returncode == 0, r.stderr + r.stdout
+
+
+@pytest.mark.parametrize(
+    "windows, winerror, failures, attempts, succeeds",
+    [(True, 5, 2, 3, True), (True, 32, 2, 3, True), (True, 33, 2, 3, True),
+     (True, 5, 99, 6, False), (True, 17, 99, 1, False), (False, 5, 99, 1, False)],
+)
+def test_native_upgrade_retries_only_temporary_windows_errors(
+    capsule_delivery, tmp_path, monkeypatch, windows, winerror, failures, attempts, succeeds,
+):
+    cap, binary = capsule_delivery
+    old_capsule, old_binary = cap.read_bytes(), binary.read_bytes()
+    replace = os.replace
+    renames = []
+    sleeps = []
+
+    def deny_busy_binary(staged, destination):
+        if destination == binary:
+            assert binary.read_bytes() == old_binary
+            renames.append((staged, staged.read_bytes()))
+            if len(renames) <= failures:
+                error = PermissionError("test Windows file hold")
+                error.winerror = winerror
+                raise error
+        replace(staged, destination)
+
+    with monkeypatch.context() as m:
+        m.setattr(immortal, "_WINDOWS", windows)
+        m.setattr(immortal, "sleep", sleeps.append)
+        m.setattr(immortal.os, "replace", deny_busy_binary)
+        result = upgrade_capsule(cap, "rates", tmp_path / "new.bir", native_out=binary)
+
+    assert len(renames) == attempts and len(set(renames)) == 1
+    assert sleeps == [0.01, 0.02, 0.04, 0.08, 0.16][:attempts - 1]
+    if succeeds:
+        assert result["status"] == "upgraded"
+        assert cap.read_bytes() != old_capsule
+        assert binary.read_bytes() == renames[0][1] != old_binary
+    else:
+        assert result["status"] == "preserved"
+        assert "test Windows file hold" in result["diagnostic"]
+        assert (cap.read_bytes(), binary.read_bytes()) == (old_capsule, old_binary)
+    assert run_capsule(cap)[:2] == (0, "14\n")
+    assert subprocess.check_output([binary], text=True) == "14\n"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="requires Windows file sharing semantics")
+def test_native_upgrade_waits_for_real_windows_file_handle(capsule_delivery, tmp_path, monkeypatch):
+    cap, binary = capsule_delivery
+    old_binary = binary.read_bytes()
+    waits = []
+
+    # Windows' regular CRT file open does not share delete access.
+    with binary.open("rb") as reader:
+        def release_handle(delay):
+            waits.append(delay)
+            reader.close()
+            # Retain the real waits if another process briefly holds the file.
+            real_sleep(delay)
+
+        real_sleep = immortal.sleep
+        with monkeypatch.context() as m:
+            m.setattr(immortal, "sleep", release_handle)
+            result = upgrade_capsule(cap, "rates", tmp_path / "new.bir", native_out=binary)
+
+    assert waits and waits[0] == 0.01
+    assert result["status"] == "upgraded"
+    assert binary.read_bytes() != old_binary
+    assert run_capsule(cap)[:2] == (0, "14\n")
+    assert subprocess.check_output([binary], text=True) == "14\n"
