@@ -516,6 +516,9 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		if result := m.summarizeTextSegments(e, s); result != nil {
 			return result
 		}
+		if result := m.summarizeCompoundTextSegments(e, s); result != nil {
+			return result
+		}
 	}
 	xs := m.eval(e.Operands[0], s).([]any)
 	d := e.Value.(map[string]any)

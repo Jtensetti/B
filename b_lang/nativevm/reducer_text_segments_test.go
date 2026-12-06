@@ -125,3 +125,28 @@ func TestTextSummaryReaderReportsInputError(t *testing.T) {
 	input := bufio.NewReader(io.MultiReader(strings.NewReader("INFO done\n"), textReadFailure{}))
 	countTextReader(input, "\n", []textSegmentCount{{kind: countAllText}})
 }
+
+func TestFusedCompoundTextGuardMatchesMeteredWithFallback(t *testing.T) {
+	e := textSegmentSummary("Åサービス\nサービス\nÅ", "\n")
+	and := &expr{Op: "and", Operands: []*expr{e.Operands[1], e.Operands[2]}}
+	not := &expr{Op: "not", Operands: []*expr{e.Operands[1]}}
+	e.Operands[1] = &expr{Op: "or", Operands: []*expr{and, not}}
+	fast := (&machine{}).summarizeCompoundTextSegments(e, &scope{})
+	work := 200
+	base := (&machine{work: &work}).summarize(e, &scope{})
+	if fast == nil || !equal(fast, base) {
+		t.Fatalf("compiled and metered results differ: %v vs %v", fast, base)
+	}
+
+	e.Operands[1] = &expr{Op: "or", Operands: []*expr{and, {Op: "core", Value: "read_line"}}}
+	if (&machine{}).summarizeCompoundTextSegments(e, &scope{}) != nil {
+		t.Fatal("effectful operand must prevent fusion")
+	}
+	e.Operands[1] = not
+	for range 33 {
+		e.Operands[1] = &expr{Op: "not", Operands: []*expr{e.Operands[1]}}
+	}
+	if (&machine{}).summarizeCompoundTextSegments(e, &scope{}) != nil {
+		t.Fatal("large expression must retain the ordinary evaluator")
+	}
+}

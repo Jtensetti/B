@@ -80,3 +80,36 @@ print write_typed_json(s)
                                    capture_output=True, timeout=30)
             assert not reply.returncode and not reply.stderr, reply
             assert json.loads(reply.stdout) == expected
+
+
+def test_compound_log_filters_replay_from_both_hives(tmp_path, frontends):
+    from test_rounding_preview import PREVIEW
+
+    source = tmp_path / "ops.bee"
+    source.write_text(
+        """let s = summarize entry in cut_text(read_input(), "\\n") {
+  pages: count where (begins_with(entry, "ERROR ") and " service=payments " in entry) or finishes_with(entry, " timeout")
+  investigates: count where begins_with(entry, "WARN ") and not ("service=test" in entry)
+  segments: count
+}
+print write_typed_json(s)
+""", encoding="utf-8")
+    data = ("ERROR " + "å" * 32770 + " service=payments failed\n"
+            "ERROR service=test timeout\nWARN Å service=test\nWARN Malmö service=ingest\n")
+    expected = {"pages": 2, "investigates": 1, "segments": 5}
+
+    def assert_output(command, env=None):
+        answer = subprocess.run(command, input=data, capture_output=True, text=True, timeout=30, env=env)
+        assert not answer.returncode and not answer.stderr, answer
+        assert json.loads(answer.stdout) == expected
+
+    archives = []
+    for i, frontend in enumerate(frontends):
+        assert_output([*frontend, "run", source, "--edition", PREVIEW])
+        destination = tmp_path / f"ops-{i}.hive"
+        built = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", destination)
+        assert not built.returncode, built
+        archives.append(destination)
+    source.unlink()
+    for archive in archives:
+        assert_output([*frontends[1], "run", archive])
