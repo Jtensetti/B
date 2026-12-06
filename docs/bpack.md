@@ -61,7 +61,7 @@ before the receipt for a standalone Bee executable.
 
 For a Linux executable with embedded native libraries, use
 `bvm inspect-glibc --host-glibc 2.31 --expect-sha256 HEX app`.
-Exit 3 means the supplied version is below a numeric imported symbol requirement
+Exit 3 means the supplied version is below a numeric loader version requirement
 in the engine or a bundled library. This check does not prove host compatibility.
 
 With `bvm verify --expect-sha256 HEX app.hive`, the receipt and payload checks

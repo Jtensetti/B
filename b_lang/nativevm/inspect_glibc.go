@@ -59,21 +59,14 @@ type inspectedGLIBC struct {
 func glibcImports(file *elf.File, path string) (inspectedGLIBCObject, glibcVersion, error) {
 	out := inspectedGLIBCObject{Path: path}
 	var floor glibcVersion
-	symbols, err := file.ImportedSymbols()
-	if errors.Is(err, elf.ErrNoSymbols) {
-		return out, floor, nil
-	}
+	versions, err := mandatoryELFVersions(file)
 	if err != nil {
 		return out, floor, err
 	}
-	for _, symbol := range symbols {
-		raw, glibc := strings.CutPrefix(symbol.Version, "GLIBC_")
-		if !glibc {
-			continue
-		}
-		v, ok := parseGLIBCVersion(raw)
+	for _, version := range versions {
+		v, ok := parseGLIBCVersion(strings.TrimPrefix(version, "GLIBC_"))
 		if !ok {
-			out.OtherGLIBC = append(out.OtherGLIBC, symbol.Version)
+			out.OtherGLIBC = append(out.OtherGLIBC, version)
 		} else if out.SymbolFloor == nil || slices.Compare(v[:], floor[:]) > 0 {
 			floor = v
 			value := v.String()
