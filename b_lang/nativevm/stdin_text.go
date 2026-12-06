@@ -13,6 +13,9 @@ const maxInputCapacityHint = 64 << 20
 func readProgramInput(input *bufio.Reader, file *os.File) ([]byte, error) {
 	if file != nil {
 		info, err := file.Stat()
+		if err == nil && info.Mode()&os.ModeNamedPipe != 0 {
+			return readChunkedInput(input)
+		}
 		if err == nil && info.Mode().IsRegular() {
 			if pos, err := file.Seek(0, io.SeekCurrent); err == nil && pos >= 0 && pos <= info.Size() {
 				// Include bytes already pulled into bufio by a previous line read.
@@ -31,6 +34,40 @@ func readProgramInput(input *bufio.Reader, file *os.File) ([]byte, error) {
 		}
 	}
 	return io.ReadAll(input)
+}
+
+// Drain a stream in independently sized blocks and join it once. Unlike
+// growing one slice until EOF, earlier bytes are not recopied on each growth.
+func readChunkedInput(input io.Reader) ([]byte, error) {
+	const maxBlock = 256 << 10
+	var blocks [][]byte
+	block := make([]byte, 4096)
+	used, total := 0, 0
+	for {
+		n, err := input.Read(block[used:])
+		used += n
+		if err != nil {
+			if err == io.EOF {
+				err = nil
+			}
+			if len(blocks) == 0 {
+				return block[:used], err
+			}
+			raw := make([]byte, total+used)
+			offset := 0
+			for _, booked := range blocks {
+				offset += copy(raw[offset:], booked)
+			}
+			copy(raw[offset:], block[:used])
+			return raw, err
+		}
+		if used == len(block) {
+			total += used
+			blocks = append(blocks, block)
+			block = make([]byte, min(2*used, maxBlock))
+			used = 0
+		}
+	}
 }
 
 // Bee Int values are immutable; the at most 256 boxed values can be
