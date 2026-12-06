@@ -1,0 +1,11 @@
+let first = j.xor(0,7)
+assert first == 0
+print first
+print j.xor(1,7)
+print j.xor(0,4)
+print j.xor(1,4)
+print j.xor(0,7)
+print j.xor(1,7)
+print j.xor(0,0)
+print j.xor(1,0)
+assert j.finish() == 0
