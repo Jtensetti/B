@@ -485,3 +485,35 @@ func FuzzTypedFloatJSON(f *testing.F) {
 		assertFloatJSONMatches(t, input, 3)
 	})
 }
+
+func TestTypedJSONLargeRowReservationKeepsLateRowsAndFallback(t *testing.T) {
+	m := typedJSONTestMachine()
+	const first = `{"amount":7,"status":"settled"}`
+	const last = `{"status":"late","amount":9223372036854775808}`
+	const rowsCount = 140000
+	prefix := "[" + strings.Repeat(first+",", rowsCount-1)
+	rows, tail, ok := m.scanTypedJSONRecords(prefix+last+"]", "List[Entry]")
+	if !ok || tail != "" || len(rows) != rowsCount {
+		t.Fatalf("complete=%t remaining=%d rows=%d", ok, len(tail), len(rows))
+	}
+	want := `{"amount":9223372036854775808,"status":"late"}`
+	if got := render(rows[rowsCount-1], "compact"); got != want {
+		t.Fatalf("last row: got %q; want %q", got, want)
+	}
+
+	for _, lastRow := range []string{
+		`{"amount":"wrong type","status":"late"}]`,
+		`{"amount":42,"status":"pending","extra":null}]`,
+	} {
+		input := prefix + lastRow
+		got, gotErr := jsonObservation(func() any { return m.decodeTypedJSON(input, "List[Entry]") })
+		want, wantErr := jsonObservation(func() any { return m.guard(parseJSON(input), "List[Entry]") })
+		if got != want || gotErr != wantErr {
+			t.Fatalf("late row %q changed result or error: %d / %q vs %d / %q", lastRow, len(got), gotErr, len(want), wantErr)
+		}
+	}
+	maximum := int(^uint(0) >> 1)
+	if got := typedJSONEstimatedRows(typedJSONReserveAfter, 1000000, maximum); got != typedJSONReserveLimit {
+		t.Fatalf("estimated allocation must be bounded and not overflow, got %d", got)
+	}
+}
