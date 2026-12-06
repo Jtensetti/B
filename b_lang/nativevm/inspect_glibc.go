@@ -1,0 +1,184 @@
+package main
+
+import (
+	"debug/elf"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+const inspectGLIBCUsage = "bvm inspect-glibc [--host-glibc VERSION] --expect-sha256 HEX STANDALONE"
+
+type glibcVersion [3]uint32
+
+func parseGLIBCVersion(s string) (glibcVersion, bool) {
+	var v glibcVersion
+	parts := strings.Split(s, ".")
+	if len(parts) < 2 || len(parts) > len(v) {
+		return v, false
+	}
+	for i, part := range parts {
+		if part == "" || len(part) > 1 && part[0] == '0' {
+			return glibcVersion{}, false
+		}
+		n, err := strconv.ParseUint(part, 10, 32)
+		if err != nil {
+			return glibcVersion{}, false
+		}
+		v[i] = uint32(n)
+	}
+	return v, true
+}
+
+func (v glibcVersion) String() string {
+	if v[2] == 0 {
+		return fmt.Sprintf("%d.%d", v[0], v[1])
+	}
+	return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2])
+}
+
+type inspectedGLIBCObject struct {
+	Path        string   `json:"path"`
+	SymbolFloor *string  `json:"glibc_symbol_floor"`
+	OtherGLIBC  []string `json:"other_glibc_import_versions,omitempty"`
+}
+
+type inspectedGLIBC struct {
+	Target      string                 `json:"target"`
+	SymbolFloor *string                `json:"glibc_symbol_floor"`
+	HostGLIBC   string                 `json:"host_glibc,omitempty"`
+	BelowFloor  *bool                  `json:"host_below_symbol_floor,omitempty"`
+	Objects     []inspectedGLIBCObject `json:"objects"`
+}
+
+func glibcImports(file *elf.File, path string) (inspectedGLIBCObject, glibcVersion, error) {
+	out := inspectedGLIBCObject{Path: path}
+	var floor glibcVersion
+	symbols, err := file.ImportedSymbols()
+	if errors.Is(err, elf.ErrNoSymbols) {
+		return out, floor, nil
+	}
+	if err != nil {
+		return out, floor, err
+	}
+	for _, symbol := range symbols {
+		raw, glibc := strings.CutPrefix(symbol.Version, "GLIBC_")
+		if !glibc {
+			continue
+		}
+		v, ok := parseGLIBCVersion(raw)
+		if !ok {
+			out.OtherGLIBC = append(out.OtherGLIBC, symbol.Version)
+		} else if out.SymbolFloor == nil || slices.Compare(v[:], floor[:]) > 0 {
+			floor = v
+			value := v.String()
+			out.SymbolFloor = &value
+		}
+	}
+	slices.Sort(out.OtherGLIBC)
+	out.OtherGLIBC = slices.Compact(out.OtherGLIBC)
+	return out, floor, nil
+}
+
+func readGLIBCLibrary(b *bundle, row bundleFile, machine elf.Machine) (inspectedGLIBCObject, glibcVersion, error) {
+	var zero inspectedGLIBCObject
+	tmp, err := os.CreateTemp("", ".bee-glibc-object-*")
+	if err != nil {
+		return zero, glibcVersion{}, err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+	if err := b.writeBlob(struct{ io.Writer }{tmp}, row); err != nil {
+		return zero, glibcVersion{}, err
+	}
+	file, err := elf.NewFile(io.NewSectionReader(tmp, 0, row.Size))
+	if err != nil {
+		return zero, glibcVersion{}, err
+	}
+	defer file.Close()
+	if file.Type != elf.ET_DYN || file.Class != elf.ELFCLASS64 || file.Data != elf.ELFDATA2LSB || file.Machine != machine {
+		return zero, glibcVersion{}, errors.New("shared-library ELF does not match the embedded target")
+	}
+	return glibcImports(file, row.Path)
+}
+
+func inspectGLIBC(args []string, output io.Writer) (int, error) {
+	var host string
+	var hostVersion glibcVersion
+	if len(args) >= 2 && args[0] == "--host-glibc" {
+		var ok bool
+		host = args[1]
+		hostVersion, ok = parseGLIBCVersion(host)
+		if !ok {
+			return 1, fmt.Errorf("E_USAGE: %s", inspectGLIBCUsage)
+		}
+		args = args[2:]
+	}
+	if len(args) != 3 || args[0] != "--expect-sha256" || !validHash(strings.ToLower(args[1])) {
+		return 1, fmt.Errorf("E_USAGE: %s", inspectGLIBCUsage)
+	}
+	source, err := stagePinnedHive(args[2], strings.ToLower(args[1]))
+	if err != nil {
+		return 1, err
+	}
+	defer os.Remove(source.Name())
+	defer source.Close()
+	bundle, err := openNativeSnapshot(source)
+	if err != nil {
+		return 1, err
+	}
+	target := &bundle.manifest.Targets[0]
+	if _, err := bundle.validateFiles(target); err != nil {
+		return 1, err
+	}
+	engine, err := elf.NewFile(source)
+	if err != nil {
+		return 1, err
+	}
+	defer engine.Close()
+	entry, floor, err := glibcImports(engine, "@engine")
+	if err != nil {
+		return 1, err
+	}
+	result := inspectedGLIBC{Target: target.OS + "/" + target.Arch, SymbolFloor: entry.SymbolFloor,
+		HostGLIBC: host, Objects: []inspectedGLIBCObject{entry}}
+	var total int64
+	for _, row := range target.Files {
+		if !strings.HasPrefix(row.Path, "native-libraries/") {
+			continue
+		}
+		if row.Path != "native-libraries/"+row.SHA256+".so" || row.Size <= 0 ||
+			row.Size > 128<<20 || total+row.Size > 256<<20 {
+			return 1, fmt.Errorf("unsupported native library entry %q", row.Path)
+		}
+		total += row.Size
+		object, v, err := readGLIBCLibrary(bundle, row, engine.Machine)
+		if err != nil {
+			return 1, fmt.Errorf("%s: %w", row.Path, err)
+		}
+		result.Objects = append(result.Objects, object)
+		if object.SymbolFloor != nil && (result.SymbolFloor == nil || slices.Compare(v[:], floor[:]) > 0) {
+			floor, result.SymbolFloor = v, object.SymbolFloor
+		}
+	}
+	if len(result.Objects) == 1 {
+		return 1, errors.New("no embedded native libraries to inspect")
+	}
+	code := 0
+	if host != "" && result.SymbolFloor != nil {
+		below := slices.Compare(hostVersion[:], floor[:]) < 0
+		result.BelowFloor = &below
+		if below {
+			code = 3
+		}
+	}
+	if err := json.NewEncoder(output).Encode(result); err != nil {
+		return 1, err
+	}
+	return code, nil
+}

@@ -222,6 +222,13 @@ func run() (status int) {
 		}
 		return status
 	}
+	if len(args) > 0 && args[0] == "inspect-glibc" {
+		status, err := inspectGLIBC(args[1:], os.Stdout)
+		if err != nil {
+			fail("E_GLIBC: %v", err)
+		}
+		return status
+	}
 	if len(args) > 0 && args[0] == "inspect-native-contract" {
 		var digest string
 		switch len(args) {
