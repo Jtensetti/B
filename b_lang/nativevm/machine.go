@@ -225,6 +225,17 @@ func (m *machine) eval(e *expr, s *scope) any {
 		return v
 	case "call":
 		f := arg(0).(*stmt)
+		if owner, leaf := m.inlineNativeByteLeaf(f, a); owner != nil {
+			// Evaluate the seed first, then consume input, then validate the
+			// arguments, in the same order as the ordinary call.
+			seed := arg(1)
+			raw, err := readProgramInput(m.in, m.inputFile)
+			if err != nil {
+				fail("E_IO: %v", err)
+			}
+			seed = owner.guard(seed, "Int")
+			return owner.native.invoke(leaf.Expression, []any{seed, inlineNativeOctets(raw)})
+		}
 		return m.call(f, args(1))
 	case "list":
 		return args(0)

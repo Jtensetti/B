@@ -251,3 +251,51 @@ def test_hive_keeps_binary_release_examples_for_later_provider_updates(tmp_path)
         answer = subprocess.run([binary], cwd=tmp_path, env={"PATH": "", "BPACK_CACHE": str(tmp_path / "offline")},
                                 capture_output=True, text=True, timeout=60)
         assert (answer.returncode, answer.stdout, answer.stderr) == (0, f"{expected}\n", ""), answer
+
+
+def test_inline_binary_input_replays_with_ordered_seed_and_no_remaining_bytes(tmp_path):
+    arch = platform.machine()
+    if platform.system() != "Linux" or arch not in ("x86_64", "aarch64"):
+        pytest.skip("native Hive needs supported Linux")
+    library = Path(f"/lib/{arch}-linux-gnu/libz.so.1")
+    license_file = Path("/usr/share/doc/zlib1g/copyright")
+    if not (library.is_file() and license_file.is_file() and shutil.which("cc") and shutil.which("go")):
+        if os.environ.get("BEE_REQUIRE_NATIVE_PROVIDER_TEST") == "1":
+            pytest.fail("fixture needs zlib, its license, Go, and a C compiler")
+        pytest.skip("missing native toolchain or zlib")
+    source = tmp_path / "source"
+    source.mkdir()
+    shutil.copyfile(library, source / "libchecksum.so")
+    shutil.copyfile(license_file, source / "LICENSE")
+    (source / "provider.json").write_text(json.dumps({
+        "library": "libchecksum.so", "license": "LICENSE",
+        "functions": [{"name": "checksum", "symbol": "crc32_z", "type": "u64_bytes", "arity": 2}],
+    }), encoding="utf-8")
+    app = source / "app.bee"
+    app.write_text(
+        "fn read_seed() -> Int = read_json(next_line())\n"
+        "print z.checksum(read_seed(), read_bytes())\n"
+        "print tally(read_bytes())\n",
+        encoding="utf-8",
+    )
+    executable = tmp_path / "verified"
+    built = subprocess.run(
+        [sys.executable, "-m", "b_lang.cli", "build", app, "--edition", "0.39-preview",
+         "--target", "hive", "--self-contained", "--native-provider", "z=provider.json", "-o", executable],
+        cwd=source, env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True, timeout=120,
+    )
+    assert built.returncode == 0, built.stderr
+    shutil.rmtree(source)
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "offline")}
+    for payload in (b"", bytes(range(256)) * 2):
+        result = subprocess.run([executable], input=b"13\r\n"+payload, cwd=tmp_path, env=env,
+                                capture_output=True, timeout=60)
+        assert (result.returncode, result.stdout, result.stderr) == (
+            0, f"{zlib.crc32(payload, 13)}\n0\n".encode(), b"",
+        ), result
+    bad_seed = subprocess.run([executable], input=b"-1\r\n\xff\x00", cwd=tmp_path, env=env,
+                              capture_output=True, timeout=60)
+    assert (bad_seed.returncode, bad_seed.stdout, bad_seed.stderr) == (
+        1, b"", b"E_NATIVE_ABI: argument does not fit u64\n",
+    ), bad_seed

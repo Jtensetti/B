@@ -251,19 +251,27 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 		return new(big.Int).SetUint64(uint64(result))
 	case "u64_bytes":
 		seed := nativeU64(args[0])
-		values, ok := args[1].([]any)
-		if !ok || len(values) > maxNativeInput {
-			fail("E_NATIVE_ABI: expected List[Int] of at most 128 MiB for a read-only byte buffer")
-		}
-		data := make([]byte, len(values))
-		for i, value := range values {
-			octet, fits := nativeByteValue(value)
-			if !fits {
-				fail("E_NATIVE_ABI: byte at index %d must be an Int from 0 to 255", i)
+		var data []byte
+		if raw, ok := args[1].(inlineNativeOctets); ok {
+			data = []byte(raw)
+			if len(data) > maxNativeInput {
+				fail("E_NATIVE_ABI: expected List[Int] of at most 128 MiB for a read-only byte buffer")
 			}
-			data[i] = octet
+		} else {
+			values, ok := args[1].([]any)
+			if !ok || len(values) > maxNativeInput {
+				fail("E_NATIVE_ABI: expected List[Int] of at most 128 MiB for a read-only byte buffer")
+			}
+			data = make([]byte, len(values))
+			for i, value := range values {
+				octet, fits := nativeByteValue(value)
+				if !fits {
+					fail("E_NATIVE_ABI: byte at index %d must be an Int from 0 to 255", i)
+				}
+				data[i] = octet
+			}
 		}
-		// The guarded copy contains no Go pointers. Only the duration of
+		// The private buffer contains no Go pointers. Only the duration of
 		// this synchronous call is covered by the borrowed buffer contract.
 		result := C.bee_u64_buffer(site.address(), seed,
 			(*C.uchar)(unsafe.Pointer(unsafe.SliceData(data))), C.size_t(len(data)))
