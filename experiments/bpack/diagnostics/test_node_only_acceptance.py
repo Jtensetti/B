@@ -206,3 +206,76 @@ print read_input()
         assert (good.returncode, good.stdout, good.stderr) == (0, expected, b""), good
     bad = replay(b"\xff")
     assert bad.returncode and not bad.stdout and b"ERR_ENCODING_INVALID_ENCODED_DATA" in bad.stderr, bad
+
+
+def test_preview_list_result_consumed_and_qualified(tmp_path):
+    if not os.environ.get("BVM"):
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("Node-only probe needs BVM")
+        pytest.skip("Node-only probe needs BVM")
+    engine = Path(os.environ["BVM"]).resolve(strict=True)
+    project = tmp_path / "source"
+    module = project / "node_modules" / "bee-list-fixture"
+    module.mkdir(parents=True)
+    (module / "package.json").write_text(
+        '{"name":"bee-list-fixture","version":"1.0.0","main":"index.cjs","license":"MIT"}')
+    (module / "index.cjs").write_text("""
+exports.split = async value => {
+    if (value === 'mixed') return ['Malmö', 5];
+    if (value === 'sparse') return ['Malmö', , 'Å'];
+    if (value === 'accessor') {
+        const items = ['Malmö', 'Å'];
+        Object.defineProperty(items, 1, {get() { throw Error('getter called'); }});
+        return items;
+    }
+    return value ? value.split('|') : [];
+};
+exports.join = list => list.join(' / ');
+""")
+    source = project / "app.bee"
+    source.write_text('''use js:"bee-list-fixture" as library
+foreign library.split(Text) -> List[Text]
+foreign library.join(List[Text]) -> Text
+let items = library.split(read_input())
+print library.join(items)
+''', encoding="utf-8")
+    inputs = project / "cases.json"
+    inputs.write_text(json.dumps({
+        "js:bee-list-fixture.split": [["Malmö|Å"], [""]],
+        "js:bee-list-fixture.join": [[["Malmö", "Å"]], [[]]],
+    }), encoding="utf-8")
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    flags = ["--edition", "0.39-preview"]
+    qualified = subprocess.run([*cli, "qualify", source, "--cases", inputs, *flags],
+                               capture_output=True, text=True, timeout=30)
+    assert qualified.returncode == 0, qualified
+    archive = tmp_path / "app.hive"
+    build = [*cli, "build", source, "--target", "hive", "--node-only", "--storage", "compact",
+             *flags, "-o", archive]
+    accepted = subprocess.run(build, capture_output=True, text=True, timeout=120)
+    assert accepted.returncode == 0, accepted
+    before = dependency_hashes(archive)
+    assert not before[1]
+    sealed = archive.read_bytes()
+    lock = source.with_suffix(".bee.api-lock.json")
+    contract = json.loads(lock.read_text())
+    rows = contract["operations"]["js:bee-list-fixture.split"]["calls"]
+    longer = next(row for row in rows if row["args"] == ["Malmö|Å"])
+    longer["output"] = list(reversed(longer["output"]))
+    lock.write_text(json.dumps(contract))
+    denied = subprocess.run(build, capture_output=True, text=True, timeout=90)
+    assert denied.returncode and "E_API_BEHAVIOR: js:bee-list-fixture.split" in denied.stderr, denied
+    assert archive.read_bytes() == sealed
+    shutil.rmtree(project)
+    env = isolated_env(tmp_path, tmp_path / "node-cache")
+    for value, expected in (("Malmö|Å", "Malmö / Å\n"), ("", "\n")):
+        result = subprocess.run([engine, "run", archive], input=value, cwd=tmp_path, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, "")
+    for value, diagnostic in (("mixed", "Expected Text at Bee boundary"),
+                              ("sparse", "Expected a dense List[Text]"),
+                              ("accessor", "Expected List[Text] data values")):
+        result = subprocess.run([engine, "run", archive], input=value, cwd=tmp_path, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode and not result.stdout and diagnostic in result.stderr, result
+        assert "getter called" not in result.stderr
