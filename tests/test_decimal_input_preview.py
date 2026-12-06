@@ -61,3 +61,32 @@ def test_decimal_hex_legacy_native_comb_is_unchanged(tmp_path, frontends):
     source.unlink()
     reply = subprocess.run([*native, "run", archive], capture_output=True, text=True, timeout=30)
     assert (reply.returncode, reply.stdout, reply.stderr) == (0, "6.0\n", ""), reply
+
+
+def test_preview_decimal_conversion_retains_keeping_independence(tmp_path, frontends):
+
+    source = tmp_path / "keeping.bee"
+    report = '''fn gate(flag: Bool) -> Bool pure = false
+fn amount(x: Text) -> Float pure = as_decimal(x)
+fn invoice(x: Text) -> Float pure = amount(x)
+also gate(true) keeping invoice
+print invoice("１２.５")
+'''
+    source.write_text(report, encoding="utf-8")
+    archives = []
+    for i, frontend in enumerate(frontends):
+        checked = invoke(frontend, source, "check", PREVIEW)
+        assert not checked.returncode, checked
+        archive = tmp_path / f"keeping-{i}.hive"
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert not sealed.returncode, sealed
+        archives.append(archive)
+        changed = tmp_path / f"dependent-{i}.bee"
+        changed.write_text(report.replace("pure = as_decimal(x)",
+                           "pure = as_decimal(if gate(true) then x else \"0.0\")"), encoding="utf-8")
+        denied = invoke(frontend, changed, "check", PREVIEW)
+        assert denied.returncode and "E_KEEPING" in denied.stderr and "gate" in denied.stderr, denied
+    source.unlink()
+    for archive in archives:
+        result = subprocess.run([*frontends[1], "run", archive], capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, "12.5\n", ""), result
