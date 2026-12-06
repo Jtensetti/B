@@ -135,3 +135,47 @@ def test_preview_preserves_known_element_types_for_empty_defaults(tmp_path, fron
         clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
     for archive in archives:
         assert_totals([*frontends[1], "run", archive], cwd=tmp_path, env=clean)
+
+
+def test_preview_dynamic_record_key_keeps_payment_boundary(tmp_path, frontends):
+    source = tmp_path / "report.bee"
+    report = ('let report = record { amount = 9007199254740993, status = "unposted" }\n'
+              'let key: Any = read_json(read_input())\n')
+    cases = (('"amount"', "9007199254740993\n", "9007199254740993\n"),
+             ('"status"', "unposted\n", None),
+             ('"missing"', "0\n", "0\n"),
+             ('null', None, None))
+
+    def verify(command, payment, **kwargs):
+        for wire, shown, approved in cases:
+            result = subprocess.run(command, input=wire, capture_output=True, text=True, timeout=30, **kwargs)
+            expected = approved if payment else shown
+            if expected is None:
+                error = "expected text" if wire == "null" else "expected int"
+                assert result.returncode and not result.stdout and error in result.stderr.lower(), result
+            else:
+                assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+    archives = []
+    for i, frontend in enumerate(frontends):
+        for payment, tail in ((False, "print report[key] ?? 0\n"),
+                              (True, "let payable: Int = report[key] ?? 0\nprint payable\n")):
+            source.write_text(report + tail, encoding="utf-8")
+            verify([*frontend, "run", source, "--edition", PREVIEW], payment)
+            archive = tmp_path / f"report-{i}-{payment}.hive"
+            built = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+            assert built.returncode == 0, built
+            archives.append((archive, payment))
+        source.write_text(report.split("let key:")[0] + 'print write_typed_json(report["amount"] ?? 0)\n')
+        known = invoke(frontend, source, "run")
+        assert (known.returncode, known.stdout, known.stderr) == (0, "9007199254740993\n", ""), known
+    source.write_text(report.split("let key:")[0] + 'let key: Text = "status"\nprint report[key]\n')
+    frozen = invoke(frontends[1], source, "check", "0.38")
+    assert frozen.returncode and "incompatible" in frozen.stderr.lower(), frozen
+
+    source.unlink()
+    clean = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for archive, payment in archives:
+        verify([*frontends[1], "run", archive], payment, cwd=tmp_path, env=clean)

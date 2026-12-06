@@ -1164,6 +1164,10 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		profile := sourceProfiles()[c.parser.edition]
 		join := func(left, right string) string {
 			if profile["guard_coalesce_fallback"] {
+				if left == "Any" {
+					// The fallback does not constrain a present dynamic value.
+					return "Any"
+				}
 				l, _ := descriptor(left)
 				r, _ := descriptor(right)
 				if l == r && (l == "List" || l == "Dict") {
@@ -1338,8 +1342,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if len(fs) == 0 || !strings.HasPrefix(base, "$record") {
 				fail("E_TYPE: %s has no index", base)
 			}
-			expectType("Text", k[1].Type)
-			if sourceProfiles()[c.parser.edition]["record_known_key_types"] {
+			preview := sourceProfiles()[c.parser.edition]["record_known_key_types"]
+			if preview {
+				k[1] = guardAs(k[1], "Text")
 				var known any
 				switch k[1].Op {
 				case "literal":
@@ -1364,10 +1369,18 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 						}
 					}
 				}
+			} else {
+				expectType("Text", k[1].Type)
 			}
-			t := "Any"
-			for _, f := range fs {
-				t = unify(t, f.Type)
+			t := fs[0].Type
+			for _, f := range fs[1:] {
+				if preview {
+					// An unknown key can select any declared field. Keep
+					// heterogeneous leaves dynamic, not falsely concrete.
+					t = previewBranchType(t, f.Type)
+				} else {
+					t = unify(t, f.Type)
+				}
 			}
 			e.Op = "lookup"
 			e.Type = option(t)
