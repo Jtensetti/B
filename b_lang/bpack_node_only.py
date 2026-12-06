@@ -199,12 +199,17 @@ def _lock_value(value, typ):
     return type(value) is {"Text": str, "Bool": bool, "None": type(None)}.get(typ)
 
 
-def _qualified_node_program(ir, lock, edition):
+def _lock_operations(lock, edition):
     if not isinstance(lock, dict) or (lock.get("schema"), lock.get("version"), lock.get("edition")) != (
             "b-api-lock", 1, edition):
         raise BError("E_API_CONTRACT", f"Expected a dependency lock for source edition {edition}")
     operations = lock.get("operations")
     qualification._check_shape(operations, True)
+    return operations
+
+
+def _qualified_node_program(ir, lock, edition):
+    operations = _lock_operations(lock, edition)
     imports = {s["name"]: s["target"] for s in ir["statements"] if s["op"] == "import"}
     symbols = {symbol["path"]: symbol for symbol in ir["foreign_symbols"]}
     used = {}
@@ -343,9 +348,11 @@ def build(source, output, edition, *, storage="fast-start"):
     if lock_path.exists() or lock_path.is_symlink():
         if edition != "0.39-preview":
             raise _unsupported("API locks require edition 0.39-preview")
-        lock = json.loads(lock_path.read_bytes())
-        if not isinstance(lock, dict):
-            raise BError("E_API_CONTRACT", "Expected an API lock object")
+        try:
+            lock = json.loads(lock_path.read_bytes())
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise BError("E_API_CONTRACT", "The API lock is not valid JSON") from exc
+        _lock_operations(lock, edition)
     if edition not in {"0.37", "0.38", "0.39-preview"}:
         raise _unsupported(f"Unsupported edition {edition}")
     code, targets, _ = _checked(source, edition)

@@ -1,4 +1,5 @@
 """Two real npm libraries, nullable output, and a rejected return boundary."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -84,8 +85,12 @@ def test_node_only_matches_hosted_boundary(tmp_path, source, expected, route):
             assert (run.returncode, run.stdout.splitlines(), run.stderr) == (0, expected, "")
 
 
-@pytest.mark.parametrize("name", ["b.toml", "app.bee.api-lock.json"])
-def test_rejects_unhandled_project_contracts(tmp_path, name):
+@pytest.mark.parametrize("name,edition,diagnostic", [
+    ("b.toml", "0.39-preview", "Project manifests are not supported"),
+    ("app.bee.api-lock.json", "0.38", "API locks require edition 0.39-preview"),
+    ("app.bee.api-lock.json", "0.39-preview", "E_API_CONTRACT: The API lock is not valid JSON"),
+])
+def test_rejects_unhandled_project_contracts(tmp_path, name, edition, diagnostic):
     source = tmp_path / "app.bee"
     source.write_text(ACCEPT, encoding="utf-8")
     (tmp_path / name).write_text("", encoding="utf-8")
@@ -95,9 +100,9 @@ def test_rejects_unhandled_project_contracts(tmp_path, name):
     assert not output.exists()
     result = subprocess.run(
         [sys.executable, "-m", "b_lang.cli", "build", source, "--target", "hive",
-         "--node-only", "-o", output], capture_output=True, text=True, timeout=30,
+         "--node-only", "--edition", edition, "-o", output], capture_output=True, text=True, timeout=30,
     )
-    assert result.returncode and "Project manifests and API locks" in result.stderr
+    assert result.returncode and diagnostic in result.stderr
     assert not output.exists()
 
 @pytest.mark.parametrize("extra, suffix, diagnostic", [
@@ -117,3 +122,44 @@ def test_cli_rejects_without_replacing_output(tmp_path, extra, suffix, diagnosti
     )
     assert result.returncode and diagnostic in result.stderr, result.stderr
     assert output.read_bytes() == b"previous"
+
+
+def test_preview_cli_checks_locked_npm_examples_before_sealing(tmp_path):
+    modules = Path(os.environ.get(
+        "BEE_TEST_NODE_MODULES", ROOT / "experiments" / "node-interop" / "node_modules"
+    ))
+    if not os.environ.get("BVM") or not modules.is_dir():
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("Node-only probe needs BVM and the pinned npm packages")
+        pytest.skip("Node-only probe needs BVM and the pinned npm packages")
+    engine = Path(os.environ["BVM"]).resolve(strict=True)
+    project = tmp_path / "source"
+    project.mkdir()
+    shutil.copytree(modules, project / "node_modules")
+    path = project / "app.bee"
+    path.write_text('use js:semver as versions\n'
+                    'print versions.valid("v1.2.3") ?? "invalid"\n', encoding="utf-8")
+    inputs = project / "examples.json"
+    inputs.write_text('{"js:semver.valid":[["v1.2.3"],["invalid"]]}', encoding="utf-8")
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    flags = ["--edition", "0.39-preview"]
+    qualified = subprocess.run([*cli, "qualify", path, "--cases", inputs, *flags],
+                               capture_output=True, text=True, timeout=30)
+    assert qualified.returncode == 0, qualified
+    lock_path = path.with_suffix(".bee.api-lock.json")
+    lock = json.loads(lock_path.read_bytes())
+    node = tmp_path / "approved.hive"
+    build = [*cli, "build", path, "--target", "hive", "--node-only", *flags, "-o", node]
+    accepted = subprocess.run(build, capture_output=True, text=True, timeout=60)
+    assert accepted.returncode == 0, accepted
+    approved = node.read_bytes()
+    lock["operations"]["js:semver.valid"]["calls"][0]["output"] = "9.0.0"
+    lock_path.write_text(json.dumps(lock), encoding="utf-8")
+    denied = subprocess.run(build, capture_output=True, text=True, timeout=60)
+    assert denied.returncode and 'E_API_BEHAVIOR: js:semver.valid' in denied.stderr, denied
+    assert node.read_bytes() == approved
+    shutil.rmtree(project)
+    isolated = isolated_env(tmp_path, tmp_path / "npm-cache")
+    replay = subprocess.run([engine, "run", node], cwd=tmp_path, env=isolated,
+                            capture_output=True, text=True, timeout=30)
+    assert replay.returncode == 0 and replay.stdout.splitlines() == ["1.2.3"] and not replay.stderr, replay
