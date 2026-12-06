@@ -101,18 +101,33 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 }
 func (m *machine) call(f *stmt, args []any) any {
 	require(len(args) == len(f.Parameters), "wrong function arity")
+	target, linked := m.links[f.Name]
+	// The link normally validates arguments before the callee repeats the
+	// same validation. This exact, contract-free native byte ABI cannot
+	// see the wrapper's local copy, so let its guarded callee validate once.
+	if linked && m.guardParameters && target.owner.guardParameters &&
+		nativeByteSignature(f) && isNativeByteLeaf(target.function) {
+		if _, forwarded := target.owner.links[target.function.Name]; !forwarded {
+			return target.owner.call(target.function, args)
+		}
+	}
+	readOnlyBytes := m.guardParameters && !linked && isNativeByteLeaf(f)
 	local := m.global.child()
 	for i, p := range f.Parameters {
 		local.values[p.Name] = args[i]
 		if m.guardParameters {
-			local.values[p.Name] = m.guard(args[i], p.Type)
+			if i == 1 && readOnlyBytes {
+				m.checkReadOnlyIntList(args[i])
+			} else {
+				local.values[p.Name] = m.guard(args[i], p.Type)
+			}
 		}
 	}
 	if f.Requires != nil && !m.eval(f.Requires, local).(bool) {
 		fail("E_CONTRACT: Precondition of %s failed", f.Name)
 	}
 	var v any
-	if target, ok := m.links[f.Name]; ok {
+	if linked {
 		v = target.owner.call(target.function, args)
 	} else {
 		v = m.eval(f.Expression, local)
