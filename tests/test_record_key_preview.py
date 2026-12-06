@@ -63,5 +63,13 @@ let column: Text = "amount"
 let selected: Int = let column: Text = read_input() in invoice[column] ?? 0
 print selected
 """, encoding="utf-8")
-    checked = invoke(frontends[1], source, "check")
-    assert checked.returncode == 1 and "E_TYPE" in checked.stderr, checked
+    # A runtime key is supported, but must never acquire the global
+    # constant's type: the actual choice is checked at the Int boundary.
+    for frontend in frontends:
+        rejected = subprocess.run([*frontend, "run", source, "--edition", PREVIEW], input="status",
+                                  capture_output=True, text=True, timeout=30)
+        assert rejected.returncode and not rejected.stdout and "expected int" in rejected.stderr.lower(), rejected
+        for key, expected in (("amount", "9007199254740993\n"), ("missing", "0\n")):
+            accepted = subprocess.run([*frontend, "run", source, "--edition", PREVIEW], input=key,
+                                      capture_output=True, text=True, timeout=30)
+            assert (accepted.returncode, accepted.stdout, accepted.stderr) == (0, expected, ""), accepted
