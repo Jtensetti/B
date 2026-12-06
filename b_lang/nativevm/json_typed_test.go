@@ -405,3 +405,83 @@ func FuzzTypedJSONInts(f *testing.F) {
 		assertTypedJSONIntsMatch(t, input)
 	})
 }
+
+func observeFloatJSON(run func() any) (out []any, diagnostic string) {
+	defer func() {
+		if p := recover(); p != nil {
+			if f, ok := p.(fault); ok {
+				diagnostic = f.msg
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	return run().([]any), ""
+}
+
+func assertFloatJSONMatches(t *testing.T, input string, rules int) {
+	t.Helper()
+	m := &machine{rules: rules}
+	const typ = "List[Float]"
+	got, err := observeFloatJSON(func() any { return m.decodeTypedJSON(input, typ) })
+	want, wantErr := observeFloatJSON(func() any { return m.guardOwnedJSON(parseJSON(input), typ) })
+	if err != wantErr || len(got) != len(want) {
+		t.Fatalf("%q (rules %d): decoded %d values / %q, want %d / %q",
+			input, rules, len(got), err, len(want), wantErr)
+	}
+	for i, w := range want {
+		switch v := w.(type) {
+		case float64:
+			f, ok := got[i].(float64)
+			if !ok || math.Float64bits(f) != math.Float64bits(v) {
+				t.Fatalf("%q (rules %d) item %d: got %T %v, want Float %v", input, rules, i, got[i], got[i], v)
+			}
+		case *big.Int:
+			n, ok := got[i].(*big.Int)
+			if !ok || n.Cmp(v) != 0 {
+				t.Fatalf("%q (rules %d) item %d: got %T %v, want Int %v", input, rules, i, got[i], got[i], v)
+			}
+		default:
+			t.Fatalf("unexpected canonical type %T", v)
+		}
+	}
+}
+
+func TestTypedFloatJSONFastAndCanonicalBoundary(t *testing.T) {
+	cases := []struct {
+		input string
+		fast  bool
+	}{
+		{" \t[ ]\r\n", true},
+		{`[0,-0,0.0,-0.0,0e0,-0E-9999,3.141592653589793]`, true},
+		{`[4.9406564584124654e-324,-0.01e-500,1.7976931348623157E+308]`, true},
+		{`[-9223372036854775808,9223372036854775807,9007199254740993,-9007199254740993]`, true},
+		{`[9223372036854775808,-9223372036854775809]`, false},
+		{`[1.7976931348623159e308]`, false},
+		{`[012]`, false}, {`[-.5]`, false}, {`[0.]`, false},
+		{`[1e++3]`, false}, {`[1e]`, false}, {`[1_000.0]`, false},
+		{`[0x1p0]`, false}, {`[1.0,]`, false}, {`[1.0] []`, false},
+		{`[1.0,"2.0"]`, false}, {`[1.0,null]`, false}, {`[true]`, false},
+		{`{}`, false}, {`[[]]`, false}, {`[Infinity]`, false},
+	}
+	for _, c := range cases {
+		if _, ok := scanTypedJSONFloats(c.input); ok != c.fast {
+			t.Errorf("unexpected fast-path eligibility for %q", c.input)
+		}
+		for _, rules := range []int{1, 2, 3} {
+			assertFloatJSONMatches(t, c.input, rules)
+		}
+	}
+}
+
+func FuzzTypedFloatJSON(f *testing.F) {
+	for _, seed := range []string{
+		`[0,-0,-0.0,-0e100]`, `[-9223372036854775808,9223372036854775808]`,
+		`[1e-9999,-1.7976931348623159E308]`, `[-01.0,2.4e-]`, `[null,true]`, `[0.0]`, `[]`,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		assertFloatJSONMatches(t, input, 3)
+	})
+}
