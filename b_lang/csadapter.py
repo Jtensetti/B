@@ -4,7 +4,7 @@
 every public static method of its public static classes, as `p.Rates.Discount(...)`. Overloaded, generic
 and out/ref methods are left out, and so is any method whose types B cannot represent.
 
-Type mapping: int, long, short, byte -> Int; double, float, decimal -> Float; string -> Text; bool -> Bool;
+Type mapping: int, long, short, byte -> Int; double, float, decimal -> Float; string and Guid -> Text; bool -> Bool;
 T[] and List<T> -> List[T]; Dictionary<string, T> -> Dict[Text, T]; T? (Nullable) -> Option[T].
 An exception stops the program with its type and message, or gives none with `foreign ... on error`.
 """
