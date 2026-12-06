@@ -57,28 +57,31 @@ const loadPreview = async name => {
   // Errors from module initialization must not trigger a second load.
   return {namespace: load(name)};
 };
-const callPreview = (module, member, args) => {
-  const value = call(module, member, args);
-  if (require('node:util').types.isPromise(value)) {
-    value.catch(() => {});
-    throw new Error('Async Node exports are unsupported');
+const isNativePromise = require('node:util').types.isPromise;
+const waitPreview = async value => {
+  let timer;
+  try {
+    // Match the hosted call deadline for pending promises. In this single
+    // process a synchronous library that blocks the event loop cannot be timed out.
+    return await Promise.race([value, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Node request timed out')), 10000);
+    })]);
+  } finally {
+    clearTimeout(timer);
   }
-  return value;
 };
 """
 
 
 def _program(ir, *, preview=False):
     runtime = _JS
-    call = "call"
     if preview:
         runtime = runtime.replace("return v === null ? null : check(",
                                   "return v === null || v === undefined ? null : check(", 1)
         runtime += _PREVIEW_JS
-        call = "callPreview"
     names, imports, lines = {}, {}, [runtime]
     if preview:
-        lines.append("async function beeMain() {")
+        lines.extend(["async function beeMain() {", "let pending;"])
 
     def expr(node):
         op, typ = node["op"], node["type"]
@@ -105,7 +108,12 @@ def _program(ir, *, preview=False):
                     and module[0]["value"] in imports and node.get("foreign", "").startswith("js:")):
                 binding, _ = imports[module[0]["value"]]
                 args = ", ".join(map(expr, parts[1:]))
-                return f"check({call}({binding}, {json.dumps(member['value'])}, [{args}]), {json.dumps(typ)})"
+                call = f"call({binding}, {json.dumps(member['value'])}, [{args}])"
+                if preview:
+                    # Do not suspend a synchronous call or assimilate a value
+                    # that merely looks like a Promise.
+                    call = f"((pending = {call}), isNativePromise(pending) ? await waitPreview(pending) : pending)"
+                return f"check({call}, {json.dumps(typ)})"
         raise _unsupported(f"Unsupported expression {op}")
 
     for stmt in ir["statements"]:
