@@ -1183,14 +1183,22 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			join(a, k[1].Type)
 			return k[0]
 		}
+		inner := itemType(a)
+		if profile["guard_coalesce_fallback"] && len(k[1].Operands) == 0 {
+			kind, _ := descriptor(inner)
+			if (kind == "List" && k[1].Op == "list") || (kind == "Dict" && k[1].Op == "dict") {
+				// An empty literal has no competing element evidence.
+				k[1].Type = inner
+			}
+		}
 		right := k[1].Type
 		switch {
 		case right == "None":
 			e.Type = a
 		case strings.HasPrefix(right, "Option["):
-			e.Type = option(join(itemType(a), itemType(right)))
+			e.Type = option(join(inner, itemType(right)))
 		default:
-			e.Type = join(itemType(a), right)
+			e.Type = join(inner, right)
 		}
 		k[0] = c.widen(k[0], option(e.Type), "coalesce")
 		if right == "Any" && e.Type != "Any" && profile["guard_coalesce_fallback"] {

@@ -101,3 +101,37 @@ let review = received ?? empty ?? {"row": ["unposted"]}
         clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
     for archive, payment in archives:
         assert_outputs([*frontends[1], "run", archive], payment, cwd=tmp_path, env=clean)
+
+
+def test_preview_preserves_known_element_types_for_empty_defaults(tmp_path, frontends):
+    source = tmp_path / "empty-defaults.bee"
+    source.write_text(
+        "record Previous { posted: Option[List[Int]], adjustments: Option[Dict[Text, Int]] }\n"
+        "let previous: Previous = read_json(read_input())\n"
+        "print total(previous.posted ?? [])\n"
+        "print total(contents(previous.adjustments ?? {}))\n",
+        encoding="utf-8",
+    )
+    cases = (
+        ('{"posted":null,"adjustments":null}', "0\n0\n"),
+        ('{"posted":[9007199254740993,17],"adjustments":{"approved":23}}', "9007199254741010\n23\n"),
+    )
+
+    def assert_totals(command, **kwargs):
+        for wire, expected in cases:
+            result = subprocess.run(command, input=wire, capture_output=True, text=True, timeout=30, **kwargs)
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+    archives = []
+    for i, frontend in enumerate(frontends):
+        assert_totals([*frontend, "run", source, "--edition", PREVIEW])
+        archive = tmp_path / f"previous-{i}.hive"
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert sealed.returncode == 0, sealed
+        archives.append(archive)
+    source.unlink()
+    clean = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for archive in archives:
+        assert_totals([*frontends[1], "run", archive], cwd=tmp_path, env=clean)
