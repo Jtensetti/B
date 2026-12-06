@@ -494,3 +494,32 @@ def test_exact_platform_snapshot_keeps_the_older_engine_and_program(tmp_path):
         cwd=tmp_path, env=isolated, capture_output=True, timeout=30,
     )
     assert rejected.returncode and b"only its platform ABIs" in rejected.stderr and not rejected_dest.exists()
+
+    verify_all = [vm, "verify", "--embedded-native"]
+    no_pin = subprocess.run([*verify_all, combined], cwd=tmp_path, env=isolated,
+                            capture_output=True, timeout=30)
+    assert no_pin.returncode and not no_pin.stdout and b"requires --expect-sha256" in no_pin.stderr
+    # The first member is valid and the second claims the wrong processor.
+    # Whole-archive verification must not report partial success.
+    wrong_target = subprocess.run([*verify_all, "--expect-sha256", combined_digest, combined],
+                                  cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+    assert wrong_target.returncode and not wrong_target.stdout
+    assert f"{host}/{other_arch}:".encode() in wrong_target.stderr
+    assert b"metadata differs" in wrong_target.stderr
+    assert hashlib.sha256(combined.read_bytes()).hexdigest() == combined_digest
+    guarded = subprocess.run([*verify_all, "--expect-sha256", combined_digest,
+                              "--allow-requirement", requirement, combined],
+                             cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+    assert guarded.returncode and not guarded.stdout and other_requirement.encode() in guarded.stderr
+    refused = subprocess.run([*verify_all, "--expect-sha256", hashlib.sha256(external.read_bytes()).hexdigest(),
+                              external], cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+    assert refused.returncode and not refused.stdout and b"only its platform ABIs" in refused.stderr
+    unrelated = tmp_path / "unrelated.hive"
+    with ZipFile(combined) as archive, ZipFile(unrelated, "w") as rewritten:
+        for member in archive.namelist():
+            rewritten.writestr(member, archive.read(member))
+        rewritten.writestr("blobs/" + "a" * 64, b"not a declared executable")
+    extra_pin = hashlib.sha256(unrelated.read_bytes()).hexdigest()
+    refused = subprocess.run([*verify_all, "--expect-sha256", extra_pin, unrelated],
+                             cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+    assert refused.returncode and not refused.stdout and b"outside the declared executables" in refused.stderr

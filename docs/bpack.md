@@ -23,6 +23,8 @@ From a multi-target executable snapshot, add `--target OS/ARCH --expect-sha256 H
 to recover just that executable into a new output file without slicing first.
 Use `bvm verify --embedded-native --expect-sha256 HEX restored.hive` to check
 the saved executable and its platform without publishing or starting it.
+For a multi-target executable Hive, the same receipt-pinned check verifies
+every archived executable before reporting success.
 
 For a pure B project, the standalone engine builds and runs the portable package, including on machines without Python, Node or Go:
 
