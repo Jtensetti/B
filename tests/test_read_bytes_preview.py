@@ -66,3 +66,43 @@ def test_preview_binary_input_is_exact_in_node_lowering(tmp_path, frontends):
                             input=data, capture_output=True, timeout=30)
     assert direct.returncode == 0 and not direct.stderr, direct
     assert json.loads(direct.stdout) == list(data)
+
+
+def test_preview_binary_payload_survives_text_headers_and_python_export(tmp_path, frontends):
+    import sys
+
+    source = tmp_path / "header.bee"
+    source.write_text(
+        "print next_line()\n"
+        "print next_line()\n"
+        "print write_typed_json(read_bytes())\n"
+        "print write_typed_json(read_bytes())\n",
+        encoding="utf-8",
+    )
+    generated = tmp_path / "header.py"
+    built = invoke(frontends[0], source, "build", PREVIEW, "--target", "py", "-o", generated)
+    assert built.returncode == 0, built
+    payload = b"\x00\xff\xfe\r\n\x80" + bytes(range(256))
+    data = b"content-type: bytes\r\nheader two\n" + payload
+
+    def check(cmd, env=None):
+        answer = subprocess.run(cmd, input=data, cwd=tmp_path, env=env, capture_output=True, timeout=30)
+        assert answer.returncode == 0 and not answer.stderr, answer
+        lines = answer.stdout.splitlines()
+        assert lines[:2] == [b"content-type: bytes", b"header two"]
+        assert list(map(json.loads, lines[2:])) == [list(payload), []]
+
+    archives = []
+    for i, cmd in enumerate(frontends):
+        check([*cmd, "run", source, "--edition", PREVIEW])
+        archive = tmp_path / f"header-{i}.hive"
+        sealed = invoke(cmd, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert sealed.returncode == 0, sealed
+        archives.append(archive)
+    source.unlink()
+    check([sys.executable, generated])
+    clean = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for archive in archives:
+        check([*frontends[1], "run", archive], clean)

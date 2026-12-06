@@ -265,8 +265,7 @@ def _preview_read_bytes(root):
         ),
         "runtime.py": (
             b'def b_stdin_text() -> str:\n',
-            b'def b_stdin_bytes() -> list[int]:\n'
-            b'    return list(sys.stdin.buffer.read())\n\n\n'
+            b'from ._preview_stdin import b_preview_stdin_text, b_stdin_bytes, preview_read_line\n\n\n'
         ),
     }
     for filename, (original, added) in patches.items():
@@ -275,6 +274,21 @@ def _preview_read_bytes(root):
         if source.count(original) != 1:
             raise BError("E_EDITION", f"Invalid binary input preview hook in {filename}")
         path.write_bytes(source.replace(original, added + original, 1))
+    (root / "b_lang/_preview_stdin.py").write_bytes((HERE / "_preview_stdin.py").read_bytes())
+    # Generated Python imports the same helpers from the installed runtime.
+    path = root / "b_lang/lowering.py"
+    source = path.read_bytes()
+    replacements = (
+        (b'ast.alias(name="read_line", asname="_b_read_line")',
+         b'ast.alias(name="preview_read_line", asname="_b_read_line")'),
+        (b'ast.alias(name=f"b_{bname}", asname=_BUILTIN_MAP[bname])',
+         b'ast.alias(name="b_preview_stdin_text" if bname == "stdin_text" else f"b_{bname}", asname=_BUILTIN_MAP[bname])'),
+    )
+    for before, after in replacements:
+        if source.count(before) != 1:
+            raise BError("E_EDITION", "Invalid Python binary input lowering in preview")
+        source = source.replace(before, after, 1)
+    path.write_bytes(source)
     path = root / "b_lang/effects.py"
     source = path.read_bytes()
     marker = b'(("builtin", "stdin_text"), ("core", "read_line"))'
