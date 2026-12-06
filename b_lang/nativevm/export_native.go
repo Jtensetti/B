@@ -95,7 +95,7 @@ func verifiedSnapshotManifest(archive *bundle, dest *os.File) (*bundleManifest, 
 	if err := archive.writeBlob(struct{ io.Writer }{dest}, app); err != nil {
 		return nil, err
 	}
-	embedded, err := verifiedNativeSnapshot(dest)
+	embedded, err := verifiedArchivedExecutable(dest)
 	if err != nil {
 		return nil, err
 	}

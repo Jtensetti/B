@@ -162,8 +162,8 @@ func run() (status int) {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[1]) {
 			fail("E_USAGE: %s", exportNativeUsage)
 		}
-		native, _, digest, ok := recoveryOptions(args[4:])
-		if !ok || native {
+		snapshot, _, digest, ok := recoveryOptions(args[4:])
+		if !ok || snapshot != "" {
 			fail("E_USAGE: %s", exportNativeUsage)
 		}
 		if err := exportNativeSnapshot(exe, args[1], args[3], digest); err != nil {
@@ -175,11 +175,11 @@ func run() (status int) {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[3]) {
 			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		native, compress, digest, ok := recoveryOptions(args[4:])
+		snapshot, compress, digest, ok := recoveryOptions(args[4:])
 		if !ok {
 			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		if err := recoverStandaloneHive(exe, args[1], args[3], digest, native, compress); err != nil {
+		if err := recoverStandaloneHive(exe, args[1], args[3], digest, snapshot, compress); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
@@ -231,15 +231,22 @@ func run() (status int) {
 		file := args[len(args)-1]
 		options := args[1 : len(args)-1]
 		standalone := len(options) > 0 && options[0] == "--standalone"
-		if standalone {
+		embedded := len(options) > 0 && options[0] == "--embedded-native"
+		if standalone || embedded {
 			options = options[1:]
 		}
-		if (!standalone && !bundlePath(file)) || (!verify && len(options) != 0) {
+		if (!standalone && !bundlePath(file)) || (!verify && (embedded || len(options) != 0)) {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
 		allowed, digest, ok := verifyOptions(options)
 		if !ok {
 			fail("E_USAGE: %s", verifyHiveUsage)
+		}
+		if embedded {
+			if err := verifyNativeHiveSnapshot(file, allowed, digest); err != nil {
+				fail("E_BPACK: %v", err)
+			}
+			return 0
 		}
 		if err := inspectBundle(file, verify, standalone, allowed, digest); err != nil {
 			fail("E_BPACK: %v", err)

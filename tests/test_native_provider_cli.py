@@ -182,6 +182,15 @@ def test_native_provider_check_build_and_run(tmp_path, prebuilt, monkeypatch):
                     hashlib.sha256(compressed.read_bytes()).hexdigest()],
                    cwd=tmp_path, env=isolated, check=True, timeout=60)
     assert restored_compressed.read_bytes() == exact
+    receipt_for_snapshot = hashlib.sha256(compressed.read_bytes()).hexdigest()
+    verify = [vm, "verify", "--embedded-native", "--allow-requirement", requirement,
+              "--expect-sha256", receipt_for_snapshot, compressed]
+    verified = subprocess.run(verify, cwd=tmp_path, env=isolated, capture_output=True, timeout=60)
+    assert (verified.returncode, verified.stderr) == (0, b""), verified
+    assert b"Verified exact executable" in verified.stdout
+    incorrect_pin = subprocess.run([*verify[:-2], "0" * 64, compressed], cwd=tmp_path,
+                                   env=isolated, capture_output=True, timeout=60)
+    assert incorrect_pin.returncode and not incorrect_pin.stdout and b"SHA-256 mismatch" in incorrect_pin.stderr
     assert subprocess.check_output([restored_compressed], cwd=tmp_path, env=isolated, text=True, timeout=60) == ordinary
     hive.unlink()
     exe.unlink()
@@ -212,6 +221,10 @@ def test_native_provider_check_build_and_run(tmp_path, prebuilt, monkeypatch):
                                 env=isolated, capture_output=True, timeout=60)
         assert failed.returncode and diagnostic in failed.stderr, failed
         assert restored_app.read_bytes() == b"existing output"
+        pinned = hashlib.sha256(altered.read_bytes()).hexdigest()
+        deep = subprocess.run([vm, "verify", "--embedded-native", "--expect-sha256", pinned, altered],
+                              cwd=tmp_path, env=isolated, capture_output=True, timeout=60)
+        assert deep.returncode and not deep.stdout and diagnostic in deep.stderr, deep
     subprocess.run([*export, "--expect-sha256", hashlib.sha256(before).hexdigest()], cwd=tmp_path,
                    env=isolated, check=True, timeout=60)
     assert restored_app.read_bytes() == exact
