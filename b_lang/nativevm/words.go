@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"math"
@@ -270,9 +271,8 @@ func (m *machine) word(name string, args []any) any {
 	return nil
 }
 
-// Integers and text have no observable identity beyond their exact value.
-// Use the native ordered sort on a copy; mixed/structured values still use
-// the ordinary stable comparator (including Float signed-zero behavior).
+// Copy before sorting. Fast homogeneous routes keep exact values and signed
+// zero order; mixed and NaN-containing lists retain the stable comparator.
 func sortedValues(values []any) []any {
 	out := append([]any{}, values...)
 	if len(out) < 2 {
@@ -289,6 +289,42 @@ func sortedValues(values []any) []any {
 		}
 		if all {
 			slices.SortFunc(out, func(a, b any) int { return a.(*big.Int).Cmp(b.(*big.Int)) })
+			return out
+		}
+	case float64:
+		// Finite values and infinities have one representation per
+		// numeric value, except signed zero. NaN's historical ordering
+		// is not a total order; keep the existing path if present.
+		all, negativeZero, positiveZero := true, false, false
+		for _, x := range out {
+			f, ok := x.(float64)
+			if !ok || math.IsNaN(f) {
+				all = false
+				break
+			}
+			if f == 0 {
+				if math.Signbit(f) {
+					negativeZero = true
+				} else {
+					positiveZero = true
+				}
+			}
+		}
+		if all {
+			slices.SortFunc(out, func(a, b any) int { return cmp.Compare(a.(float64), b.(float64)) })
+			if negativeZero && positiveZero {
+				// Restore the original order of the only distinguishable
+				// equal values. All callers still receive a fresh list.
+				i, _ := slices.BinarySearchFunc(out, float64(0), func(x any, zero float64) int {
+					return cmp.Compare(x.(float64), zero)
+				})
+				for _, x := range values {
+					if x.(float64) == 0 {
+						out[i] = x
+						i++
+					}
+				}
+			}
 			return out
 		}
 	case string:
