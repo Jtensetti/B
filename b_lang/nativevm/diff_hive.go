@@ -125,7 +125,7 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 		}
 		defer file.Close()
 		if opts.nested {
-			return verifiedHiveLayers(file, opts.libraryNames)
+			return verifiedHiveLayers(file, opts.libraryNames, opts.beforeDigest != "" && opts.afterDigest != "")
 		}
 		manifest, _, err := inspectOpenedHive(file, true, false)
 		return manifest, nil, nil, err
@@ -168,9 +168,9 @@ func (d hiveDiff) changed() bool {
 		len(d.Libraries) != 0 || (d.Embedded != nil && d.Embedded.changed())
 }
 
-// A recovered snapshot contains one verified original executable. Read its
-// sealed file manifest without running it or exporting a runnable file.
-func verifiedHiveLayers(source *os.File, includeNames bool) (*bundleManifest, *bundleManifest, map[string][]string, error) {
+// Read sealed file manifests without running or exporting the original
+// executables. Exact multi-target snapshots require receipts on both sides.
+func verifiedHiveLayers(source *os.File, includeNames, pinnedPair bool) (*bundleManifest, *bundleManifest, map[string][]string, error) {
 	archive, err := openBundleFile(source)
 	if err != nil {
 		return nil, nil, nil, err
@@ -181,6 +181,24 @@ func verifiedHiveLayers(source *os.File, includeNames bool) (*bundleManifest, *b
 	}
 	defer os.Remove(temp.Name())
 	defer temp.Close()
+	if len(archive.manifest.Targets) > 1 {
+		if !pinnedPair {
+			return nil, nil, nil, fmt.Errorf("multi-target embedded comparison requires both Hive receipts")
+		}
+		if includeNames {
+			return nil, nil, nil, fmt.Errorf("--library-names requires single-target native snapshots")
+		}
+		embedded := &bundleManifest{
+			Edition:              archive.manifest.Edition,
+			ExternalRequirements: archive.manifest.ExternalRequirements,
+		}
+		if err := walkExactMultiTargetSnapshot(archive, temp, func(target bundleTarget) {
+			embedded.Targets = append(embedded.Targets, target)
+		}); err != nil {
+			return nil, nil, nil, err
+		}
+		return &archive.manifest, embedded, nil, nil
+	}
 	embedded, err := verifiedSnapshotManifest(archive, temp)
 	if err != nil {
 		return nil, nil, nil, err

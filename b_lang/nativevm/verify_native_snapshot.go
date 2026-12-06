@@ -46,6 +46,16 @@ func verifyNativeHiveSnapshot(name string, allowed map[string]bool, digest strin
 	if digest == "" {
 		return fmt.Errorf("multi-target executable verification requires --expect-sha256")
 	}
+	if err := walkExactMultiTargetSnapshot(archive, executable, nil); err != nil {
+		return err
+	}
+	fmt.Printf("Verified %d exact executables in %s\n", len(archive.manifest.Targets), name)
+	return nil
+}
+
+// Visit each original only after verifying it against the outer snapshot.
+// The caller must pin the whole archive and must not publish partial results.
+func walkExactMultiTargetSnapshot(archive *bundle, executable *os.File, collect func(bundleTarget)) error {
 	if !exactSnapshotABISet(archive) {
 		return fmt.Errorf("expected a multi-target executable Hive declaring only its platform ABIs")
 	}
@@ -65,10 +75,13 @@ func verifyNativeHiveSnapshot(name string, allowed map[string]bool, digest strin
 			return err
 		}
 		abi := snapshotABI(target.OS, target.Arch)
-		if _, err := verifiedSnapshotTarget(archive, executable, target, []string{abi}); err != nil {
+		inner, err := verifiedSnapshotTarget(archive, executable, target, []string{abi})
+		if err != nil {
 			return fmt.Errorf("%s/%s: %w", target.OS, target.Arch, err)
 		}
+		if collect != nil {
+			collect(inner.Targets[0])
+		}
 	}
-	fmt.Printf("Verified %d exact executables in %s\n", len(archive.manifest.Targets), name)
 	return nil
 }

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"crypto/sha256"
 	"debug/buildinfo"
 	"debug/elf"
 	"debug/macho"
 	"debug/pe"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -40,11 +42,10 @@ func verifiedArchivedExecutable(source *os.File) (*bundleManifest, error) {
 	if settings["GOOS"] != host || settings["GOARCH"] != arch {
 		return nil, errors.New("Bee engine build settings do not match the executable header")
 	}
-	return &bundleManifest{
-		Format: "bpack", Version: 1, Edition: program.Edition,
-		ExternalRequirements: []string{snapshotABI(host, arch)},
-		Targets:              []bundleTarget{{OS: host, Arch: arch}},
-	}, nil
+	manifest := pureManifest(int64(len(raw)), fmt.Sprintf("%x", sha256.Sum256(raw)), program.Edition)
+	manifest.ExternalRequirements = []string{snapshotABI(host, arch)}
+	manifest.Targets[0].OS, manifest.Targets[0].Arch = host, arch
+	return &manifest, nil
 }
 
 // Require a supported 64-bit executable image. Its platform must separately
