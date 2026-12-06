@@ -1516,10 +1516,16 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		fail("E_TYPE: %s has no field %s", k[0].Type, n)
 	case "record", "record_equals", "record_with":
 		names := e.Value.([]string)
-		if op == "record_equals" && hint == "" {
-			// The reference checker infers operands in source order, then
-			// emits unannotated equals literals in field-name order. A
-			// contextual record keeps its existing construction path.
+		// In Preview, an anonymous literal can acquire a declared
+		// record type from its context. Retain the literal's evaluation
+		// order first; the typed guard normalizes the resulting value.
+		context := unwrappedSourceOption(hint)
+		_, declaredContext := c.records[context]
+		contextual := c.parser.edition == "0.39-preview" && op != "record_with" &&
+			e.Type == "" && declaredContext && !anonymousShape(context)
+		if op == "record_equals" && (hint == "" || contextual) {
+			// The reference checker visits operands in source order,
+			// then emits equals literals in field-name order.
 			type entry struct {
 				name  string
 				value *expr
@@ -1605,6 +1611,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_TYPE: invalid record fields for %s", target)
 		}
 		e.Type = target
+		if contextual {
+			return &expr{Op: "guard", Type: target, Operands: []*expr{e}}
+		}
 	default:
 		fail("E_SOURCE: unsupported expression %s", op)
 	}
