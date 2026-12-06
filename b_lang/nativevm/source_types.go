@@ -1007,6 +1007,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				args[i] = c.widen(v, t, "minmax")
 			}
 		}
+		if name == "to_float" && c.parser.edition == "0.39-preview" {
+			name = "to_float_preview"
+		}
 		return &expr{Op: "core", Type: t, Value: name, Operands: args}
 	case "bind":
 		local := env.local()
