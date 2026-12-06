@@ -47,3 +47,55 @@ func TestReceiptStageRetainsApprovedBytes(t *testing.T) {
 		t.Fatalf("changed input should fail receipt verification: %v", err)
 	}
 }
+
+func TestLargeReceiptStageAuthenticatesTheFinalBlock(t *testing.T) {
+	dir := t.TempDir()
+	stageDir := t.TempDir()
+	for _, variable := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(variable, stageDir)
+	}
+	source, err := os.Create(filepath.Join(dir, "large.hive"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer source.Close()
+	const size = 33<<20 + 17
+	if err := source.Truncate(size); err != nil {
+		t.Fatal(err)
+	}
+	tail := []byte{0x17, 0x80, 0xff}
+	if _, err := source.WriteAt(tail, size-int64(len(tail))); err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.New()
+	if _, err := io.Copy(hash, io.NewSectionReader(source, 0, size)); err != nil {
+		t.Fatal(err)
+	}
+	receipt := fmt.Sprintf("%x", hash.Sum(nil))
+	stage, err := stagePinnedFile(source, receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(stage.Name())
+	defer stage.Close()
+	if err := verifyFileDigest(stage, receipt); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := source.WriteAt([]byte{0}, size-1); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := stagePinnedFile(source, receipt)
+	if stale != nil {
+		stale.Close()
+		os.Remove(stale.Name())
+		t.Fatal("changed input produced a verified stage")
+	}
+	if err == nil || !strings.Contains(err.Error(), "SHA-256 mismatch") {
+		t.Fatalf("changed final block should fail receipt verification: %v", err)
+	}
+	entries, err := os.ReadDir(stageDir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(stage.Name()) {
+		t.Fatalf("unexpected staged files: %v, %v", entries, err)
+	}
+}

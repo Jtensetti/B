@@ -50,7 +50,13 @@ func stagePinnedFile(source *os.File, digest string) (*os.File, error) {
 		}
 	}()
 	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(stage, hash), io.NewSectionReader(source, 0, info.Size()))
+	// Reduce syscalls for large receipts while hashing the exact staged
+	// bytes in the same pass. Small archives keep the standard buffer.
+	var scratch []byte
+	if info.Size() >= 32<<20 {
+		scratch = make([]byte, 1<<20)
+	}
+	n, err := io.CopyBuffer(io.MultiWriter(stage, hash), io.NewSectionReader(source, 0, info.Size()), scratch)
 	if err != nil {
 		return nil, err
 	}
