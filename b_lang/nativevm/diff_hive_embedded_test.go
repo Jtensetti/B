@@ -26,6 +26,11 @@ func testRecoveredHiveTarget(t *testing.T, data, arch string, machine elf.Machin
 
 func testRecoveredHiveBuild(t *testing.T, data, arch string, machine elf.Machine, launcherStamp byte, extraRequirements ...string) string {
 	t.Helper()
+	return testRecoveredHiveContent(t, data, arch, machine, launcherStamp, "", extraRequirements...)
+}
+
+func testRecoveredHiveContent(t *testing.T, data, arch string, machine elf.Machine, launcherStamp byte, examples string, extraRequirements ...string) string {
+	t.Helper()
 	tmp := t.TempDir()
 	executable, err := os.Create(filepath.Join(tmp, "original"))
 	if err != nil {
@@ -51,10 +56,6 @@ func testRecoveredHiveBuild(t *testing.T, data, arch string, machine elf.Machine
 	if _, err := member.Write([]byte(data)); err != nil {
 		t.Fatal(err)
 	}
-	manifest, err := z.Create("bpack.json")
-	if err != nil {
-		t.Fatal(err)
-	}
 	spec := bundleManifest{Format: "bpack", Version: 1, Edition: "0.38",
 		ExternalRequirements: append([]string{"A compatible linux/" + arch + " system ABI"}, extraRequirements...),
 		Targets: []bundleTarget{{OS: "linux", Arch: arch, Entry: "@bir", Args: []string{"program.bir"},
@@ -62,6 +63,26 @@ func testRecoveredHiveBuild(t *testing.T, data, arch string, machine elf.Machine
 				{Path: "program.bir", SHA256: digest, Size: int64(len(data))},
 				{Path: "native/library.so", SHA256: digest, Size: int64(len(data))},
 			}}}}
+	if examples != "" {
+		contract, err := json.Marshal(nativeContract{digest, []byte(examples)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash := fmt.Sprintf("%x", sha256.Sum256(contract))
+		member, err := z.Create("blobs/" + hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := member.Write(contract); err != nil {
+			t.Fatal(err)
+		}
+		files := &spec.Targets[0].Files
+		*files = append(*files, bundleFile{Path: nativeContractPath, SHA256: hash, Size: int64(len(contract))})
+	}
+	manifest, err := z.Create("bpack.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := json.NewEncoder(manifest).Encode(spec); err != nil {
 		t.Fatal(err)
 	}
