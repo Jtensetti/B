@@ -326,3 +326,57 @@ def test_go_fixed_array_result_and_exact_input_length(tmp_path, seal):
                             env={**os.environ, "PATH": "", "BPACK_CACHE": str(tmp_path / "recipient-cache")},
                             capture_output=True, text=True, timeout=120)
     assert (closed.returncode, closed.stdout, closed.stderr) == (0, expected, ""), closed
+
+
+@pytest.mark.parametrize("seal", [False, True], ids=["live", "hive"])
+def test_go_unicode_runes_are_typed_and_sealed(tmp_path, seal):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    if seal:
+        pytest.importorskip("PyInstaller")
+    source = tmp_path / "unicode.bee"
+    imports = 'use go:"bytes" as raw\nuse go:"unicode" as u\nuse go:"strconv" as s\n'
+    source.write_text(
+        imports
+        + 'let upper: List[Int] = [u.ToUpper(r) for r in raw.Runes([195, 165, 206, 178, 240, 144, 144, 168])]\n'
+        + 'let invalid: List[Int] = raw.Runes([255])\n'
+        + 'print s.FormatBool(u.IsLetter(229))\nprint s.FormatBool(u.IsLetter(128029))\n'
+        + 'print upper[0]\nprint upper[1]\nprint upper[2]\nprint invalid[0]\n',
+        encoding="utf-8",
+    )
+    expected = "true\nfalse\n197\n914\n66560\n65533\n"
+    command = [sys.executable, "-m", "b_lang.cli"]
+
+    def invoke(action, *args):
+        return subprocess.run(
+            [*command, action, str(source), "--strict", "--edition", "0.39-preview", *args],
+            cwd=tmp_path, env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+            capture_output=True, text=True, timeout=180,
+        )
+
+    if not seal:
+        live = invoke("run")
+        assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
+        source.write_text(imports + 'print u.ToUpper("a")\n', encoding="utf-8")
+        wrong_type = invoke("check")
+        assert wrong_type.returncode and "expected Int" in wrong_type.stderr, wrong_type
+        source.write_text(imports + 'print u.ToUpper(2147483648)\n', encoding="utf-8")
+        out_of_range = invoke("run")
+        assert out_of_range.returncode and not out_of_range.stdout and "int32" in out_of_range.stderr, out_of_range
+        return
+
+    from b_lang import native
+
+    delivery = tmp_path / "unicode.hive"
+    built = invoke("build", "--target", "hive", "-o", str(delivery))
+    assert built.returncode == 0, built
+    source.unlink()
+    replay = subprocess.run(
+        [native.engine(), "run", str(delivery)], cwd=tmp_path,
+        env={**os.environ, "PATH": "", "BPACK_CACHE": str(tmp_path / "recipient-cache")},
+        capture_output=True, text=True, timeout=120,
+    )
+    assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
