@@ -94,6 +94,40 @@ func TestTypedJSONEscapedKeysAndText(t *testing.T) {
 	}
 }
 
+func TestTypedJSONSimpleEscapesMatchCanonicalReader(t *testing.T) {
+	m := typedJSONTestMachine()
+	for _, note := range []string{
+		`"quote: \"; slash: \/; backslash: \\" `,
+		`"\b\f\n\r\t"`,
+		`"🐝\nsvenska"`,
+		`"\n\ud83d\udc1d\t"`,
+		`"\uD800\n"`,
+		"\"invalid " + string([]byte{0xff}) + "\\n\"",
+		"\"invalid \\n" + string([]byte{0xff}) + "\"",
+		"\"invalid\n\\t\"",
+		`"\q"`,
+		`"unterminated\`,
+		`"\n` + strings.Repeat("🐝", 128) + `\t"`,
+	} {
+		t.Run(fmt.Sprintf("%q", note), func(t *testing.T) {
+			assertTypedJSONMatches(t, m, `[{"amount":7,"status":`+note+`}]`)
+		})
+	}
+}
+
+func FuzzTypedJSONEscapedText(f *testing.F) {
+	for _, body := range []string{
+		`head\nfoot`, `head\n\ud83d\udc1d`, `\uD800\t`, `\/`, `\q`,
+		"🐝\\t" + string([]byte{0xff}), strings.Repeat("x", 256) + `\t`,
+	} {
+		f.Add(body)
+	}
+	m := typedJSONTestMachine()
+	f.Fuzz(func(t *testing.T, body string) {
+		assertTypedJSONMatches(t, m, `[{"amount":7,"status":"start\n`+body+`"}]`)
+	})
+}
+
 func FuzzTypedJSON(f *testing.F) {
 	for _, seed := range []string{
 		`[{"amount":0,"status":"settled"}]`, `[]`,
