@@ -60,5 +60,19 @@ JS_JSON_SCALARS = br"""function _b_b_from_json(text) {
     }
     if (pending !== -1) invalid();
   }
-  return JSON.parse(text);
+  const decoded = JSON.parse(text);
+  // A dynamic Any value has no Int guard. Do not silently round an integer
+  // token (including a nested one) before Bee sees it.
+  if (/[0-9]{16}/.test(text)) {
+    const tokens = /"(?:[^"\\\\]|\\\\.)*"|-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?/g;
+    for (const match of text.matchAll(tokens)) {
+      const token = match[0];
+      if (token[0] === '"' || /[.eE]/.test(token)) continue;
+      const number = Number(token);
+      if (!Number.isSafeInteger(number) && (!Number.isFinite(number) || BigInt(number) !== BigInt(token))) {
+        throw new Error('Invalid JSON input: integer cannot be represented exactly in JS');
+      }
+    }
+  }
+  return decoded;
 }"""
