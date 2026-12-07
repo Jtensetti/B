@@ -1,6 +1,7 @@
 // B.CsHost: a C# assembly as a relative of B. Reads public static methods by reflection
 // and invokes them across JSON lines. Usage: B.CsHost --describe <dll> | B.CsHost <dll>
 using System.Globalization;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
@@ -12,7 +13,7 @@ static class Program
     static readonly JsonSerializerOptions Json = new()
     {
         IncludeFields = true,
-        Converters = { new ByteArrayAsNumbers(), new OffsetAsText() }
+        Converters = { new ByteArrayAsNumbers(), new OffsetAsText(), new ExactInteger() }
     };
 
     // The reflected signature is List[Int]. System.Text.Json normally treats
@@ -59,6 +60,24 @@ static class Program
             writer.WriteStringValue(value.ToString("O", CultureInfo.InvariantCulture));
     }
 
+    // The Bee wire value is a JSON integer, not a string or a double.
+    sealed class ExactInteger : JsonConverter<BigInteger>
+    {
+        public override BigInteger Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (reader.TokenType != JsonTokenType.Number)
+                throw new JsonException("Expected an exact integer for BigInteger");
+            using var value = JsonDocument.ParseValue(ref reader);
+            if (!BigInteger.TryParse(value.RootElement.GetRawText(), NumberStyles.AllowLeadingSign,
+                                     CultureInfo.InvariantCulture, out var integer))
+                throw new JsonException("Expected an exact integer for BigInteger");
+            return integer;
+        }
+
+        public override void Write(Utf8JsonWriter writer, BigInteger value, JsonSerializerOptions options) =>
+            writer.WriteRawValue(value.ToString(CultureInfo.InvariantCulture));
+    }
+
     sealed class ProviderContext(string path) : AssemblyLoadContext
     {
         readonly AssemblyDependencyResolver resolver = new(path);
@@ -80,7 +99,7 @@ static class Program
     {
         var u = Nullable.GetUnderlyingType(t);
         if (u != null) { var inner = BType(u); return inner == null ? null : $"Option[{inner}]"; }
-        if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte)) return "Int";
+        if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte) || t == typeof(BigInteger)) return "Int";
         if (t == typeof(double) || t == typeof(float) || t == typeof(decimal)) return "Float";
         if (t == typeof(string) || t == typeof(Guid) || t == typeof(DateTimeOffset)) return "Text";
         if (t == typeof(bool)) return "Bool";
