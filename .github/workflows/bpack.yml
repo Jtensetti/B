@@ -153,7 +153,7 @@ jobs:
           python -m pytest -q tests/test_bpack_python.py tests/test_bpack_writer.py tests/test_bpack_node.py tests/test_bpack_compact.py tests/test_pack_legacy_hive.py tests/test_bpack_deflate.py
           python -m pytest -q tests/test_go.py -k named_byte_slice
       - name: Seal a native SQLite library and qualify its replacement
-        if: matrix.os == 'ubuntu-24.04'
+        if: matrix.os == 'ubuntu-24.04' || matrix.os == 'ubuntu-24.04-arm'
         shell: bash
         run: |
           box="$RUNNER_TEMP/native-sqlite-smoke"
@@ -167,13 +167,13 @@ jobs:
             "$new/libsqlite3.so.0" "$new/copyright.txt" "$box/upgraded" "$box/coexist"
           bash packaging/native_sqlite_window_smoke.sh "$RUNNER_TEMP/bvm-native" "$sources" "$box"
           printf '%s\n' '[{"status":"settled","amount_cents":240},{"status":"pending","amount_cents":5}]' > "$box/input.json"
-          printf 'FROM ubuntu:24.04\nRUN rm -f /usr/lib/x86_64-linux-gnu/libsqlite3.so.0*\nCOPY approved upgraded coexist window-old window-new input.json /\n' | docker build -t bpack-native-sqlite -f - "$box"
+          printf 'FROM ubuntu:24.04\nRUN rm -f /usr/lib/*-linux-gnu/libsqlite3.so.0*\nCOPY approved upgraded coexist window-old window-new input.json /\n' | docker build -t bpack-native-sqlite -f - "$box"
           for entry in approved:3045001 upgraded:3046001; do
             app=${entry%%:*}
             expected=${entry#*:}
             result=$(docker run --rm --read-only --network none \
               --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-sqlite /bin/sh -ec \
-              'test ! -e /usr/lib/x86_64-linux-gnu/libsqlite3.so.0; exec "/$1" </input.json' sh "$app")
+              'for lib in /usr/lib/*-linux-gnu/libsqlite3.so.0*; do test ! -e "$lib" && test ! -L "$lib" || exit 1; done; exec "/$1" </input.json' sh "$app")
             mapfile -t output <<< "$result"
             test "${#output[@]}" = 3
             test "${output[0]}" = 240
@@ -182,14 +182,14 @@ jobs:
           done
           result=$(docker run --rm --read-only --network none \
             --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-sqlite /bin/sh -ec \
-            'test ! -e /usr/lib/x86_64-linux-gnu/libsqlite3.so.0; exec /coexist </input.json')
+            'for lib in /usr/lib/*-linux-gnu/libsqlite3.so.0*; do test ! -e "$lib" && test ! -L "$lib" || exit 1; done; exec /coexist </input.json')
           test "$result" = "$(printf '240\n240\n3045001\n3046001\n3045001\n1\n1')"
           for entry in window-old:1 window-new:0; do
             app=${entry%%:*}
             expected=${entry#*:}
             result=$(docker run --rm --read-only --network none \
               --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache bpack-native-sqlite /bin/sh -ec \
-              'test ! -e /usr/lib/x86_64-linux-gnu/libsqlite3.so.0; exec "/$1"' sh "$app")
+              'for lib in /usr/lib/*-linux-gnu/libsqlite3.so.0*; do test ! -e "$lib" && test ! -L "$lib" || exit 1; done; exec "/$1"' sh "$app")
             test "$result" = "$(printf '%s\n1\n0' "$expected")"
           done
       - name: Replay the portable pure package under an ARM64 engine on x86-64
