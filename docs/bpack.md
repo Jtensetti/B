@@ -58,6 +58,10 @@ bvm run app.hive
 ```
 
 `inspect` prints the edition, target, external requirements and file inventory. `verify` reads and checks the archived payloads without running the client. A checksum detects changes to bytes relative to the manifest. Distribute the hash of the complete package through a trusted channel when recipients need to establish who supplied it.
+For an ordinary Preview Hive on Linux, `--workflow-cases cases.json` checks up
+to eight exact stdin/stdout examples against the sealed delivery before publishing.
+Use trusted code and cases; this check is not a network sandbox.
+
 Use `bvm inspect --expect-sha256 HEX app.hive` to print the manifest only from
 the archive matching a saved receipt, without starting it. Add `--standalone`
 before the receipt for a standalone Bee executable.

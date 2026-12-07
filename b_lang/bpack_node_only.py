@@ -11,6 +11,7 @@ import time
 from . import bpack, bpack_node, editions, qualification
 from .bpack_node_launch import sealed_node_env
 from .types import BError
+from .bpack_workflow import WORKFLOW_LIMIT as _WORKFLOW_LIMIT, load_workflow as _load_workflow
 
 
 def _unsupported(detail):
@@ -411,8 +412,6 @@ def _verify_staged_lock(root, anchor, code):
         raise BError("E_API_OBSERVATION", "Copied Node files changed during API verification")
 
 
-_WORKFLOW_LIMIT = 64 * 1024
-_WORKFLOW_CASES_MAX = 8
 _WORKFLOW_TIMEOUT_MS = 10000
 _WORKFLOW_RUNNER = r"""
 const {spawnSync} = require('node:child_process');
@@ -444,34 +443,6 @@ for (const [i, row] of cases.entries()) {
 }
 fs.writeSync(1, 'verified');
 """
-
-
-def _load_workflow(path):
-    def unique_keys(items):
-        result = dict(items)
-        if len(result) != len(items):
-            raise ValueError("duplicate key")
-        return result
-
-    # Escaping can make a UTF-8 test case larger on disk than its decoded bytes.
-    size = 8 * _WORKFLOW_CASES_MAX * 2 * _WORKFLOW_LIMIT
-    with path.open("rb") as stream:
-        raw = stream.read(size + 1)
-    if len(raw) > size:
-        raise BError("E_WORKFLOW_CASES", "Workflow case file is too large")
-    try:
-        cases = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
-        if not isinstance(cases, list) or not 1 <= len(cases) <= _WORKFLOW_CASES_MAX:
-            raise ValueError("expected 1 to 8 cases")
-        for row in cases:
-            if not isinstance(row, dict) or set(row) != {"stdin", "stdout"}:
-                raise ValueError("each case needs stdin and stdout")
-            for value in row.values():
-                if not isinstance(value, str) or len(value.encode("utf-8")) > _WORKFLOW_LIMIT:
-                    raise ValueError("stdin and stdout must be UTF-8 text up to 64 KiB each")
-    except ValueError as exc:
-        raise BError("E_WORKFLOW_CASES", f"Invalid workflow cases: {exc}") from exc
-    return cases
 
 
 def _verify_workflow(stage, app, cases):
