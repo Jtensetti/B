@@ -101,7 +101,7 @@ static class Program
         if (u != null) { var inner = BType(u); return inner == null ? null : $"Option[{inner}]"; }
         if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte) || t == typeof(BigInteger)) return "Int";
         if (t == typeof(double) || t == typeof(float) || t == typeof(decimal)) return "Float";
-        if (t == typeof(string) || t == typeof(Guid) || t == typeof(DateTimeOffset)) return "Text";
+        if (t == typeof(string) || t == typeof(Guid) || t == typeof(DateTimeOffset) || t == typeof(DateOnly)) return "Text";
         if (t == typeof(bool)) return "Bool";
         if (t.IsArray && t.GetArrayRank() == 1) { var e = BType(t.GetElementType()!); return e == null ? null : $"List[{e}]"; }
         if (t.IsGenericType)

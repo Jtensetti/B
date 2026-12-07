@@ -53,9 +53,10 @@ def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path, required_data
 
     sealed = receipt("old.hive")
 
-    def replace(candidate, old="old.hive", digest=sealed, **expect):
+    def replace(candidate, old="old.hive", digest=sealed, pin=None, **expect):
+        flags = [] if pin is None else ["--expect-library-sha256", f"rates={pin}"]
         return call("replace-hive-library", "--expect-sha256", digest, old, "--library",
-                    f"rates={candidate}", "-o", "new.hive", **expect)
+                    f"rates={candidate}", *flags, "-o", "new.hive", **expect)
 
     replace(good, digest="0" * 64, expected=1, message="SHA-256 mismatch")
     replace(good, old="untested.hive", digest=receipt("untested.hive"), expected=1,
@@ -64,7 +65,18 @@ def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path, required_data
     replace(wrong, expected=1, message="expected 250, observed 375")
     assert not (tmp_path / "new.hive").exists() and receipt("old.hive") == sealed
 
-    replace(good)
+    # Same program, different distributed bytes: examples alone accept either.
+    approved = receipt(good)
+    alternative = tmp_path / "alternative.comb"
+    alternative.write_bytes((tmp_path / good).read_bytes() + b"\n")
+    replace(alternative.name, pin=approved, expected=1, message="replacement Comb SHA-256 mismatch")
+    assert not (tmp_path / "new.hive").exists() and receipt("old.hive") == sealed
+    replace(alternative.name)
+    without_pin = (tmp_path / "new.hive").read_bytes()
+    (tmp_path / "new.hive").unlink()
+    alternative.unlink()
+    replace(good, pin=approved.upper())
+    assert (tmp_path / "new.hive").read_bytes() == without_pin
     newer = receipt("new.hive")
     assert newer != sealed
     def zip_parts(file):
@@ -165,7 +177,22 @@ def test_hive_replacement_batches_two_related_libraries_or_publishes_neither(tmp
          expected=1, message="duplicate replacement for tariff")
     assert not (tmp_path / "new.hive").exists() and (tmp_path / "old.hive").read_bytes() == original
 
-    call(*prefix, "--library", "shipping=shipping_new.comb", "-o", "new.hive")
+    tar = hashlib.sha256((tmp_path / "tariff_new.comb").read_bytes()).hexdigest()
+    ship = hashlib.sha256((tmp_path / "shipping_new.comb").read_bytes()).hexdigest()
+    for flags, message in (
+        (["--expect-library-sha256", f"tariff={tar}"], "missing library receipt for shipping"),
+        (["--expect-library-sha256", f"unrelated={tar}"], "library receipt without replacement"),
+        (["--expect-library-sha256", f"tariff={tar}"] * 2, "duplicate library receipt for tariff"),
+        (["--expect-library-sha256", "tariff=invalid"], "bvm replace-hive-library"),
+        (["--expect-library-sha256", f"tariff={tar}", "--expect-library-sha256",
+          f"shipping={'0' * 64}"], "shipping: replacement Comb SHA-256 mismatch"),
+    ):
+        call(*prefix, "--library", "shipping=shipping_new.comb", *flags, "-o", "new.hive",
+             expected=1, message=message)
+        assert not (tmp_path / "new.hive").exists() and (tmp_path / "old.hive").read_bytes() == original
+    call(*prefix, "--expect-library-sha256", f"shipping={ship}",
+         "--library", "shipping=shipping_new.comb", "--expect-library-sha256", f"tariff={tar}",
+         "-o", "new.hive")
     new = (tmp_path / "new.hive").read_bytes()
     call("replace-hive-library", "--expect-sha256", receipt, "old.hive",
          "--library", "shipping=shipping_new.comb", "--library", "tariff=tariff_new.comb",

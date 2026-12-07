@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +11,7 @@ import (
 	"strings"
 )
 
-const replaceHiveLibraryUsage = "bvm replace-hive-library --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb [--library ...] -o NEW.hive"
+const replaceHiveLibraryUsage = "bvm replace-hive-library --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb [--library ...] [--expect-library-sha256 ALIAS=HEX ...] -o NEW.hive"
 
 func replaceHiveLibrary(args []string) error {
 	if len(args) < 7 || len(args)%2 == 0 || args[0] != "--expect-sha256" ||
@@ -22,15 +23,48 @@ func replaceHiveLibrary(args []string) error {
 		return errors.New(replaceHiveLibraryUsage)
 	}
 	replacements := map[string]string{}
+	receipts := map[string]string{}
 	for i := 3; i < len(args)-2; i += 2 {
-		alias, library, ok := strings.Cut(args[i+1], "=")
-		if args[i] != "--library" || !ok || !ident(alias) || (filepath.Ext(library) != ".comb" && filepath.Ext(library) != ".bir") {
+		alias, value, ok := strings.Cut(args[i+1], "=")
+		if !ok || !ident(alias) {
 			return errors.New(replaceHiveLibraryUsage)
 		}
-		if _, repeated := replacements[alias]; repeated {
-			return fmt.Errorf("duplicate replacement for %s", alias)
+		switch args[i] {
+		case "--library":
+			if filepath.Ext(value) != ".comb" && filepath.Ext(value) != ".bir" {
+				return errors.New(replaceHiveLibraryUsage)
+			}
+			if _, repeated := replacements[alias]; repeated {
+				return fmt.Errorf("duplicate replacement for %s", alias)
+			}
+			replacements[alias] = value
+		case "--expect-library-sha256":
+			value = strings.ToLower(value)
+			if !validHash(value) {
+				return errors.New(replaceHiveLibraryUsage)
+			}
+			if _, repeated := receipts[alias]; repeated {
+				return fmt.Errorf("duplicate library receipt for %s", alias)
+			}
+			receipts[alias] = value
+		default:
+			return errors.New(replaceHiveLibraryUsage)
 		}
-		replacements[alias] = library
+	}
+	if len(replacements) == 0 {
+		return errors.New(replaceHiveLibraryUsage)
+	}
+	if len(receipts) != 0 {
+		for _, alias := range sortedModuleNames(receipts) {
+			if _, replaced := replacements[alias]; !replaced {
+				return fmt.Errorf("library receipt without replacement for %s", alias)
+			}
+		}
+		for _, alias := range sortedModuleNames(replacements) {
+			if _, pinned := receipts[alias]; !pinned {
+				return fmt.Errorf("missing library receipt for %s", alias)
+			}
+		}
 	}
 	output := args[len(args)-1]
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
@@ -66,7 +100,7 @@ func replaceHiveLibrary(args []string) error {
 		}
 	}
 	for _, alias := range aliases {
-		next, err := readHiveReplacementLibrary(replacements[alias])
+		next, err := readHiveReplacementLibrary(replacements[alias], receipts[alias])
 		if err != nil {
 			return fmt.Errorf("%s: %w", alias, err)
 		}
@@ -109,7 +143,7 @@ func replaceHiveLibrary(args []string) error {
 	return os.Link(tmp.Name(), output)
 }
 
-func readHiveReplacementLibrary(library string) (*program, error) {
+func readHiveReplacementLibrary(library, digest string) (*program, error) {
 	info, err := os.Stat(library)
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("expected a regular Comb library at %s", library)
@@ -125,6 +159,10 @@ func readHiveReplacementLibrary(library string) (*program, error) {
 	}
 	if len(raw) > maxCompactBIR {
 		return nil, errors.New("candidate Comb exceeds the compact Hive limit")
+	}
+	// Check the bytes we will actually parse, not a separate read of the path.
+	if digest != "" && fmt.Sprintf("%x", sha256.Sum256(raw)) != digest {
+		return nil, errors.New("replacement Comb SHA-256 mismatch")
 	}
 	next := loadProgram(raw)
 	if usesNativeProvider(next) {
