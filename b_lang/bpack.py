@@ -99,7 +99,7 @@ def _small_window(sink, codec):
         raise BError("E_BPACK", "This ZIP writer cannot set a Zstandard window size.") from exc
 
 
-def _archive(stage, output, edition, target, requirements, storage="fast-start"):
+def _archive(stage, output, edition, target, requirements, storage="fast-start", *, before_publish=None):
     # Compare resolved children to the same spelling of the staging root.
     # macOS temp aliases and Windows short paths can differ from their real name.
     stage = stage.resolve(strict=True)
@@ -150,6 +150,8 @@ def _archive(stage, output, edition, target, requirements, storage="fast-start")
                 manifest["deflate_restarts"] = restarts
             data = _json(manifest)
             archive.writestr(_member("bpack.json", len(data)), data)
+        if before_publish is not None:
+            before_publish()
         os.replace(pending, output)
     finally:
         pending.unlink(missing_ok=True)
