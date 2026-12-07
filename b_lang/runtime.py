@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from functools import lru_cache
 from .host_sources import host_directory
+from ._preview_enum_guard import guard_enum
 from ._preview_stdin import b_preview_stdin_text, b_stdin_bytes, preview_read_line
 from .types import (
     Type, INT, FLOAT, BOOL, TEXT, NONE, ANY,
@@ -176,6 +177,11 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
             out[fname] = _guard_type(value[fname], ftype, records)
         return out
     if records and typ.name in records:
+        shape = records[typ.name]
+        if type(shape) is dict:
+            return guard_enum(value, shape,
+                              lambda item, desc: _guard_type(item, _descriptor(desc), records),
+                              lambda: _type_mismatch(value, typ))
         if type(value) is not dict:
             raise _type_mismatch(value, typ)
         out = {}

@@ -182,6 +182,7 @@ def host_reader(edition):
     with reader(edition) as root:
         if edition == "0.39-preview":
             _preview_option_scope(root)
+            _preview_enum_guard(root)
             _preview_optional_list_context(root)
             _preview_comprehension_context(root)
             _preview_async_python(root)
@@ -359,6 +360,47 @@ def _preview_dict_value_context(root):
     if source.count(old) != 1:
         raise BError("E_EDITION", "Invalid dictionary context in the preview reader")
     path.write_bytes(source.replace(old, new, 1))
+
+
+def _preview_enum_guard(root):
+    directory = root / "b_lang"
+    helper = "_preview_enum_guard.py"
+    (directory / helper).write_bytes((HERE / helper).read_bytes())
+    patches = {
+        "runtime.py": (
+            (b"def _guard_type(value:",
+             b"from ._preview_enum_guard import guard_enum\n\n\ndef _guard_type(value:"),
+            (b"    if records and typ.name in records:\n        if type(value) is not dict:",
+             b"    if records and typ.name in records:\n"
+             b"        shape = records[typ.name]\n"
+             b"        if type(shape) is dict:\n"
+             b"            return guard_enum(value, shape,\n"
+             b"                              lambda item, desc: _guard_type(item, _descriptor(desc), records),\n"
+             b"                              lambda: _type_mismatch(value, typ))\n"
+             b"        if type(value) is not dict:"),
+        ),
+        "lowering.py": (
+            (b"self._has_records = bool(program.records)",
+             b"self._has_records = bool(program.records or program.enums)"),
+            (b'            body.append(ast.Assign(targets=[ast.Name(id="_b_records", ctx=ast.Store())],',
+             b"            for enum in program.enums:\n"
+             b"                rec_keys.append(ast.Constant(enum.name))\n"
+             b"                rec_vals.append(ast.Dict(\n"
+             b"                    keys=[ast.Constant(variant.name) for variant in enum.variants],\n"
+             b"                    values=[ast.Constant(tuple(str(t) for _, t in variant.fields))\n"
+             b"                            for variant in enum.variants],\n"
+             b"                ))\n"
+             b'            body.append(ast.Assign(targets=[ast.Name(id="_b_records", ctx=ast.Store())],'),
+        ),
+    }
+    for filename, changes in patches.items():
+        path = directory / filename
+        source = path.read_bytes()
+        for before, after in changes:
+            if source.count(before) != 1:
+                raise BError("E_EDITION", "Invalid enum boundary preview hook")
+            source = source.replace(before, after, 1)
+        path.write_bytes(source)
 
 
 def invoke(file, edition, action, flags, *, capture=False):

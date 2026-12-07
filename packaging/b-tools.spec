@@ -12,6 +12,7 @@ data = (collect_data_files("lark") + collect_data_files("b_lang", includes=[
 data.extend((str(repo / "b_lang" / filename), "b_lang") for filename in ("qualification.py", "bpack_link.py", "bpack_host_build.py", "bpack_host_launch.py", "goadapter.py", "csadapter.py"))
 # Preview copies this runtime helper into its frozen edition tree.
 data.append((str(repo / "b_lang/_preview_stdin.py"), "b_lang"))
+data.append((str(repo / "b_lang/_preview_enum_guard.py"), "b_lang"))
 for host, (project, names) in _PROJECTS.items():
     for name in names:
         data.append((str(repo / project / name), str(Path(f"b_lang/host_{host}") / Path(name).parent)))
