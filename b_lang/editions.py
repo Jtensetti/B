@@ -194,6 +194,11 @@ def host_reader(edition):
                     raise BError("E_EDITION", "Invalid Node preview worker")
                 worker = worker.replace(disabled, prefix + b"true;", 1)
             (root / "b_lang/node_host.cjs").write_bytes(worker)
+            metadata = (HERE / "jsmeta.py").read_bytes()
+            marker = b"ALLOW_PACKAGE_SUBPATHS = False"
+            if metadata.count(marker) != 1:
+                raise BError("E_EDITION", "Invalid Node import metadata")
+            (root / "b_lang/jsmeta.py").write_bytes(metadata.replace(marker, b"ALLOW_PACKAGE_SUBPATHS = True"))
             for filename in ("goadapter.py", "gohost/describe.go", "csadapter.py"):
                 (root / "b_lang" / filename).write_bytes((HERE / filename).read_bytes())
             from .host_sources import host_directory
