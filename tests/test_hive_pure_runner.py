@@ -58,6 +58,18 @@ def test_pinned_pure_runner_preserves_output_and_exact_recovery(tmp_path):
     denied = run(bvm, "pack", "--expect-sha256", sha(hive), hive, restored, "--runner-sha256", sha(output), output)
     assert denied.returncode and b"already has an embedded delivery" in denied.stderr
     assert not restored.exists()
+    direct = tmp_path / ("direct" + suffix)
+    arguments = (bvm, "build", bee, "--edition", "0.39-preview", "--target", "native",
+                 "-o", direct, "--runner-sha256")
+    invalid = run(*arguments, "0" * 64, runner)
+    assert invalid.returncode and b"SHA-256 mismatch" in invalid.stderr and not direct.exists()
+    missing = run(*arguments, sha(runner), "")
+    assert missing.returncode and b"--runner-sha256" in missing.stderr and not direct.exists()
+    built = run(*arguments, sha(runner), runner)
+    assert built.returncode == 0, built
+    assert direct.read_bytes() == output.read_bytes()
+    again = run(*arguments, sha(runner), runner)
+    assert again.returncode and direct.read_bytes() == output.read_bytes()
     bee.unlink()
     assert run(bvm, "recover", output, "-o", history, "--executable-snapshot", "--compress",
                "--expect-sha256", sha(output)).returncode == 0

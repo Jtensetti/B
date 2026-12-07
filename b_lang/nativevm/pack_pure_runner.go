@@ -8,20 +8,30 @@ import (
 )
 
 func packPinnedWithRunner(hiveDigest, hive, output, runnerDigest, runner string) error {
-	runnerDigest = strings.ToLower(runnerDigest)
-	if !validHash(runnerDigest) {
-		return errors.New(pinnedPackUsage)
-	}
-	staged, err := stagePinnedHive(runner, runnerDigest)
+	staged, err := stagePureRunner(runner, runnerDigest)
 	if err != nil {
 		return err
 	}
 	defer os.Remove(staged.Name())
 	defer staged.Close()
-	if err := verifyPureRunner(staged); err != nil {
-		return err
-	}
 	return packPinnedHiveAs(staged, hiveDigest, hive, output, true)
+}
+
+func stagePureRunner(runner, digest string) (*os.File, error) {
+	digest = strings.ToLower(digest)
+	if !validHash(digest) {
+		return nil, errors.New("invalid Bee runner SHA-256")
+	}
+	staged, err := stagePinnedHive(runner, digest)
+	if err != nil {
+		return nil, err
+	}
+	if err := verifyPureRunner(staged); err != nil {
+		staged.Close()
+		os.Remove(staged.Name())
+		return nil, err
+	}
+	return staged, nil
 }
 
 func verifyPureRunner(file *os.File) error {

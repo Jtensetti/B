@@ -399,6 +399,7 @@ func dispatchFull(exe *os.File, path string) int {
 		return 0
 	}
 	nativeUsage()
+	fmt.Fprintln(os.Stderr, "       bvm build SOURCE --target native -o NEW --runner-sha256 HEX RUNNER")
 	fmt.Fprintln(os.Stderr, "       "+exportNativeUsage)
 	fmt.Fprintln(os.Stderr, "       "+exportHiveFileUsage)
 	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)

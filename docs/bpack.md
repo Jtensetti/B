@@ -76,6 +76,7 @@ archives with external requirements or additional payloads are refused.
 For a smaller program-only executable, build a runner from `b_lang/nativevm`
 with `CGO_ENABLED=0 go build -tags bee_pure_runner -ldflags '-s -w' -o bvm-pure .`
 and add `--runner-sha256 RUNNER_HEX bvm-pure` to the pinned pack command.
+The same flag works with `bvm build app.bee --target native -o NEW`.
 Keep full `bvm` for inspecting or recovering deliveries. The app itself stays
 one executable and does not include Bee's compiler or package commands.
 
