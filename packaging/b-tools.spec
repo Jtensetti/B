@@ -13,7 +13,8 @@ data.extend((str(repo / "b_lang" / filename), "b_lang") for filename in ("qualif
 # Preview copies these raw helpers into its frozen edition tree.
 for filename in ("_preview_stdin.py", "_preview_decimal_text.py", "_preview_enum_guard.py", "_preview_json_scalars.py"):
     data.append((str(repo / "b_lang" / filename), "b_lang"))
-data.append((str(repo / "b_lang/nativevm/decimal_zeroes.json"), "b_lang/nativevm"))
+for filename in ("decimal_zeroes.json", "unicode.json"):
+    data.append((str(repo / "b_lang/nativevm" / filename), "b_lang/nativevm"))
 for host, (project, names) in _PROJECTS.items():
     for name in names:
         data.append((str(repo / project / name), str(Path(f"b_lang/host_{host}") / Path(name).parent)))
