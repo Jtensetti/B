@@ -56,3 +56,35 @@ func TestRowPredicateMatchesInterpreter(t *testing.T) {
 		t.Fatal("incorrectly specialized unresolved field, other binder or call")
 	}
 }
+
+func TestNamedTextListCompoundPredicateMatchesMetered(t *testing.T) {
+	e := textSegmentSummary("unused", "|")
+	positive, ending := e.Operands[1], e.Operands[2]
+	e.Operands[0] = &expr{Op: "name", Value: "rows"}
+	e.Operands[1] = &expr{Op: "and", Operands: []*expr{positive, ending}}
+	e.Operands[2] = &expr{Op: "or", Operands: []*expr{
+		{Op: "not", Operands: []*expr{positive}},
+		{Op: "contains", Operands: []*expr{{Op: "literal", Value: "蜂"}, {Op: "name", Value: "line"}}},
+	}}
+	for _, rows := range [][]any{nil, {"Åサービス", "Å蜂", "Å", "サービス", "", "🐝"}} {
+		s := (&scope{}).child()
+		s.values["rows"] = rows
+		got := (&machine{}).summarize(e, s)
+		work := 500
+		want := (&machine{work: &work}).summarize(e, s)
+		if !equal(got, want) {
+			t.Fatalf("rows %q: planned %v, metered %v", rows, got, want)
+		}
+	}
+	guard := planRowPredicate(e.Operands[1], "line")
+	if guard == nil {
+		t.Fatal("named text rows did not activate a predicate plan")
+	}
+	if _, ok := guard([]any{"Åサービス"}); ok {
+		t.Fatal("non-text rows must retain ordinary evaluation")
+	}
+	e.Operands[1].Operands[1] = &expr{Op: "core", Value: "read_line"}
+	if planRowPredicate(e.Operands[1], "line") != nil {
+		t.Fatal("effectful predicates must retain ordinary evaluation")
+	}
+}
