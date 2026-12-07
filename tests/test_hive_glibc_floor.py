@@ -126,4 +126,18 @@ def test_inspect_glibc_reads_pure_executable_inside_hive(tmp_path):
         assert nested.returncode == 3 and report["host_below_symbol_floor"] is True
     deny = run(*prefix, "0" * 64, archive)
     assert deny.returncode == 1 and not deny.stdout and b"SHA-256 mismatch" in deny.stderr
+    if target == "linux/amd64":
+        probe = ("inspect-glibc", "--embedded-native", "--target", target, "--host-x86-level")
+        supported = run(*probe, "v4", "--expect-sha256", receipt, archive)
+        assert not supported.returncode and not supported.stderr, supported
+        level = json.loads(supported.stdout)
+        assert level["engine_goamd64_floor"] in {"v1", "v2", "v3", "v4"}
+        assert level["host_x86_level"] == "v4"
+        assert level["host_below_engine_goamd64_floor"] is False
+        rejected = run(*probe, "v0", "--expect-sha256", receipt, archive)
+        assert rejected.returncode == 1 and not rejected.stdout
+    else:
+        rejected = run("inspect-glibc", "--embedded-native", "--target", target,
+                       "--host-x86-level", "v1", "--expect-sha256", receipt, archive)
+        assert rejected.returncode == 1 and not rejected.stdout
     assert not list(staging.iterdir()) and not cache.exists()
