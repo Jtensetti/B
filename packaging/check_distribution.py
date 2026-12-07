@@ -49,6 +49,16 @@ with tempfile.TemporaryDirectory() as work:
         input="\U00011f54.\U00011f55".encode("utf-8"), env=env,
     )
     assert decimal_result.splitlines() == [b"4.5"]
+    json_source = tmp / "json_input.bee"
+    json_source.write_text("let value: Text = read_json(read_input())\nprint value\n", encoding="utf-8")
+    sealed = tmp / "reading.hive"
+    subprocess.run([bundle / ("b" + exe), "build", json_source, "--edition", "0.39-preview",
+                    "--target", "hive", "-o", sealed], env=env, check=True)
+    json_source.unlink()
+    replay = [bundle / ("b" + exe), "run", sealed]
+    assert subprocess.check_output(replay, input=rb'"\ud83d\ude00"', env=env).splitlines() == ["😀".encode()]
+    fault = subprocess.run(replay, input=rb'"\ud800"', env=env, capture_output=True)
+    assert fault.returncode == 1 and not fault.stdout and b"unpaired Unicode surrogate" in fault.stderr
     preview = tmp / ("preview" + exe)
     subprocess.run([bundle / ("b" + exe), "build", preview_source, "--edition", "0.39-preview",
                     "--target", "native", "-o", preview], env=env, check=True)
