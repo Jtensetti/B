@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func testByteSummary() *expr {
@@ -37,6 +39,19 @@ func TestBinaryHistogramMatchesMeteredEvaluation(t *testing.T) {
 	}
 	if b, err := in.ReadByte(); err != nil || b != 'u' {
 		t.Fatal("falling back must not consume input")
+	}
+}
+
+func TestBinaryHistogramKeepsUnevenShortReads(t *testing.T) {
+	e := testByteSummary()
+	data := strings.Repeat("\xff\x00\x80a\x00\xfe\n", 23) + "\xff\x00\x80"
+	work := 2000000
+	want := (&machine{in: bufio.NewReader(strings.NewReader(data)), work: &work}).summarize(e, &scope{})
+	for _, wrap := range []func(io.Reader) io.Reader{iotest.OneByteReader, iotest.HalfReader, iotest.DataErrReader} {
+		got := (&machine{in: bufio.NewReader(wrap(strings.NewReader(data)))}).summarizeInputOctets(e)
+		if got == nil || !equal(got, want) {
+			t.Fatalf("short reads yielded %v, want %v", got, want)
+		}
 	}
 }
 
