@@ -3,22 +3,23 @@ from functools import lru_cache
 import math
 import os
 from pathlib import Path
+import struct
 import sys
 from threading import RLock
 
 
 _lock = RLock()
-_BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "double": "JDouble",
+_BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "float": "JFloat", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString", "char": "JChar"}
 _REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long", "Character": "char"}
 _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
-                    "Boolean": "java.lang.Boolean", "Double": "java.lang.Double",
+                    "Boolean": "java.lang.Boolean", "Float": "java.lang.Float", "Double": "java.lang.Double",
                     "BigInteger": "java.math.BigInteger", "BigDecimal": "java.math.BigDecimal"}
 _LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63, "char": 1 << 16}
-_RESULTS = {"double": float, "boolean": bool, "String": str,
+_RESULTS = {"float": float, "double": float, "boolean": bool, "String": str,
             **dict.fromkeys((*_LIMITS, *_REFERENCE_INTS), int)}
 _ARRAYS = {"byte[]": "JByte", "short[]": "JShort", "int[]": "JInt", "long[]": "JLong",
-           "double[]": "JDouble", "char[]": "JChar",
+           "float[]": "JFloat", "double[]": "JDouble", "char[]": "JChar",
            "boolean[]": "JBoolean", "String[]": "JString"}
 
 
@@ -140,6 +141,19 @@ def _fits_integer(kind, value):
     return type(value) is int and lower <= value < limit
 
 
+def _as_java_float(value, location):
+    if type(value) is not float or not math.isfinite(value):
+        raise ValueError(f"{location} requires a finite Bee Float")
+    try:
+        # Apply Java's binary32 narrowing once, including subnormals and -0.
+        narrowed = struct.unpack(">f", struct.pack(">f", value))[0]
+    except (OverflowError, struct.error) as error:
+        raise ValueError(f"{location} does not fit a finite Java float") from error
+    if not math.isfinite(narrowed):
+        raise ValueError(f"{location} does not fit a finite Java float")
+    return narrowed
+
+
 def call(origin, module, jars, cls, name, args, result, values, *, context_loader=False):
     converted = []
     reference_args = False
@@ -165,16 +179,25 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 raise ValueError("Java BigDecimal requires Bee Text")
             elif kind == "Boolean" and type(value) is not bool:
                 raise ValueError("Java Boolean requires a Bee Bool")
+            elif kind == "Float":
+                value = _as_java_float(value, "Java Float")
             elif kind == "Double" and (type(value) is not float or not math.isfinite(value)):
                 raise ValueError("Java Double requires a finite Bee Float")
             converted.append(value)
             continue
         if kind in _LIMITS and not _fits_integer(kind, value):
             raise ValueError(f"JVM argument does not fit Java {kind}")
+        if kind == "float":
+            value = _as_java_float(value, "Java float")
         if kind == "byte[]":
             if not isinstance(value, list) or any(type(x) is not int or not 0 <= x <= 255 for x in value):
                 raise ValueError("JVM byte[] expects a List[Int] with values from 0 to 255")
             value = [x if x < 128 else x - 256 for x in value]
+        elif kind == "float[]":
+            if not isinstance(value, list):
+                raise ValueError("JVM float[] expects a List[Float]")
+            value = [_as_java_float(item, f"Java float[] argument at index {index}")
+                     for index, item in enumerate(value)]
         elif kind == "double[]":
             if not isinstance(value, list):
                 raise ValueError("JVM double[] expects a List[Float]")
@@ -256,11 +279,11 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 raise ValueError(f"Null is not a Bee Text element at index {index}")
             items.append(str(item))
         return items
-    if result == "double[]":
+    if result in ("float[]", "double[]"):
         floats = [float(item) for item in value]
         for index, item in enumerate(floats):
             if not math.isfinite(item):
-                raise ValueError(f"Java double[] result is not a finite Float at index {index}")
+                raise ValueError(f"Java {result} result is not a finite Float at index {index}")
         return floats
     if result in _ARRAYS:
         cast = _RESULTS[result[:-2]]
@@ -288,6 +311,11 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
         return int(value.charValue())
     if result == "Boolean":
         return bool(value.booleanValue())
+    if result in ("float", "Float"):
+        observed = float(value.floatValue()) if result == "Float" else float(value)
+        if not math.isfinite(observed):
+            raise ValueError(f"Java {result} result is not a finite Float")
+        return observed
     if result == "Double":
         observed = float(value.doubleValue())
         if not math.isfinite(observed):

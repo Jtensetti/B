@@ -153,6 +153,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		fail("E_USAGE: %s requires an input file", action)
 	}
 	var file, edition, output, examples string
+	var runnerPath, runnerDigest string
 	var requirements []string
 	selfContained := false
 	target := "native"
@@ -162,6 +163,12 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		arg := args[i]
 		key, val, inline := strings.Cut(arg, "=")
 		switch key {
+		case "--runner-sha256":
+			if inline || i+2 >= len(args) || runnerPath != "" || args[i+2] == "" || strings.HasPrefix(args[i+2], "-") {
+				fail("E_USAGE: use --runner-sha256 HEX RUNNER once")
+			}
+			runnerDigest, runnerPath = args[i+1], args[i+2]
+			i += 2
 		case "--self-contained":
 			if inline {
 				fail("E_USAGE: --self-contained takes no value")
@@ -230,6 +237,19 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		if output == "" && !selfContained {
 			output = strings.TrimSuffix(file, filepath.Ext(file)) + "." + target
 		}
+	}
+	var runner *os.File
+	if runnerPath != "" {
+		if action != "build" || (target != "native" && !selfContained) || output == "" {
+			fail("E_USAGE: --runner-sha256 requires a native or self-contained Hive build with -o")
+		}
+		var err error
+		runner, err = stagePureRunner(runnerPath, runnerDigest)
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		defer os.Remove(runner.Name())
+		defer runner.Close()
 	}
 	manifest, root := projectFor(file, sealed)
 	if edition == "" {
@@ -340,6 +360,15 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		if err != nil {
 			fail("E_BPACK: %v", err)
 		}
+	}
+	if runner != nil {
+		if checked.Edition == "" || usesNativeProvider(checked) || len(raw) > maxCompactBIR {
+			fail("E_BPACK: a pure runner needs a marked, compact program without native dependencies")
+		}
+		if err := packWithOutputMode(runner, raw, output, true); err != nil {
+			fail("E_IO: %v", err)
+		}
+		return 0
 	}
 	if target == "native" || selfContained {
 		if err := pack(exe, raw, output); err != nil {
