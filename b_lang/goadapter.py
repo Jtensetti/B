@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -372,7 +373,13 @@ def _source_digest(directory: str) -> str:
     return digest.hexdigest()
 
 
-def host(path: str) -> Path:
+def host_for_snapshot(path: str) -> Path:
+    # Unix directory links don't require elevated privileges. Windows keeps
+    # the existing builder rather than silently depending on such permission.
+    return host(path, stable_paths=os.name != "nt")
+
+
+def host(path: str, *, stable_paths: bool = False) -> Path:
     """Build (once) and return the host executable for a Go package."""
     target = resolve(path)
     local = Path(target).is_absolute()
@@ -387,15 +394,19 @@ def host(path: str) -> Path:
             digest = _with_compiler_inputs(digest.encode(), active)
     import_path = _module_name(target) if local else target
     main = _host_source(import_path, functions)
-    gomod = "module bhost\n\ngo 1.22\n"
-    if local:
-        gomod += f"\nrequire {import_path} v0.0.0\n\nreplace {import_path} => {json.dumps(Path(target).as_posix(), ensure_ascii=False)}\n"
-    for original, replacement in replacements:
-        gomod += f"replace {original} => {json.dumps(Path(replacement).as_posix(), ensure_ascii=False)}\n"
-    key = hashlib.sha256((main + gomod + digest).encode()).hexdigest()[:20]
+    imports = f"\nrequire {import_path} v0.0.0\n\n" if local else ""
+    links = [(import_path, target)] if local else []
+    links.extend(replacements)
+    prefix = "module bhost\n\ngo 1.22\n" + imports
+    gomod = prefix + "".join(
+        f"replace {original} => {json.dumps(Path(replacement).as_posix(), ensure_ascii=False)}\n"
+        for original, replacement in links
+    )
+    cache_mode = "stable-paths-v1\0" if stable_paths else ""
+    key = hashlib.sha256((cache_mode + main + gomod + digest).encode()).hexdigest()[:20]
     folder = _CACHE / f"host-{key}"
     exe = folder / ("host.exe" if os.name == "nt" else "host")
-    if not exe.is_file():
+    if not exe.is_file() and not stable_paths:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "main.go").write_text(main)
         (folder / "go.mod").write_text(gomod)
@@ -404,6 +415,29 @@ def host(path: str) -> Path:
                               capture_output=True, text=True, timeout=600)
         if done.returncode:
             raise BError("E_IMPORT", f"Could not build the Go host for {path}: {done.stderr[-1200:]}")
+    elif not exe.is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="compile-", dir=folder) as scratch:
+            build = Path(scratch)
+            # -trimpath does not remove explicit replacement paths from
+            # Go build information. Use stable relative directory links
+            # without copying unrelated files in the provider checkout.
+            deps = build / "provider"
+            deps.mkdir()
+            gomod = prefix
+            for i, (original, target) in enumerate(links):
+                name = f"module-{i}"
+                (deps / name).symlink_to(target, target_is_directory=True)
+                gomod += f"replace {original} => ./provider/{name}\n"
+            (build / "main.go").write_text(main)
+            (build / "go.mod").write_text(gomod)
+            env = {**_env(), "GOWORK": "off"}
+            compiled = build / exe.name
+            done = subprocess.run([_go(), "build", "-trimpath", "-o", str(compiled), "."], cwd=build, env=env,
+                                  capture_output=True, text=True, timeout=600)
+            if done.returncode:
+                raise BError("E_IMPORT", f"Could not build the Go host for {path}: {done.stderr[-1200:]}")
+            os.replace(compiled, exe)
     return exe
 
 
