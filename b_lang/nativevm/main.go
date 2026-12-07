@@ -153,7 +153,7 @@ func dispatchFull(exe *os.File, path string) int {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "replace-hive-library" {
-		if err := replaceHiveLibrary(args[1:]); err != nil {
+		if err := replaceHiveLibrary(args[1:], os.Stdout); err != nil {
 			fail("E_HIVE_REPLACEMENT: %v", err)
 		}
 		return 0

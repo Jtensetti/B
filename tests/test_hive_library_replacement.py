@@ -53,9 +53,10 @@ def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path, required_data
 
     sealed = receipt("old.hive")
 
-    def replace(candidate, old="old.hive", digest=sealed, pin=None, **expect):
+    def replace(candidate, old="old.hive", digest=sealed, pin=None, show=False, **expect):
         flags = [] if pin is None else ["--expect-library-sha256", f"rates={pin}"]
-        return call("replace-hive-library", "--expect-sha256", digest, old, "--library",
+        return call("replace-hive-library", *(["--print-sha256"] if show else []),
+                    "--expect-sha256", digest, old, "--library",
                     f"rates={candidate}", *flags, "-o", "new.hive", **expect)
 
     replace(good, digest="0" * 64, expected=1, message="SHA-256 mismatch")
@@ -69,15 +70,17 @@ def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path, required_data
     approved = receipt(good)
     alternative = tmp_path / "alternative.comb"
     alternative.write_bytes((tmp_path / good).read_bytes() + b"\n")
-    replace(alternative.name, pin=approved, expected=1, message="replacement Comb SHA-256 mismatch")
+    assert not replace(alternative.name, pin=approved, show=True, expected=1,
+                       message="replacement Comb SHA-256 mismatch")
     assert not (tmp_path / "new.hive").exists() and receipt("old.hive") == sealed
-    replace(alternative.name)
+    assert not replace(alternative.name)
     without_pin = (tmp_path / "new.hive").read_bytes()
     (tmp_path / "new.hive").unlink()
     alternative.unlink()
-    replace(good, pin=approved.upper())
+    printed = replace(good, pin=approved.upper(), show=True)
     assert (tmp_path / "new.hive").read_bytes() == without_pin
     newer = receipt("new.hive")
+    assert printed == newer + "\n"
     assert newer != sealed
     def zip_parts(file):
         with ZipFile(tmp_path / file) as archive:
@@ -123,7 +126,7 @@ def test_hive_replacement_reuses_sealed_invoice_examples(tmp_path, required_data
                 for file in ("old.hive", "new.hive")]
     assert a["modules"].pop("rates") != b["modules"].pop("rates")
     assert a == b  # Client, edition, examples and any other libraries are unchanged.
-    replace(wrong, expected=1, message="output must be a new path")
+    assert not replace(wrong, show=True, expected=1, message="output must be a new path")
     assert receipt("new.hive") == newer and receipt("old.hive") == sealed
     for candidate in (good, wrong, signature):
         (tmp_path / candidate).unlink()
