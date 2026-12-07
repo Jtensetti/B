@@ -162,7 +162,7 @@ jobs:
         with:
           name: bvm-${{ matrix.platform }}
           path: ${{ matrix.binary }}
-      - uses: actions/upload-artifact$v4
+      - uses: actions/upload-artifact@v4
         with:
           name: bvm-pure-${{ matrix.platform }}
           path: |
