@@ -452,7 +452,13 @@ def _preview_trim(root):
     chars = "".join(spans)
     original = b"function _b_b_str_trim(s) { return s.trim(); }"
     replacement = (
-        f"function _b_b_str_trim(s) {{ return s.replace(/^[{chars}]+|[{chars}]+$/g, ''); }}"
+        f"const _b_trim_space = /[{chars}]/;\n"
+        "function _b_b_str_trim(s) {\n"
+        "  let start = 0, end = s.length;\n"
+        "  while (start < end && _b_trim_space.test(s[start])) ++start;\n"
+        "  while (end > start && _b_trim_space.test(s[end - 1])) --end;\n"
+        "  return s.slice(start, end);\n"
+        "}"
     ).encode("ascii")
     for filename in ("lowering_js.py", "lowering_web.py"):
         path = root / "b_lang" / filename
