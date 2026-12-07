@@ -232,7 +232,9 @@ func (m *machine) eval(e *expr, s *scope) any {
 			if len(a) == 3 {
 				seed = arg(1)
 			}
-			raw, err := readProgramInput(m.in, m.inputFile)
+			// This ABI already accepts larger buffers than ordinary input reserves.
+			hint, pipe := boundedInputCapacityHint(m.in, m.inputFile, maxNativeInput)
+			raw, err := readProgramBytes(m.in, hint, pipe)
 			if err != nil {
 				fail("E_IO: %v", err)
 			}

@@ -14,17 +14,18 @@ from .types import BError
 
 
 _TYPES = {"byte": "int", "short": "int", "int": "int", "long": "int",
+          "char": "int", "char[]": "list[int]",
           "double": "float", "boolean": "bool", "String": "str", "BigDecimal": "str",
           "byte[]": "list[int]", "short[]": "list[int]", "int[]": "list[int]", "long[]": "list[int]",
           "double[]": "list[float]",
           "boolean[]": "list[bool]", "String[]": "list[str]", "BigInteger[]": "list[int]", "BigDecimal[]": "list[str]"}
-_RETURN_TYPES = {**_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
+_RETURN_TYPES = {**_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
                  **{name + suffix: "int | None" if suffix else "int"
-                    for name in ("Byte", "Short", "Integer", "Long", "BigInteger") for suffix in ("", "?")},
+                    for name in ("Byte", "Short", "Integer", "Long", "Character", "BigInteger") for suffix in ("", "?")},
                  "Boolean": "bool", "Double": "float", "Boolean?": "bool | None", "Double?": "float | None"}
-_ARG_TYPES = {**_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
+_ARG_TYPES = {**_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "BigInteger[]?": "list[int] | None",
               **{name + suffix: _RETURN_TYPES[name + suffix]
-                           for name in ("Byte", "Short", "Integer", "Long", "BigInteger", "Boolean", "Double") for suffix in ("", "?")}}
+                           for name in ("Byte", "Short", "Integer", "Long", "Character", "BigInteger", "Boolean", "Double") for suffix in ("", "?")}}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
 
 

@@ -5,6 +5,8 @@ import (
 	"strings"
 )
 
+const maxNativeInput = 128 << 20
+
 // Only the exact built-in read-only byte ABI gets this path. No user
 // expression, contract, record schema, number widening or mutable result
 // can use a parameter copy eliminated here.

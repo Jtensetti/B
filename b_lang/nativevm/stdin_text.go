@@ -12,6 +12,10 @@ import (
 const maxInputCapacityHint = 64 << 20
 
 func inputCapacityHint(input *bufio.Reader, file *os.File) (hint int, pipe bool) {
+	return boundedInputCapacityHint(input, file, maxInputCapacityHint)
+}
+
+func boundedInputCapacityHint(input *bufio.Reader, file *os.File, ceiling int64) (hint int, pipe bool) {
 	if file == nil {
 		return 0, false
 	}
@@ -30,11 +34,11 @@ func inputCapacityHint(input *bufio.Reader, file *os.File) (hint int, pipe bool)
 		return 0, false
 	}
 	remaining := info.Size() - pos
-	if remaining <= maxInputCapacityHint {
+	if remaining <= ceiling {
 		// Include bytes already pulled into bufio by a previous line read.
 		// This is an allocation hint only: continue to EOF if the file grows.
 		size := remaining + int64(input.Buffered())
-		if size >= 128<<10 && size <= maxInputCapacityHint {
+		if size >= 128<<10 && size <= ceiling {
 			return int(size), false
 		}
 	}
