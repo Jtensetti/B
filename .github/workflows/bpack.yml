@@ -47,6 +47,17 @@ jobs:
           python -m pytest -q
           tests/test_bpack_standard_hosts.py::test_go_stdlib_and_local_module_with_spaces
           tests/test_bpack_standard_hosts.py::test_preview_go_binary_data_relocates
+      - uses: actions/setup-dotnet@v4
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Seal and replay C# calendar dates without the source project
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          BVM: ${{ github.workspace }}/bvm
+        run: |
+          python -c 'import PyInstaller'
+          python -m pytest -q -rs tests/test_csharp_dateonly.py
       - name: Run a relocated private .NET runtime and report its loader footprint
         run: python -m pytest -q -rs -s tests/test_bpack_hostfxr.py
       - name: Check C and C++ bindings and offline Hive relocation
