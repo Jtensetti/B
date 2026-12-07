@@ -156,7 +156,7 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--node-only", action="store_true",
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
             p.add_argument("--workflow-cases", type=Path, metavar="CASES.json",
-                           help="Check complete Node-only Preview output before publishing a Hive")
+                           help="Check complete Preview output before publishing a Hive")
             p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
@@ -281,7 +281,8 @@ def _dispatch(argv: list[str]) -> int:
     if jobs is not None and not (args.native_provider and (args.native_examples is not None or baseline is not None)):
         parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
     if args.command == "build" and args.workflow_cases is not None and not args.node_only:
-        parser.error("--workflow-cases requires --target hive --node-only")
+        if args.target != "hive" or args.self_contained or args.native_provider or args.delta:
+            parser.error("--workflow-cases requires a regular --target hive build")
     if args.command == "build" and args.node_only:
         if (args.target != "hive" or args.delta or args.native_provider or args.include_python
                 or args.include_npm or args.requires or args.jvm_runtime):
@@ -436,7 +437,8 @@ def _dispatch(argv: list[str]) -> int:
                 build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
                       modules=args.include_python, node_modules=args.include_npm,
                       external_requirements=args.requires, jvm_runtime=args.jvm_runtime,
-                      storage=args.storage or "fast-start", self_contained=args.self_contained)
+                      storage=args.storage or "fast-start", self_contained=args.self_contained,
+                      workflow_cases=args.workflow_cases)
                 print(f"Sealed {program} -> {output}")
                 return 0
             except (BError, OSError, ValueError, RuntimeError) as exc:
