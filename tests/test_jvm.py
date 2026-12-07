@@ -1005,3 +1005,66 @@ print write_typed_json(j.maybe_list(empty))
         source.write_text(imported + f"print j.{expression}\n", encoding="utf-8")
         failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
         assert failed.returncode and not failed.stdout and error in failed.stderr, failed
+
+
+def test_jvm_boxed_float_arrays_distinguish_empty_missing_and_null_elements(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "BoxedArrays.java"
+    src.write_text(
+        "package sample; public class BoxedArrays {"
+        "public static Float[] roundTrip(Float[] a) {return a;}"
+        "public static float[] roundTrip(float[] a) {return a;}"
+        "public static Double[] doubleTrip(Double[] a) {return a;}"
+        "public static Float[] missing() {return new Float[]{1.0f,null};}"
+        "public static Float[] nonfinite() {return new Float[]{1.0f,Float.NaN};}}",
+        encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/BoxedArrays.class"
+    with ZipFile(tmp_path / "arrays.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "arrays.toml"
+    specs = (
+        ("maybe", "roundTrip", ["Float?[]?"], "Float?[]?"),
+        ("mandatory", "roundTrip", ["Float[]"], "Float[]"),
+        ("binary64", "doubleTrip", ["Double?[]"], "Double?[]"),
+        ("invalid_null", "missing", [], "Float[]"),
+        ("bad_number", "nonfinite", [], "Float?[]"),
+    )
+    manifest.write_text('jars = ["arrays.jar"]\n' + "".join(
+        f'[functions.{alias}]\nclass = "sample.BoxedArrays"\nmethod = {json.dumps(method)}\n'
+        f'args = {json.dumps(args)}\nreturns = {json.dumps(result)}\n'
+        for alias, method, args, result in specs
+    ), encoding="utf-8")
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "boxed_arrays"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "report.bee"
+    imported = "use py:boxed_arrays as j\n"
+    cmd = [*CLI, "run", "--strict", "--edition", "0.39-preview", source]
+    source.write_text(imported + '''let cells: List[Option[Float]] = read_json("[-0.0,null,16777217.0]")
+print write_typed_json(j.maybe(cells))
+print write_typed_json(j.maybe(none))
+let empty: List[Option[Float]] = []
+print write_typed_json(j.maybe(empty))
+print write_typed_json(j.binary64(cells))
+print write_typed_json(j.mandatory([-0.0,2.5]))
+''', encoding="utf-8")
+    got = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert not got.returncode and not got.stderr, got
+    lines = got.stdout.splitlines()
+    assert [json.loads(row) for row in lines] == [[-0.0, None, 16777216.0], None, [],
+                                                 [-0.0, None, 16777217.0], [-0.0, 2.5]]
+    assert lines[0].startswith("[-0.0") and lines[3].startswith("[-0.0")
+    for line, diagnostic in (
+        ('print j.mandatory(["wrong"])', "E_TYPE"),
+        ('print j.invalid_null()', "Null is not a Bee Float element at index 1"),
+        ('print j.bad_number()', "not a finite Float at index 1"),
+        ('print j.mandatory([as_decimal("1e100")])', "at index 0 does not fit a finite Java float"),
+    ):
+        source.write_text(imported + line + "\n", encoding="utf-8")
+        rejected = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+    manifest.write_text(manifest.read_text().replace('returns = "Float[]"\n', 'returns = "float[]"\n', 1),
+                        encoding="utf-8")
+    wrong = subprocess.run([*bind, "wrong_array"], cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert wrong.returncode and "no matching public static JVM method" in wrong.stderr and not (tmp_path / "wrong_array").exists()
