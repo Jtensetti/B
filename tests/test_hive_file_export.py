@@ -294,3 +294,44 @@ def test_export_hive_files_recovers_native_members_from_standalone_or_nested(tmp
             assert (z.getinfo("native/logic.so").external_attr >> 16) & 0o111
             assert not (z.getinfo("native/LICENSE").external_attr >> 16) & 0o111
         assert source.read_bytes() == original and not cache.exists()
+
+
+def test_batch_receipt_travels_with_selected_files(tmp_path):
+    bvm = native.engine()
+    source = tmp_path / "report.hive"
+    pin = _archive(source)
+    receipt = "BEE-RECOVERY.sha256"
+    cache = tmp_path / "no-cache"
+    env = {**os.environ, "PATH": "", "BPACK_CACHE": str(cache)}
+
+    def export(path, digest, destination, *members):
+        return subprocess.run(
+            [bvm, "export-hive-files", "--with-receipt", "--target", "windows/arm64",
+             "--expect-sha256", digest, path, "-o", destination, *members],
+            env=env, capture_output=True, timeout=30,
+        )
+
+    one, two = tmp_path / "first.zip", tmp_path / "same.zip"
+    assert not export(source, pin, one, "app", JAR).returncode
+    assert not export(source, pin.upper(), two, JAR, "app").returncode
+    assert one.read_bytes() == two.read_bytes()
+    source.unlink()
+    with ZipFile(one) as z:
+        assert z.namelist() == ["app", JAR, receipt]
+        header, version, original, target, *members = z.read(receipt).decode("ascii").splitlines()
+        assert (header, version, original, target) == (
+            "# Bee recovery v1", "# Source format: hive", f"# Source SHA-256: {pin}", "# Target: windows/arm64",
+        )
+        assert members == [f"{hashlib.sha256(z.read(name)).hexdigest()}  {name}" for name in ("app", JAR)]
+    no_output = tmp_path / "bad.zip"
+    broken = tmp_path / "broken.hive"
+    broken_pin = _archive(broken, damaged=True)
+    for digest, paths, message in (
+        ("0" * 64, ("app",), b"SHA-256 mismatch"),
+        (broken_pin, ("app", JAR), b"checksum mismatch"),
+        (broken_pin, ("app", receipt.lower()), b"duplicate recovery ZIP member"),
+    ):
+        result = export(broken, digest, no_output, *paths)
+        assert result.returncode and message in result.stderr, result
+        assert not no_output.exists()
+    assert not cache.exists()

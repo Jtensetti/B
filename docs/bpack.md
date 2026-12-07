@@ -89,7 +89,10 @@ Use `bvm export-hive-files --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip
 to recover up to 32 portably named files from one Hive without starting it or
 touching its installed cache. For files inside a native executable, put
 `--standalone` before `--target`, or use `--embedded-native` for one inside a
-recovered executable Hive. Inspect the new ZIP before restoring its files.
+recovered executable Hive. Add `--with-receipt` before `--target` to include
+the source receipt, target and file checksums in `BEE-RECOVERY.sha256`.
+After extraction, run `sha256sum -c BEE-RECOVERY.sha256` in that directory.
+Keep the original trusted Hive receipt; the ZIP receipt is not a signature.
 
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.
