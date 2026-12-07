@@ -97,7 +97,8 @@ const loadPreview = async name => {
   // Errors from module initialization must not trigger a second load.
   return {namespace: load(name)};
 };
-const isNativePromise = require('node:util').types.isPromise;
+const {isPromise: isNativePromise, isUint8Array: isByteArray} = require('node:util').types;
+const ByteArray = Uint8Array;
 const waitPreview = async value => {
   let timer;
   try {
@@ -141,6 +142,7 @@ def _runtime(preview):
       return [key, item === 0 ? 0 : item];
     }));
   }
+  if (t === 'List[Int]' && isByteArray(v)) return Array.from(new ByteArray(v));
   if (
     Array.isArray(v) && BEE_PREVIEW_LIST_TYPES.includes(t)
   ) {

@@ -187,7 +187,7 @@ def host_reader(edition):
             _preview_comprehension_context(root)
             _preview_async_python(root)
             worker = (HERE / "node_host.cjs").read_bytes()
-            for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults"):
+            for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults", b"allowByteArrayResults"):
                 prefix = b"const " + flag + b" = "
                 disabled = prefix + b"false;"
                 if worker.count(disabled) != 1:
@@ -216,6 +216,7 @@ def host_reader(edition):
             _preview_decimal_text(root)
             _preview_json_scalars(root)
             _preview_trim(root)
+            _preview_text_boundaries(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -472,6 +473,39 @@ def _preview_trim(root):
                 raise BError("E_EDITION", f"Invalid trim hook in {filename}")
             source = source.replace(before, after, 1)
         path.write_bytes(source)
+
+
+
+def _preview_text_boundaries(root):
+    # Host and Hive use Unicode scalar boundaries and reject an empty split separator.
+    split = b"function _b_b_str_split(s, sep) { return s.split(sep); }"
+    replace = b"function _b_b_str_replace(s, oldS, newS) { return s.split(oldS).join(newS); }"
+    split_preview = b'''function _b_b_str_split(s, sep) {
+  if (sep === '') throw new Error('E_VALUE: empty separator');
+  return s.split(sep);
+}'''
+    replace_preview = b'''function _b_b_str_replace(s, oldS, newS) {
+  if (oldS !== '') return s.split(oldS).join(newS);
+  if (newS === '') return s;
+  let result = newS;
+  for (const scalar of s) result += scalar + newS;
+  return result;
+}'''
+    for name in ("lowering_js.py", "lowering_web.py"):
+        path = root / "b_lang" / name
+        source = path.read_bytes()
+        if source.count(split) != 1 or source.count(replace) != 1:
+            raise BError("E_EDITION", f"Invalid text boundary hook in {name}")
+        path.write_bytes(source.replace(split, split_preview, 1).replace(replace, replace_preview, 1))
+    runtime = root / "b_lang/runtime.py"
+    source = runtime.read_bytes()
+    split_host = b"def b_str_split(s: str, sep: str) -> list[str]: return s.split(sep)"
+    if source.count(split_host) != 1:
+        raise BError("E_EDITION", "Invalid hosted split hook")
+    runtime.write_bytes(source.replace(split_host, b'''def b_str_split(s: str, sep: str) -> list[str]:
+    if not sep:
+        raise BBoundaryError("E_VALUE: empty separator")
+    return s.split(sep)''', 1))
 
 
 def _preview_json_scalars(root):

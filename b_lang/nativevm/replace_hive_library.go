@@ -11,9 +11,13 @@ import (
 	"strings"
 )
 
-const replaceHiveLibraryUsage = "bvm replace-hive-library --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb [--library ...] [--expect-library-sha256 ALIAS=HEX ...] -o NEW.hive"
+const replaceHiveLibraryUsage = "bvm replace-hive-library [--print-sha256] --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb [--library ...] [--expect-library-sha256 ALIAS=HEX ...] -o NEW.hive"
 
-func replaceHiveLibrary(args []string) error {
+func replaceHiveLibrary(args []string, receipt io.Writer) error {
+	printReceipt := len(args) > 0 && args[0] == "--print-sha256"
+	if printReceipt {
+		args = args[1:]
+	}
 	if len(args) < 7 || len(args)%2 == 0 || args[0] != "--expect-sha256" ||
 		!bundlePath(args[2]) || args[len(args)-2] != "-o" || !bundlePath(args[len(args)-1]) {
 		return errors.New(replaceHiveLibraryUsage)
@@ -140,7 +144,15 @@ func replaceHiveLibrary(args []string) error {
 		return err
 	}
 	// Recheck at publication: no output or baseline may be overwritten.
-	return os.Link(tmp.Name(), output)
+	if err := os.Link(tmp.Name(), output); err != nil {
+		return err
+	}
+	if printReceipt {
+		if _, err := fmt.Fprintf(receipt, "%x\n", sha256.Sum256(archive)); err != nil {
+			return fmt.Errorf("replacement published but receipt could not be written: %w", err)
+		}
+	}
+	return nil
 }
 
 func readHiveReplacementLibrary(library, digest string) (*program, error) {
