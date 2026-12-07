@@ -75,3 +75,18 @@ def test_workflow_bounded_runner_stops_output_and_timeout(tmp_path, monkeypatch)
     monkeypatch.setattr(bpack_workflow, "_WORKFLOW_SECONDS", 0.1)
     with pytest.raises((TimeoutError, subprocess.TimeoutExpired)):
         bpack_workflow._run_bounded([*arg, "import time; time.sleep(10)"], b"", tmp_path, {})
+
+
+def test_workflow_does_not_approve_a_candidate_changed_during_check(tmp_path, monkeypatch):
+    from b_lang.types import BError
+
+    archive = tmp_path / "candidate.hive"
+    archive.write_bytes(b"first staged bytes")
+
+    def finished(command, data, cwd, env):
+        archive.write_bytes(b"different staged bytes")
+        return 0, b"expected\n", b""
+
+    monkeypatch.setattr(bpack_workflow, "_run_bounded", finished)
+    with pytest.raises(BError, match="sealing candidate changed"):
+        bpack_workflow.verify_archive("unused", archive, [{"stdin": "", "stdout": "expected\n"}], tmp_path)

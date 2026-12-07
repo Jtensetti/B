@@ -128,3 +128,9 @@ def verify_archive(engine, archive, cases, work):
                 reason = "stdout did not match"
         if reason:
             raise BError("E_WORKFLOW_BEHAVIOR", f"case {i}: {reason}")
+    # The runner reads a private, receipt-pinned copy. Do not publish the
+    # staged path if anything changed its bytes while the cases were running.
+    with archive.open('rb') as stream:
+        after = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest != after:
+        raise BError("E_WORKFLOW_BEHAVIOR", "sealing candidate changed during the workflow check")
