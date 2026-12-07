@@ -19,6 +19,18 @@ def _decimal_translation() -> dict[int, str]:
     return {start + offset: str(offset) for start in zeroes for offset in range(10)}
 
 
+def b_preview_to_int(value) -> int:
+    from .runtime import BBoundaryError, b_to_int
+
+    if not isinstance(value, str):
+        return b_to_int(value)
+    value = value.strip(_SPACE)
+    digits = value[1:] if value.startswith(("+", "-")) else value
+    if not (digits.isascii() and digits.isdecimal()):
+        raise BBoundaryError("Invalid Int text")
+    return int(value)
+
+
 def b_preview_to_float(value) -> float:
     if isinstance(value, str):
         value = value.strip(_SPACE)
@@ -48,11 +60,14 @@ def js_decimal_text(zeroes) -> bytes:
     header = ("const _b_decimal_spaces = " + json.dumps(_SPACE) + ";\n"
               "const _b_decimal_zeroes = " + json.dumps(zeroes) + ";\n")
     return (header + r"""
-function _b_normalize_decimal(text) {
+function _b_trim_numeric_text(text) {
   let first = 0, last = text.length;
   while (first < last && _b_decimal_spaces.includes(text[first])) first++;
   while (last > first && _b_decimal_spaces.includes(text[last - 1])) last--;
-  const trimmed = text.slice(first, last);
+  return text.slice(first, last);
+}
+function _b_normalize_decimal(text) {
+  const trimmed = _b_trim_numeric_text(text);
   if (!/[^\x00-\x7f]/.test(trimmed)) return trimmed;
   let normalized = "";
   for (const ch of trimmed) {

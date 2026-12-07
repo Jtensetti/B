@@ -103,6 +103,18 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 func (m *machine) call(f *stmt, args []any) any {
 	require(len(args) == len(f.Parameters), "wrong function arity")
 	target, linked := m.links[f.Name]
+	// An exact read-only C string leaf only forwards its checked Text
+	// argument. It does not need either interpreter parameter scope.
+	if m.preview && m.work == nil && m.guardParameters && nativeCStringSignature(f) {
+		owner, leaf := m, f
+		if linked {
+			owner, leaf = target.owner, target.function
+		}
+		if _, forwarded := owner.links[leaf.Name]; !forwarded && owner.work == nil &&
+			owner.guardParameters && isNativeCStringLeaf(leaf) {
+			return owner.native.invoke(leaf.Expression, []any{m.guard(args[0], "Text")})
+		}
+	}
 	// The link normally validates arguments before the callee repeats the
 	// same validation. This exact, contract-free native byte ABI cannot
 	// see the wrapper's local copy, so let its guarded callee validate once.

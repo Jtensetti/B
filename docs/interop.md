@@ -304,7 +304,7 @@ Scalar `byte` and `short` are signed and checked before invocation. A
 ranges. Java `float`, boxed `Float`, and `float[]` use IEEE binary32
 rounding at the boundary. Use `Float?[]` or `Double?[]` for boxed arrays with
 nullable elements; a final `?` also permits a null array. Floats must be finite
-and text elements cannot be null. Use
+and plain `String[]` elements cannot be null. Use
 `returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 `String?` and `byte[]?` parameters pass missing Bee values as Java null,
@@ -314,7 +314,8 @@ Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
 `BigInteger[]` uses exact `List[Int]` values. `BigInteger[]?` allows a null
 array, not null elements.
 `UUID` uses Bee `Text` in 8-4-4-4-12 hexadecimal form; Java returns lowercase text.
-Use `UUID?` for null. `BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
+Use `UUID?` for null, or `UUID?[]?` for optional elements and an optional array.
+`BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
 binary rounding. Java's canonical text preserves scale and may use exponent
 notation. `BigDecimal?` additionally accepts or returns `none`.
 `BigDecimal[]` uses `List[Text]`; `BigDecimal[]?` permits a missing list, not null elements.

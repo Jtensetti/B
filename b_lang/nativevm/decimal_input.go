@@ -29,10 +29,20 @@ func decimalSpace(r rune) bool {
 		r == 0x205f || r == 0x3000
 }
 
+// Keep ASCII input on the simple byte path. Non-ASCII edges use the
+// frozen whitespace set rather than the Go toolchain's Unicode tables.
+func trimNumericInput(text string) string {
+	text = strings.Trim(text, "\t\n\v\f\r ")
+	if len(text) > 0 && (text[0] >= utf8.RuneSelf || text[len(text)-1] >= utf8.RuneSelf) {
+		return strings.TrimFunc(text, decimalSpace)
+	}
+	return text
+}
+
 // New Preview Comb uses the Bee decimal spelling. Old Comb takes the Go
 // spelling unchanged, so previously delivered programs keep their behavior.
 func decimalInput(text string) string {
-	text = strings.TrimFunc(text, decimalSpace)
+	text = trimNumericInput(text)
 	if len(text) == utf8.RuneCountInString(text) {
 		return text
 	}

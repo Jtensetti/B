@@ -23,11 +23,15 @@ _BOXED_FLOAT_ARRAY_TYPES = {
     f"{kind}{element}[]{container}": "list[" + ("float | None" if element else "float") + "]" + (" | None" if container else "")
     for kind in ("Float", "Double") for element in ("", "?") for container in ("", "?")
 }
-_RETURN_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "UUID?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
+_UUID_ARRAY_TYPES = {
+    f"UUID{element}[]{container}": "list[" + ("str | None" if element else "str") + "]" + (" | None" if container else "")
+    for element in ("", "?") for container in ("", "?")
+}
+_RETURN_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, **_UUID_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "UUID?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
                  **{name + suffix: "int | None" if suffix else "int"
                     for name in ("Byte", "Short", "Integer", "Long", "Character", "BigInteger") for suffix in ("", "?")},
                  "Boolean": "bool", "Float": "float", "Double": "float", "Boolean?": "bool | None", "Float?": "float | None", "Double?": "float | None"}
-_ARG_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "UUID?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
+_ARG_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, **_UUID_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "UUID?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
               **{name + suffix: _RETURN_TYPES[name + suffix]
                            for name in ("Byte", "Short", "Integer", "Long", "Character", "BigInteger", "Boolean", "Float", "Double") for suffix in ("", "?")}}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)
