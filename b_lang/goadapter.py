@@ -27,6 +27,7 @@ from .types import BError, Signature, Type, parse_descriptor
 
 _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
+_TIME_WIRE = "@time.Time"
 _FIXED_ARRAY = re.compile(r"\[([0-9]+)\](.+)")
 _INTS = {"byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
 
@@ -86,7 +87,7 @@ def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
         return "Int"
     if go in ("float64", "float32"):
         return "Float"
-    if go == "string":
+    if go in ("string", _TIME_WIRE):
         return "Text"
     if go == "bool":
         return "Bool"
@@ -258,9 +259,19 @@ func wireByteLists(v reflect.Value) any {
 def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     cases = []
     needs_byte_lists = False
+    needs_time_parse = False
     for f in functions.values():
         lines = [f'\tcase "{f.name}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
         for i, t in enumerate(f.params):
+            if t == _TIME_WIRE:
+                needs_time_parse = True
+                lines += [
+                    f"\t\tvar text{i} string",
+                    f"\t\tif err := json.Unmarshal(q.Args[{i}], &text{i}); err != nil {{ return nil, err }}",
+                    f"\t\ta{i}, timeErr{i} := beeTime.Parse(beeTime.RFC3339Nano, text{i})",
+                    f"\t\tif timeErr{i} != nil {{ return nil, timeErr{i} }}",
+                ]
+                continue
             array = _FIXED_ARRAY.fullmatch(t)
             if array:
                 # Go's decoder silently pads or truncates fixed arrays.
@@ -274,7 +285,19 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
             lines.append(f"\t\tif err := json.Unmarshal(q.Args[{i}], &a{i}); err != nil {{ return nil, err }}")
         args = ", ".join(f"a{i}" for i in range(len(f.params)))
         invocation = f"pkg.{f.name}({args})"
-        if f.result.endswith(("[]byte", "[]uint8")):
+        if f.result == _TIME_WIRE:
+            if f.fails:
+                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
+            else:
+                lines.append(f"\t\tvalue := {invocation}")
+            # RFC 3339 offsets are minute-precision: don't silently
+            # change the instant by dropping a historical offset's seconds.
+            # Marshal here so out-of-range values return a protocol error.
+            lines += [
+                '\t\tif _, offset := value.Zone(); offset%60 != 0 { return nil, fmt.Errorf("time.Time offset is not a whole minute") }',
+                "\t\ttext, err := value.MarshalText()", "\t\treturn string(text), err",
+            ]
+        elif f.result.endswith(("[]byte", "[]uint8")):
             needs_byte_lists = True
             if f.fails:
                 lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
@@ -285,6 +308,11 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
             lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
         cases.append("\n".join(lines))
     reflect_import = '\t"reflect"\n' if needs_byte_lists else ""
+    time_import = '\tbeeTime "time"\n' if needs_time_parse else ""
+    if needs_time_parse and import_path == "time":
+        # The provider itself already imports time as pkg.
+        time_import = ""
+        cases = [case.replace("beeTime.", "pkg.") for case in cases]
     byte_helper = _BYTE_LIST_HELPER if needs_byte_lists else ""
     return f'''package main
 
@@ -293,7 +321,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-{reflect_import}
+{reflect_import}{time_import}
 	pkg "{import_path}"
 )
 
