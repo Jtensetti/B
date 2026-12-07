@@ -704,3 +704,65 @@ def test_preview_workflow_rejects_bad_process_or_changed_stage(tmp_path, body, r
     with pytest.raises(BError, match=reason):
         bpack_node_only.build(source, out, "0.39-preview", workflow_cases=cases)
     assert not out.exists()
+
+
+def test_preview_node_byte_array_results_cross_both_boundaries(tmp_path, monkeypatch):
+    import os
+    import sys
+    from pathlib import Path
+
+    from b_lang import bpack_node_only, native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    edition = "0.39-preview"
+    project = tmp_path / "source"
+    package(project, "fixture-binary", """
+        exports.octets = () => {
+            const view = Uint8Array.of(90, 0, 128, 255, 91).subarray(1, 4);
+            Object.defineProperty(view, Symbol.iterator, {
+                get() { throw Error('iterator should not run'); }
+            });
+            return view;
+        };
+        exports.buffer = () => Promise.resolve(Buffer.from([65, 0, 66]));
+        exports.empty = () => new Uint8Array(0);
+        exports.wide = () => new Uint16Array([257]);
+        exports.fake = () => Object.create(Uint8Array.prototype);
+        exports.asText = xs => {
+            if (!Array.isArray(xs)) throw Error('expected a plain Bee list');
+            return xs.join(',');
+        };
+    """)
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
+    source = project / "binary.bee"
+    prefix = ('use js:"fixture-binary" as b\n'
+              'foreign b.asText(List[Int]) -> Text\n')
+    engine = native.engine()
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    hives = {}
+    for name in ("octets", "buffer", "empty", "wide", "fake"):
+        source.write_text(prefix + f'foreign b.{name}() -> List[Int]\nprint b.asText(b.{name}())\n',
+                          encoding="utf-8")
+        hosted = subprocess.run([sys.executable, "-m", "b_lang.cli", "run", source, "--strict",
+                                 "--edition", edition], cwd=project, capture_output=True, timeout=45)
+        expected = {"octets": b"0,128,255\n", "buffer": b"65,0,66\n", "empty": b"\n"}.get(name)
+        if expected is None:
+            assert hosted.returncode != 0 and hosted.stdout == b"" and b"declared List" in hosted.stderr, hosted
+        else:
+            assert (hosted.returncode, hosted.stdout, hosted.stderr) == (0, expected, b""), hosted
+        path = tmp_path / (name + ".hive")
+        bpack_node_only.build(source, path, edition)
+        hives[name] = (path, expected)
+
+    shutil.rmtree(project)
+    for name, (hive, expected) in hives.items():
+        result = subprocess.run([engine, "run", hive], env=env, capture_output=True, timeout=60)
+        if expected is None:
+            assert result.returncode != 0 and result.stdout == b"" and b"Expected List[Int]" in result.stderr, result
+        else:
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result

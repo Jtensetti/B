@@ -187,7 +187,7 @@ def host_reader(edition):
             _preview_comprehension_context(root)
             _preview_async_python(root)
             worker = (HERE / "node_host.cjs").read_bytes()
-            for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults"):
+            for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults", b"allowByteArrayResults"):
                 prefix = b"const " + flag + b" = "
                 disabled = prefix + b"false;"
                 if worker.count(disabled) != 1:
