@@ -26,6 +26,10 @@ func TestNativeFloatLeafRequiresOrderedForwarding(t *testing.T) {
 			f.Expression.Operands[0], f.Expression.Operands[1] = f.Expression.Operands[1], f.Expression.Operands[0]
 		},
 		func(f *stmt) { f.Parameters[1].Type = "Int" },
+		func(f *stmt) {
+			f.Parameters[1].Name = f.Parameters[0].Name
+			f.Expression.Operands[1].Value = f.Parameters[0].Name
+		},
 		func(f *stmt) { f.Expression.Value = "digest:hypot:f64_f64_i32" },
 		func(f *stmt) { f.Expression.Operands[1].Op = "literal" },
 	} {
