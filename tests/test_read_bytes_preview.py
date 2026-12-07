@@ -148,3 +148,20 @@ print tally(read_bytes())
         receiver.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
     for hive in hives:
         verify([*frontends[1], "run", hive], receiver)
+
+
+def test_preview_python_read_input_uses_utf8_not_console_encoding(monkeypatch):
+    import io
+    import sys
+
+    from b_lang._preview_stdin import b_preview_stdin_text
+
+    text = "\U00011f54.\U00011f55\r\nMalmö\rLund"
+    console = io.TextIOWrapper(io.BytesIO(text.encode("utf-8")), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdin", console)
+    assert b_preview_stdin_text() == "\U00011f54.\U00011f55\nMalmö\nLund"
+    assert b_preview_stdin_text() == ""
+    bad = io.TextIOWrapper(io.BytesIO(b"\xff"), encoding="latin-1")
+    monkeypatch.setattr(sys, "stdin", bad)
+    with pytest.raises(UnicodeDecodeError):
+        b_preview_stdin_text()

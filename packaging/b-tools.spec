@@ -10,9 +10,10 @@ data = (collect_data_files("lark") + collect_data_files("b_lang", includes=[
     "syntax.lark", "*.json", "*.cjs", "parser-table.xz", "editions/*.xz", "editions/catalog.json", "truths/*.bee", "nativevm/source-units.json"
 ]) + [(str(repo / "b_lang/edition_worker.py"), "b_lang"), (str(repo / "b_lang/linked_host.py"), "b_lang"), (str(repo / "b_lang/source_abi.py"), "b_lang")])
 data.extend((str(repo / "b_lang" / filename), "b_lang") for filename in ("qualification.py", "bpack_link.py", "bpack_host_build.py", "bpack_host_launch.py", "goadapter.py", "csadapter.py"))
-# Preview copies this runtime helper into its frozen edition tree.
-data.append((str(repo / "b_lang/_preview_stdin.py"), "b_lang"))
-data.append((str(repo / "b_lang/_preview_enum_guard.py"), "b_lang"))
+# Preview copies these raw helpers into its frozen edition tree.
+for filename in ("_preview_stdin.py", "_preview_decimal_text.py", "_preview_enum_guard.py"):
+    data.append((str(repo / "b_lang" / filename), "b_lang"))
+data.append((str(repo / "b_lang/nativevm/decimal_zeroes.json"), "b_lang/nativevm"))
 for host, (project, names) in _PROJECTS.items():
     for name in names:
         data.append((str(repo / project / name), str(Path(f"b_lang/host_{host}") / Path(name).parent)))
