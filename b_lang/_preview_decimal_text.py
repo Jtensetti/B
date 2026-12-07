@@ -8,6 +8,7 @@ _SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2
 
 
 _FROZEN_ZEROES = ()
+MAX_FIXED_PLACES = 4096
 
 
 @cache
@@ -31,3 +32,11 @@ def b_preview_to_float(value) -> float:
 
         raise BBoundaryError("Non-finite Float is forbidden")
     return parsed
+
+
+def b_preview_to_fixed(value, decimals: int) -> str:
+    from .runtime import BBoundaryError, b_to_fixed
+
+    if type(decimals) is not int or not 0 <= decimals <= MAX_FIXED_PLACES:
+        raise BBoundaryError(f"show_decimals decimals must be between 0 and {MAX_FIXED_PLACES}")
+    return b_to_fixed(value, decimals)

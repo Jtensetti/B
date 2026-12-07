@@ -81,13 +81,16 @@ def early_ir(compiled):
 def mark_preview_comb(artifact):
     # The reference evaluator treats _ as a discard. Use a private positional
     # name in new Comb so the native engine cannot shadow an outer _.
+    preview_words = {"to_float": "to_float_preview", "to_fixed": "to_fixed_preview"}
     pending = [artifact]
     while pending:
         item = pending.pop()
         if isinstance(item, dict):
             op = item.get("op")
-            if op in ("core", "builtin") and item.get("value") == "to_float":
-                item["value"] = "to_float_preview"
+            if op in ("core", "builtin"):
+                word = item.get("value")
+                if isinstance(word, str) and word in preview_words:
+                    item["value"] = preview_words[word]
             if op == "match":
                 arms = item["value"]["arms"]
                 item["value"] = {**item["value"], "arms": [

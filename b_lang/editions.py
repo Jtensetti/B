@@ -346,13 +346,22 @@ def _preview_decimal_text(root):
         helper.replace(marker, b"_FROZEN_ZEROES = " + repr(zeroes).encode("ascii"), 1)
     )
     patches = {
+        "compiler.py": (
+            b'            if type(d.constant) is int and d.constant < 0:\n'
+            b'                raise BError("E_TYPE", "to_fixed decimals must be >= 0")\n',
+            b'            from ._preview_decimal_text import MAX_FIXED_PLACES\n'
+            b'            if type(d.constant) is int and d.constant < 0:\n'
+            b'                raise BError("E_TYPE", "to_fixed decimals must be >= 0")\n'
+            b'            if type(d.constant) is int and d.constant > MAX_FIXED_PLACES:\n'
+            b'                raise BError("E_TYPE", f"show_decimals decimals must be <= {MAX_FIXED_PLACES}")\n',
+        ),
         "runtime.py": (
             b"def b_to_float(value: Any) -> float:",
-            b"from ._preview_decimal_text import b_preview_to_float\n\n\ndef b_to_float(value: Any) -> float:",
+            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float\n\n\ndef b_to_float(value: Any) -> float:",
         ),
         "lowering.py": (
             b'name="b_preview_stdin_text" if bname == "stdin_text" else f"b_{bname}"',
-            b'name={"stdin_text": "b_preview_stdin_text", "to_float": "b_preview_to_float"}.get(bname, f"b_{bname}")',
+            b'name={"stdin_text": "b_preview_stdin_text", "to_float": "b_preview_to_float", "to_fixed": "b_preview_to_fixed"}.get(bname, f"b_{bname}")',
         ),
     }
     for filename, (before, after) in patches.items():
