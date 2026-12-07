@@ -107,6 +107,7 @@ def test_rejects_unhandled_project_contracts(tmp_path, name, edition, diagnostic
 
 @pytest.mark.parametrize("extra, suffix, diagnostic", [
     ([], "print 9007199254740993\n", "Int literal exceeds"),
+    (["--edition", "0.39-preview"], "print -9007199254740992\n", "Int literal exceeds"),
     ([], "print to_json([1, 2])\n", "Unsupported expression"),
     ([], "print 1 + 2\n", "Unsupported expression add"),
     (["--storage", "compact"], "print 1 + 2\n", "Unsupported expression add"),
@@ -275,6 +276,87 @@ print library.join(items)
     for value, diagnostic in (("mixed", "Expected Text at Bee boundary"),
                               ("sparse", "Expected a dense List[Text]"),
                               ("accessor", "Expected List[Text] data values")):
+        result = subprocess.run([engine, "run", archive], input=value, cwd=tmp_path, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode and not result.stdout and diagnostic in result.stderr, result
+        assert "getter called" not in result.stderr
+
+
+def test_preview_numeric_npm_lists_keep_exact_values_and_lock_order(tmp_path):
+    if not os.environ.get("BVM"):
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("Node-only probe needs BVM")
+        pytest.skip("Node-only probe needs BVM")
+    engine = Path(os.environ["BVM"]).resolve(strict=True)
+    project = tmp_path / "source"
+    module = project / "node_modules" / "bee-numeric-list"
+    module.mkdir(parents=True)
+    (module / "package.json").write_text(
+        '{"name":"bee-numeric-list","version":"1.0.0","main":"index.cjs","license":"MIT"}')
+    (module / "index.cjs").write_text("""
+exports.numbers = async value => {
+    if (value === 'mixed') return [0, '2'];
+    if (value === 'fraction') return [0, 0.5];
+    if (value === 'unsafe') return [0, Number.MAX_SAFE_INTEGER + 1];
+    if (value === 'sparse') return [1, , 2];
+    if (value === 'accessor') {
+        const items = [1, 2];
+        Object.defineProperty(items, 1, {get() { throw Error('getter called'); }});
+        return items;
+    }
+    return value ? [-0, -7, Number.MAX_SAFE_INTEGER] : [];
+};
+exports.touch = list => { if (list.length) list[0] = 100; return list.length; };
+exports.label = list => list.map(n => Object.is(n, -0) ? '-0' : String(n)).join('|');
+""")
+    source = project / "app.bee"
+    source.write_text('''use js:"bee-numeric-list" as library
+foreign library.numbers(Text) -> List[Int]
+foreign library.touch(List[Int]) -> Int
+foreign library.label(List[Int]) -> Text
+let items = library.numbers(read_input())
+let size = library.touch(items)
+print library.label(items)
+print library.label([-9007199254740991, -0, -7])
+''', encoding="utf-8")
+    inputs = project / "cases.json"
+    cases = {"js:bee-numeric-list.numbers": [["valid"], [""]],
+             "js:bee-numeric-list.touch": [[[0, -7, 9007199254740991]], [[]]],
+             "js:bee-numeric-list.label": [[[0, -7, 9007199254740991]], [[]], [[-9007199254740991, 0, -7]]]}
+    inputs.write_text(json.dumps(cases), encoding="utf-8")
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    flags = ["--edition", "0.39-preview"]
+    qualified = subprocess.run([*cli, "qualify", source, "--cases", inputs, *flags],
+                               capture_output=True, text=True, timeout=30)
+    assert qualified.returncode == 0, qualified
+    archive = tmp_path / "app.hive"
+    build = [*cli, "build", source, "--target", "hive", "--node-only", "--storage", "compact",
+             *flags, "-o", archive]
+    accepted = subprocess.run(build, capture_output=True, text=True, timeout=120)
+    assert accepted.returncode == 0, accepted
+    assert not dependency_hashes(archive)[1]
+    sealed = archive.read_bytes()
+    lock = source.with_suffix(".bee.api-lock.json")
+    contract = json.loads(lock.read_text(encoding="utf-8"))
+    rows = contract["operations"]["js:bee-numeric-list.numbers"]["calls"]
+    longer = next(row for row in rows if row["args"] == ["valid"])
+    longer["output"] = list(reversed(longer["output"]))
+    lock.write_text(json.dumps(contract), encoding="utf-8")
+    denied = subprocess.run(build, capture_output=True, text=True, timeout=90)
+    assert denied.returncode and "E_API_BEHAVIOR: js:bee-numeric-list.numbers" in denied.stderr, denied
+    assert archive.read_bytes() == sealed
+    shutil.rmtree(project)
+    env = isolated_env(tmp_path, tmp_path / "node-cache")
+    for value, expected in (("valid", "0|-7|9007199254740991\n"), ("", "\n")):
+        expected += "-9007199254740991|0|-7\n"
+        result = subprocess.run([engine, "run", archive], input=value, cwd=tmp_path, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+    for value, diagnostic in (("mixed", "Expected Int at Bee boundary"),
+                              ("fraction", "Expected Int at Bee boundary"),
+                              ("unsafe", "Expected Int at Bee boundary"),
+                              ("sparse", "Expected a dense List[Int]"),
+                              ("accessor", "Expected List[Int] data values")):
         result = subprocess.run([engine, "run", archive], input=value, cwd=tmp_path, env=env,
                                 capture_output=True, text=True, timeout=30)
         assert result.returncode and not result.stdout and diagnostic in result.stderr, result

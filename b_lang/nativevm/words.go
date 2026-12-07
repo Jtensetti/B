@@ -13,6 +13,8 @@ import (
 	"unicode/utf8"
 )
 
+const maxPreviewFixedPlaces = 4096
+
 type arity struct{ min, max int }
 
 var wordArity = func() map[string]arity {
@@ -20,7 +22,7 @@ var wordArity = func() map[string]arity {
 	for shape, names := range map[arity]string{
 		{0, 0}: "stdin_text stdin_bytes read_line",
 		{1, 1}: "len abs round_even round_away scalar to_text to_float to_float_preview to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
-		{2, 2}: "min max to_fixed money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
+		{2, 2}: "min max to_fixed to_fixed_preview money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
 		{3, 3}: "str_replace replace clamp", {1, 2}: "round",
 	} {
 		for _, name := range strings.Fields(names) {
@@ -121,6 +123,12 @@ func (m *machine) word(name string, args []any) any {
 			return hi
 		}
 		return x
+	case "to_fixed_preview":
+		d := args[1].(*big.Int)
+		if !d.IsInt64() || d.Int64() < 0 || d.Int64() > maxPreviewFixedPlaces {
+			fail("E_VALUE: show_decimals decimals must be between 0 and %d", maxPreviewFixedPlaces)
+		}
+		return fmt.Sprintf("%.*f", int(d.Int64()), num(v))
 	case "to_fixed":
 		d := args[1].(*big.Int).Int64()
 		if d < 0 {

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -686,16 +687,28 @@ func validateTree(root string, files map[string]bundleFile) (validationRecord, e
 	}
 	if seen != len(files) {
 		// Avoid additional filesystem work on the normal verified launch.
-		// A missing member can be restored by name from the original Hive.
+		// Bound the report, but count all missing members in one diagnosis.
+		const shown = 8
 		names := make([]string, 0, len(files))
 		for name := range files {
 			names = append(names, name)
 		}
 		sort.Strings(names)
+		missing := make([]string, 0, shown)
+		count := 0
 		for _, name := range names {
 			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); os.IsNotExist(err) {
-				return nil, fmt.Errorf("cached target is incomplete: missing %q", name)
+				count++
+				if len(missing) < shown {
+					missing = append(missing, strconv.Quote(name))
+				}
 			}
+		}
+		if count > shown {
+			return nil, fmt.Errorf("cached target is incomplete: missing %s (first %d of %d)", strings.Join(missing, ", "), shown, count)
+		}
+		if count > 0 {
+			return nil, fmt.Errorf("cached target is incomplete: missing %s", strings.Join(missing, ", "))
 		}
 		return nil, errors.New("cached target is incomplete")
 	}

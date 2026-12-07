@@ -8,6 +8,7 @@ _SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2
 
 
 _FROZEN_ZEROES = ()
+MAX_FIXED_PLACES = 4096
 
 
 @cache
@@ -31,3 +32,43 @@ def b_preview_to_float(value) -> float:
 
         raise BBoundaryError("Non-finite Float is forbidden")
     return parsed
+
+
+def b_preview_to_fixed(value, decimals: int) -> str:
+    from .runtime import BBoundaryError, b_to_fixed
+
+    if type(decimals) is not int or not 0 <= decimals <= MAX_FIXED_PLACES:
+        raise BBoundaryError(f"show_decimals decimals must be between 0 and {MAX_FIXED_PLACES}")
+    return b_to_fixed(value, decimals)
+
+
+JS_FIXED_FORMAT = r"""
+function _b_b_to_fixed(value, places) {
+    if (!Number.isSafeInteger(places) || places < 0 || places > 4096) {
+        throw new RangeError("show_decimals decimals must be between 0 and 4096");
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n)) throw new RangeError("nonfinite Float");
+    const bits = new DataView(new ArrayBuffer(8));
+    bits.setFloat64(0, n, false);
+    const word = bits.getBigUint64(0, false);
+    const exponent = Number(word >> 52n & 0x7ffn);
+    const fraction = word & 0xfffffffffffffn;
+    const mantissa = exponent === 0 ? fraction : fraction + (1n << 52n);
+    const powerOfTwo = places + (exponent === 0 ? -1074 : exponent - 1075);
+    // Decimal scaling is exact; only the final binary division rounds.
+    let scaled = mantissa * 5n ** BigInt(places);
+    if (powerOfTwo >= 0) {
+        scaled <<= BigInt(powerOfTwo);
+    } else {
+        const shift = BigInt(-powerOfTwo);
+        const integer = scaled >> shift;
+        const remainder = scaled - (integer << shift);
+        const half = 1n << (shift - 1n);
+        scaled = integer + ((remainder > half || (remainder === half && (integer & 1n) !== 0n)) ? 1n : 0n);
+    }
+    const text = scaled.toString().padStart(places + 1, "0");
+    const result = places === 0 ? text : text.slice(0, -places) + "." + text.slice(-places);
+    return (word >> 63n ? "-" : "") + result;
+}
+"""
