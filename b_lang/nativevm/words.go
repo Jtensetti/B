@@ -179,11 +179,13 @@ func (m *machine) word(name string, args []any) any {
 			return i
 		}
 		if s, ok := v.(string); ok {
-			s = strings.TrimSpace(s)
 			if m.preview {
+				s = trimNumericInput(s)
 				if small, err := strconv.ParseInt(s, 10, 64); err == nil {
 					return big.NewInt(small)
 				}
+			} else {
+				s = strings.TrimSpace(s)
 			}
 			n, good := new(big.Int).SetString(s, 10)
 			if !good {
