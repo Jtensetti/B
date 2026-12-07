@@ -49,6 +49,23 @@ grep -F 'expected a regular file in dependency_dir: libsqlite3.so.0' err.log
 mv hidden.so vendor/libsqlite3.so.0
 "${base[@]}" --examples examples.bee -o ../deliver/approved
 baseline=$(sha256sum ../deliver/approved)
+# Direct SQLite call, without the rollup C adapter.
+cat > vendor/completeness.json <<'JSON'
+{"library":"libsqlite3.so.0","license":"sqlite-license.txt","functions":[{"name":"complete","symbol":"sqlite3_complete","type":"i32_cstr","arity":1}]}
+JSON
+cat > complete.bee <<'BEE'
+print sqlite.complete("SELECT 'äpple; 🍯'")
+print sqlite.complete("SELECT 'äpple; 🍯';")
+print sqlite.complete("")
+BEE
+"$compiler" build-native-hive complete.bee --provider sqlite=vendor/completeness.json --self-contained -o ../deliver/complete
+printf 'print sqlite.complete("SELECT 1;\\u0000SELECT 2")\n' > truncated.bee
+if "$compiler" build-native-hive truncated.bee --provider sqlite=vendor/completeness.json --self-contained -o ../deliver/truncated >out.log 2>err.log; then
+  echo 'native C string unexpectedly allowed truncation' >&2
+  exit 1
+fi
+grep -F 'cannot contain embedded NUL' err.log
+test ! -e ../deliver/truncated
 cp rollup.so untouched-rollup.so
 cc -DBEE_FIXTURE_DRIFT -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared rollup.c vendor/libsqlite3.so.0 -Wl,--no-undefined -o rollup.so
 if "${base[@]}" --baseline ../deliver/approved -o ../deliver/candidate >out.log 2>err.log; then
@@ -82,6 +99,7 @@ fi
 
 cd "$scratch/deliver"
 rm -rf ../source
+test "$(env -i PATH= BPACK_CACHE="$scratch/cold-complete" ./complete)" = "$(printf '0\n1\n0')"
 printf '%s\n' '[{"status":"settled","amount_cents":240},{"status":"pending","amount_cents":5}]' > input.json
 for app in "${deliveries[@]}"; do
   env -i PATH= BPACK_CACHE="$scratch/cold-$app" "./$app" <input.json >result.txt &

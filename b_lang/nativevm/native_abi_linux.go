@@ -34,6 +34,10 @@ static size_t bee_size_buffer(void *fn, const void *data, size_t size) {
     return ((size_t (*)(const void *, size_t))fn)(size ? data : &empty, size);
 }
 
+static int32_t bee_i32_cstr(void *fn, const char *text) {
+    return ((int32_t (*)(const char *))fn)(text);
+}
+
 static int32_t bee_i32_i32(void *fn, int32_t a) {
     return ((int32_t (*)(int32_t))fn)(a);
 }
@@ -267,6 +271,17 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 		}
 	}
 	switch call.kind {
+	case "i32_cstr":
+		text, ok := args[0].(string)
+		if !ok {
+			fail("E_NATIVE_ABI: expected Text for a C string")
+		}
+		if problem := nativeCStringProblem(text); problem != "" {
+			fail("E_NATIVE_ABI: %s", problem)
+		}
+		data := C.CString(text)
+		defer C.free(unsafe.Pointer(data))
+		return big.NewInt(int64(C.bee_i32_cstr(site.address(), data)))
 	case "u64_text":
 		seed := nativeU64(args[0])
 		value, ok := args[1].(string)
