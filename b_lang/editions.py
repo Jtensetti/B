@@ -210,6 +210,7 @@ def host_reader(edition):
                     path.write_bytes(source.replace(old, new))
         if edition == "0.39-preview":
             _preview_fallback(root)
+            _preview_signed_zero_json(root)
             _preview_dict_value_context(root)
             _preview_read_bytes(root)
             _preview_decimal_text(root)
@@ -278,6 +279,50 @@ def _preview_fallback(root):
     if source.count(empty) != 1:
         raise BError("E_EDITION", "Invalid empty fallback in the preview reader")
     path.write_bytes(source.replace(empty, same_shape, 1))
+
+
+def _preview_signed_zero_json(root):
+    # JSON.stringify preserves JS's existing compact encoding but erases -0.
+    # Escape only tagged string values, then restore them by JSON token, not
+    # substring. Object keys and literal strings must never become numbers.
+    original = b"function _b_b_json_encode(x) { return JSON.stringify(x); }\n"
+    preview = rb"""
+function _b_b_json_encode(x) {
+  const marker = '\u0000bee:-zero';
+  const tagged = JSON.stringify(marker);
+  const prefix = tagged.slice(0, -1);
+  let changed = false;
+  const encoded = JSON.stringify(x, (_key, value) => {
+    if (Object.is(value, -0)) {
+      changed = true;
+      return marker;
+    }
+    if (typeof value === 'string' && value.startsWith(marker)) {
+      changed = true;
+      return marker + value;
+    }
+    return value;
+  });
+  return changed ? encoded.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, (token, offset) => {
+    if (encoded[offset + token.length] === ':') return token;
+    if (token === tagged) return '-0.0';
+    if (token.startsWith(prefix)) return '"' + token.slice(prefix.length);
+    return token;
+  }) : encoded;
+}
+""".lstrip()
+    for filename in ("lowering_js.py", "lowering_web.py"):
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        if source.count(original) != 1:
+            raise BError("E_EDITION", "Invalid preview JSON encoding hook")
+        path.write_bytes(source.replace(original, preview.replace(b"\\", b"\\\\"), 1))
+    path = root / "b_lang/lowering_js.py"
+    source = path.read_bytes()
+    old = b'return f"JSON.stringify({args[0]})"'
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid typed JSON lowering hook")
+    path.write_bytes(source.replace(old, b'return f"_b_b_json_encode({args[0]})"', 1))
 
 
 def _preview_read_bytes(root):
