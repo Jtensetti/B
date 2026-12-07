@@ -74,6 +74,10 @@ Use `bvm pack --expect-sha256 HEX INPUT.hive OUTPUT` to make a standalone
 executable from an exact, portable pure Bee archive. The output must be new;
 archives with external requirements or additional payloads are refused.
 
+Use `bvm export-hive-files --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip FILE...`
+to recover up to 32 portably named files from one Hive without starting it or
+touching its installed cache. Inspect the new ZIP before restoring its files.
+
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.
 It compares content rather than compression and does not prove behavioral equivalence.

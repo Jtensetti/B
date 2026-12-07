@@ -157,3 +157,68 @@ def test_export_file_from_receipt_pinned_standalone_native_program(tmp_path):
     assert not cache.exists()
     if os.name == "posix":
         assert not out.stat().st_mode & 0o111
+
+
+def test_export_hive_files_is_exact_sorted_and_does_not_replace_outputs(tmp_path):
+    bvm = native.engine()
+    hive, output = tmp_path / "report.hive", tmp_path / "recovery.zip"
+    receipt = _archive(hive)
+    cache = tmp_path / "never-created"
+    env = {**os.environ, "BPACK_CACHE": str(cache)}
+    def invoke(archive, digest, outfile, *members, target="windows/arm64"):
+        return subprocess.run([bvm, "export-hive-files", "--target", target, "--expect-sha256",
+                               digest, archive, "-o", outfile, *members],
+                              env=env, capture_output=True, text=True, timeout=30)
+
+    result = invoke(hive, receipt, output, JAR, "app")
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
+    with ZipFile(output) as recovered:
+        assert recovered.namelist() == ["app", JAR]
+        assert recovered.read("app") == MARKER and recovered.read(JAR) == b"v2"
+        assert recovered.getinfo("app").external_attr >> 16 & 0o777 == 0o555
+        assert recovered.getinfo(JAR).external_attr >> 16 & 0o777 == 0o444
+    same = tmp_path / "same.zip"
+    assert not invoke(hive, receipt, same, "app", JAR).returncode
+    saved = output.read_bytes()
+    assert same.read_bytes() == saved
+    assert invoke(hive, receipt, output, JAR).returncode and output.read_bytes() == saved
+    broken = tmp_path / "damaged.hive"
+    damaged = _archive(broken, damaged=True)
+    no_output = tmp_path / "not-written.zip"
+    for src, digest, members, target, diagnostic in (
+        (hive, "0" * 64, ("app", JAR), "windows/arm64", "SHA-256 mismatch"),
+        (hive, receipt, ("app", JAR), "darwin/arm64", "no exact target"),
+        (hive, receipt, ("app", "missing"), "windows/arm64", "not declared"),
+        (hive, receipt, ("app", "APP"), "windows/arm64", "duplicate recovery"),
+        (hive, receipt, ("app", "App/child"), "windows/arm64", "file used as directory"),
+        (hive, receipt, ("Folder/left", "folder/right"), "linux/amd64", "ambiguous recovery ZIP directories"),
+        (hive, receipt, ("../outside",), "windows/arm64", "invalid recovery"),
+        (hive, receipt, ("CON.txt",), "windows/arm64", "reserved recovery"),
+        (broken, damaged, ("app", JAR), "windows/arm64", "checksum mismatch"),
+    ):
+        rejected = invoke(src, digest, no_output, *members, target=target)
+        assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+        assert not no_output.exists()
+    assert not list(tmp_path.glob(".bee-export-set-*")) and not cache.exists()
+    assert hashlib.sha256(hive.read_bytes()).hexdigest() == receipt
+
+def test_export_hive_files_publishes_only_one_complete_zip(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    bvm = native.engine()
+    hive, output = tmp_path / "report.hive", tmp_path / "once.zip"
+    digest = _archive(hive)
+
+    def invoke(arch):
+        return subprocess.run([bvm, "export-hive-files", "--target", arch, "--expect-sha256",
+                               digest, hive, "-o", output, "app", JAR],
+                              capture_output=True, timeout=30)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(invoke, ("linux/amd64", "windows/arm64")))
+    assert sum(x.returncode == 0 for x in results) == 1, results
+    winner = results[0].returncode == 0
+    with ZipFile(output) as verified:
+        assert verified.read("app") == MARKER
+        assert verified.read(JAR) == (b"v1" if winner else b"v2")
+    assert not list(tmp_path.glob(".bee-export-set-*"))

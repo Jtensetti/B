@@ -165,6 +165,12 @@ func run() (status int) {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "export-hive-files" {
+		if err := exportHiveFiles(args[1:]); err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "export-native" {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[1]) {
 			fail("E_USAGE: %s", exportNativeUsage)
