@@ -11,12 +11,16 @@ An exception stops the program with its type and message, or gives none with `fo
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import tempfile
 import threading
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from xml.etree import ElementTree
@@ -25,7 +29,7 @@ from .host_sources import host_directory
 from .types import BError, Signature, parse_descriptor
 
 _HOST_PROJECT = host_directory("cs") / "B.CsHost.csproj"
-_CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "cs"
+_CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "cs-v2"
 
 
 @dataclass(frozen=True)
@@ -110,15 +114,61 @@ def _digest(folder: Path, *, provider=False) -> str:
     return digest.hexdigest()[:20]
 
 
+@contextmanager
+def _build_lock(out: Path):
+    # Keep one lock identity even when a compiler exits without publishing.
+    lock_path = out.with_name(out.name + ".lock")
+    with lock_path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            deadline = time.monotonic() + 620
+            while True:
+                lock.seek(0)
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise BError("E_IMPORT", f"Timed out waiting for .NET build {out.name}") from error
+                    time.sleep(0.1)
+        else:
+            import fcntl
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
 def _build(project: Path, out: Path, *, provider=False) -> None:
-    if out.is_dir() and any(out.glob("*.dll")):
+    required = [project.stem + ".dll"]
+    if not provider:
+        required += [project.stem + ".deps.json", project.stem + ".runtimeconfig.json"]
+
+    def complete(folder):
+        return all((folder / name).is_file() for name in required)
+
+    if complete(out):
         return
-    options = ["--force", "-p:CopyLocalLockFileAssemblies=true"] if provider else []
-    done = subprocess.run([_dotnet(), "build", str(project), "-c", "Release", "-o", str(out), "--nologo", "-v", "q", *options],
-                          capture_output=True, text=True, timeout=600, env=_env())
-    if done.returncode:
-        shutil.rmtree(out, ignore_errors=True)
-        raise BError("E_IMPORT", f"Could not build {project.name}: {(done.stdout + done.stderr)[-1500:]}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with _build_lock(out):
+        if complete(out):
+            return
+        if out.exists() or out.is_symlink():
+            raise BError("E_IMPORT", f"Incomplete .NET cache at {out}; choose a fresh B_CACHE_DIR")
+        options = ["--force", "-p:CopyLocalLockFileAssemblies=true"] if provider else []
+        # MSBuild can publish a DLL before its dependency and runtime files.
+        # Build privately, then publish the whole folder, never a partial DLL.
+        with tempfile.TemporaryDirectory(prefix=".build-", dir=out.parent) as tmp:
+            stage = Path(tmp)
+            done = subprocess.run(
+                [_dotnet(), "build", str(project), "-c", "Release", "-o", str(stage), "--nologo", "-v", "q", *options],
+                capture_output=True, text=True, timeout=600, env=_env(),
+            )
+            if done.returncode:
+                raise BError("E_IMPORT", f"Could not build {project.name}: {(done.stdout + done.stderr)[-1500:]}")
+            if not complete(stage):
+                raise BError("E_IMPORT", f"Incomplete .NET output for {project.name}")
+            stage.rename(out)
 
 
 def _host() -> Path:
