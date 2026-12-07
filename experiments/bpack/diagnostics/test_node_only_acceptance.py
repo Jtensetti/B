@@ -107,6 +107,7 @@ def test_rejects_unhandled_project_contracts(tmp_path, name, edition, diagnostic
 
 @pytest.mark.parametrize("extra, suffix, diagnostic", [
     ([], "print 9007199254740993\n", "Int literal exceeds"),
+    (["--edition", "0.39-preview"], "print -9007199254740992\n", "Int literal exceeds"),
     ([], "print to_json([1, 2])\n", "Unsupported expression"),
     ([], "print 1 + 2\n", "Unsupported expression add"),
     (["--storage", "compact"], "print 1 + 2\n", "Unsupported expression add"),
@@ -316,11 +317,12 @@ foreign library.label(List[Int]) -> Text
 let items = library.numbers(read_input())
 let size = library.touch(items)
 print library.label(items)
+print library.label([-9007199254740991, -0, -7])
 ''', encoding="utf-8")
     inputs = project / "cases.json"
     cases = {"js:bee-numeric-list.numbers": [["valid"], [""]],
              "js:bee-numeric-list.touch": [[[0, -7, 9007199254740991]], [[]]],
-             "js:bee-numeric-list.label": [[[0, -7, 9007199254740991]], [[]]]}
+             "js:bee-numeric-list.label": [[[0, -7, 9007199254740991]], [[]], [[-9007199254740991, 0, -7]]]}
     inputs.write_text(json.dumps(cases), encoding="utf-8")
     cli = [sys.executable, "-m", "b_lang.cli"]
     flags = ["--edition", "0.39-preview"]
@@ -346,6 +348,7 @@ print library.label(items)
     shutil.rmtree(project)
     env = isolated_env(tmp_path, tmp_path / "node-cache")
     for value, expected in (("valid", "0|-7|9007199254740991\n"), ("", "\n")):
+        expected += "-9007199254740991|0|-7\n"
         result = subprocess.run([engine, "run", archive], input=value, cwd=tmp_path, env=env,
                                 capture_output=True, text=True, timeout=30)
         assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result

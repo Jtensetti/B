@@ -156,6 +156,12 @@ def _program(ir, *, preview=False):
         value = node.get("value")
         if typ not in types:
             raise _unsupported(f"Unsupported value type {typ}")
+        # The Preview compiler represents a negative Int literal as unary
+        # minus. Admit only that constant form, with the same exact range.
+        if (preview and op == "neg" and typ == "Int" and len(parts) == 1
+                and parts[0]["op"] == "literal" and parts[0]["type"] == "Int"
+                and type(parts[0].get("value")) is int):
+            op, value = "literal", -parts[0]["value"]
         if op == "literal":
             if type(value) is int and abs(value) > 2**53 - 1:
                 raise _unsupported("Int literal exceeds Node's exact range")
