@@ -30,12 +30,13 @@ type fn struct {
 
 func main() {
 	target := os.Args[1]
+	local := filepath.IsAbs(target) || strings.HasPrefix(target, "/")
 	fset := token.NewFileSet()
 	var pkg *types.Package
 	var err error
 	if len(os.Args) > 2 && os.Args[2] == "--module-export" {
 		pkg, err = importLocalModule(target, fset)
-	} else if filepath.IsAbs(target) || strings.HasPrefix(target, "/") {
+	} else if local {
 		bp, e := build.ImportDir(target, 0)
 		if e != nil {
 			fail(e)
@@ -72,10 +73,10 @@ func main() {
 		}
 		f := fn{Name: name, Variadic: sig.Variadic(), Params: []string{}, Results: []string{}}
 		for i := 0; i < sig.Params().Len(); i++ {
-			f.Params = append(f.Params, byteSliceWireType(sig.Params().At(i).Type(), qualifier))
+			f.Params = append(f.Params, wireType(sig.Params().At(i).Type(), qualifier, local, pkg))
 		}
 		for i := 0; i < sig.Results().Len(); i++ {
-			f.Results = append(f.Results, byteSliceWireType(sig.Results().At(i).Type(), qualifier))
+			f.Results = append(f.Results, wireType(sig.Results().At(i).Type(), qualifier, local, pkg))
 		}
 		out = append(out, f)
 	}
@@ -126,9 +127,16 @@ func importLocalModule(target string, fset *token.FileSet) (*types.Package, erro
 
 // The unnamed []byte used by the wire decoder is assignable to a named
 // slice with the identical underlying type. This also preserves byte results.
-// Other named types still require a binding.
-func byteSliceWireType(t types.Type, qualifier types.Qualifier) string {
+// Actual standard-library time.Time uses its RFC3339 text encoding.
+func wireType(t types.Type, qualifier types.Qualifier, local bool, pkg *types.Package) string {
 	if named, ok := types.Unalias(t).(*types.Named); ok {
+		obj := named.Obj()
+		// Local source checks may use a package name rather than its real
+		// import path. A local package named time is not the standard one.
+		if obj.Pkg() != nil && obj.Pkg().Path() == "time" && obj.Name() == "Time" &&
+			(!local || obj.Pkg() != pkg) {
+			return "@time.Time"
+		}
 		if slice, ok := named.Underlying().(*types.Slice); ok &&
 			types.Identical(types.Unalias(slice.Elem()), types.Typ[types.Uint8]) {
 			return "[]byte"
