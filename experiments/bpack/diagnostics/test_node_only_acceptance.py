@@ -444,3 +444,69 @@ print library.label(literals)
                                   text=True, timeout=30)
         assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
         assert "getter called" not in rejected.stderr
+
+
+def test_preview_npm_optional_text_lists_keep_empty_and_absent_distinct(tmp_path):
+    if not os.environ.get("BVM"):
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("Node-only probe needs BVM")
+        pytest.skip("Node-only probe needs BVM")
+    engine = Path(os.environ["BVM"]).resolve(strict=True)
+    project = tmp_path / "source"
+    module = project / "node_modules" / "bee-optional-text"
+    module.mkdir(parents=True)
+    (module / "package.json").write_text(
+        '{"name":"bee-optional-text","version":"1.0.0","main":"index.cjs","license":"MIT"}')
+    (module / "index.cjs").write_text("""
+exports.cells = async mode => {
+    if (mode === 'hole') return ['Malmö', , 'Å'];
+    if (mode === 'number') return [null, 17];
+    if (mode === 'absent-list') return null;
+    if (mode === 'getter') {
+        const a = ['x'];
+        Object.defineProperty(a, 0, {get() { throw Error('getter called'); }});
+        return a;
+    }
+    return mode ? [undefined, '', 'Å 🍯', null] : [];
+};
+exports.touch = list => { if (list.length) list[0] = 'oops'; return list.length; };
+exports.label = list => JSON.stringify(list);
+""", encoding="utf-8")
+    source = project / "app.bee"
+    source.write_text('''use js:"bee-optional-text" as library
+foreign library.cells(Text) -> List[Option[Text]]
+foreign library.touch(List[Option[Text]]) -> Int
+foreign library.label(List[Option[Text]]) -> Text
+let cells = library.cells(read_input())
+let size = library.touch(cells)
+print library.label(cells)
+let literals: List[Option[Text]] = ["", none, "Malmö"]
+print library.label(literals)
+''', encoding="utf-8")
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    archive = tmp_path / "app.hive"
+    accepted = subprocess.run(
+        [*cli, "build", source, "--target", "hive", "--node-only", "--storage", "compact",
+         "--edition", "0.39-preview", "-o", archive],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert accepted.returncode == 0, accepted
+    assert not dependency_hashes(archive)[1]
+    shutil.rmtree(project)
+    env = isolated_env(tmp_path, tmp_path / "node-cache")
+    cmd = [engine, "run", archive]
+    for payload, expected in (("normal", '[null,"","Å 🍯",null]'), ("", "[]")):
+        actual = subprocess.run(cmd, input=payload, cwd=tmp_path, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert (actual.returncode, actual.stdout, actual.stderr) == (
+            0, expected + '\n["",null,"Malmö"]\n', ""), actual
+    for payload, diagnostic in (
+        ("hole", "Expected a dense List[Option[Text]]"),
+        ("number", "Expected Text at Bee boundary"),
+        ("absent-list", "Expected List[Option[Text]]"),
+        ("getter", "Expected List[Option[Text]] data values"),
+    ):
+        rejected = subprocess.run(cmd, input=payload, cwd=tmp_path, env=env, capture_output=True,
+                                  text=True, timeout=30)
+        assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+        assert "getter called" not in rejected.stderr
