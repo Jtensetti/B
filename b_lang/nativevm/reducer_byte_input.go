@@ -67,7 +67,9 @@ func isByteBinder(e *expr, binder string) bool {
 
 func (m *machine) summarizeInputOctets(e *expr) *object {
 	source := e.Operands[0]
-	if source.Op != "core" || source.Value != "stdin_bytes" || source.Type != "List[Int]" || len(source.Operands) != 0 {
+	// The reference and standalone compilers encode the same input word
+	// differently. Both operations resolve to machine.word at evaluation.
+	if (source.Op != "core" && source.Op != "builtin") || source.Value != "stdin_bytes" || source.Type != "List[Int]" || len(source.Operands) != 0 {
 		return nil
 	}
 	d := e.Value.(map[string]any)
@@ -113,12 +115,23 @@ func (m *machine) summarizeInputOctets(e *expr) *object {
 		}
 	}
 
-	var frequencies [256]uint64
+	// Separate lanes avoid repeatedly updating the same counter on inputs
+	// with long runs of an identical byte. Space is fixed for any input size.
+	var lanes [4][256]uint64
 	buf := make([]byte, 64<<10)
 	for {
 		n, err := m.in.Read(buf)
-		for _, b := range buf[:n] {
-			frequencies[b]++
+		data := buf[:n]
+		i := 0
+		for ; i+3 < len(data); i += 4 {
+			fourth := data[i+3]
+			lanes[0][data[i]]++
+			lanes[1][data[i+1]]++
+			lanes[2][data[i+2]]++
+			lanes[3][fourth]++
+		}
+		for _, b := range data[i:] {
+			lanes[0][b]++
 		}
 		if err == io.EOF {
 			break
@@ -126,6 +139,10 @@ func (m *machine) summarizeInputOctets(e *expr) *object {
 		if err != nil {
 			fail("E_IO: %v", err)
 		}
+	}
+	var frequencies [256]uint64
+	for i := range frequencies {
+		frequencies[i] = lanes[0][i] + lanes[1][i] + lanes[2][i] + lanes[3][i]
 	}
 	out := newObject()
 	for _, r := range rows {
