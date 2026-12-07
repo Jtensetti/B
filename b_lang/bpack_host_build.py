@@ -115,7 +115,7 @@ def _publish(project, dest, options):
         raise BError("E_BPACK_HOST", f"Could not publish {project.name}: {(done.stdout + done.stderr)[-1800:]}")
 
 
-def seal_hosts(artifact, stage):
+def seal_hosts(artifact, stage, *, preview=False):
     wanted = sorted({(s["backend"], s["target"]) for s in artifact["statements"]
                      if s["op"] == "import" and s["backend"] in {"cs", "go", "net", "rs", "rust"}})
     if not wanted:
@@ -144,7 +144,8 @@ def seal_hosts(artifact, stage):
                 if not any(c.startswith(key + ".") and c not in ordinary for c in calls):
                     continue
             from b_lang import goadapter
-            manifest[key] = capture(f"go-{index}", goadapter.host(path))
+            build_go = goadapter.host_for_snapshot if preview else goadapter.host
+            manifest[key] = capture(f"go-{index}", build_go(path))
         elif backend == "rust":
             from b_lang import rustadapter
             manifest[key] = capture(f"rust-{index}", rustadapter.host(path))
