@@ -12,7 +12,23 @@ import (
 type rowPredicate func(row any) (bool, bool)
 
 func planRowPredicate(e *expr, binder string) rowPredicate {
-	return buildRowPredicate(e, binder, 4)
+	if direct := buildRowPredicate(e, binder, 4); direct != nil {
+		return direct
+	}
+	// A split can already have been bound to a name. Reuse the pure
+	// text guard without re-reading, re-splitting or moving the source.
+	budget := 32
+	guard, ok := planCompoundTextGuard(e, binder, &budget)
+	if !ok || e == nil {
+		return nil
+	}
+	return func(row any) (bool, bool) {
+		text, ok := row.(string)
+		if !ok {
+			return false, false
+		}
+		return guard.matches(text), true
+	}
 }
 
 func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
