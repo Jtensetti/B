@@ -279,9 +279,13 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 		if problem := nativeCStringProblem(text); problem != "" {
 			fail("E_NATIVE_ABI: %s", problem)
 		}
-		data := C.CString(text)
-		defer C.free(unsafe.Pointer(data))
-		return big.NewInt(int64(C.bee_i32_cstr(site.address(), data)))
+		// Copy into a private, NUL-terminated buffer. The read-only ABI
+		// borrows the pointer just for this synchronous call.
+		data := make([]byte, len(text)+1)
+		copy(data, text)
+		result := C.bee_i32_cstr(site.address(), (*C.char)(unsafe.Pointer(unsafe.SliceData(data))))
+		runtime.KeepAlive(data)
+		return big.NewInt(int64(result))
 	case "u64_text":
 		seed := nativeU64(args[0])
 		value, ok := args[1].(string)

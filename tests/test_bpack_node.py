@@ -600,3 +600,107 @@ def test_preview_node_only_integer_map_chain_and_api_lock(tmp_path, capfd):
         result = subprocess.run([engine, "run", hive], cwd=tmp_path, env=env, capture_output=True, timeout=60)
         assert result.returncode and not result.stdout and b"Expected" in result.stderr, result
         assert b"getter called" not in result.stderr
+
+
+def test_preview_workflow_cases_stop_composed_npm_drift(tmp_path, capsys):
+    import os
+    from zipfile import ZipFile
+
+    from b_lang import bpack_node_only, native, qualification
+    from b_lang.cli import main
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    edition = "0.39-preview"
+    project = tmp_path / "source"
+    javascript = """
+        exports.counts = token => ({first: 1, second: token.length});
+        exports.values = map => Object.values(map);
+        exports.join = list => list.join(',');
+    """
+    module = package(project, "fixture-workflow", javascript)
+    source = project / "app.bee"
+    source.write_text(
+        'use js:"fixture-workflow" as steps\n'
+        'foreign steps.counts(Text) -> Dict[Text,Int]\n'
+        'foreign steps.values(Dict[Text,Int]) -> List[Int]\n'
+        'foreign steps.join(List[Int]) -> Text\n'
+        'let count_map = steps.counts(read_input())\n'
+        'print steps.join(steps.values(count_map))\n',
+        encoding="utf-8",
+    )
+    lock = qualification.for_edition(source, {
+        "js:fixture-workflow.counts": [["ab"], ["xyz"]],
+        "js:fixture-workflow.values": [[{"first": 1, "second": 2}]],
+        "js:fixture-workflow.join": [[[1, 2]]],
+    }, edition)
+    qualification.write_lock(qualification.sidecar(source), lock)
+    cases = tmp_path / "approval.json"
+    cases.write_text(json.dumps([{"stdin": "ab", "stdout": "1,2\n"},
+                                 {"stdin": "xyz", "stdout": "1,3\n"}]), encoding="utf-8")
+    initial_cases = cases.read_bytes()
+    hive = tmp_path / "approved.hive"
+    assert main(["build", str(source), "--target", "hive", "--node-only", "--edition", edition,
+                 "--workflow-cases", str(cases), "-o", str(hive)]) == 0
+    original = hive.read_bytes()
+    with ZipFile(hive) as archive:
+        manifest = json.loads(archive.read("bpack.json"))
+        assert not any(f["path"].endswith(("cases.json", ".api-lock.json")) for t in manifest["targets"] for f in t["files"])
+
+    # Every per-function example still passes. Only the composed output differs.
+    (module / "index.cjs").write_text(javascript.replace("{first: 1, second: token.length}",
+                                                         "{second: token.length, first: 1}"), encoding="utf-8")
+    bpack_node_only.build(source, tmp_path / "per-call-only.hive", edition)
+    assert main(["build", str(source), "--target", "hive", "--node-only", "--edition", edition,
+                 "--workflow-cases", str(cases), "-o", str(hive)]) == 1
+    assert "E_WORKFLOW_BEHAVIOR: case 1: stdout did not match" in capsys.readouterr().err
+    assert hive.read_bytes() == original and cases.read_bytes() == initial_cases
+
+    engine = native.engine()
+    shutil.rmtree(project)
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    result = subprocess.run([engine, "run", hive], input=b"ab", env=env, capture_output=True, timeout=60)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"1,2\n", b""), result
+
+
+@pytest.mark.parametrize("data", [
+    b"[]", b'[{"stdin":"a","stdout":"b","stdout":"c"}]',
+    b'[{"stdin":1,"stdout":"b"}]', b'[{"stdin":"\\ud800","stdout":""}]',
+])
+def test_preview_workflow_rejects_malformed_cases(tmp_path, data):
+    from b_lang import bpack_node_only
+
+    path = tmp_path / "malformed.json"
+    path.write_bytes(data)
+    with pytest.raises(BError, match="E_WORKFLOW_CASES"):
+        bpack_node_only._load_workflow(path)
+
+
+@pytest.mark.parametrize(("body", "reason"), [
+    ("console.error('unexpected'); return 'ok';", "wrote to stderr"),
+    ("return 'x'.repeat(70000);", "exceeded the output limit"),
+    ("require('node:fs').writeFileSync(__dirname + '/test-output.txt', 'changed'); return 'ok';",
+     "Copied Node files changed"),
+])
+def test_preview_workflow_rejects_bad_process_or_changed_stage(tmp_path, body, reason):
+    from b_lang import bpack_node_only
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    project = tmp_path / "source"
+    package(project, "fixture-workflow", "exports.message = () => {" + body + "};")
+    source = project / "app.bee"
+    source.write_text('use js:"fixture-workflow" as steps\n'
+                      'foreign steps.message() -> Text\nprint steps.message()\n', encoding="utf-8")
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([{"stdin": "", "stdout": "ok\n"}]), encoding="utf-8")
+    out = tmp_path / "never.hive"
+    with pytest.raises(BError, match=reason):
+        bpack_node_only.build(source, out, "0.39-preview", workflow_cases=cases)
+    assert not out.exists()

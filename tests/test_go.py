@@ -450,3 +450,83 @@ print write_typed_json(measured)
     replay = subprocess.run([native.engine(), "run", archive], cwd=tmp_path, env=recipient,
                             capture_output=True, text=True, timeout=120)
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
+
+
+def test_preview_go_time_preserves_nanoseconds_in_an_offline_hive(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller")
+    library = tmp_path / "calendar"
+    library.mkdir()
+    (library / "go.mod").write_text("module local/calendar\n\ngo 1.22\n", encoding="utf-8")
+    (library / "calendar.go").write_text("""package calendar
+import "time"
+
+func Shift(value time.Time, nanos int64) time.Time {
+    return value.Add(time.Duration(nanos))
+}
+
+func InvalidResult() time.Time {
+    return time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+}
+
+func SecondOffset() time.Time {
+    return time.Unix(0, 0).In(time.FixedZone("historical", 45))
+}
+""", encoding="utf-8")
+    source = tmp_path / "timestamp.bee"
+    imports = 'use go:"time" as clock\nuse go:"./calendar" as calendar\n'
+    program = imports + '''
+let input: Text = clock.Parse("2006-01-02T15:04:05Z07:00", "2026-03-29T01:59:59.123456789+05:45")
+print input
+print calendar.Shift(input, 2)
+'''
+    expected = "2026-03-29T01:59:59.123456789+05:45\n2026-03-29T01:59:59.123456791+05:45\n"
+    command = [sys.executable, "-m", "b_lang.cli"]
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+
+    def invoke(action, edition, *args):
+        return subprocess.run([*command, action, source, "--strict", "--edition", edition, *args],
+                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=180)
+
+    source.write_text(program, encoding="utf-8")
+    live = invoke("run", "0.39-preview")
+    assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
+    old = invoke("check", "0.38")
+    assert old.returncode and "go package time has no function B can type" in old.stderr, old
+
+    for expression, error in (
+        ("calendar.Shift(17, 1)", "expected Text"),
+        ('calendar.Shift("not a timestamp", 1)', "cannot parse"),
+        ("calendar.InvalidResult()", "year outside of range"),
+        ("calendar.SecondOffset()", "offset is not a whole minute"),
+    ):
+        source.write_text(imports + "print " + expression + "\n", encoding="utf-8")
+        broken = invoke("run", "0.39-preview")
+        assert broken.returncode and not broken.stdout and error in broken.stderr, broken
+
+    # A local package may also have the name time. Do not bind its unrelated Time.
+    fake = tmp_path / "fake"
+    fake.mkdir()
+    (fake / "go.mod").write_text("module local/pretend\n\ngo 1.22\n", encoding="utf-8")
+    (fake / "fake.go").write_text("package time\ntype Time struct{ Value int }\nfunc Value() Time { return Time{} }\n",
+                                encoding="utf-8")
+    source.write_text('use go:"./fake" as fake\nprint fake.Value()\n', encoding="utf-8")
+    unsupported = invoke("check", "0.39-preview")
+    assert unsupported.returncode and "go package ./fake has no function B can type" in unsupported.stderr, unsupported
+
+    source.write_text(program, encoding="utf-8")
+    hive = tmp_path / "clock.hive"
+    built = invoke("build", "0.39-preview", "--target", "hive", "-o", str(hive))
+    assert not built.returncode, built
+    source.unlink()
+    shutil.rmtree(library)
+    recipient = {**os.environ, "PATH": "", "BPACK_CACHE": str(tmp_path / "recipient-cache")}
+    replay = subprocess.run([native.engine(), "run", hive], cwd=tmp_path, env=recipient,
+                            capture_output=True, text=True, timeout=120)
+    assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
