@@ -55,6 +55,15 @@ bvm run app.hive
 ```
 
 `inspect` prints the edition, target, external requirements and file inventory. `verify` reads and checks the archived payloads without running the client. A checksum detects changes to bytes relative to the manifest. Distribute the hash of the complete package through a trusted channel when recipients need to establish who supplied it.
+Use `bvm inspect --expect-sha256 HEX app.hive` to print the manifest only from
+the archive matching a saved receipt, without starting it. Add `--standalone`
+before the receipt for a standalone Bee executable.
+
+For a Linux executable with embedded native libraries, use
+`bvm inspect-glibc --host-glibc 2.31 --expect-sha256 HEX app`.
+Exit 3 means the supplied version is below a numeric loader version requirement
+in the engine or a bundled library. This check does not prove host compatibility.
+
 With `bvm verify --expect-sha256 HEX app.hive`, the receipt and payload checks
 use the same private temporary copy. Allow temporary space for one archive.
 

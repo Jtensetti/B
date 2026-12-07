@@ -58,6 +58,23 @@ def test_verify_and_run_approved_hive_only(tmp_path, target):
     def call(*args):
         return subprocess.run([engine, "run", *args], cwd=tmp_path, env=env, capture_output=True, timeout=30)
 
+    def inspect(*args):
+        return subprocess.run([engine, "inspect", *args, hive], cwd=tmp_path, env=env,
+                              capture_output=True, timeout=30)
+
+    manifest = inspect()
+    pinned = inspect("--expect-sha256", receipt.upper())
+    assert pinned.returncode == 0 and not pinned.stderr
+    assert json.loads(pinned.stdout) == json.loads(manifest.stdout)
+    denied = inspect("--expect-sha256", "0" * 64)
+    assert denied.returncode == 1 and not denied.stdout and b"SHA-256 mismatch" in denied.stderr
+    for extra in (("--expect-sha256", "broken"), ("--expect-sha256", receipt, "--expect-sha256", receipt),
+                  ("--no-declared-externals",), ("--embedded-native",)):
+        invalid_inspection = inspect(*extra)
+        assert invalid_inspection.returncode == 1 and not invalid_inspection.stdout
+        assert b"E_USAGE" in invalid_inspection.stderr
+    assert not cache.exists() and not list(staging.iterdir())
+
     wrong = call("--expect-sha256", "0" * 64, hive)
     assert wrong.returncode == 1 and not wrong.stdout and b"SHA-256 mismatch" in wrong.stderr
     assert not cache.exists() and not list(staging.iterdir())
@@ -76,3 +93,23 @@ def test_verify_and_run_approved_hive_only(tmp_path, target):
     rejected = call("--expect-sha256", receipt, hive)
     assert rejected.returncode == 1 and not rejected.stdout and b"SHA-256 mismatch" in rejected.stderr
     assert not list(staging.iterdir())
+    denied = inspect("--expect-sha256", receipt)
+    assert denied.returncode == 1 and not denied.stdout and b"SHA-256 mismatch" in denied.stderr
+    assert not list(staging.iterdir())
+
+
+def test_inspect_pins_approved_standalone_without_running(tmp_path):
+    engine = Path(native.engine()).resolve()
+    app = tmp_path / ("console.exe" if os.name == "nt" else "console")
+    source = tmp_path / "source.bee"
+    source.write_text('print "never execute on inspection"\n')
+    subprocess.run([engine, "build", source, "--edition", "0.38", "--target", "native", "-o", app],
+                   check=True, timeout=30)
+    source.unlink()
+    receipt = sha256(app.read_bytes()).hexdigest()
+    cmd = [engine, "inspect", "--standalone", "--expect-sha256"]
+    accepted = subprocess.run([*cmd, receipt, app], capture_output=True, timeout=30)
+    assert accepted.returncode == 0 and not accepted.stderr
+    assert json.loads(accepted.stdout)["embedded_payload"] is True
+    denied = subprocess.run([*cmd, "0" * 64, app], capture_output=True, timeout=30)
+    assert denied.returncode == 1 and not denied.stdout and b"SHA-256 mismatch" in denied.stderr

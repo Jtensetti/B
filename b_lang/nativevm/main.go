@@ -222,6 +222,13 @@ func run() (status int) {
 		}
 		return status
 	}
+	if len(args) > 0 && args[0] == "inspect-glibc" {
+		status, err := inspectGLIBC(args[1:], os.Stdout)
+		if err != nil {
+			fail("E_GLIBC: %v", err)
+		}
+		return status
+	}
 	if len(args) > 0 && args[0] == "inspect-native-contract" {
 		var digest string
 		switch len(args) {
@@ -252,7 +259,7 @@ func run() (status int) {
 		if standalone || embedded {
 			options = options[1:]
 		}
-		if (!standalone && !bundlePath(file)) || (!verify && (embedded || len(options) != 0)) {
+		if (!standalone && !bundlePath(file)) || (!verify && embedded) {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
 		var target string
@@ -265,7 +272,7 @@ func run() (status int) {
 			options = options[2:]
 		}
 		allowed, digest, ok := verifyOptions(options)
-		if !ok || (target != "" && digest == "") {
+		if !ok || (!verify && allowed != nil) || (target != "" && digest == "") {
 			fail("E_USAGE: %s", verifyHiveUsage)
 		}
 		if embedded {
