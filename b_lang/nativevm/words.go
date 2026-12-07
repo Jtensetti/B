@@ -271,15 +271,9 @@ func (m *machine) word(name string, args []any) any {
 	case "sum":
 		return total(v.([]any))
 	case "range":
-		n := v.(*big.Int)
+		end := rangeLength(v.(*big.Int))
 		out := []any{}
-		if n.Sign() <= 0 {
-			return out
-		}
-		if !n.IsInt64() || n.Int64() > int64(^uint(0)>>1) {
-			fail("E_VALUE: range too large")
-		}
-		for j := 0; j < int(n.Int64()); j++ {
+		for j := 0; j < end; j++ {
 			out = append(out, integer(j))
 		}
 		return out
@@ -359,4 +353,14 @@ func sortedValues(values []any) []any {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return compare("<", out[i], out[j]) })
 	return out
+}
+
+func rangeLength(n *big.Int) int {
+	if n.Sign() <= 0 {
+		return 0
+	}
+	if !n.IsInt64() || n.Int64() > int64(^uint(0)>>1) {
+		fail("E_VALUE: range too large")
+	}
+	return int(n.Int64())
 }

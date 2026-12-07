@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/big"
 	"strings"
+	"unicode/utf8"
 )
 
 // Foreign signatures use Bee Int, but a C integer has a narrower domain.
@@ -26,6 +27,14 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 			kind = "i32"
 		case (kind == "u64_text" || kind == "u64_bytes") && i == 0:
 			kind = "u64"
+		case kind == "i32_cstr" && i == 0:
+			raw, known := constantValue(arg, facts, c.proofMachine())
+			if s, ok := raw.(string); known && ok {
+				if problem := nativeCStringProblem(s); problem != "" {
+					fail("E_NATIVE_ABI: %s argument %d: %s", f.Name, i+1, problem)
+				}
+			}
+			continue
 		case kind == "u64_bytes" && i == 1, kind == "size_bytes" && i == 0:
 			raw, known := constantValue(arg, facts, c.proofMachine())
 			if bytes, ok := raw.([]any); known && ok {
@@ -66,4 +75,17 @@ func nativeByteValue(value any) (byte, bool) {
 		return 0, false
 	}
 	return byte(v.Uint64()), true
+}
+
+func nativeCStringProblem(text string) string {
+	switch {
+	case len(text) > maxNativeInput:
+		return "C string exceeds the native input limit"
+	case strings.IndexByte(text, 0) >= 0:
+		return "C string cannot contain embedded NUL"
+	case !utf8.ValidString(text):
+		return "C string requires valid UTF-8"
+	default:
+		return ""
+	}
 }

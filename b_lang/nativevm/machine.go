@@ -35,6 +35,7 @@ type machine struct {
 	inputFile       *os.File
 	out             io.Writer
 	rules           int
+	preview         bool
 	guardParameters bool
 	native          nativePlanCache
 	literals        map[json.Number]any
@@ -56,7 +57,7 @@ func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
 }
 
 func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output io.Writer) *machine {
-	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, inputFile: file, out: output, rules: p.Rules, guardParameters: p.Version >= 2 && !p.LegacyParameters, literals: map[json.Number]any{}, links: map[string]boundFunction{}}
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, inputFile: file, out: output, rules: p.Rules, preview: p.Edition == "0.39-preview", guardParameters: p.Version >= 2 && !p.LegacyParameters, literals: map[json.Number]any{}, links: map[string]boundFunction{}}
 	modules := map[string]*machine{}
 	for alias, module := range p.Modules {
 		modules[alias] = instantiateWithInput(module, input, file, output)
@@ -356,7 +357,14 @@ func (m *machine) eval(e *expr, s *scope) any {
 			}
 			spec, _ := line.Value.(map[string]any)
 			if line.Op == "list_comp" || (line.Op == "each" && spec["shape"] == "list") {
-				return m.visitEach(line, s, true)
+				return m.visitEach(line, s, true, false)
+			}
+		}
+		if name == "sum" && m.preview && m.work == nil && len(a) == 1 && e.Type == "Int" && a[0].Type == "List[Int]" {
+			line := a[0]
+			spec, _ := line.Value.(map[string]any)
+			if line.Op == "list_comp" || (line.Op == "each" && spec["shape"] == "list") {
+				return m.visitEach(line, s, false, true)
 			}
 		}
 		if plan := e.delete; plan != nil && m.work == nil {
@@ -390,12 +398,12 @@ func (m *machine) eval(e *expr, s *scope) any {
 	return nil
 }
 func (m *machine) each(e *expr, s *scope) any {
-	return m.visitEach(e, s, false)
+	return m.visitEach(e, s, false, false)
 }
 
-// Tallying a list need not allocate an intermediate slice. Apart from
-// returning its own binder, the body still runs, including errors and I/O.
-func (m *machine) visitEach(e *expr, s *scope, countOnly bool) any {
+// A consuming reduction can skip the output slice, not the body. The
+// exception is tallying the unchanged binder, which cannot fail.
+func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	rest := e.Operands[1:]
 	names := []any{e.Value}
 	shape := "list"
@@ -418,6 +426,11 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly bool) any {
 	}
 	xs := []any{}
 	count := 0
+	var sum *big.Int
+	var tail []any
+	if sumOnly {
+		sum = new(big.Int)
+	}
 	identity := countOnly && value.Op == "name" && value.Value == names[0]
 	sourceExpr := e.Operands[0]
 	if identity && len(names) == 1 && isTextSplit(sourceExpr) {
@@ -425,7 +438,17 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly bool) any {
 			return big.NewInt(m.countSplitSegments(sourceExpr, s, []textSegmentCount{rule})[0])
 		}
 	}
-	source := m.eval(sourceExpr, s)
+	var source any
+	var streamedRange bool
+	var rangeEnd int
+	if sumOnly && (sourceExpr.Op == "core" || sourceExpr.Op == "builtin") &&
+		sourceExpr.Value == "range" && len(sourceExpr.Operands) == 1 {
+		n := m.eval(sourceExpr.Operands[0], s).(*big.Int)
+		rangeEnd = rangeLength(n)
+		streamedRange = true
+	} else {
+		source = m.eval(sourceExpr, s)
+	}
 	local := s.child()
 	visit := func(k, v any) {
 		local.values[names[0].(string)] = k
@@ -443,27 +466,49 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly bool) any {
 				m.eval(value, local)
 			}
 			count++
+		} else if sumOnly {
+			item := m.eval(value, local)
+			if i, ok := item.(*big.Int); ok && tail == nil {
+				sum.Add(sum, i)
+			} else {
+				// Do not trust a serialized type annotation alone. Finish
+				// evaluating every item before applying the ordinary sum
+				// rules to a non-integer tail.
+				tail = append(tail, item)
+			}
 		} else {
 			xs = append(xs, m.eval(value, local))
 		}
 	}
-	switch v := source.(type) {
-	case []any:
-		for _, x := range v {
-			visit(x, nil)
+	if streamedRange {
+		for i := 0; i < rangeEnd; i++ {
+			visit(integer(i), nil)
 		}
-	case *object:
-		for i, k := range v.keys {
-			visit(k, v.value(i))
+	} else {
+		switch v := source.(type) {
+		case []any:
+			for _, x := range v {
+				visit(x, nil)
+			}
+		case *object:
+			for i, k := range v.keys {
+				visit(k, v.value(i))
+			}
+		default:
+			fail("E_TYPE: expected collection")
 		}
-	default:
-		fail("E_TYPE: expected collection")
 	}
 	if key != nil {
 		return o
 	}
 	if countOnly {
 		return integer(count)
+	}
+	if sumOnly {
+		if tail == nil {
+			return sum
+		}
+		return total(append([]any{sum}, tail...))
 	}
 	return xs
 }

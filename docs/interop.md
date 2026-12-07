@@ -97,6 +97,9 @@ same ABI with `(Int, List[Int]) -> Int`: Bee checks every value is 0–255 and
 passes the exact bytes without UTF-8 conversion. Empty buffers have length
 zero and are not null. Use `size_bytes` for `size_t(const void *, size_t)`
 as Bee `(List[Int]) -> Int`, for example zstd's frame-size query.
+Use `i32_cstr` for `int32_t(const char *)`, as Bee `(Text) -> Int`. Bee
+passes a temporary NUL-terminated UTF-8 copy and rejects any embedded NUL. The
+library must not modify or retain the pointer.
 Export names are checked but the manifest must match
 the real calling convention. Declare private
 dynamic dependencies and their licenses in the manifest; Bee checks the
