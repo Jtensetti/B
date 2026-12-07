@@ -73,7 +73,8 @@ use the same private temporary copy. Allow temporary space for one archive.
 Use `bvm pack --expect-sha256 HEX INPUT.hive OUTPUT` to make a standalone
 executable from an exact, portable pure Bee archive. The output must be new;
 archives with external requirements or additional payloads are refused.
-For a smaller program-only executable, build a runner from `b_lang/nativevm`
+For a smaller program-only executable, take `bvm-pure` and `bvm-pure.sha256`
+from the matching CI artifact (use `bvm-pure.exe` on Windows), or build it from `b_lang/nativevm`
 with `CGO_ENABLED=0 go build -tags bee_pure_runner -ldflags '-s -w' -o bvm-pure .`
 and add `--runner-sha256 RUNNER_HEX bvm-pure` to the pinned pack command.
 The same flag works with `bvm build app.bee --target native -o NEW`.

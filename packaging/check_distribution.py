@@ -1,4 +1,5 @@
 """Exercise the downloaded tools with no languages on PATH; preserve modes in the archive."""
+from hashlib import file_digest
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,13 @@ root = Path(__file__).resolve().parents[1]
 bundle = root / "dist/b-tools"
 exe = ".exe" if os.name == "nt" else ""
 engine = Path(os.environ["BVM"]).resolve()
+runner_name = os.environ.get("BVM_PURE")
+runner = Path(runner_name).resolve(strict=True) if runner_name else None
+if runner is not None:
+    receipt = runner.with_name("bvm-pure.sha256")
+    with runner.open("rb") as stream:
+        assert receipt.read_text(encoding="ascii").strip() == f"{file_digest(stream, 'sha256').hexdigest()}  {runner.name}"
+
 env = {**os.environ, "PATH": "", "PYTHONPATH": "", "PYTHONHOME": ""}
 env.pop("BVM", None)
 with tempfile.TemporaryDirectory() as work:
@@ -69,3 +77,6 @@ with tempfile.TemporaryDirectory() as work:
 with tarfile.open(root / "dist" / f"b-tools-{sys.argv[1]}.tar.gz", "w:gz") as archive:
     archive.add(bundle, arcname="b-tools")
     archive.add(engine, arcname="b-tools/bvm" + exe)
+    if runner is not None:
+        archive.add(runner, arcname="b-tools/" + runner.name)
+        archive.add(receipt, arcname="b-tools/bvm-pure.sha256")

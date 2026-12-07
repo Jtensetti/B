@@ -361,3 +361,86 @@ print library.label([-9007199254740991, -0, -7])
                                 capture_output=True, text=True, timeout=30)
         assert result.returncode and not result.stdout and diagnostic in result.stderr, result
         assert "getter called" not in result.stderr
+
+
+def test_preview_npm_optional_int_lists_keep_null_zero_and_order(tmp_path):
+    if not os.environ.get("BVM"):
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("Node-only probe needs BVM")
+        pytest.skip("Node-only probe needs BVM")
+    engine = Path(os.environ["BVM"]).resolve(strict=True)
+    project = tmp_path / "source"
+    module = project / "node_modules" / "bee-optional-list"
+    module.mkdir(parents=True)
+    (module / "package.json").write_text(
+        '{"name":"bee-optional-list","version":"1.0.0","main":"index.cjs","license":"MIT"}')
+    (module / "index.cjs").write_text("""
+exports.cells = async mode => {
+    if (mode === 'hole') return [0, , -7];
+    if (mode === 'unsafe') return [null, Number.MAX_SAFE_INTEGER + 1];
+    if (mode === 'false') return [null, false];
+    if (mode === 'fraction') return [null, 0.5];
+    if (mode === 'missing-list') return null;
+    if (mode === 'getter') {
+        const a = [0, null];
+        Object.defineProperty(a, 1, {get() { throw Error('getter called'); }});
+        return a;
+    }
+    return mode ? [undefined, -0, -7, null, Number.MAX_SAFE_INTEGER] : [];
+};
+exports.touch = list => { if (list.length) list[0] = 100; return list.length; };
+exports.label = list => list.map(n => Object.is(n, -0) ? '-0' : String(n)).join('|');
+""")
+    source = project / "app.bee"
+    source.write_text('''use js:"bee-optional-list" as library
+foreign library.cells(Text) -> List[Option[Int]]
+foreign library.touch(List[Option[Int]]) -> Int
+foreign library.label(List[Option[Int]]) -> Text
+let items = library.cells(read_input())
+let size = library.touch(items)
+print library.label(items)
+let literals: List[Option[Int]] = [0, none, -7]
+print library.label(literals)
+''', encoding="utf-8")
+    inputs = project / "cases.json"
+    values = [None, 0, -7, None, 9007199254740991]
+    cases = {"js:bee-optional-list.cells": [["valid"], [""]],
+             "js:bee-optional-list.touch": [[values], [[]]],
+             "js:bee-optional-list.label": [[values], [[]], [[0, None, -7]]]}
+    inputs.write_text(json.dumps(cases), encoding="utf-8")
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    flags = ["--edition", "0.39-preview"]
+    qualified = subprocess.run([*cli, "qualify", source, "--cases", inputs, *flags],
+                               capture_output=True, text=True, timeout=30)
+    assert qualified.returncode == 0, qualified
+    archive = tmp_path / "app.hive"
+    build = [*cli, "build", source, "--target", "hive", "--node-only", "--storage", "compact",
+             *flags, "-o", archive]
+    accepted = subprocess.run(build, capture_output=True, text=True, timeout=120)
+    assert accepted.returncode == 0, accepted
+    assert not dependency_hashes(archive)[1]
+    before = archive.read_bytes()
+    lock = source.with_suffix(".bee.api-lock.json")
+    contract = json.loads(lock.read_text(encoding="utf-8"))
+    row = next(x for x in contract["operations"]["js:bee-optional-list.cells"]["calls"] if x["args"] == ["valid"])
+    row["output"] = [0, None, -7, None, 9007199254740991]
+    lock.write_text(json.dumps(contract), encoding="utf-8")
+    denied = subprocess.run(build, capture_output=True, text=True, timeout=90)
+    assert denied.returncode and "E_API_BEHAVIOR: js:bee-optional-list.cells" in denied.stderr, denied
+    assert archive.read_bytes() == before
+    shutil.rmtree(project)
+    env = isolated_env(tmp_path, tmp_path / "node-cache")
+    cmd = [engine, "run", archive]
+    for payload, expected in (("valid", "null|0|-7|null|9007199254740991"), ("", "")):
+        actual = subprocess.run(cmd, input=payload, cwd=tmp_path, env=env, capture_output=True,
+                                text=True, timeout=30)
+        assert (actual.returncode, actual.stdout, actual.stderr) == (0, expected + "\n0|null|-7\n", ""), actual
+    for payload, diagnostic in (
+        ("hole", "Expected a dense List[Option[Int]]"), ("missing-list", "Expected List[Option[Int]]"),
+        ("unsafe", "Expected Int at Bee boundary"), ("false", "Expected Int at Bee boundary"),
+        ("fraction", "Expected Int at Bee boundary"), ("getter", "Expected List[Option[Int]] data values"),
+    ):
+        rejected = subprocess.run(cmd, input=payload, cwd=tmp_path, env=env, capture_output=True,
+                                  text=True, timeout=30)
+        assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+        assert "getter called" not in rejected.stderr
