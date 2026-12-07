@@ -307,7 +307,8 @@ Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
 `BigInteger` and `BigInteger?` use exact Bee integers, with no 64-bit limit.
 `BigInteger[]` uses exact `List[Int]` values. `BigInteger[]?` allows a null
 array, not null elements.
-`BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
+`UUID` uses Bee `Text` in 8-4-4-4-12 hexadecimal form; Java returns lowercase text.
+Use `UUID?` for null. `BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
 binary rounding. Java's canonical text preserves scale and may use exponent
 notation. `BigDecimal?` additionally accepts or returns `none`.
 `BigDecimal[]` uses `List[Text]`; `BigDecimal[]?` permits a missing list, not null elements.
