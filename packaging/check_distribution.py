@@ -31,6 +31,17 @@ with tempfile.TemporaryDirectory() as work:
     report = json.loads(proof)
     assert report["status"] == "accepted"
     assert {ob["status"] for ob in report["contract_analysis"]["obligations"]} == {"proved"}
+    # A downloaded CLI checks Preview subpaths without Node or npm installed.
+    subpath_source = tmp / "npm_subpath.bee"
+    subpath_source.write_text(
+        'use js:"@example/tool/items" as items\n'
+        'foreign items.label(Text) -> Text\n'
+        'print items.label("demo")\n', encoding="utf-8",
+    )
+    check_subpath = [bundle / ("b" + exe), "check", subpath_source, "--strict", "--edition"]
+    subprocess.run([*check_subpath, "0.39-preview"], env=env, check=True)
+    earlier = subprocess.run([*check_subpath, "0.38"], env=env, capture_output=True)
+    assert earlier.returncode != 0 and b"E_IMPORT" in earlier.stderr, earlier
     for name, command in (("reference", bundle / ("b" + exe)), ("native", engine)):
         out = tmp / (name + exe)
         subprocess.run([command, "build", root / "tests/native_fixtures/scale.bee", "--edition", "0.20.1",

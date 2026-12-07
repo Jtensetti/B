@@ -21,7 +21,7 @@ for host, (project, names) in _PROJECTS.items():
 for descriptor in ("gohost/describe.go", "rusthost/describe.rs"):
     data.append((str(repo / "b_lang" / descriptor), str(Path("b_lang") / Path(descriptor).parent)))
 data.extend((str(repo / "b_lang" / filename), "b_lang")
-            for filename in ("composition.py", "discovery.py", "pyasync.py"))
+            for filename in ("composition.py", "discovery.py", "jsmeta.py", "pyasync.py"))
 a = Analysis([str(repo / "packaging/standalone.py")], pathex=[str(repo)],
              binaries=[(str(engine), ".")], datas=data,
              hiddenimports=["fractions", "decimal", "ast", "tomllib", "asyncio", "b_lang.cli"],
