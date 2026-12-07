@@ -41,6 +41,29 @@ def b_preview_to_fixed(value, decimals: int) -> str:
         raise BBoundaryError(f"show_decimals decimals must be between 0 and {MAX_FIXED_PLACES}")
     return b_to_fixed(value, decimals)
 
+def js_decimal_text(zeroes) -> bytes:
+    # Generate from the same tables as the hosted and standalone readers.
+    # JavaScript trim() differs on NEL and BOM, and Unicode regexp tables
+    # depend on the browser version.
+    header = ("const _b_decimal_spaces = " + json.dumps(_SPACE) + ";\n"
+              "const _b_decimal_zeroes = " + json.dumps(zeroes) + ";\n")
+    return (header + r"""
+function _b_normalize_decimal(text) {
+  let first = 0, last = text.length;
+  while (first < last && _b_decimal_spaces.includes(text[first])) first++;
+  while (last > first && _b_decimal_spaces.includes(text[last - 1])) last--;
+  const trimmed = text.slice(first, last);
+  if (!/[^\x00-\x7f]/.test(trimmed)) return trimmed;
+  let normalized = "";
+  for (const ch of trimmed) {
+    const code = ch.codePointAt(0);
+    const zero = code >= 128 && _b_decimal_zeroes.find(z => z <= code && code < z + 10);
+    normalized += zero ? String.fromCharCode(48 + code - zero) : ch;
+  }
+  return normalized;
+}
+""").encode("ascii")
+
 
 JS_FIXED_FORMAT = r"""
 function _b_b_to_fixed(value, places) {

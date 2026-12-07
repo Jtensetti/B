@@ -391,7 +391,7 @@ def _preview_decimal_text(root):
     (directory / "_preview_decimal_text.py").write_bytes(
         helper.replace(marker, b"_FROZEN_ZEROES = " + repr(zeroes).encode("ascii"), 1)
     )
-    from ._preview_decimal_text import JS_FIXED_FORMAT
+    from ._preview_decimal_text import JS_FIXED_FORMAT, js_decimal_text
 
     js_fixed = b"function _b_b_to_fixed(x, d) { return Number(x).toFixed(d); }\n"
     preview_fixed = JS_FIXED_FORMAT.lstrip().encode("ascii")
@@ -421,7 +421,21 @@ def _preview_decimal_text(root):
         source = path.read_bytes()
         if source.count(before) != 1:
             raise BError("E_EDITION", "Invalid decimal text preview hook")
-        path.write_bytes(source.replace(before, after, 1))
+        source = source.replace(before, after, 1)
+        if filename == "lowering_js.py":
+            # The Web compiler imports the same JS text-conversion helpers.
+            js_float = (
+                b"function _b_parse_float(text) {\n"
+                b"  const s = text.trim().replace(/(?<=[0-9])_(?=[0-9])/g, '');"
+            )
+            if source.count(js_float) != 1:
+                raise BError("E_EDITION", "Invalid JavaScript decimal text preview hook")
+            source = source.replace(
+                js_float,
+                js_decimal_text(zeroes) + js_float.replace(b"text.trim()", b"_b_normalize_decimal(text)"),
+                1,
+            )
+        path.write_bytes(source)
 
 
 def _preview_json_scalars(root):

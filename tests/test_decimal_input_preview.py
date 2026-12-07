@@ -96,3 +96,50 @@ print invoice("１２.５")
     for archive in archives:
         result = subprocess.run([*frontends[1], "run", archive], capture_output=True, text=True, timeout=30)
         assert (result.returncode, result.stdout, result.stderr) == (0, "12.5\n", ""), result
+
+
+def test_preview_decimal_text_in_generated_javascript_and_web(tmp_path, frontends):
+    import shutil
+
+    node = shutil.which("node")
+    if not node:
+        import pytest
+
+        pytest.skip("install Node to run the generated JavaScript")
+    source = tmp_path / "input.bee"
+    js = tmp_path / "app.cjs"
+    source.write_text("print show_decimals(as_decimal(read_input()), 2)\n", encoding="utf-8")
+    built = invoke(frontends[0], source, "build", PREVIEW, "--target", "js", "-o", js)
+    assert not built.returncode, built
+    for value, expected in {
+        "\x85+١_٢.٥e-1\x85": b"1.25\n",
+        "１２.５": b"12.50\n",
+        "\u00a0-０.０\u2003": b"-0.00\n",
+        "\U00011f54.\U00011f55": b"4.50\n",
+    }.items():
+        result = subprocess.run([node, js], input=value.encode(), capture_output=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+    for value in ("\ufeff1.0", "0x1.8p+2", "1__2", "1e_2", "٣٫٥", "\U00010d40", "1e999"):
+        result = subprocess.run([node, js], input=value.encode(), capture_output=True, timeout=30)
+        assert result.returncode and not result.stdout and b"Float" in result.stderr, result
+
+    # Execute the generated Web program, including the actual metric render.
+    source.write_text(
+        'fn amount() -> Float = as_decimal("１２.５")\n'
+        'view app() = page(title: "Prices", [metric("Value", show_decimals(amount(), 2))])\n',
+        encoding="utf-8",
+    )
+    html = tmp_path / "prices.html"
+    built = invoke(frontends[0], source, "build", PREVIEW, "--target", "web", "-o", html)
+    assert not built.returncode, built
+    script = html.read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
+    js.write_text(
+        "const root=makeNode(); function makeNode(){return {children:[], "
+        "appendChild(x){this.children.push(x)},append(...xs){this.children.push(...xs)},"
+        "setAttribute(){},replaceChildren(...xs){this.children=xs}};}"
+        "globalThis.document={createElement:makeNode,getElementById:()=>root};\n"
+        + script + "\nconsole.log(root.children[0].children[0].children[1].textContent);\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run([node, js], capture_output=True, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"12.50\n", b""), result
