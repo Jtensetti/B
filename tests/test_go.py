@@ -380,3 +380,73 @@ def test_go_unicode_runes_are_typed_and_sealed(tmp_path, seal):
         capture_output=True, text=True, timeout=120,
     )
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
+
+
+def test_preview_go_optional_scalars_in_standard_and_local_packages(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller")
+    library = tmp_path / "options"
+    library.mkdir()
+    (library / "go.mod").write_text("module local/options\n\ngo 1.22\n")
+    (library / "options.go").write_text("""package options
+
+func Label(label *string) *string { return label }
+func Enabled(enabled *bool) *bool { return enabled }
+func Values(input map[string]*int64) []*int64 {
+    return []*int64{input["missing"], input["zero"], input["big"]}
+}
+func Limit(limit *uint8) *uint8 { return limit }
+
+type Internal struct { Missing bool }
+func UnsupportedKey(value *Internal) bool { return value != nil }
+""")
+    source = tmp_path / "optional.bee"
+    imports = 'use go:"flag" as flags\nuse go:"./options" as options\n'
+    app = imports + '''let maximum: Option[Int] = flags.Uint64("inventory", 18446744073709551615, "inventory")
+let labels: List[Option[Text]] = [options.Label(none), options.Label(""), options.Label("Malmö")]
+let enabled: List[Option[Bool]] = [options.Enabled(none), options.Enabled(false), options.Enabled(true)]
+let measured: List[Option[Int]] = options.Values({"zero": 0, "big": 9007199254740993})
+print maximum ?? 0
+print write_typed_json(labels)
+print write_typed_json(enabled)
+print write_typed_json(measured)
+'''
+    expected = '18446744073709551615\n[null, "", "Malmö"]\n[null, false, true]\n[null, 0, 9007199254740993]\n'
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+
+    def invoke(action, edition, *args):
+        return subprocess.run([*cli, action, source, "--strict", "--edition", edition, *args],
+                              cwd=tmp_path, env=env, capture_output=True, text=True, timeout=180)
+
+    source.write_text(app, encoding="utf-8")
+    live = invoke("run", "0.39-preview")
+    assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
+    old = invoke("check", "0.38")
+    assert old.returncode, old
+    source.write_text(imports + "print options.Label(12) ?? \"unknown\"\n", encoding="utf-8")
+    wrong = invoke("check", "0.39-preview")
+    assert wrong.returncode and "Option[Text]" in wrong.stderr, wrong
+    source.write_text(imports + 'print options.UnsupportedKey(none)\n', encoding="utf-8")
+    unsupported = invoke("check", "0.39-preview")
+    assert unsupported.returncode and "UnsupportedKey" in unsupported.stderr, unsupported
+    source.write_text(imports + 'print options.Limit(256) ?? 0\n', encoding="utf-8")
+    range_error = invoke("run", "0.39-preview")
+    assert range_error.returncode and not range_error.stdout and "uint8" in range_error.stderr, range_error
+
+    source.write_text(app, encoding="utf-8")
+    archive = tmp_path / "optional.hive"
+    sealed = invoke("build", "0.39-preview", "--target", "hive", "-o", archive)
+    assert not sealed.returncode, sealed
+    source.unlink()
+    shutil.rmtree(library)
+    recipient = {**os.environ, "PATH": "", "BPACK_CACHE": str(tmp_path / "recipient-cache")}
+    replay = subprocess.run([native.engine(), "run", archive], cwd=tmp_path, env=recipient,
+                            capture_output=True, text=True, timeout=120)
+    assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay

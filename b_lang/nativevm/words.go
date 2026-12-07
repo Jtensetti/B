@@ -19,7 +19,7 @@ var wordArity = func() map[string]arity {
 	table := map[string]arity{}
 	for shape, names := range map[arity]string{
 		{0, 0}: "stdin_text stdin_bytes read_line",
-		{1, 1}: "len abs round_even round_away scalar to_text to_float to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
+		{1, 1}: "len abs round_even round_away scalar to_text to_float to_float_preview to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
 		{2, 2}: "min max to_fixed money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
 		{3, 3}: "str_replace replace clamp", {1, 2}: "round",
 	} {
@@ -178,9 +178,18 @@ func (m *machine) word(name string, args []any) any {
 			return n
 		}
 		return exactInt(num(v))
-	case "to_float":
+	case "to_float", "to_float_preview":
 		if s, ok := v.(string); ok {
-			f, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
+			if name == "to_float_preview" {
+				s = decimalInput(s)
+				unsigned := strings.TrimPrefix(strings.TrimPrefix(s, "+"), "-")
+				if strings.HasPrefix(unsigned, "0x") || strings.HasPrefix(unsigned, "0X") {
+					fail("E_VALUE: invalid Float")
+				}
+			} else {
+				s = strings.TrimSpace(s)
+			}
+			f, err := strconv.ParseFloat(s, 64)
 			if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 				fail("E_VALUE: invalid Float")
 			}

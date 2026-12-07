@@ -90,6 +90,10 @@ def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
         return "Text"
     if go == "bool":
         return "Bool"
+    if go.startswith("*") and go[1:] in _INTS | {"float64", "float32", "string", "bool"}:
+        # encoding/json already reads and writes nil as null and a non-nil
+        # scalar pointer as the pointed-to value, with its Go width enforced.
+        return f"Option[{_b_type(go[1:])}]"
     array = _FIXED_ARRAY.fullmatch(go) if fixed_array else None
     if array:
         inner = _b_type(array.group(2))
