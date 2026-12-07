@@ -20,7 +20,8 @@ def _unsupported(detail):
 _SCALARS = {"Text", "Int", "Bool", "None"}
 _OPTIONS = {f"Option[{name}]" for name in ("Text", "Int", "Bool")}
 _TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
-_PREVIEW_LIST_TYPES = {"List[Text]", "List[Int]"}
+_PREVIEW_INT_LIST_TYPES = {"List[Int]", "List[Option[Int]]"}
+_PREVIEW_LIST_TYPES = {"List[Text]"} | _PREVIEW_INT_LIST_TYPES
 _PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | _PREVIEW_LIST_TYPES
 _JS = """\
 'use strict';
@@ -127,7 +128,7 @@ def _runtime(preview):
     return (_JS.replace("return v === null ? null : check(",
                         "return v === null || v === undefined ? null : check(", 1)
             .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """if (
-    (t === 'List[Text]' || t === 'List[Int]') && Array.isArray(v)
+    (t === 'List[Text]' || t === 'List[Int]' || t === 'List[Option[Int]]') && Array.isArray(v)
   ) {
     if (Reflect.ownKeys(v).length !== v.length + 1) throw new TypeError('Expected a dense ' + t);
     const itemType = t.slice(5, -1);
@@ -136,7 +137,7 @@ def _runtime(preview):
       const field = Object.getOwnPropertyDescriptor(v, String(i));
       if (!field || !Object.hasOwn(field, 'value')) throw new TypeError('Expected ' + t + ' data values');
       const item = check(field.value, itemType);
-      result.push(itemType === 'Int' && item === 0 ? 0 : item);
+      result.push((itemType === 'Int' || itemType === 'Option[Int]') && item === 0 ? 0 : item);
     }
     return result;
   }""", 1) + _PREVIEW_JS)
@@ -188,7 +189,8 @@ def _program(ir, *, preview=False):
                 # Copy new numeric list arguments at the boundary, just
                 # as the hosted bridge does. A library cannot mutate Bee's list.
                 args = ", ".join(
-                    f"check({expr(arg)}, 'List[Int]')" if preview and arg["type"] == "List[Int]" else expr(arg)
+                    f"check({expr(arg)}, {json.dumps(arg['type'])})"
+                    if preview and arg["type"] in _PREVIEW_INT_LIST_TYPES else expr(arg)
                     for arg in parts[1:]
                 )
                 call = f"call({binding}, {json.dumps(member['value'])}, [{args}])"

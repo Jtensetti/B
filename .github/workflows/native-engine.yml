@@ -61,6 +61,17 @@ jobs:
           test "$(printf '%s' "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')" = '${{ matrix.arch }}'
           go test ./...
           CGO_ENABLED=0 go build -trimpath -o "${GITHUB_WORKSPACE}/${{ matrix.binary }}" .
+          pure="bvm-pure"
+          if [[ '${{ matrix.binary }}' == *.exe ]]; then pure+=".exe"; fi
+          CGO_ENABLED=0 go build -trimpath -tags bee_pure_runner -ldflags '-s -w' -o "${GITHUB_WORKSPACE}/$pure" .
+      - name: Check the downloadable pure Bee runner and write its receipt
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          pure="bvm-pure"
+          if [[ '${{ matrix.binary }}' == *.exe ]]; then pure+=".exe"; fi
+          python packaging/check_pure_runner.py "./${{ matrix.binary }}" "./$pure"
       - name: Rebuild unchanged historical sources and execute the shared historical BIR corpus
         shell: bash
         run: |
@@ -130,6 +141,7 @@ jobs:
         shell: bash
         env:
           BVM: ${{ github.workspace }}/${{ matrix.binary }}
+          BVM_PURE: ${{ github.workspace }}/bvm-pure${{ runner.os == 'Windows' && '.exe' || '' }}
           PYTHONUTF8: '1'
         run: |
           python -m pip install pyinstaller==6.22.3
@@ -150,6 +162,14 @@ jobs:
         with:
           name: bvm-${{ matrix.platform }}
           path: ${{ matrix.binary }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bvm-pure-${{ matrix.platform }}
+          path: |
+            bvm-pure
+            bvm-pure.exe
+            bvm-pure.sha256
+          if-no-files-found: error
       - name: Check publication while a Windows executable is held open
         if: runner.os == 'Windows'
         env:
