@@ -177,7 +177,7 @@ def main():
         if action == 'bpack':
             if '--host-stage' in flags:
                 helper = runpy.run_path(str(Path(__file__).with_name('bpack_host_build.py')))
-                helper['seal_hosts'](artifact, stage)
+                helper['seal_hosts'](artifact, stage, preview=edition == '0.39-preview')
             code = result.source
             if '--bindings' in flags:
                 names = json.loads(flags[flags.index('--bindings') + 1])
