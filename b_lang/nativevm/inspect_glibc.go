@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const inspectGLIBCUsage = "bvm inspect-glibc [--host-glibc VERSION] --expect-sha256 HEX STANDALONE"
+const inspectGLIBCUsage = "bvm inspect-glibc [--embedded-native --target linux/ARCH] [--host-glibc VERSION] --expect-sha256 HEX INPUT"
 
 type glibcVersion [3]uint32
 
@@ -101,6 +101,17 @@ func readGLIBCLibrary(b *bundle, row bundleFile, machine elf.Machine) (inspected
 }
 
 func inspectGLIBC(args []string, output io.Writer) (int, error) {
+	var platform, arch string
+	if len(args) > 0 && args[0] == "--embedded-native" {
+		if len(args) < 3 || args[1] != "--target" {
+			return 1, fmt.Errorf("E_USAGE: %s", inspectGLIBCUsage)
+		}
+		selected, linux := strings.CutPrefix(args[2], "linux/")
+		if !linux || (selected != "amd64" && selected != "arm64") {
+			return 1, fmt.Errorf("E_USAGE: %s", inspectGLIBCUsage)
+		}
+		platform, arch, args = args[2], selected, args[3:]
+	}
 	var host string
 	var hostVersion glibcVersion
 	if len(args) >= 2 && args[0] == "--host-glibc" {
@@ -121,15 +132,34 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	}
 	defer os.Remove(source.Name())
 	defer source.Close()
-	bundle, err := openNativeSnapshot(source)
+	var archive *bundle
+	executable := source
+	if platform == "" {
+		archive, err = openNativeSnapshot(source)
+	} else {
+		outer, err := openBundleFile(source)
+		if err != nil {
+			return 1, err
+		}
+		executable, err = os.CreateTemp("", ".bee-glibc-executable-*")
+		if err != nil {
+			return 1, err
+		}
+		defer os.Remove(executable.Name())
+		defer executable.Close()
+		archive, err = openNestedExport(outer, executable, platform, "linux", arch)
+		if err != nil {
+			return 1, err
+		}
+	}
 	if err != nil {
 		return 1, err
 	}
-	target := &bundle.manifest.Targets[0]
-	if _, err := bundle.validateFiles(target); err != nil {
+	target := &archive.manifest.Targets[0]
+	if _, err := archive.validateFiles(target); err != nil {
 		return 1, err
 	}
-	engine, err := elf.NewFile(source)
+	engine, err := elf.NewFile(executable)
 	if err != nil {
 		return 1, err
 	}
@@ -150,7 +180,7 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 			return 1, fmt.Errorf("unsupported native library entry %q", row.Path)
 		}
 		total += row.Size
-		object, v, err := readGLIBCLibrary(bundle, row, engine.Machine)
+		object, v, err := readGLIBCLibrary(archive, row, engine.Machine)
 		if err != nil {
 			return 1, fmt.Errorf("%s: %w", row.Path, err)
 		}
