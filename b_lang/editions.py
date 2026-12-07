@@ -491,12 +491,34 @@ def _preview_text_boundaries(root):
   for (const scalar of s) result += scalar + newS;
   return result;
 }'''
+    compare = b"  return a < b ? -1 : a > b ? 1 : 0;\n}"
+    compare_preview = b'''  if (typeof a === 'string' && typeof b === 'string') {
+    // UTF-16 order diverges when supplementary characters meet the BMP.
+    for (let i = 0; i < Math.min(a.length, b.length); ++i) {
+      if (a.charCodeAt(i) === b.charCodeAt(i)) continue;
+      return a.codePointAt(i) < b.codePointAt(i) ? -1 : 1;
+    }
+    return a.length - b.length;
+  }
+  return a < b ? -1 : a > b ? 1 : 0;
+}'''
+    low = b"function _b_b_min(a, b) { return a <= b ? a : b; }"
+    high = b"function _b_b_max(a, b) { return a >= b ? a : b; }"
+    changes = (
+        (split, split_preview),
+        (replace, replace_preview),
+        (compare, compare_preview),
+        (low, low.replace(b"a <= b", b"_b_cmp(a, b) <= 0")),
+        (high, high.replace(b"a >= b", b"_b_cmp(a, b) >= 0")),
+    )
     for name in ("lowering_js.py", "lowering_web.py"):
         path = root / "b_lang" / name
         source = path.read_bytes()
-        if source.count(split) != 1 or source.count(replace) != 1:
-            raise BError("E_EDITION", f"Invalid text boundary hook in {name}")
-        path.write_bytes(source.replace(split, split_preview, 1).replace(replace, replace_preview, 1))
+        for before, after in changes:
+            if source.count(before) != 1:
+                raise BError("E_EDITION", f"Invalid text boundary hook in {name}")
+            source = source.replace(before, after, 1)
+        path.write_bytes(source)
     runtime = root / "b_lang/runtime.py"
     source = runtime.read_bytes()
     split_host = b"def b_str_split(s: str, sep: str) -> list[str]: return s.split(sep)"
