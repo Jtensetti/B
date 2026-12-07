@@ -67,19 +67,52 @@ func readProgramBytes(input *bufio.Reader, hint int, pipe bool) ([]byte, error) 
 // directly rather than copying all input bytes again when converting to Text.
 func readProgramText(input *bufio.Reader, file *os.File) (string, error) {
 	hint, pipe := inputCapacityHint(input, file)
+	if pipe {
+		return readChunkedTextInput(input)
+	}
 	if hint >= 2<<20 {
 		var out strings.Builder
 		out.Grow(hint)
 		_, err := io.Copy(&out, input)
 		return out.String(), err
 	}
-	raw, err := readProgramBytes(input, hint, pipe)
+	raw, err := readProgramBytes(input, hint, false)
 	return string(raw), err
 }
 
-// Drain a stream in independently sized blocks and join it once. Unlike
-// growing one slice until EOF, earlier bytes are not recopied on each growth.
 func readChunkedInput(input io.Reader) ([]byte, error) {
+	blocks, tail, total, err := readInputBlocks(input)
+	if len(blocks) == 0 {
+		return tail, err
+	}
+	raw := make([]byte, total)
+	offset := 0
+	for _, block := range blocks {
+		offset += copy(raw[offset:], block)
+	}
+	copy(raw[offset:], tail)
+	return raw, err
+}
+
+func readChunkedTextInput(input io.Reader) (string, error) {
+	blocks, tail, total, err := readInputBlocks(input)
+	if len(blocks) == 0 {
+		return string(tail), err
+	}
+	// Join directly into the Text representation, not a byte slice that
+	// would have to be copied again to produce the string.
+	var out strings.Builder
+	out.Grow(total)
+	for _, block := range blocks {
+		out.Write(block)
+	}
+	out.Write(tail)
+	return out.String(), err
+}
+
+// Drain a stream in independently sized blocks. Earlier bytes are never
+// recopied during growth; the caller performs one join for the needed type.
+func readInputBlocks(input io.Reader) ([][]byte, []byte, int, error) {
 	const maxBlock = 256 << 10
 	var blocks [][]byte
 	block := make([]byte, 4096)
@@ -91,16 +124,7 @@ func readChunkedInput(input io.Reader) ([]byte, error) {
 			if err == io.EOF {
 				err = nil
 			}
-			if len(blocks) == 0 {
-				return block[:used], err
-			}
-			raw := make([]byte, total+used)
-			offset := 0
-			for _, booked := range blocks {
-				offset += copy(raw[offset:], booked)
-			}
-			copy(raw[offset:], block[:used])
-			return raw, err
+			return blocks, block[:used], total + used, err
 		}
 		if used == len(block) {
 			total += used
