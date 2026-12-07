@@ -21,6 +21,8 @@ _RESULTS = {"float": float, "double": float, "boolean": bool, "String": str,
 _ARRAYS = {"byte[]": "JByte", "short[]": "JShort", "int[]": "JInt", "long[]": "JLong",
            "float[]": "JFloat", "double[]": "JDouble", "char[]": "JChar",
            "boolean[]": "JBoolean", "String[]": "JString"}
+_BOXED_FLOAT_ARRAYS = {kind + suffix + "[]": (kind, bool(suffix))
+                       for kind in ("Float", "Double") for suffix in ("", "?")}
 
 
 @lru_cache(maxsize=None)
@@ -61,6 +63,8 @@ def _method(origin, module, jars, cls, name, args, result):
 
 
 def _java_type(j, kind):
+    if kind in _BOXED_FLOAT_ARRAYS:
+        return j.JArray(j.JClass(_REFERENCE_TYPES[_BOXED_FLOAT_ARRAYS[kind][0]]))
     if kind in ("BigInteger[]", "BigDecimal[]"):
         return j.JArray(j.JClass(_REFERENCE_TYPES[kind[:-2]]))
     if kind in _ARRAYS:
@@ -204,6 +208,22 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
             for index, item in enumerate(value):
                 if type(item) is not float or not math.isfinite(item):
                     raise ValueError(f"Java double[] argument needs a finite Float at index {index}")
+        elif kind in _BOXED_FLOAT_ARRAYS:
+            reference_args = True
+            component, nullable = _BOXED_FLOAT_ARRAYS[kind]
+            if not isinstance(value, list):
+                raise ValueError(f"JVM {kind} expects a Bee List")
+            items = []
+            for index, item in enumerate(value):
+                if item is None and nullable:
+                    items.append(None)
+                elif component == "Float":
+                    items.append(_as_java_float(item, f"Java {kind} argument at index {index}"))
+                elif type(item) is float and math.isfinite(item):
+                    items.append(item)
+                else:
+                    raise ValueError(f"Java {kind} argument needs a finite Float at index {index}")
+            value = items
         elif kind == "BigInteger[]":
             reference_args = True
             if not isinstance(value, list):
@@ -245,6 +265,11 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 return _box_big_integer(j, t, value)
             if kind == "BigDecimal":
                 return t(j.JString(value))
+            if kind in _BOXED_FLOAT_ARRAYS:
+                component = _BOXED_FLOAT_ARRAYS[kind][0]
+                java = j.JClass(_REFERENCE_TYPES[component])
+                cast = j.JFloat if component == "Float" else j.JDouble
+                return t([None if item is None else java.valueOf(cast(item)) for item in value])
             if kind == "BigInteger[]":
                 component = j.JClass(_REFERENCE_TYPES["BigInteger"])
                 return t([_box_big_integer(j, component, item) for item in value])
@@ -278,6 +303,20 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
             if item is None:
                 raise ValueError(f"Null is not a Bee Text element at index {index}")
             items.append(str(item))
+        return items
+    if result in _BOXED_FLOAT_ARRAYS:
+        component, nullable = _BOXED_FLOAT_ARRAYS[result]
+        items = []
+        for index, item in enumerate(value):
+            if item is None:
+                if not nullable:
+                    raise ValueError(f"Null is not a Bee Float element at index {index}")
+                items.append(None)
+                continue
+            observed = float(item.floatValue() if component == "Float" else item.doubleValue())
+            if not math.isfinite(observed):
+                raise ValueError(f"Java {result} result is not a finite Float at index {index}")
+            items.append(observed)
         return items
     if result in ("float[]", "double[]"):
         floats = [float(item) for item in value]

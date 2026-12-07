@@ -293,7 +293,9 @@ provider JARs. Bee restores the previous thread loader after the call.
 Scalar `byte` and `short` are signed and checked before invocation. A
 `byte[]` still uses Bee integers 0–255; other integer arrays keep their Java
 ranges. Java `float`, boxed `Float`, and `float[]` use IEEE binary32
-rounding at the boundary. Floats must be finite and text elements cannot be null. Use
+rounding at the boundary. Use `Float?[]` or `Double?[]` for boxed arrays with
+nullable elements; a final `?` also permits a null array. Floats must be finite
+and text elements cannot be null. Use
 `returns = "String?"` or `returns = "byte[]?"` to map Java `null` to Bee
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 `String?` and `byte[]?` parameters pass missing Bee values as Java null,
