@@ -213,6 +213,7 @@ def host_reader(edition):
             _preview_dict_value_context(root)
             _preview_read_bytes(root)
             _preview_decimal_text(root)
+            _preview_json_scalars(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -376,6 +377,33 @@ def _preview_decimal_text(root):
         if source.count(before) != 1:
             raise BError("E_EDITION", "Invalid decimal text preview hook")
         path.write_bytes(source.replace(before, after, 1))
+
+
+def _preview_json_scalars(root):
+    from ._preview_json_scalars import JS_JSON_SCALARS
+
+    package = root / "b_lang"
+    helper = "_preview_json_scalars.py"
+    (package / helper).write_bytes((HERE / helper).read_bytes())
+    original_js = b"function _b_b_from_json(text) { return JSON.parse(text); }"
+    before = b'"builtin_from_json"'
+    after = b'"builtin_from_json_preview"'
+    patches = {
+        "compiler.py": ((before, after),),
+        "optimizer.py": ((before, after),),
+        "lowering.py": ((before, after), (b'name="b_from_json"', b'name="b_preview_from_json"')),
+        "runtime.py": ((b"def b_from_json(", b"from ._preview_json_scalars import b_preview_from_json\n\n\ndef b_from_json("),),
+        "lowering_js.py": ((before, after), (original_js, JS_JSON_SCALARS)),
+        "lowering_web.py": ((original_js, JS_JSON_SCALARS),),
+    }
+    for filename, replacements in patches.items():
+        path = package / filename
+        source = path.read_bytes()
+        for old, new in replacements:
+            if source.count(old) != 1:
+                raise BError("E_EDITION", f"Invalid JSON scalar hook in {filename}")
+            source = source.replace(old, new, 1)
+        path.write_bytes(source)
 
 
 def _preview_dict_value_context(root):

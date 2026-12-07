@@ -351,7 +351,7 @@ func (c *checker) annotatedValue(e *expr, t string) *expr {
 	// A contextual JSON decoder already applies the same type to its
 	// own values. Do not copy a checked Float collection a second time.
 	if c.parser.edition == "0.39-preview" && e.Type == t &&
-		e.Op != "guard" && e.Op != "builtin_from_json" && carriesPlainFloat(t) {
+		e.Op != "guard" && e.Op != "builtin_from_json" && e.Op != "builtin_from_json_preview" && carriesPlainFloat(t) {
 		return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
 	}
 	return guardAs(e, t)
@@ -954,7 +954,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			v := c.check(k[1], env, "Text")
 			expectType("Text", v.Type)
-			return &expr{Op: "builtin_from_json", Value: hint, Type: hint, Operands: []*expr{v}}
+			op := "builtin_from_json"
+			if c.parser.edition == "0.39-preview" {
+				op = "builtin_from_json_preview"
+			}
+			return &expr{Op: op, Value: hint, Type: hint, Operands: []*expr{v}}
 		}
 		if f := c.funcs[name]; f != nil && !canonicalWord {
 			if len(k)-1 != len(f.Parameters) {

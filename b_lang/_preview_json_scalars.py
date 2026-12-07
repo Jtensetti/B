@@ -1,0 +1,54 @@
+"""Preserve Unicode scalar text at the Preview JSON boundary."""
+from __future__ import annotations
+
+import re
+
+
+_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|[\s\S])")
+_ERROR = "Invalid JSON input: unpaired Unicode surrogate"
+
+
+def _paired_escapes(text: str) -> bool:
+    pending = None
+    for escape in _ESCAPE.finditer(text):
+        code = int(escape[1], 16) if escape[1] else 0
+        if pending is not None:
+            if escape.start() != pending or not 0xDC00 <= code <= 0xDFFF:
+                return False
+            pending = None
+        elif 0xD800 <= code <= 0xDBFF:
+            pending = escape.end()
+        elif 0xDC00 <= code <= 0xDFFF:
+            return False
+    return pending is None
+
+
+def b_preview_from_json(text, btype, records=None):
+    from .runtime import BBoundaryError, b_from_json
+
+    if r"\u" in text and not _paired_escapes(text):
+        raise BBoundaryError(_ERROR)
+    return b_from_json(text, btype, records)
+
+
+# This string is inserted into the staged JS and Web readers. The bytes are
+# escaped for their Python runtime-string literal, not for generated JS.
+JS_JSON_SCALARS = br"""function _b_b_from_json(text) {
+  if (text.includes('\\\\u')) {
+    let pending = -1;
+    const invalid = () => { throw new Error('Invalid JSON input: unpaired Unicode surrogate'); };
+    for (const escape of text.matchAll(/\\\\(?:u([0-9a-fA-F]{4})|[\\s\\S])/g)) {
+      const code = escape[1] ? parseInt(escape[1], 16) : 0;
+      if (pending !== -1) {
+        if (escape.index !== pending || code < 0xDC00 || code > 0xDFFF) invalid();
+        pending = -1;
+      } else if (code >= 0xD800 && code <= 0xDBFF) {
+        pending = escape.index + escape[0].length;
+      } else if (code >= 0xDC00 && code <= 0xDFFF) {
+        invalid();
+      }
+    }
+    if (pending !== -1) invalid();
+  }
+  return JSON.parse(text);
+}"""
