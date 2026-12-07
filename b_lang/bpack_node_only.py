@@ -409,6 +409,97 @@ def _verify_staged_lock(root, anchor, code):
         raise BError("E_API_OBSERVATION", "Copied Node files changed during API verification")
 
 
+_WORKFLOW_LIMIT = 64 * 1024
+_WORKFLOW_CASES_MAX = 8
+_WORKFLOW_TIMEOUT_MS = 10000
+_WORKFLOW_RUNNER = r"""
+const {spawnSync} = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const [guard, app, casesPath, cap, timeout] = process.argv.slice(1);
+const cases = JSON.parse(fs.readFileSync(casesPath, 'utf8'));
+for (const [i, row] of cases.entries()) {
+  const result = spawnSync(process.execPath, ['--no-global-search-paths', '--require', guard, app], {
+    cwd: fs.mkdtempSync(path.join(process.cwd(), 'case-')),
+    input: Buffer.from(row.stdin, 'utf8'),
+    timeout: Number(timeout),
+    killSignal: 'SIGKILL',
+    maxBuffer: Number(cap),
+    windowsHide: true,
+  });
+  const fail = reason => {
+    fs.writeSync(2, 'case ' + (i + 1) + ': ' + reason + '\n');
+    process.exit(1);
+  };
+  if (result.error) {
+    if (result.error.code === 'ETIMEDOUT') fail('program timed out');
+    if (result.error.code === 'ENOBUFS') fail('program exceeded the output limit');
+    fail('program could not be run');
+  }
+  if (result.status !== 0) fail('program did not exit successfully');
+  if (result.stderr.length) fail('program wrote to stderr');
+  if (!result.stdout.equals(Buffer.from(row.stdout, 'utf8'))) fail('stdout did not match');
+}
+fs.writeSync(1, 'verified');
+"""
+
+
+def _load_workflow(path):
+    def unique_keys(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError("duplicate key")
+        return result
+
+    # Escaping can make a UTF-8 test case larger on disk than its decoded bytes.
+    size = 8 * _WORKFLOW_CASES_MAX * 2 * _WORKFLOW_LIMIT
+    with path.open("rb") as stream:
+        raw = stream.read(size + 1)
+    if len(raw) > size:
+        raise BError("E_WORKFLOW_CASES", "Workflow case file is too large")
+    try:
+        cases = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
+        if not isinstance(cases, list) or not 1 <= len(cases) <= _WORKFLOW_CASES_MAX:
+            raise ValueError("expected 1 to 8 cases")
+        for row in cases:
+            if not isinstance(row, dict) or set(row) != {"stdin", "stdout"}:
+                raise ValueError("each case needs stdin and stdout")
+            for value in row.values():
+                if not isinstance(value, str) or len(value.encode("utf-8")) > _WORKFLOW_LIMIT:
+                    raise ValueError("stdin and stdout must be UTF-8 text up to 64 KiB each")
+    except ValueError as exc:
+        raise BError("E_WORKFLOW_CASES", f"Invalid workflow cases: {exc}") from exc
+    return cases
+
+
+def _verify_workflow(stage, app, cases):
+    node = stage / "node"
+    exe = node / "bin" / ("node.exe" if os.name == "nt" else "node")
+    before = _staged_hashes(stage)
+    work = stage.parent / "workflow"
+    work.mkdir()
+    cases_file = work / "cases.json"
+    cases_file.write_text(json.dumps(cases), encoding="utf-8")
+    cwd = work / "run"
+    cwd.mkdir()
+    env = {"PATH": "", "BPACK_ROOT": str(stage)}
+    if os.name == "nt" and "SystemRoot" in os.environ:
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    try:
+        result = subprocess.run(
+            [str(exe), "--no-global-search-paths", "-e", _WORKFLOW_RUNNER,
+             str(node / "guard.cjs"), str(app), str(cases_file), str(_WORKFLOW_LIMIT), str(_WORKFLOW_TIMEOUT_MS)],
+            cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise BError("E_WORKFLOW_BEHAVIOR", "Workflow check did not finish") from exc
+    if result.returncode or result.stdout != b"verified" or result.stderr:
+        detail = result.stderr[:256].decode("utf-8", "replace").strip()
+        raise BError("E_WORKFLOW_BEHAVIOR", detail or "Workflow check did not complete successfully")
+    if _staged_hashes(stage) != before:
+        raise BError("E_WORKFLOW_BEHAVIOR", "Copied Node files changed during the workflow check")
+
+
 def _checked(source, edition, lock=None):
     checked = editions.invoke(source, edition, "ir", ["--strict"], capture=True)
     if checked.returncode:
@@ -451,15 +542,24 @@ def _node_workspace():
         close()
 
 
-def build(source, output, edition, *, storage="fast-start"):
+def build(source, output, edition, *, storage="fast-start", workflow_cases=None):
     source, output = source.resolve(strict=True), output.resolve()
     if output.suffix.lower() != ".hive":
         raise _unsupported("Use a .hive output")
     lock_path = qualification.sidecar(source)
-    bpack._check_outputs(output, None, [source, lock_path])
+    protected = [source, lock_path]
+    if workflow_cases is not None:
+        workflow_cases = workflow_cases.resolve(strict=True)
+        protected.append(workflow_cases)
+    bpack._check_outputs(output, None, protected)
     if any((parent / "b.toml").exists() for parent in source.parents):
         raise _unsupported("Project manifests are not supported")
     edition = editions.declared(source, edition) or editions.LIVE_EDITION
+    cases = None
+    if workflow_cases is not None:
+        if edition != "0.39-preview":
+            raise _unsupported("Workflow cases require edition 0.39-preview")
+        cases = _load_workflow(workflow_cases)
     lock = None
     if lock_path.exists() or lock_path.is_symlink():
         if edition != "0.39-preview":
@@ -489,6 +589,8 @@ def build(source, output, edition, *, storage="fast-start"):
         app = anchor.with_name("program.cjs")
         app.write_text(code, encoding="utf-8")
         (node / "host.cjs").unlink()
+        if cases is not None:
+            _verify_workflow(stage, app, cases)
         system, arch = bpack._platform()
         exe = "node/bin/node.exe" if os.name == "nt" else "node/bin/node"
         args = ["--no-global-search-paths", "--require", "@file:node/guard.cjs",

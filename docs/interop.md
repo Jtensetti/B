@@ -225,6 +225,12 @@ The installed-package tests use two independently published packages and an uncu
 
 **Node-only Hive preview:** `b build app.bee --target hive --node-only` seals a strictly checked npm-only subset with Node and no Python at runtime. It accepts named calls with scalar results and text-list arguments, plus simple bindings, coalescing, prints and assertions. With edition `0.39-preview` it also loads packages that expose only an ESM import entry. In that edition, `read_input()` consumes UTF-8 text from standard input with universal newlines and rejects invalid UTF-8. It awaits native Promise results (up to 10 seconds for a pending call) and checks their declared types. This does not interrupt synchronous code that blocks Node. Earlier editions support synchronous exports only. Preview can also pass dense `List[Text]`, `List[Int]`, `List[Option[Int]]`, and `List[Option[Text]]` results into another npm call. Preview also supports integer maps (`Dict[Text,Int]`) as copied plain data, with text-key lookup. Integer elements must be exact JavaScript safe integers. An explicit `null` or `undefined` becomes `none` only for optional elements; holes and accessors are rejected. Preview API locks with scalar or list return-value examples are checked against the copied package and bundled Node before sealing. Observed-error examples and project manifests still need the hosted route. It runs trusted packages in the application process, without the hosted worker's output separation or timeout. Use `--storage compact` to trade first-start extraction time for a smaller delivery; the default remains `fast-start`. Leave the flag out for the standard Hive route.
 
+To check a whole Node-only Preview program before publishing, add
+`--workflow-cases CASES.json` to the build. Supply an array with 1–8
+`{"stdin":"…","stdout":"…"}` examples (up to 64 KiB of UTF-8 each).
+The copied application must exit successfully with exact stdout and no
+stderr. The cases stay out of the Hive. Run only trusted applications.
+
 ### TypeScript package metadata and limits
 
 For installed npm packages, Bee can read one declaration file selected from package metadata, an `index.d.ts`, or a local `@types` package. This static scan can register simple named function signatures without loading the package. It does not run the TypeScript compiler or validate general re-exports, overloads, or generics. There is no `ts:` backend or direct `.ts` source import; packages still run via Node and must expose functions the worker can load.
