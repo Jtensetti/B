@@ -1,0 +1,138 @@
+package main
+
+import (
+	"archive/zip"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+const exportHiveFilesUsage = "bvm export-hive-files --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip MEMBER..."
+const maxExportMembers = 32
+
+// Batch outputs are shared with ordinary ZIP readers; reject ambiguous,
+// platform-specific paths even if the original Linux target accepts them.
+func repairZIPNames(members []string) error {
+	folded := make(map[string]string, len(members))
+	directories := make(map[string]string)
+	for _, name := range members {
+		if !localBundlePath(name) || len(name) > 4096 {
+			return fmt.Errorf("invalid recovery ZIP member %q", name)
+		}
+		for _, part := range strings.Split(name, "/") {
+			if len(part) > 255 {
+				return fmt.Errorf("non-portable recovery ZIP member %q", name)
+			}
+			for _, c := range part {
+				if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("._@+-", c)) {
+					return fmt.Errorf("non-portable recovery ZIP member %q", name)
+				}
+			}
+			stem, _, _ := strings.Cut(strings.ToUpper(part), ".")
+			switch stem {
+			case "CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+				"LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+				return fmt.Errorf("reserved recovery ZIP member %q", name)
+			}
+		}
+		key := strings.ToLower(name)
+		if _, exists := folded[key]; exists {
+			return fmt.Errorf("duplicate recovery ZIP member %q", name)
+		}
+		folded[key] = name
+		for parent := path.Dir(name); parent != "."; parent = path.Dir(parent) {
+			fold := strings.ToLower(parent)
+			if original, exists := directories[fold]; exists && original != parent {
+				return fmt.Errorf("ambiguous recovery ZIP directories %q and %q", original, parent)
+			}
+			directories[fold] = parent
+		}
+	}
+	for directory := range directories {
+		if name, conflicts := folded[directory]; conflicts {
+			return fmt.Errorf("recovery ZIP file used as directory: %s", name)
+		}
+	}
+	return nil
+}
+
+func exportHiveFiles(args []string) error {
+	if len(args) < 8 || len(args) > 7+maxExportMembers || args[0] != "--target" ||
+		args[2] != "--expect-sha256" || args[5] != "-o" || !bundlePath(args[4]) ||
+		!strings.EqualFold(filepath.Ext(args[6]), ".zip") {
+		return fmt.Errorf("E_USAGE: %s", exportHiveFilesUsage)
+	}
+	host, arch, ok := strings.Cut(args[1], "/")
+	digest := strings.ToLower(args[3])
+	if !ok || !validExportTargetPart(host) || !validExportTargetPart(arch) || (host == "any") != (arch == "any") || !validHash(digest) {
+		return fmt.Errorf("E_USAGE: %s", exportHiveFilesUsage)
+	}
+	output := args[6]
+	members := append([]string(nil), args[7:]...)
+	if err := repairZIPNames(members); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(output); !os.IsNotExist(err) {
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("export output already exists: %s", output)
+	}
+	input, err := stagePinnedHive(args[4], digest)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(input.Name())
+	defer input.Close()
+	archive, err := openBundleFile(input)
+	if err != nil {
+		return err
+	}
+	target, err := findFileExportTarget(archive, args[1], host, arch)
+	if err != nil {
+		return err
+	}
+	files, err := archive.validateFiles(target)
+	if err != nil {
+		return err
+	}
+	sort.Strings(members)
+	for _, name := range members {
+		if _, ok := files[name]; !ok {
+			return fmt.Errorf("file %q is not declared for %s", name, args[1])
+		}
+	}
+	temp, err := os.CreateTemp(filepath.Dir(output), ".bee-export-set-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	defer temp.Close()
+	zipOut := zip.NewWriter(temp)
+	for _, name := range members {
+		spec := files[name]
+		header := &zip.FileHeader{Name: name, Method: zip.Store}
+		mode := os.FileMode(0444)
+		if spec.Executable {
+			mode |= 0111
+		}
+		header.SetMode(mode)
+		member, err := zipOut.CreateHeader(header)
+		if err != nil {
+			return err
+		}
+		if err := archive.writeBlob(member, spec); err != nil {
+			return err
+		}
+	}
+	if err := zipOut.Close(); err != nil {
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Link(temp.Name(), output)
+}

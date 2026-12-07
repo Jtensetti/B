@@ -128,6 +128,11 @@ func run() (status int) {
 		execute(loadProgram(raw), os.Stdin, os.Stdout)
 		return 0
 	}
+	return dispatch(exe, path)
+}
+
+func dispatchFull(exe *os.File, path string) int {
+	var err error
 	if embeddedNativeHive(exe) {
 		return runEmbeddedNativeHive(path, os.Args[1:])
 	}
@@ -161,6 +166,12 @@ func run() (status int) {
 	}
 	if len(args) > 0 && args[0] == "export-hive-file" {
 		if err := exportHiveFile(args[1:]); err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
+	if len(args) > 0 && args[0] == "export-hive-files" {
+		if err := exportHiveFiles(args[1:]); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
@@ -353,10 +364,15 @@ func run() (status int) {
 		return 0
 	}
 	if len(args) >= 2 && args[0] == "pack" && args[1] == "--expect-sha256" {
-		if len(args) != 5 {
+		switch {
+		case len(args) == 5:
+			err = packPinnedHive(exe, args[2], args[3], args[4])
+		case len(args) == 8 && args[5] == "--runner-sha256":
+			err = packPinnedWithRunner(args[2], args[3], args[4], args[6], args[7])
+		default:
 			fail("E_USAGE: %s", pinnedPackUsage)
 		}
-		if err = packPinnedHive(exe, args[2], args[3], args[4]); err != nil {
+		if err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
@@ -389,6 +405,7 @@ func run() (status int) {
 		return 0
 	}
 	nativeUsage()
+	fmt.Fprintln(os.Stderr, "       bvm build SOURCE --target native -o NEW --runner-sha256 HEX RUNNER")
 	fmt.Fprintln(os.Stderr, "       "+exportNativeUsage)
 	fmt.Fprintln(os.Stderr, "       "+exportHiveFileUsage)
 	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)
