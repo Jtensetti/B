@@ -133,9 +133,25 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	defer os.Remove(source.Name())
 	defer source.Close()
 	var archive *bundle
+	inspect := func(file *os.File) (*bundleManifest, error) {
+		native, err := hasNativeHiveTrailer(file)
+		if err != nil {
+			return nil, err
+		}
+		if !native {
+			// A pure Bee program may still ship a dynamically linked engine.
+			return verifiedArchivedExecutable(file)
+		}
+		archive, err = openNativeSnapshot(file)
+		if err != nil {
+			return nil, err
+		}
+		return &archive.manifest, nil
+	}
+	var manifest *bundleManifest
 	executable := source
 	if platform == "" {
-		archive, err = openNativeSnapshot(source)
+		manifest, err = inspect(source)
 	} else {
 		outer, err := openBundleFile(source)
 		if err != nil {
@@ -147,7 +163,7 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 		}
 		defer os.Remove(executable.Name())
 		defer executable.Close()
-		archive, err = openNestedExport(outer, executable, platform, "linux", arch)
+		manifest, err = readNestedSnapshot(outer, executable, platform, "linux", arch, inspect)
 		if err != nil {
 			return 1, err
 		}
@@ -155,9 +171,16 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	target := &archive.manifest.Targets[0]
-	if _, err := archive.validateFiles(target); err != nil {
-		return 1, err
+	target := &manifest.Targets[0]
+	if target.OS != "linux" {
+		return 1, errors.New("glibc inspection requires a Linux executable")
+	}
+	var libraryFiles []bundleFile
+	if archive != nil {
+		if _, err := archive.validateFiles(target); err != nil {
+			return 1, err
+		}
+		libraryFiles = target.Files
 	}
 	engine, err := elf.NewFile(executable)
 	if err != nil {
@@ -171,7 +194,7 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	result := inspectedGLIBC{Target: target.OS + "/" + target.Arch, SymbolFloor: entry.SymbolFloor,
 		HostGLIBC: host, Objects: []inspectedGLIBCObject{entry}}
 	var total int64
-	for _, row := range target.Files {
+	for _, row := range libraryFiles {
 		if !strings.HasPrefix(row.Path, "native-libraries/") {
 			continue
 		}
@@ -189,7 +212,7 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 			floor, result.SymbolFloor = v, object.SymbolFloor
 		}
 	}
-	if len(result.Objects) == 1 {
+	if archive != nil && len(result.Objects) == 1 {
 		return 1, errors.New("no embedded native libraries to inspect")
 	}
 	code := 0
