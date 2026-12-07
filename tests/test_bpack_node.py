@@ -526,3 +526,77 @@ def test_preview_node_only_api_lock_uses_the_copied_runtime(tmp_path, monkeypatc
     shutil.rmtree(project)
     result = subprocess.run([engine, "run", approved], cwd=tmp_path, capture_output=True, timeout=30)
     assert result.returncode == 0 and result.stdout == b"paid:approved\n" and not result.stderr, result
+
+
+def test_preview_node_only_integer_map_chain_and_api_lock(tmp_path, capfd):
+    import os
+    from pathlib import Path
+
+    from b_lang import bpack_node_only, native, qualification
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    edition = "0.39-preview"
+    project = tmp_path / "source"
+    module = package(project, "fixture-counts", """
+        exports.counts = () => ({'south': 2, other: 1});
+        exports.bump = map => ++map['south'];
+        exports.bad = () => ({other: 'wrong'});
+        exports.accessor = () => ({ get other() { throw Error('getter called'); } });
+    """)
+    source = project / "app.bee"
+    imports = 'use js:"fixture-counts" as counts\n'
+    program = imports + (
+        'foreign counts.counts() -> Dict[Text,Int]\n'
+        'foreign counts.bump(Dict[Text,Int]) -> Int\n'
+        'let result = counts.counts()\n'
+        'print counts.bump(result)\n'
+        'print result["south"] ?? 0\n'
+        'print result["absent"] ?? 0\n'
+        'print counts.bump({"south": 4})\n'
+    )
+    source.write_text(program, encoding="utf-8")
+    lock = qualification.for_edition(source, {
+        "js:fixture-counts.counts": [[]],
+        "js:fixture-counts.bump": [[{"south": 2}]],
+    }, edition)
+    qualification.write_lock(qualification.sidecar(source), lock)
+    approved = tmp_path / "approved.hive"
+    bpack_node_only.build(source, approved, edition)
+
+    entry = module / "index.cjs"
+    original = entry.read_text()
+    # Map equality is independent of property enumeration order.
+    entry.write_text(original.replace("{'south': 2, other: 1}", "{other: 1, 'south': 2}"), encoding="utf-8")
+    bpack_node_only.build(source, tmp_path / "reordered.hive", edition)
+    stable = approved.read_bytes()
+    entry.write_text(original.replace("other: 1", "other: 9"), encoding="utf-8")
+    with pytest.raises(BError, match=r"E_API_BEHAVIOR: js:fixture-counts.counts"):
+        bpack_node_only.build(source, approved, edition)
+    assert approved.read_bytes() == stable
+
+    qualification.sidecar(source).unlink()
+    source.write_text(program.replace('counts.bump(result)', 'counts.bump("wrong")'), encoding="utf-8")
+    with pytest.raises(BError, match="Strict type checking failed"):
+        bpack_node_only.build(source, tmp_path / "wrong.hive", edition)
+    assert "expected Dict[Text, Int], got Text" in capfd.readouterr().err
+    engine = Path(native.engine()).resolve()
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    bad_hives = []
+    for name in ("bad", "accessor"):
+        source.write_text(imports + f'foreign counts.{name}() -> Dict[Text,Int]\n'
+                          f'let result = counts.{name}()\nprint result["other"] ?? 0\n', encoding="utf-8")
+        hive = tmp_path / f"{name}.hive"
+        bpack_node_only.build(source, hive, edition)
+        bad_hives.append(hive)
+    shutil.rmtree(project)
+    result = subprocess.run([engine, "run", approved], cwd=tmp_path, env=env, capture_output=True, timeout=60)
+    assert result.returncode == 0 and result.stdout == b"3\n2\n0\n5\n" and not result.stderr, result
+    for hive in bad_hives:
+        result = subprocess.run([engine, "run", hive], cwd=tmp_path, env=env, capture_output=True, timeout=60)
+        assert result.returncode and not result.stdout and b"Expected" in result.stderr, result
+        assert b"getter called" not in result.stderr

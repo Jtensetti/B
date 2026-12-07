@@ -22,7 +22,9 @@ _OPTIONS = {f"Option[{name}]" for name in ("Text", "Int", "Bool")}
 _TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
 _PREVIEW_COPIED_LIST_TYPES = {"List[Int]", "List[Option[Int]]", "List[Option[Text]]"}
 _PREVIEW_LIST_TYPES = {"List[Text]"} | _PREVIEW_COPIED_LIST_TYPES
-_PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | _PREVIEW_LIST_TYPES
+_PREVIEW_COUNT_MAP = "Dict[Text, Int]"
+_PREVIEW_COPIED_TYPES = _PREVIEW_COPIED_LIST_TYPES | {_PREVIEW_COUNT_MAP}
+_PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | _PREVIEW_LIST_TYPES | {_PREVIEW_COUNT_MAP}
 _JS = """\
 'use strict';
 const check = (v, t) => {
@@ -127,7 +129,19 @@ def _runtime(preview):
         return _JS
     return (_JS.replace("return v === null ? null : check(",
                         "return v === null || v === undefined ? null : check(", 1)
-            .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """if (
+            .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """if (t === 'Dict[Text, Int]' && v !== null && typeof v === 'object') {
+    const proto = Object.getPrototypeOf(v);
+    if (proto !== null && proto !== Object.prototype) throw new TypeError('Expected a plain ' + t);
+    return Object.fromEntries(Reflect.ownKeys(v).map(key => {
+      const field = Object.getOwnPropertyDescriptor(v, key);
+      if (typeof key !== 'string' || !field || !field.enumerable || !Object.hasOwn(field, 'value')) {
+        throw new TypeError('Expected ' + t + ' data values');
+      }
+      const item = check(field.value, 'Int');
+      return [key, item === 0 ? 0 : item];
+    }));
+  }
+  if (
     Array.isArray(v) && BEE_PREVIEW_LIST_TYPES.includes(t)
   ) {
     if (Reflect.ownKeys(v).length !== v.length + 1) throw new TypeError('Expected a dense ' + t);
@@ -176,6 +190,12 @@ def _program(ir, *, preview=False):
             return names[value]
         if op == "list" and typ in _PREVIEW_LIST_TYPES:
             return "[" + ", ".join(map(expr, parts)) + "]"
+        if preview and op == "dict" and typ == _PREVIEW_COUNT_MAP:
+            return "Object.fromEntries([" + ", ".join(
+                f"[{expr(parts[i])}, {expr(parts[i + 1])}]" for i in range(0, len(parts), 2)
+            ) + "])"
+        if preview and op == "lookup" and parts[0]["type"] == _PREVIEW_COUNT_MAP:
+            return f"((obj, key) => Object.hasOwn(obj, key) ? obj[key] : null)({expr(parts[0])}, {expr(parts[1])})"
         if op == "guard":
             return f"check({expr(parts[0])}, {json.dumps(typ)})"
         if op == "coalesce":
@@ -186,11 +206,11 @@ def _program(ir, *, preview=False):
             if (member["op"] == "attr" and len(module) == 1 and module[0]["op"] == "name"
                     and module[0]["value"] in imports and node.get("foreign", "").startswith("js:")):
                 binding, _ = imports[module[0]["value"]]
-                # Copy new list arguments at the boundary, just
+                # Copy structured arguments at the boundary, just
                 # as the hosted bridge does. A library cannot mutate Bee's list.
                 args = ", ".join(
                     f"check({expr(arg)}, {json.dumps(arg['type'])})"
-                    if preview and arg["type"] in _PREVIEW_COPIED_LIST_TYPES else expr(arg)
+                    if preview and arg["type"] in _PREVIEW_COPIED_TYPES else expr(arg)
                     for arg in parts[1:]
                 )
                 call = f"call({binding}, {json.dumps(member['value'])}, [{args}])"
@@ -245,9 +265,16 @@ def _lock_value(value, typ):
         return value is None or _lock_value(value, typ[7:-1])
     if typ in _PREVIEW_LIST_TYPES:
         return isinstance(value, list) and all(_lock_value(item, typ[5:-1]) for item in value)
+    if typ == _PREVIEW_COUNT_MAP:
+        return isinstance(value, dict) and all(type(key) is str and _lock_value(v, "Int") for key, v in value.items())
     if typ == "Int":
         return type(value) is int and abs(value) <= 2**53 - 1
     return type(value) is {"Text": str, "Bool": bool, "None": type(None)}.get(typ)
+
+
+def _lock_js(value, typ):
+    encoded = json.dumps(value, allow_nan=False)
+    return f"JSON.parse({json.dumps(encoded)})" if typ == _PREVIEW_COUNT_MAP else encoded
 
 
 def _lock_operations(lock, edition):
@@ -310,13 +337,16 @@ def _qualified_node_program(ir, lock, edition):
             if (path, key) in seen:
                 raise BError("E_API_CONTRACT", f"{path}: duplicate input {key}")
             seen.add((path, key))
-            params = ", ".join(f"check({json.dumps(value)}, {json.dumps(typ)})"
+            params = ", ".join(f"check({_lock_js(value, typ)}, {json.dumps(typ)})"
                                for value, typ in zip(argv, required))
-            expected = json.dumps(row["output"], allow_nan=False)
+            expected = _lock_js(row["output"], signature["result"])
             result = json.dumps(signature["result"])
             message = json.dumps(f"E_API_BEHAVIOR: {path} on {key}: expected ")
             equal = ("actual.length === expected.length && actual.every((item, i) => item === expected[i])"
                      if signature["result"] in _PREVIEW_LIST_TYPES else "actual === expected")
+            if signature["result"] == _PREVIEW_COUNT_MAP:
+                equal = ("Object.keys(actual).length === Object.keys(expected).length && "
+                         "Object.keys(expected).every(key => Object.hasOwn(actual, key) && actual[key] === expected[key])")
             commands.extend(("{",
                 f"const value = call({loaded[target]}, {json.dumps(member)}, [{params}]);",
                 f"const actual = check(isNativePromise(value) ? await waitPreview(value) : value, {result});",
