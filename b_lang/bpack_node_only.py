@@ -1,10 +1,12 @@
 """Opt-in Hive backend for a deliberately small, checked npm subset."""
+from contextlib import contextmanager
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 from . import bpack, bpack_node, editions, qualification
 from .bpack_node_launch import sealed_node_env
@@ -384,6 +386,39 @@ def _checked(source, edition, lock=None):
     return code, targets, None if lock is None else _qualified_node_program(ir, lock, edition)
 
 
+@contextmanager
+def _node_workspace():
+    # Windows can briefly retain a handle to Node after its process exits.
+    directory = tempfile.TemporaryDirectory(prefix="bee-node-only-")
+    attempted = False
+
+    def close():
+        nonlocal attempted
+        if attempted:
+            return
+        attempted = True
+        delays = (0.02, 0.04, 0.08, 0.16, 0.25, 0.5)
+        for delay in (*delays, None):
+            try:
+                directory.cleanup()
+                return
+            except OSError as exc:
+                if getattr(exc, "winerror", None) not in (32, 33) or delay is None:
+                    raise
+                time.sleep(delay)
+
+    try:
+        yield Path(directory.name), close
+    except BaseException as primary:
+        try:
+            close()
+        except OSError as cleanup:
+            primary.add_note(f"Node staging cleanup also failed: {cleanup}")
+        raise
+    else:
+        close()
+
+
 def build(source, output, edition, *, storage="fast-start"):
     source, output = source.resolve(strict=True), output.resolve()
     if output.suffix.lower() != ".hive":
@@ -405,8 +440,8 @@ def build(source, output, edition, *, storage="fast-start"):
     if edition not in {"0.37", "0.38", "0.39-preview"}:
         raise _unsupported(f"Unsupported edition {edition}")
     code, targets, _ = _checked(source, edition)
-    with tempfile.TemporaryDirectory(prefix="bee-node-only-") as directory:
-        stage = Path(directory) / "payload"
+    with _node_workspace() as (directory, before_publish):
+        stage = directory / "payload"
         bpack_node.snapshot(source, stage, targets, edition=edition)
         node = stage / "node"
         manifest = json.loads((node / "snapshot.json").read_text(encoding="utf-8"))
@@ -428,4 +463,5 @@ def build(source, output, edition, *, storage="fast-start"):
                 "@file:" + app.relative_to(stage).as_posix()]
         bpack._archive(stage, output, edition,
                        {"os": system, "arch": arch, "entry": exe, "args": args},
-                       [f"A compatible {system}/{arch} system ABI"], storage=storage)
+                       [f"A compatible {system}/{arch} system ABI"], storage=storage,
+                       before_publish=before_publish)
