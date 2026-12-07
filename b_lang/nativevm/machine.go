@@ -115,6 +115,29 @@ func (m *machine) call(f *stmt, args []any) any {
 			return owner.native.invoke(leaf.Expression, []any{m.guard(args[0], "Text")})
 		}
 	}
+	// Exact floating-point native leaves are pure argument forwarding.
+	// Keep the ordinary parameter guards and native ABI validation.
+	if m.preview && m.work == nil && m.guardParameters && nativeFloatSignature(f) {
+		owner, leaf := m, f
+		if linked {
+			owner, leaf = target.owner, target.function
+		}
+		if _, forwarded := owner.links[leaf.Name]; !forwarded && owner.work == nil &&
+			owner.guardParameters && len(args) == len(leaf.Parameters) && isNativeFloatLeaf(leaf) {
+			// Linked calls first check the caller's edition, then pass
+			// the original arguments through the provider's own rules.
+			if linked {
+				for _, arg := range args {
+					m.guard(arg, "Float")
+				}
+			}
+			var passed [2]any
+			for i, arg := range args {
+				passed[i] = owner.guard(arg, "Float")
+			}
+			return owner.native.invoke(leaf.Expression, passed[:len(args)])
+		}
+	}
 	// The link normally validates arguments before the callee repeats the
 	// same validation. This exact, contract-free native byte ABI cannot
 	// see the wrapper's local copy, so let its guarded callee validate once.
