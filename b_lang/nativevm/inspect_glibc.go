@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"debug/buildinfo"
 	"debug/elf"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const inspectGLIBCUsage = "bvm inspect-glibc [--embedded-native --target linux/ARCH] [--host-glibc VERSION] [--host-x86-level v1|v2|v3|v4] --expect-sha256 HEX INPUT"
@@ -50,6 +52,7 @@ type inspectedGLIBCObject struct {
 }
 
 type inspectedGLIBC struct {
+	Interpreter            string                 `json:"elf_interpreter,omitempty"`
 	Target                 string                 `json:"target"`
 	SymbolFloor            *string                `json:"glibc_symbol_floor"`
 	HostGLIBC              string                 `json:"host_glibc,omitempty"`
@@ -123,6 +126,30 @@ func engineGOAMD64(file *os.File) (string, error) {
 		return "", errors.New("no recognized GOAMD64 baseline for the Linux Bee engine")
 	}
 	return floor, nil
+}
+
+// Inspect the archived engine's requested loader, not the current host's.
+// A binary without glibc imports may still require an external interpreter.
+func elfInterpreter(engine *elf.File) (string, error) {
+	var path string
+	for _, header := range engine.Progs {
+		if header.Type != elf.PT_INTERP {
+			continue
+		}
+		if path != "" || header.Filesz < 2 || header.Filesz > 4096 {
+			return "", errors.New("invalid or duplicate ELF interpreter header")
+		}
+		raw, err := io.ReadAll(io.LimitReader(header.Open(), int64(header.Filesz)))
+		if err != nil {
+			return "", fmt.Errorf("read ELF interpreter: %w", err)
+		}
+		if uint64(len(raw)) != header.Filesz || raw[len(raw)-1] != 0 ||
+			bytes.IndexByte(raw[:len(raw)-1], 0) >= 0 || !utf8.Valid(raw) {
+			return "", errors.New("invalid ELF interpreter pathname")
+		}
+		path = string(raw[:len(raw)-1])
+	}
+	return path, nil
 }
 
 func inspectGLIBC(args []string, output io.Writer) (int, error) {
@@ -223,7 +250,11 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	result := inspectedGLIBC{Target: target.OS + "/" + target.Arch, SymbolFloor: entry.SymbolFloor,
+	interpreter, err := elfInterpreter(engine)
+	if err != nil {
+		return 1, err
+	}
+	result := inspectedGLIBC{Target: target.OS + "/" + target.Arch, SymbolFloor: entry.SymbolFloor, Interpreter: interpreter,
 		HostGLIBC: host, Objects: []inspectedGLIBCObject{entry}}
 	var total int64
 	for _, row := range libraryFiles {

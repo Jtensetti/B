@@ -65,7 +65,8 @@ Exit 3 means the supplied version is below a numeric loader version requirement
 in the engine or a bundled library. On Linux amd64, add `--host-x86-level v1`
 (or `v2`–`v4`) before `--expect-sha256` to also compare the supplied host level
 with the engine’s Go build baseline. This does not measure native providers’
-CPU requirements or prove host compatibility.
+CPU requirements or prove host compatibility. When present, `elf_interpreter`
+names the loader requested by the archived executable, not the current host.
 For a portable snapshot, add `--embedded-native --target linux/amd64` before
 the host and receipt flags. Only the chosen executable is inspected. Allow
 temporary space for the archive and that executable.

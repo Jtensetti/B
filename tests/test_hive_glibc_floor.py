@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import zipfile
@@ -11,6 +12,13 @@ import zipfile
 import pytest
 
 from b_lang import native
+
+
+def _assert_requested_loader(report, engine):
+    if readelf := shutil.which("readelf"):
+        headers = subprocess.check_output([readelf, "-lW", engine], text=True, timeout=30)
+        interpreter = re.search(r"Requesting program interpreter: ([^\]]+)", headers)
+        assert report.get("elf_interpreter") == (interpreter.group(1) if interpreter else None)
 
 
 def test_inspect_glibc_reads_pinned_engine_and_library_without_launch(tmp_path):
@@ -48,6 +56,7 @@ def test_inspect_glibc_reads_pinned_engine_and_library_without_launch(tmp_path):
     under = inspect("1.0", digest)
     assert under.returncode == 3 and not under.stderr, under
     report = json.loads(under.stdout)
+    _assert_requested_loader(report, engine)
     assert report["host_below_symbol_floor"] is True
     assert report["objects"][0]["path"] == "@engine"
     assert report["objects"][0]["glibc_symbol_floor"]
@@ -119,6 +128,7 @@ def test_inspect_glibc_reads_pure_executable_inside_hive(tmp_path):
     assert (nested.returncode, nested.stdout, nested.stderr) == (direct.returncode, direct.stdout, b""), nested
     report = json.loads(nested.stdout)
     assert report["target"] == target
+    _assert_requested_loader(report, engine)
     assert report["objects"] == [{"path": "@engine", "glibc_symbol_floor": report["glibc_symbol_floor"]}]
     if report["glibc_symbol_floor"] is None:
         assert nested.returncode == 0 and "host_below_symbol_floor" not in report
