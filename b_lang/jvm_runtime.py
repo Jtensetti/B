@@ -17,6 +17,7 @@ _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
                     "Boolean": "java.lang.Boolean", "Float": "java.lang.Float", "Double": "java.lang.Double",
                     "BigInteger": "java.math.BigInteger", "BigDecimal": "java.math.BigDecimal",
                     "UUID": "java.util.UUID"}
+_UUID_ARRAYS = {"UUID[]": False, "UUID?[]": True}
 _UUID_TEXT = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 _LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63, "char": 1 << 16}
 _RESULTS = {"float": float, "double": float, "boolean": bool, "String": str,
@@ -68,6 +69,8 @@ def _method(origin, module, jars, cls, name, args, result):
 def _java_type(j, kind):
     if kind in _BOXED_FLOAT_ARRAYS:
         return j.JArray(j.JClass(_REFERENCE_TYPES[_BOXED_FLOAT_ARRAYS[kind][0]]))
+    if kind in _UUID_ARRAYS:
+        return j.JArray(j.JClass(_REFERENCE_TYPES["UUID"]))
     if kind in ("BigInteger[]", "BigDecimal[]"):
         return j.JArray(j.JClass(_REFERENCE_TYPES[kind[:-2]]))
     if kind in _ARRAYS:
@@ -229,6 +232,15 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 else:
                     raise ValueError(f"Java {kind} argument needs a finite Float at index {index}")
             value = items
+        elif kind in _UUID_ARRAYS:
+            reference_args = True
+            if not isinstance(value, list):
+                raise ValueError(f"JVM {kind} expects a Bee List")
+            for index, item in enumerate(value):
+                if item is None and _UUID_ARRAYS[kind]:
+                    continue
+                if type(item) is not str or not _UUID_TEXT.fullmatch(item):
+                    raise ValueError(f"Java {kind} requires canonical UUID text at index {index}")
         elif kind == "BigInteger[]":
             reference_args = True
             if not isinstance(value, list):
@@ -277,6 +289,9 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 java = j.JClass(_REFERENCE_TYPES[component])
                 cast = j.JFloat if component == "Float" else j.JDouble
                 return t([None if item is None else java.valueOf(cast(item)) for item in value])
+            if kind in _UUID_ARRAYS:
+                component = j.JClass(_REFERENCE_TYPES["UUID"])
+                return t([None if item is None else component.fromString(j.JString(item)) for item in value])
             if kind == "BigInteger[]":
                 component = j.JClass(_REFERENCE_TYPES["BigInteger"])
                 return t([_box_big_integer(j, component, item) for item in value])
@@ -341,6 +356,16 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
         return str(value.toString())
     if result == "UUID":
         return str(value.toString())
+    if result in _UUID_ARRAYS:
+        items = []
+        for index, item in enumerate(value):
+            if item is None:
+                if not _UUID_ARRAYS[result]:
+                    raise ValueError(f"Null is not a Bee UUID element at index {index}")
+                items.append(None)
+            else:
+                items.append(str(item.toString()))
+        return items
     if result == "BigInteger[]":
         items = []
         for index, item in enumerate(value):
