@@ -11,7 +11,7 @@ data = (collect_data_files("lark") + collect_data_files("b_lang", includes=[
 ]) + [(str(repo / "b_lang/edition_worker.py"), "b_lang"), (str(repo / "b_lang/linked_host.py"), "b_lang"), (str(repo / "b_lang/source_abi.py"), "b_lang")])
 data.extend((str(repo / "b_lang" / filename), "b_lang") for filename in ("qualification.py", "bpack_link.py", "bpack_host_build.py", "bpack_host_launch.py", "goadapter.py", "csadapter.py"))
 # Preview copies these raw helpers into its frozen edition tree.
-for filename in ("_preview_stdin.py", "_preview_decimal_text.py", "_preview_enum_guard.py"):
+for filename in ("_preview_stdin.py", "_preview_decimal_text.py", "_preview_enum_guard.py", "_preview_json_scalars.py"):
     data.append((str(repo / "b_lang" / filename), "b_lang"))
 data.append((str(repo / "b_lang/nativevm/decimal_zeroes.json"), "b_lang/nativevm"))
 for host, (project, names) in _PROJECTS.items():

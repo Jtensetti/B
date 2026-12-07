@@ -184,8 +184,12 @@ func (m *machine) eval(e *expr, s *scope) any {
 		return s.get(name)
 	case "guard":
 		return m.guard(arg(0), e.Type)
-	case "builtin_from_json":
-		return m.decodeTypedJSON(arg(0).(string), name)
+	case "builtin_from_json", "builtin_from_json_preview":
+		input := arg(0).(string)
+		if e.Op == "builtin_from_json_preview" && !jsonScalarEscapes(input) {
+			fail("E_VALUE: Invalid JSON input: unpaired Unicode surrogate")
+		}
+		return m.decodeTypedJSON(input, name)
 	case "bind", "let_expr":
 		local := s.child()
 		local.values[name] = arg(0)

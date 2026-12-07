@@ -102,3 +102,41 @@ print write_typed_json(absent)
     for path in archives:
         out = subprocess.run([*frontends[1], "run", path], capture_output=True, text=True, timeout=30)
         assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out
+
+
+def test_preview_preserves_missing_readings_when_a_numeric_collection_widens(tmp_path, frontends):
+    import os
+
+    source = tmp_path / "readings.bee"
+    source.write_text("""let original: Option[Int] = 9007199254740991
+let levels: List[Option[Float]] = [0, none, 2.25]
+let nested: List[List[Option[Float]]] = [[none, original], [2.25]]
+let channels: Dict[Text, Option[Float]] = {"basement": original, "attic": none, "hall": -1.25}
+print write_typed_json(levels)
+print write_typed_json(nested)
+print write_typed_json(channels)
+""", encoding="utf-8")
+    outputs = []
+    expected = ('[0.0, null, 2.25]\n[[null, 9007199254740991.0], [2.25]]\n'
+                '{"basement": 9007199254740991.0, "attic": null, "hall": -1.25}\n')
+    for i, frontend in enumerate(frontends):
+        out = invoke(frontend, source, "run", PREVIEW)
+        assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out
+        hive = tmp_path / f"report-{i}.hive"
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", hive)
+        assert sealed.returncode == 0, sealed
+        outputs.append(hive)
+    frozen = invoke(frontends[1], source, "check", "0.38")
+    assert frozen.returncode and "incompatible Option[Int] and Float" in frozen.stderr, frozen
+    source.write_text("let readings: List[Option[Float]] = [0, none, \"not a reading\"]\n", encoding="utf-8")
+    for frontend in frontends:
+        invalid = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", tmp_path / "invalid.hive")
+        assert invalid.returncode and "E_TYPE" in invalid.stderr
+        assert not (tmp_path / "invalid.hive").exists()
+    source.unlink()
+    receiver = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        receiver.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for hive in outputs:
+        out = subprocess.run([*frontends[1], "run", hive], env=receiver, capture_output=True, text=True, timeout=30)
+        assert (out.returncode, out.stdout, out.stderr) == (0, expected, ""), out

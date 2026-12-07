@@ -96,6 +96,10 @@ func itemType(t string) string {
 	return args[len(args)-1]
 }
 func unify(a, b string) string {
+	return unifySource(a, b, false)
+}
+
+func unifySource(a, b string, previewLiteral bool) string {
 	if a == b {
 		return a
 	}
@@ -110,6 +114,14 @@ func unify(a, b string) string {
 	}
 	if b == "None" {
 		return option(a)
+	}
+	// Preview collection literals can widen a numeric value next to an
+	// optional numeric value while keeping the possibility of None.
+	if previewLiteral && (strings.HasPrefix(a, "Option[") || strings.HasPrefix(b, "Option[")) {
+		innerA, innerB := unwrappedSourceOption(a), unwrappedSourceOption(b)
+		if (innerA == "Int" && innerB == "Float") || (innerA == "Float" && innerB == "Int") {
+			return "Option[Float]"
+		}
 	}
 	if strings.HasPrefix(a, "Option[") {
 		if b == itemType(a) {
@@ -129,7 +141,7 @@ func unify(a, b string) string {
 	if x == y && len(xs) > 0 && len(xs) == len(ys) && slices.Contains([]string{"List", "Dict", "Option"}, x) {
 		var ts []string
 		for i := range xs {
-			ts = append(ts, unify(xs[i], ys[i]))
+			ts = append(ts, unifySource(xs[i], ys[i], previewLiteral))
 		}
 		return x + "[" + strings.Join(ts, ", ") + "]"
 	}
@@ -351,7 +363,7 @@ func (c *checker) annotatedValue(e *expr, t string) *expr {
 	// A contextual JSON decoder already applies the same type to its
 	// own values. Do not copy a checked Float collection a second time.
 	if c.parser.edition == "0.39-preview" && e.Type == t &&
-		e.Op != "guard" && e.Op != "builtin_from_json" && carriesPlainFloat(t) {
+		e.Op != "guard" && e.Op != "builtin_from_json" && e.Op != "builtin_from_json_preview" && carriesPlainFloat(t) {
 		return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
 	}
 	return guardAs(e, t)
@@ -954,7 +966,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			v := c.check(k[1], env, "Text")
 			expectType("Text", v.Type)
-			return &expr{Op: "builtin_from_json", Value: hint, Type: hint, Operands: []*expr{v}}
+			op := "builtin_from_json"
+			if c.parser.edition == "0.39-preview" {
+				op = "builtin_from_json_preview"
+			}
+			return &expr{Op: op, Value: hint, Type: hint, Operands: []*expr{v}}
 		}
 		if f := c.funcs[name]; f != nil && !canonicalWord {
 			if len(k)-1 != len(f.Parameters) {
@@ -1429,7 +1445,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if strings.Contains(v.Type, "^") {
 				fail("E_UNIT: convert a quantity before putting it in a list")
 			}
-			t = unify(t, v.Type)
+			t = unifySource(t, v.Type, c.parser.edition == "0.39-preview")
 		}
 		for i, v := range k {
 			k[i] = c.widen(v, t, "list")
@@ -1441,7 +1457,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if i%2 == 0 {
 				expectType("Text", v.Type)
 			} else {
-				t = unify(t, v.Type)
+				t = unifySource(t, v.Type, c.parser.edition == "0.39-preview")
 			}
 		}
 		for i := 1; i < len(k); i += 2 {

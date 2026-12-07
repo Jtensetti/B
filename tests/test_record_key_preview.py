@@ -171,7 +171,7 @@ def test_preview_contextual_decoder_checks_float_list_once(tmp_path, frontends):
     assert result.returncode == 0, result
     statements = json.loads(ir.read_bytes())["statements"]
     decoded = next(s["expression"] for s in statements if s.get("name") == "readings")
-    assert decoded["op"] == "builtin_from_json"
+    assert decoded["op"] == "builtin_from_json_preview"
     for front in frontends:
         command = [*front, "run", source, "--edition", PREVIEW]
         for given, expected in (('[1, -0.0, 3.5]', "[1.0, -0.0, 3.5]\n"), ('[]', "[]\n")):
