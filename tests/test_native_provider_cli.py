@@ -612,3 +612,63 @@ def test_native_preview_runs_typed_input_with_real_library_and_pins_baseline_edi
         assert list(map(json.loads, valid.stdout.splitlines())) == [{"a": {"number": 9007199254740993}}, 5.0]
         bad = subprocess.run(command, input=json.dumps({"a": '{"number":"8"}', "b": "not JSON"}), **options)
         assert bad.returncode and not bad.stdout and "expected int" in bad.stderr.lower(), bad
+
+
+def test_native_size_buffer_is_read_only_and_checked(tmp_path):
+    if (platform.system(), platform.machine()) not in {("Linux", "x86_64"), ("Linux", "aarch64")}:
+        pytest.skip("direct native fixture targets Linux x86-64 or ARM64")
+    if not shutil.which("cc") or not shutil.which("go"):
+        pytest.skip("native fixture needs C and Go to build")
+    lib = tmp_path / "libsizefixture.so"
+    c = tmp_path / "fixture.c"
+    c.write_text("""
+#include <stddef.h>
+
+size_t inspect_bytes(const void *payload, size_t count) {
+    if (!payload) return 1;
+    const unsigned char *bytes = payload;
+    size_t result = (size_t)1 << 63;
+    for (size_t i = 0; i < count; ++i) result += bytes[i];
+    return result;
+}
+""")
+    subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-soname," + lib.name, "-o", lib, c],
+                   check=True, timeout=30)
+    (tmp_path / "LICENSE.txt").write_text("Test fixture")
+    spec = tmp_path / "provider.json"
+    manifest = {
+        "library": lib.name, "license": "LICENSE.txt",
+        "functions": [{"name": "count", "symbol": "inspect_bytes", "type": "size_bytes", "arity": 1}],
+    }
+    spec.write_text(json.dumps(manifest))
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "build-cache"),
+           "BPACK_CACHE": str(tmp_path / "run-cache")}
+    flags = ["--edition", "0.39-preview", "--native-provider", "fixture=provider.json"]
+    source = tmp_path / "app.bee"
+    source.write_text("print fixture.count([256])\n")
+    check = subprocess.run([*CLI, "check", source, *flags], cwd=tmp_path, env=env,
+                           capture_output=True, timeout=120)
+    assert check.returncode and b"argument 1: byte at index 0" in check.stderr, check
+    source.write_text("print fixture.count(read_bytes())\nprint fixture.count([])\n")
+    examples = tmp_path / "examples.bee"
+    examples.write_text("example fixture.count([0, 128, 255]) == 9223372036854776191\n")
+    archive = tmp_path / "direct"
+    built = subprocess.run([*CLI, "build", source, *flags, "--native-examples", examples,
+                            "--self-contained", "--target", "hive", "-o", archive],
+                           cwd=tmp_path, env=env, capture_output=True, timeout=120)
+    assert built.returncode == 0, built
+    invalid = tmp_path / "range.bee"
+    invalid.write_text("let bytes: List[Int] = read_json(read_input())\nprint fixture.count(bytes)\n")
+    rejected = tmp_path / "range"
+    built = subprocess.run([*CLI, "build", invalid, *flags, "--self-contained", "--target", "hive", "-o", rejected],
+                           cwd=tmp_path, env=env, capture_output=True, timeout=120)
+    assert built.returncode == 0, built
+    for path in (source, spec, c, lib, examples, invalid):
+        path.unlink()
+    receiver = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "new-cache")}
+    for body, expected in ((b"\x00\x80\xff", b"9223372036854776191\n9223372036854775808\n"),
+                           (b"", b"9223372036854775808\n9223372036854775808\n")):
+        result = subprocess.run([archive], input=body, env=receiver, capture_output=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+    bad = subprocess.run([rejected], input=b"[0,-1]", env=receiver, capture_output=True, timeout=30)
+    assert bad.returncode and not bad.stdout and b"byte at index 1" in bad.stderr, bad

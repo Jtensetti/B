@@ -29,6 +29,11 @@ static unsigned long bee_u64_buffer(void *fn, unsigned long seed, const unsigned
         (seed, size ? data : &empty, size);
 }
 
+static size_t bee_size_buffer(void *fn, const void *data, size_t size) {
+    static const unsigned char empty = 0;
+    return ((size_t (*)(const void *, size_t))fn)(size ? data : &empty, size);
+}
+
 static int32_t bee_i32_i32(void *fn, int32_t a) {
     return ((int32_t (*)(int32_t))fn)(a);
 }
@@ -216,6 +221,29 @@ func (site *nativeBoundCall) address() unsafe.Pointer {
 	return site.fn
 }
 
+func nativeOctets(value any) []byte {
+	const message = "E_NATIVE_ABI: expected List[Int] of at most 128 MiB for a read-only byte buffer"
+	if raw, ok := value.(inlineNativeOctets); ok {
+		if len(raw) > maxNativeInput {
+			fail(message)
+		}
+		return []byte(raw)
+	}
+	values, ok := value.([]any)
+	if !ok || len(values) > maxNativeInput {
+		fail(message)
+	}
+	data := make([]byte, len(values))
+	for i, value := range values {
+		octet, fits := nativeByteValue(value)
+		if !fits {
+			fail("E_NATIVE_ABI: byte at index %d must be an Int from 0 to 255", i)
+		}
+		data[i] = octet
+	}
+	return data
+}
+
 func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 	site := cache.sites[e]
 	if site == nil {
@@ -251,30 +279,16 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 		return new(big.Int).SetUint64(uint64(result))
 	case "u64_bytes":
 		seed := nativeU64(args[0])
-		var data []byte
-		if raw, ok := args[1].(inlineNativeOctets); ok {
-			data = []byte(raw)
-			if len(data) > maxNativeInput {
-				fail("E_NATIVE_ABI: expected List[Int] of at most 128 MiB for a read-only byte buffer")
-			}
-		} else {
-			values, ok := args[1].([]any)
-			if !ok || len(values) > maxNativeInput {
-				fail("E_NATIVE_ABI: expected List[Int] of at most 128 MiB for a read-only byte buffer")
-			}
-			data = make([]byte, len(values))
-			for i, value := range values {
-				octet, fits := nativeByteValue(value)
-				if !fits {
-					fail("E_NATIVE_ABI: byte at index %d must be an Int from 0 to 255", i)
-				}
-				data[i] = octet
-			}
-		}
+		data := nativeOctets(args[1])
 		// The private buffer contains no Go pointers. Only the duration of
 		// this synchronous call is covered by the borrowed buffer contract.
 		result := C.bee_u64_buffer(site.address(), seed,
 			(*C.uchar)(unsafe.Pointer(unsafe.SliceData(data))), C.size_t(len(data)))
+		runtime.KeepAlive(data)
+		return new(big.Int).SetUint64(uint64(result))
+	case "size_bytes":
+		data := nativeOctets(args[0])
+		result := C.bee_size_buffer(site.address(), unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data)))
 		runtime.KeepAlive(data)
 		return new(big.Int).SetUint64(uint64(result))
 	}

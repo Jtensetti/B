@@ -106,7 +106,7 @@ func (m *machine) call(f *stmt, args []any) any {
 	// same validation. This exact, contract-free native byte ABI cannot
 	// see the wrapper's local copy, so let its guarded callee validate once.
 	if linked && m.guardParameters && target.owner.guardParameters &&
-		nativeByteSignature(f) && isNativeByteLeaf(target.function) {
+		nativeByteSignature(f) && isNativeByteLeaf(target.function) && len(f.Parameters) == len(target.function.Parameters) {
 		if _, forwarded := target.owner.links[target.function.Name]; !forwarded {
 			return target.owner.call(target.function, args)
 		}
@@ -116,7 +116,7 @@ func (m *machine) call(f *stmt, args []any) any {
 	for i, p := range f.Parameters {
 		local.values[p.Name] = args[i]
 		if m.guardParameters {
-			if i == 1 && readOnlyBytes {
+			if readOnlyBytes && i == len(f.Parameters)-1 {
 				m.checkReadOnlyIntList(args[i])
 			} else {
 				local.values[p.Name] = m.guard(args[i], p.Type)
@@ -228,10 +228,16 @@ func (m *machine) eval(e *expr, s *scope) any {
 		if owner, leaf := m.inlineNativeByteLeaf(f, a); owner != nil {
 			// Evaluate the seed first, then consume input, then validate the
 			// arguments, in the same order as the ordinary call.
-			seed := arg(1)
+			var seed any
+			if len(a) == 3 {
+				seed = arg(1)
+			}
 			raw, err := readProgramInput(m.in, m.inputFile)
 			if err != nil {
 				fail("E_IO: %v", err)
+			}
+			if len(a) == 2 {
+				return owner.native.invoke(leaf.Expression, []any{inlineNativeOctets(raw)})
 			}
 			seed = owner.guard(seed, "Int")
 			return owner.native.invoke(leaf.Expression, []any{seed, inlineNativeOctets(raw)})

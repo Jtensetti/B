@@ -79,3 +79,27 @@ func TestInlineNativeBytesRequiresDirectBuiltinAndUncontractedLeaf(t *testing.T)
 		t.Fatal("stored or user-defined values must use ordinary list guards")
 	}
 }
+
+func TestSizeBufferInlineRequiresMatchingLinkShape(t *testing.T) {
+	fields := []field{{Name: "payload", Type: "List[Int]"}}
+	leaf := &stmt{Op: "fn", Name: "leaf", Type: "Int", Parameters: fields, Expression: &expr{
+		Op: "native_cabi_v1", Type: "Int", Value: "digest:symbol:size_bytes", Operands: []*expr{
+			{Op: "name", Value: "payload", Type: "List[Int]"},
+		},
+	}}
+	m := &machine{guardParameters: true}
+	owner := &machine{guardParameters: true}
+	operands := []*expr{nil, {Op: "core", Value: "stdin_bytes", Type: "List[Int]"}}
+	if got, _ := m.inlineNativeByteLeaf(leaf, operands); got != m {
+		t.Fatal("single-buffer byte ABI should accept the inline builtin")
+	}
+	wrapper := &stmt{Op: "fn", Name: "wrap", Type: "Int", Parameters: fields}
+	m.links = map[string]boundFunction{"wrap": {owner, leaf}}
+	if got, _ := m.inlineNativeByteLeaf(wrapper, operands); got != owner {
+		t.Fatal("single-buffer ABI should accept a matching link")
+	}
+	wrapper.Parameters = append([]field{{Name: "seed", Type: "Int"}}, fields...)
+	if got, _ := m.inlineNativeByteLeaf(wrapper, append([]*expr{nil}, operands...)); got != nil {
+		t.Fatal("a mismatched link must not forward without ordinary guards")
+	}
+}

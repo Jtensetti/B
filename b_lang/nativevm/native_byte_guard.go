@@ -9,13 +9,16 @@ import (
 // expression, contract, record schema, number widening or mutable result
 // can use a parameter copy eliminated here.
 func nativeByteSignature(f *stmt) bool {
-	return f != nil && f.Op == "fn" && f.Requires == nil && f.Ensures == nil && f.Type == "Int" &&
-		len(f.Parameters) == 2 && f.Parameters[0].Type == "Int" && f.Parameters[1].Type == "List[Int]"
+	if f == nil || f.Op != "fn" || f.Requires != nil || f.Ensures != nil || f.Type != "Int" {
+		return false
+	}
+	n := len(f.Parameters)
+	return (n == 1 || n == 2 && f.Parameters[0].Type == "Int") && f.Parameters[n-1].Type == "List[Int]"
 }
 
 func isNativeByteLeaf(f *stmt) bool {
 	if !nativeByteSignature(f) || f.Expression == nil || f.Expression.Op != "native_cabi_v1" ||
-		f.Expression.Type != "Int" || len(f.Expression.Operands) != 2 {
+		f.Expression.Type != "Int" || len(f.Expression.Operands) != len(f.Parameters) {
 		return false
 	}
 	for i, arg := range f.Expression.Operands {
@@ -31,7 +34,8 @@ func isNativeByteLeaf(f *stmt) bool {
 	_, shape, _ = strings.Cut(shape, ":")
 	_, shape, _ = strings.Cut(shape, ":")
 	kind, _, _ := strings.Cut(shape, ":")
-	return kind == "u64_bytes"
+	return (kind == "u64_bytes" && len(f.Parameters) == 2) ||
+		(kind == "size_bytes" && len(f.Parameters) == 1)
 }
 
 func (m *machine) checkReadOnlyIntList(value any) {
@@ -53,17 +57,18 @@ type inlineNativeOctets []byte
 // Recognize the same direct or one-hop, contract-free C ABI as call's
 // read-only list path. Match the builtin AST, never a user function name.
 func (m *machine) inlineNativeByteLeaf(f *stmt, operands []*expr) (*machine, *stmt) {
-	if m.work != nil || len(operands) != 3 || !m.guardParameters || !nativeByteSignature(f) {
+	if m.work != nil || !m.guardParameters || !nativeByteSignature(f) || len(operands) != len(f.Parameters)+1 {
 		return nil, nil
 	}
-	input := operands[2]
+	input := operands[len(operands)-1]
 	if input == nil || input.Op != "core" || input.Type != "List[Int]" ||
 		input.Value != "stdin_bytes" || len(input.Operands) != 0 {
 		return nil, nil
 	}
 	if target, linked := m.links[f.Name]; linked {
 		if _, forwarded := target.owner.links[target.function.Name]; !forwarded &&
-			target.owner.work == nil && target.owner.guardParameters && isNativeByteLeaf(target.function) {
+			target.owner.work == nil && target.owner.guardParameters && isNativeByteLeaf(target.function) &&
+			len(f.Parameters) == len(target.function.Parameters) {
 			return target.owner, target.function
 		}
 		return nil, nil
