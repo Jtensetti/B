@@ -7,6 +7,7 @@ import platform
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from textwrap import indent
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
@@ -169,7 +170,8 @@ def _platform():
 
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
-          strict=False, delta=None, storage="fast-start", jvm_runtime=None, self_contained=False):
+          strict=False, delta=None, storage="fast-start", jvm_runtime=None, self_contained=False,
+          workflow_cases=None):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
@@ -197,7 +199,31 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         inputs.append(delta)
     if cfg.get("bindings"):
         flags += ["--bindings", json.dumps(list(cfg["bindings"]))]
+    cases = None
+    if workflow_cases is not None:
+        if sys.platform != "linux" or selected != "0.39-preview" or self_contained or delta is not None:
+            raise BError("E_WORKFLOW_CASES", "Ordinary workflow checks require Preview Hive on Linux without --with")
+        if output.suffix.lower() != ".hive":
+            raise BError("E_WORKFLOW_CASES", "Workflow checks need a .hive output")
+        from .bpack_workflow import load_workflow, verify_archive
+
+        workflow_cases = Path(workflow_cases).resolve(strict=True)
+        inputs.append(workflow_cases)
+        cases = load_workflow(workflow_cases)
     _check_outputs(output, None, inputs)
+
+    def publish(write):
+        if cases is None:
+            return write(output)
+        engine = Path(native.engine()).resolve(strict=True)
+        _check_outputs(output, None, [engine])
+        with tempfile.TemporaryDirectory(prefix=".bee-workflow-", dir=output.parent) as tmp:
+            work = Path(tmp).resolve()
+            candidate = work / "candidate.hive"
+            manifest = write(candidate)
+            verify_archive(engine, candidate, cases, work)
+            os.replace(candidate, output)
+            return manifest
     if lock.is_file():
         qualification.for_edition(source, json.loads(lock.read_bytes()), edition, verify=True)
     with tempfile.TemporaryDirectory(prefix="b-pack-") as tmp:
@@ -271,7 +297,8 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
                     raise BError("E_BPACK", packed.stderr.decode("utf-8", "replace").strip())
                 return manifest
             if compact:
-                return bpack_compact.publish(bir.read_bytes(), output, selected)
+                return publish(lambda dest: bpack_compact.publish(bir.read_bytes(), dest, selected))
             os_name, arch, entry, args = "any", "any", "@bir", [bir.name]
-        return _archive(stage, output, selected, {"os": os_name, "arch": arch, "entry": entry, "args": args},
-                        requirements, storage)
+        return publish(lambda dest: _archive(
+            stage, dest, selected, {"os": os_name, "arch": arch, "entry": entry, "args": args},
+            requirements, storage))

@@ -156,3 +156,29 @@ func TestNativeInputReservesLargerRegularRemainder(t *testing.T) {
 		}
 	}
 }
+
+func TestChunkedTextUsesOneJoinAcrossScalarBoundaries(t *testing.T) {
+	problem := errors.New("producer stopped")
+	for _, tail := range []error{nil, problem} {
+		for _, size := range []int{0, 17, 4095, 4096, 4097, 2 << 20} {
+			prefix := strings.Repeat("x", size)
+			payload := prefix + "🐝\x00\xff\r\n" + strings.Repeat("smörgås", size/10)
+			input, writer := io.Pipe()
+			go func() {
+				writer.Write([]byte("header\n" + payload))
+				writer.CloseWithError(tail)
+			}()
+			r := bufio.NewReader(input)
+			h, err := r.ReadString('\n')
+			if h != "header\n" || err != nil {
+				input.Close()
+				t.Fatalf("unexpected header %q, %v", h, err)
+			}
+			got, err := readChunkedTextInput(r)
+			input.Close()
+			if got != payload || !errors.Is(err, tail) {
+				t.Fatalf("size %d: changed stream (%d bytes, %v)", size, len(got), err)
+			}
+		}
+	}
+}
