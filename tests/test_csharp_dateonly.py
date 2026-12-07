@@ -59,7 +59,8 @@ print both[1]
     live = invoke("run")
     assert (live.returncode, live.stdout, live.stderr) == (0, expected, ""), live
     old = invoke("check", edition="0.38")
-    assert old.returncode and "Calendar.Shift" in old.stderr, old
+    assert old.returncode == 1 and not old.stdout, old
+    assert "E_IMPORT: cs package ./Dates has no function B can type" in old.stderr, old
 
     if sys.platform != "linux" or not shutil.which("go"):
         return
