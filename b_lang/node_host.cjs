@@ -6,6 +6,9 @@ const { Worker, isMainThread, workerData, parentPort } = require('node:worker_th
 // Only the opt-in preview reader enables normalization on its private copy.
 const optionalUndefinedAsNone = false;
 const allowNativePromiseResults = false;
+const allowByteArrayResults = false;
+const isByteArray = require('node:util').types.isUint8Array;
+const ByteArray = Uint8Array;
 
 function serialize(value, type) {
     const [kind, inner, itemType] = type;
@@ -23,6 +26,11 @@ function serialize(value, type) {
     if (kind === 'Float' && Number.isFinite(value)) return Object.is(value, -0) ? '-0' : String(value);
     if (kind === 'Bool' && typeof value === 'boolean') return value;
     if (kind === 'Text' && typeof value === 'string') return value;
+    if (allowByteArrayResults && kind === 'List' && inner[0] === 'Int' && isByteArray(value)) {
+        // The typed-array constructor copies only the view and does not call a
+        // package-provided iterator or species constructor.
+        return Array.from(new ByteArray(value));
+    }
     if (kind === 'List' && Array.isArray(value)) {
         if (Reflect.ownKeys(value).length !== value.length + 1) throw Error('Expected a dense plain array');
         const result = [];
