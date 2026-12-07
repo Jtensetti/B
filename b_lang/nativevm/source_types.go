@@ -507,8 +507,13 @@ func (c *checker) word(name string, kids []*expr) string {
 		expectType("Int", kids[1].Type)
 		if sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
 			if value, known := constantValue(kids[1], c.constants, c.proofMachine()); known {
-				if precision, ok := value.(*big.Int); ok && precision.Sign() < 0 {
-					fail("E_TYPE: show_decimals decimals must be >= 0")
+				if precision, ok := value.(*big.Int); ok {
+					if precision.Sign() < 0 {
+						fail("E_TYPE: show_decimals decimals must be >= 0")
+					}
+					if c.parser.edition == "0.39-preview" && (!precision.IsInt64() || precision.Int64() > maxPreviewFixedPlaces) {
+						fail("E_TYPE: show_decimals decimals must be <= %d", maxPreviewFixedPlaces)
+					}
 				}
 			}
 		}
@@ -1007,8 +1012,8 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				args[i] = c.widen(v, t, "minmax")
 			}
 		}
-		if name == "to_float" && c.parser.edition == "0.39-preview" {
-			name = "to_float_preview"
+		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed") {
+			name += "_preview"
 		}
 		return &expr{Op: "core", Type: t, Value: name, Operands: args}
 	case "bind":
