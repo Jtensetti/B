@@ -107,6 +107,23 @@ func findFileExportTarget(src *bundle, platform, host, arch string) (*bundleTarg
 }
 
 func openNestedExport(outer *bundle, executable *os.File, platform, host, arch string) (*bundle, error) {
+	var inner *bundle
+	if _, err := readNestedSnapshot(outer, executable, platform, host, arch, func(file *os.File) (*bundleManifest, error) {
+		opened, err := openNativeSnapshot(file)
+		if err != nil {
+			return nil, err
+		}
+		inner = opened
+		return &inner.manifest, nil
+	}); err != nil {
+		return nil, err
+	}
+	return inner, nil
+}
+
+func readNestedSnapshot(outer *bundle, executable *os.File, platform, host, arch string,
+	inspect func(*os.File) (*bundleManifest, error),
+) (*bundleManifest, error) {
 	target, err := findFileExportTarget(outer, platform, host, arch)
 	if err != nil {
 		return nil, err
@@ -121,21 +138,9 @@ func openNestedExport(outer *bundle, executable *os.File, platform, host, arch s
 		return nil, fmt.Errorf("expected a recovered Hive with exactly one native executable")
 	}
 
-	// Verify the selected executable's checksum and its nested target
-	// metadata before reading even one inner file. Do not decompress
-	// other executables or inner files for a targeted recovery.
-	var inner *bundle
-	if _, err := readSnapshotTarget(outer, executable, target, requirements, func(file *os.File) (*bundleManifest, error) {
-		opened, err := openNativeSnapshot(file)
-		if err != nil {
-			return nil, err
-		}
-		inner = opened
-		return &inner.manifest, nil
-	}); err != nil {
-		return nil, err
-	}
-	return inner, nil
+	// Verify the selected executable and its metadata; no other executable
+	// or inner file needs to be expanded for a targeted inspection.
+	return readSnapshotTarget(outer, executable, target, requirements, inspect)
 }
 
 // Exporting bytes does not execute the target. Accept syntactically valid
