@@ -18,8 +18,6 @@ import (
 	"strings"
 )
 
-const maxNativeInput = 128 << 20
-
 var nativeSymbol = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const maxNativePrivate = 12

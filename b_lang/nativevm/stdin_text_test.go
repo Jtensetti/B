@@ -121,3 +121,38 @@ func TestLargeInputTextKeepsBufferedBytesAndOffset(t *testing.T) {
 		t.Fatalf("second read should be empty: %d bytes, error %v", len(got), err)
 	}
 }
+
+func TestNativeInputReservesLargerRegularRemainder(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "payload.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	const skip = 33
+	if _, err := f.WriteAt([]byte("header\n"), skip); err != nil {
+		t.Fatal(err)
+	}
+	const start = skip + len("header\n")
+	for _, size := range []int{80 << 20, maxNativeInput, maxNativeInput + 1} {
+		if err := f.Truncate(int64(start + size)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Seek(skip, io.SeekStart); err != nil {
+			t.Fatal(err)
+		}
+		reader := bufio.NewReader(f)
+		if got, err := reader.ReadString('\n'); got != "header\n" || err != nil || reader.Buffered() == 0 {
+			t.Fatalf("expected a preceding buffered read, got %q with %v", got, err)
+		}
+		if hint, pipe := inputCapacityHint(reader, f); hint != 0 || pipe {
+			t.Fatalf("ordinary hint changed: %d, pipe %t", hint, pipe)
+		}
+		desired := size
+		if size > maxNativeInput {
+			desired = 0
+		}
+		if hint, pipe := boundedInputCapacityHint(reader, f, maxNativeInput); hint != desired || pipe {
+			t.Fatalf("native hint returned %d (want %d), pipe %t", hint, desired, pipe)
+		}
+	}
+}
