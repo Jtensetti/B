@@ -200,3 +200,29 @@ func TestBundleFallbackOrdering(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateTreeNamesMissingMembers(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]bundleFile{
+		"hosts/go-0":    {Path: "hosts/go-0"},
+		"node/bin/node": {Path: "node/bin/node"},
+	}
+	for i := 0; i < 10; i++ {
+		_, err := validateTree(root, files)
+		if err == nil || err.Error() != `cached target is incomplete: missing "hosts/go-0", "node/bin/node"` {
+			t.Fatalf("want actionable path, got %v", err)
+		}
+	}
+}
+
+func TestValidateTreeBoundsMissingMemberReport(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]bundleFile{}
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"} {
+		files[name] = bundleFile{Path: name}
+	}
+	_, err := validateTree(root, files)
+	if err == nil || err.Error() != "cached target is incomplete: missing \"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\" (first 8 of 11)" {
+		t.Fatalf("want bounded inventory, got %v", err)
+	}
+}
