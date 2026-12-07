@@ -10,8 +10,9 @@ import (
 	"strings"
 )
 
-const exportHiveFilesUsage = "bvm export-hive-files [--standalone | --embedded-native] --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip MEMBER..."
+const exportHiveFilesUsage = "bvm export-hive-files [--standalone | --embedded-native] [--with-receipt] --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip MEMBER..."
 const maxExportMembers = 32
+const recoveryReceiptName = "BEE-RECOVERY.sha256"
 
 // Batch outputs are shared with ordinary ZIP readers; reject ambiguous,
 // platform-specific paths even if the original Linux target accepts them.
@@ -68,6 +69,10 @@ func exportHiveFiles(args []string) error {
 			args = args[1:]
 		}
 	}
+	withReceipt := len(args) > 0 && args[0] == "--with-receipt"
+	if withReceipt {
+		args = args[1:]
+	}
 	if len(args) < 8 || len(args) > 7+maxExportMembers || args[0] != "--target" ||
 		args[2] != "--expect-sha256" || args[5] != "-o" || (!standalone && !bundlePath(args[4])) ||
 		!strings.EqualFold(filepath.Ext(args[6]), ".zip") {
@@ -80,7 +85,11 @@ func exportHiveFiles(args []string) error {
 	}
 	output := args[6]
 	members := append([]string(nil), args[7:]...)
-	if err := repairZIPNames(members); err != nil {
+	names := members
+	if withReceipt {
+		names = append(append([]string(nil), members...), recoveryReceiptName)
+	}
+	if err := repairZIPNames(names); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
@@ -152,6 +161,17 @@ func exportHiveFiles(args []string) error {
 			return err
 		}
 	}
+	if withReceipt {
+		format := "hive"
+		if standalone {
+			format = "standalone"
+		} else if embedded {
+			format = "embedded-native"
+		}
+		if err := writeRecoveryReceipt(zipOut, format, digest, args[1], members, files); err != nil {
+			return err
+		}
+	}
 	if err := zipOut.Close(); err != nil {
 		return err
 	}
@@ -159,4 +179,20 @@ func exportHiveFiles(args []string) error {
 		return err
 	}
 	return os.Link(temp.Name(), output)
+}
+
+func writeRecoveryReceipt(out *zip.Writer, format, digest, target string, members []string, files map[string]bundleFile) error {
+	header := &zip.FileHeader{Name: recoveryReceiptName, Method: zip.Store}
+	header.SetMode(0444)
+	entry, err := out.CreateHeader(header)
+	if err != nil {
+		return err
+	}
+	var text strings.Builder
+	fmt.Fprintf(&text, "# Bee recovery v1\n# Source format: %s\n# Source SHA-256: %s\n# Target: %s\n", format, digest, target)
+	for _, name := range members {
+		fmt.Fprintf(&text, "%s  %s\n", files[name].SHA256, name)
+	}
+	_, err = entry.Write([]byte(text.String()))
+	return err
 }
