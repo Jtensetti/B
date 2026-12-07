@@ -7,9 +7,13 @@ import (
 	"strings"
 )
 
-const pinnedPackUsage = "bvm pack --expect-sha256 HEX INPUT.hive OUTPUT"
+const pinnedPackUsage = "bvm pack --expect-sha256 HEX INPUT.hive OUTPUT [--runner-sha256 HEX RUNNER]"
 
 func packPinnedHive(exe *os.File, digest, name, output string) error {
+	return packPinnedHiveAs(exe, digest, name, output, false)
+}
+
+func packPinnedHiveAs(exe *os.File, digest, name, output string, requireEdition bool) error {
 	digest = strings.ToLower(digest)
 	if !validHash(digest) || !bundlePath(name) || output == "" {
 		return errors.New(pinnedPackUsage)
@@ -29,6 +33,9 @@ func packPinnedHive(exe *os.File, digest, name, output string) error {
 	raw, err := standaloneHiveCombFile(stage)
 	if err != nil {
 		return err
+	}
+	if requireEdition && strings.TrimSpace(loadProgram(raw).Edition) == "" {
+		return errors.New("a pure runner requires an explicit Bee edition for exact Hive recovery")
 	}
 	return packWithOutputMode(exe, raw, output, true)
 }
