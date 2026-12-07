@@ -1,6 +1,7 @@
 """Preserve Unicode scalar text at the Preview JSON boundary."""
 from __future__ import annotations
 
+import json
 import re
 
 
@@ -24,11 +25,20 @@ def _paired_escapes(text: str) -> bool:
 
 
 def b_preview_from_json(text, btype, records=None):
-    from .runtime import BBoundaryError, b_from_json
+    from .runtime import BBoundaryError, guard
 
     if r"\u" in text and not _paired_escapes(text):
         raise BBoundaryError(_ERROR)
-    return b_from_json(text, btype, records)
+
+    def reject_constant(token):
+        # Python accepts these non-JSON spellings unless explicitly disabled.
+        raise BBoundaryError(f"Invalid JSON input: non-standard numeric token {token}")
+
+    try:
+        parsed = json.loads(text, parse_constant=reject_constant)
+    except json.JSONDecodeError as error:
+        raise BBoundaryError(f"Invalid JSON input: {error.msg}") from error
+    return guard(parsed, btype, records)
 
 
 # This string is inserted into the staged JS and Web readers. The bytes are

@@ -117,3 +117,39 @@ def test_frozen_native_hive_still_replays_its_original_escape_meaning(tmp_path, 
     source.unlink()
     r = run([*frontends[1], "run", hive], rb'"\ud800"')
     assert not r.returncode and not r.stderr and r.stdout.decode().splitlines() == ["�"], r
+
+
+def test_preview_rejects_nonstandard_numbers_before_using_json(tmp_path, frontends):
+    source = tmp_path / "numbers.bee"
+    source.write_text('let parsed: Any = read_json(read_input())\nprint "accepted"\n')
+    # The frozen Python reader accepted this extension; the historical edition
+    # and old generated Python retain that behavior.
+    historical = run([*frontends[0], "run", source, "--edition", "0.38"], b"NaN")
+    assert not historical.returncode and historical.stdout.splitlines() == [b"accepted"], historical
+
+    commands = [[*frontend, "run", source, "--edition", PREVIEW] for frontend in frontends]
+    archives = []
+    for i, frontend in enumerate(frontends):
+        hive = tmp_path / f"report{i}.hive"
+        built = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", hive)
+        assert not built.returncode, built
+        archives.append(hive)
+    node = shutil.which("node")
+    if node:
+        js = tmp_path / "numbers.cjs"
+        assert not invoke(frontends[0], source, "build", PREVIEW, "--target", "js", "-o", js).returncode
+        commands.append([node, js])
+    for command in commands:
+        for data in (b"NaN", b"Infinity", b"-Infinity", b'{"value":NaN,"value":42}', b"[0,Infinity]"):
+            denied = run(command, data)
+            assert denied.returncode == 1 and not denied.stdout and denied.stderr, denied
+            if command is commands[0]:
+                assert b"non-standard numeric token" in denied.stderr
+        for data in (b"null", b"2.7e4", b'["NaN","-Infinity","Infinity"]'):
+            allowed = run(command, data)
+            assert not allowed.returncode and allowed.stdout.splitlines() == [b"accepted"], allowed
+    source.unlink()
+    for hive in archives:
+        assert not run([*frontends[1], "run", hive], b"0.25").returncode
+        denied = run([*frontends[1], "run", hive], b'{"value":NaN,"value":42}')
+        assert denied.returncode == 1 and not denied.stdout and denied.stderr, denied
