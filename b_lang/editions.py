@@ -345,7 +345,13 @@ def _preview_decimal_text(root):
     (directory / "_preview_decimal_text.py").write_bytes(
         helper.replace(marker, b"_FROZEN_ZEROES = " + repr(zeroes).encode("ascii"), 1)
     )
+    from ._preview_decimal_text import JS_FIXED_FORMAT
+
+    js_fixed = b"function _b_b_to_fixed(x, d) { return Number(x).toFixed(d); }\n"
+    preview_fixed = JS_FIXED_FORMAT.lstrip().encode("ascii")
     patches = {
+        "lowering_js.py": (js_fixed, preview_fixed),
+        "lowering_web.py": (js_fixed, preview_fixed),
         "compiler.py": (
             b'            if type(d.constant) is int and d.constant < 0:\n'
             b'                raise BError("E_TYPE", "to_fixed decimals must be >= 0")\n',
