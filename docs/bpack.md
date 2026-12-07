@@ -39,6 +39,8 @@ bvm run app.hive
 With a trusted receipt for a portable pure Bee Hive, replace a linked library
 without the original source: `bvm replace-hive-library --expect-sha256 HEX OLD.hive --library rates=NEW.comb -o NEW.hive`.
 Repeat `--library` to validate and publish several replacements together.
+To require the exact approved Comb files, add `--expect-library-sha256 ALIAS=HEX`
+for each replacement. Bee checks their bytes before loading the libraries.
 A single-Comb ZIP Hive keeps its declared external requirements; hosted Hives are not supported here.
 Every replaced operation the program calls must have sealed consumer examples.
 Bee checks signatures and runs those examples before writing a separate Hive.
