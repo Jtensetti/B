@@ -222,3 +222,75 @@ def test_export_hive_files_publishes_only_one_complete_zip(tmp_path):
         assert verified.read("app") == MARKER
         assert verified.read(JAR) == (b"v1" if winner else b"v2")
     assert not list(tmp_path.glob(".bee-export-set-*"))
+
+
+def test_export_hive_files_recovers_native_members_from_standalone_or_nested(tmp_path):
+    bvm = native.engine()
+    wanted = {"native/logic.so": b"pinned library", "native/LICENSE": b"pinned license"}
+    host, arch = "linux", "arm64"
+    requirement = "A compatible linux/arm64 system ABI"
+
+    def record(name, data, executable=False):
+        return dict(path=name, sha256=hashlib.sha256(data).hexdigest(),
+                    size=len(data), executable=executable)
+
+    def put(z, target, records):
+        z.writestr("bpack.json", json.dumps(dict(
+            format="bpack", version=1, edition="0.38", targets=[target],
+            external_requirements=[requirement])))
+        for spec, data in records:
+            z.writestr("blobs/" + spec["sha256"], data)
+
+    # This ELF header is only a target identifier; it cannot start a program.
+    standalone = tmp_path / "ledger"
+    elf = bytearray(64)
+    elf[:7] = b"\x7fELF\x02\x01\x01"
+    elf[16:20] = b"\x02\x00\xb7\x00"
+    standalone.write_bytes(elf)
+    chosen = [(record(name, data, name.endswith(".so")), data) for name, data in wanted.items()]
+    other = record("program.bir", b"unrelated payload")
+    with ZipFile(standalone, "a", compression=ZIP_DEFLATED) as z:
+        target = dict(os=host, arch=arch, entry="@bir", args=["program.bir"],
+                      files=[other, *(spec for spec, _ in chosen)])
+        # Not a selected member: its corrupt bytes must never be treated as valid or read by the export.
+        put(z, target, [(other, bytes(other["size"])), *chosen])
+    with standalone.open("ab") as out:
+        out.write(b"BEEHV01\n")
+
+    nested = tmp_path / "recovered.hive"
+    body = standalone.read_bytes()
+    item = record("app", body, True)
+    with ZipFile(nested, "w", compression=ZIP_DEFLATED) as z:
+        put(z, dict(os=host, arch=arch, entry="app", files=[item]), [(item, body)])
+
+    cache = tmp_path / "never-created"
+    env = {**os.environ, "BPACK_CACHE": str(cache)}
+    for flag, source in (("--standalone", standalone), ("--embedded-native", nested)):
+        original = source.read_bytes()
+        digest = hashlib.sha256(original).hexdigest()
+        out = tmp_path / (flag[2:] + ".zip")
+
+        def batch(digest, platform, members):
+            return subprocess.run(
+                [bvm, "export-hive-files", flag, "--target", platform, "--expect-sha256",
+                 digest, source, "-o", out, *members],
+                capture_output=True, text=True, timeout=30, env=env,
+            )
+
+        for pin, platform, paths, message in (
+            ("0" * 64, "linux/arm64", list(wanted), "SHA-256 mismatch"),
+            (digest, "linux/amd64", list(wanted), "no exact target"),
+            (digest, "linux/arm64", [*wanted, "missing"], "not declared"),
+            (digest, "linux/arm64", [*wanted, "program.bir"], "checksum mismatch"),
+        ):
+            failed = batch(pin, platform, paths)
+            assert failed.returncode and message.lower() in failed.stderr.lower(), failed
+            assert not out.exists()
+        result = batch(digest, "linux/arm64", list(wanted))
+        assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), result
+        with ZipFile(out) as z:
+            assert z.namelist() == sorted(wanted)
+            assert {name: z.read(name) for name in z.namelist()} == wanted
+            assert (z.getinfo("native/logic.so").external_attr >> 16) & 0o111
+            assert not (z.getinfo("native/LICENSE").external_attr >> 16) & 0o111
+        assert source.read_bytes() == original and not cache.exists()
