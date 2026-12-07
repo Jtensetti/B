@@ -19,7 +19,8 @@ def b_preview_stdin_text() -> str:
     stream = getattr(sys.stdin, "buffer", None)
     if stream is None:
         return sys.stdin.read()
-    return _decode(stream.read()).replace("\r\n", "\n").replace("\r", "\n")
+    # read_input is UTF-8 data, even when the host console uses a code page.
+    return stream.read().decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def b_stdin_bytes() -> list[int]:

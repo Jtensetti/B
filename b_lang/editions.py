@@ -211,6 +211,7 @@ def host_reader(edition):
             _preview_fallback(root)
             _preview_dict_value_context(root)
             _preview_read_bytes(root)
+            _preview_decimal_text(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -329,6 +330,36 @@ def _preview_read_bytes(root):
     if source.count(marker) != 1:
         raise BError("E_EDITION", "Invalid binary input effect in preview")
     path.write_bytes(source.replace(marker, b'(("builtin", "stdin_text"), ("builtin", "stdin_bytes"), ("core", "read_line"))', 1))
+
+
+def _preview_decimal_text(root):
+    # Both emitted frontends use the same frozen decimal digit table, not
+    # the Unicode version bundled with the installed Python interpreter.
+    directory = root / "b_lang"
+    helper = (HERE / "_preview_decimal_text.py").read_bytes()
+    marker = b"_FROZEN_ZEROES = ()"
+    if helper.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid decimal table hook")
+    zeroes = tuple(json.loads((HERE / "nativevm/decimal_zeroes.json").read_bytes()))
+    (directory / "_preview_decimal_text.py").write_bytes(
+        helper.replace(marker, b"_FROZEN_ZEROES = " + repr(zeroes).encode("ascii"), 1)
+    )
+    patches = {
+        "runtime.py": (
+            b"def b_to_float(value: Any) -> float:",
+            b"from ._preview_decimal_text import b_preview_to_float\n\n\ndef b_to_float(value: Any) -> float:",
+        ),
+        "lowering.py": (
+            b'name="b_preview_stdin_text" if bname == "stdin_text" else f"b_{bname}"',
+            b'name={"stdin_text": "b_preview_stdin_text", "to_float": "b_preview_to_float"}.get(bname, f"b_{bname}")',
+        ),
+    }
+    for filename, (before, after) in patches.items():
+        path = directory / filename
+        source = path.read_bytes()
+        if source.count(before) != 1:
+            raise BError("E_EDITION", "Invalid decimal text preview hook")
+        path.write_bytes(source.replace(before, after, 1))
 
 
 def _preview_dict_value_context(root):

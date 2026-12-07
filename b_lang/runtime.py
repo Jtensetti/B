@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from functools import lru_cache
 from .host_sources import host_directory
+from ._preview_decimal_text import b_preview_to_float
 from ._preview_stdin import b_preview_stdin_text, b_stdin_bytes, preview_read_line
 from .types import (
     Type, INT, FLOAT, BOOL, TEXT, NONE, ANY,
