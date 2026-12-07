@@ -1122,3 +1122,55 @@ print ids.maybe(none) ?? "missing"
         source.write_text(imported + f"print {expr}\n", encoding="utf-8")
         ran = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
         assert ran.returncode and not ran.stdout and diagnostic in ran.stderr, ran
+
+
+def test_jvm_uuid_arrays_keep_container_and_element_nullability_separate(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "BatchIds.java"
+    src.write_text(
+        "package sample; import java.util.UUID; public class BatchIds {"
+        "public static UUID[] roundTrip(UUID[] ids) {return ids;}"
+        "public static String[] roundTrip(String[] ids) {return new String[]{\"wrong overload\"};}"
+        "public static UUID[] missing() {return new UUID[]{null};}}",
+        encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], check=True, timeout=30)
+    relative = "sample/BatchIds.class"
+    with ZipFile(tmp_path / "batch.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "batch.toml"
+    specs = (
+        ("maybe", "roundTrip", ["UUID?[]?"], "UUID?[]?"),
+        ("strict", "roundTrip", ["UUID[]"], "UUID[]"),
+        ("missing", "missing", [], "UUID[]"),
+    )
+    manifest.write_text('jars = ["batch.jar"]\n' + "".join(
+        f'[functions.{alias}]\nclass = "sample.BatchIds"\nmethod = {json.dumps(method)}\n'
+        f'args = {json.dumps(args)}\nreturns = {json.dumps(result)}\n'
+        for alias, method, args, result in specs
+    ), encoding="utf-8")
+    binding = subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "batch_ids"],
+                             cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert not binding.returncode, binding
+    source = tmp_path / "app.bee"
+    imported = "use py:batch_ids as ids\n"
+    command = [*CLI, "run", "--strict", "--edition", "0.39-preview", source]
+    source.write_text(imported + '''let names: List[Option[Text]] = read_json("[\\"6BA7B810-9DAD-11D1-80B4-00C04FD430C8\\",null]")
+let empty: List[Option[Text]] = []
+print write_typed_json(ids.maybe(names))
+print write_typed_json(ids.maybe(none))
+print write_typed_json(ids.maybe(empty))
+print write_typed_json(ids.strict(["6BA7B810-9DAD-11D1-80B4-00C04FD430C8"]))
+''', encoding="utf-8")
+    ok = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert not ok.returncode and not ok.stderr, ok
+    expected = "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+    assert [json.loads(line) for line in ok.stdout.splitlines()] == [[expected, None], None, [], [expected]]
+    for body, diagnostic in (
+        ('print ids.strict(["1-1-1-1-1"])', "canonical UUID text at index 0"),
+        ('print ids.strict([17])', "expected List[Text]"),
+        ('print ids.missing()', "Null is not a Bee UUID element at index 0"),
+    ):
+        source.write_text(imported + body + "\n", encoding="utf-8")
+        rejected = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected

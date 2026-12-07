@@ -409,11 +409,11 @@ def _preview_decimal_text(root):
         ),
         "runtime.py": (
             b"def b_to_float(value: Any) -> float:",
-            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float\n\n\ndef b_to_float(value: Any) -> float:",
+            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int\n\n\ndef b_to_float(value: Any) -> float:",
         ),
         "lowering.py": (
             b'name="b_preview_stdin_text" if bname == "stdin_text" else f"b_{bname}"',
-            b'name={"stdin_text": "b_preview_stdin_text", "to_float": "b_preview_to_float", "to_fixed": "b_preview_to_fixed"}.get(bname, f"b_{bname}")',
+            b'name={"stdin_text": "b_preview_stdin_text", "to_float": "b_preview_to_float", "to_int": "b_preview_to_int", "to_fixed": "b_preview_to_fixed"}.get(bname, f"b_{bname}")',
         ),
     }
     for filename, (before, after) in patches.items():
@@ -428,13 +428,15 @@ def _preview_decimal_text(root):
                 b"function _b_parse_float(text) {\n"
                 b"  const s = text.trim().replace(/(?<=[0-9])_(?=[0-9])/g, '');"
             )
-            if source.count(js_float) != 1:
-                raise BError("E_EDITION", "Invalid JavaScript decimal text preview hook")
-            source = source.replace(
-                js_float,
-                js_decimal_text(zeroes) + js_float.replace(b"text.trim()", b"_b_normalize_decimal(text)"),
-                1,
-            )
+            js_int_start = b"function _b_parse_int(text) {\n  const s = text.trim();"
+            js_int_end = b"  return value;\n}\nfunction _b_parse_float(text)"
+            if any(source.count(hook) != 1 for hook in (js_float, js_int_start, js_int_end)):
+                raise BError("E_EDITION", "Invalid JavaScript number text preview hook")
+            source = source.replace(js_int_start,
+                                    js_decimal_text(zeroes) + js_int_start.replace(b"text.trim()", b"_b_trim_numeric_text(text)"),
+                                    1)
+            source = source.replace(js_int_end, js_int_end.replace(b"return value;", b"return value === 0 ? 0 : value;"), 1)
+            source = source.replace(js_float, js_float.replace(b"text.trim()", b"_b_normalize_decimal(text)"), 1)
         path.write_bytes(source)
 
 

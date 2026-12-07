@@ -143,3 +143,58 @@ def test_preview_decimal_text_in_generated_javascript_and_web(tmp_path, frontend
     )
     result = subprocess.run([node, js], capture_output=True, timeout=30)
     assert (result.returncode, result.stdout, result.stderr) == (0, b"12.50\n", b""), result
+
+
+def test_preview_integer_text_agrees_in_native_hosted_js_and_web(tmp_path, frontends):
+    import shutil
+
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("install Node to run the generated JavaScript")
+    source = tmp_path / "count.bee"
+    js = tmp_path / "integer.cjs"
+    source.write_text("print as_integer(read_input())\n", encoding="utf-8")
+    built = invoke(frontends[0], source, "build", PREVIEW, "--target", "js", "-o", js)
+    assert not built.returncode, built
+    for cmd in ([*frontends[0], "run", source, "--edition", PREVIEW],
+                [*frontends[1], "run", source, "--edition", PREVIEW], [node, js]):
+        for value, expected in {
+            "\x85+42\x85": b"42\n",
+            "\u2003-16\u3000": b"-16\n",
+            "\t9007199254740991\n": b"9007199254740991\n",
+            " +000 ": b"0\n",
+            "-0": b"0\n",
+        }.items():
+            result = subprocess.run(cmd, input=value.encode(), capture_output=True, timeout=30)
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+        for value in ("\ufeff42", "\x1c42", "１２", "1_000", "1e2", "+", " "):
+            result = subprocess.run(cmd, input=value.encode(), capture_output=True, timeout=30)
+            assert result.returncode and not result.stdout and b"Int" in result.stderr, result
+
+    source.write_text("print show_decimals(as_integer(read_input()), 2)\n", encoding="utf-8")
+    built = invoke(frontends[0], source, "build", PREVIEW, "--target", "js", "-o", js)
+    assert not built.returncode, built
+    result = subprocess.run([node, js], input=b"-0", capture_output=True, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"0.00\n", b""), result
+
+    source.write_text(
+        "fn label() -> Text = if as_integer(" + json.dumps("\x85+42\x85") + ') == 42 then "ok" else "wrong"\n'
+        'view app() = page(title: "Counts", [metric("Value", label())])\n',
+        encoding="utf-8",
+    )
+    html = tmp_path / "counts.html"
+    built = invoke(frontends[0], source, "build", PREVIEW, "--target", "web", "-o", html)
+    assert not built.returncode, built
+    script = html.read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
+    js.write_text(
+        "const root=makeNode(); function makeNode(){return {children:[], "
+        "appendChild(x){this.children.push(x)},append(...xs){this.children.push(...xs)},"
+        "setAttribute(){},replaceChildren(...xs){this.children=xs}};}"
+        "globalThis.document={createElement:makeNode,getElementById:()=>root};\n"
+        + script + "\nconsole.log(root.children[0].children[0].children[1].textContent);\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run([node, js], capture_output=True, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"ok\n", b""), result
