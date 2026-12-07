@@ -18,7 +18,8 @@ def _unsupported(detail):
 _SCALARS = {"Text", "Int", "Bool", "None"}
 _OPTIONS = {f"Option[{name}]" for name in ("Text", "Int", "Bool")}
 _TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
-_PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
+_PREVIEW_LIST_TYPES = {"List[Text]", "List[Int]"}
+_PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | _PREVIEW_LIST_TYPES
 _JS = """\
 'use strict';
 const check = (v, t) => {
@@ -123,13 +124,17 @@ def _runtime(preview):
         return _JS
     return (_JS.replace("return v === null ? null : check(",
                         "return v === null || v === undefined ? null : check(", 1)
-            .replace("return v.map(item => check(item, 'Text'));", """{
-    if (Reflect.ownKeys(v).length !== v.length + 1) throw new TypeError('Expected a dense List[Text]');
+            .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """if (
+    (t === 'List[Text]' || t === 'List[Int]') && Array.isArray(v)
+  ) {
+    if (Reflect.ownKeys(v).length !== v.length + 1) throw new TypeError('Expected a dense ' + t);
+    const itemType = t.slice(5, -1);
     const result = [];
     for (let i = 0; i < v.length; i++) {
       const field = Object.getOwnPropertyDescriptor(v, String(i));
-      if (!field || !Object.hasOwn(field, 'value')) throw new TypeError('Expected List[Text] data values');
-      result.push(check(field.value, 'Text'));
+      if (!field || !Object.hasOwn(field, 'value')) throw new TypeError('Expected ' + t + ' data values');
+      const item = check(field.value, itemType);
+      result.push(itemType === 'Int' && item === 0 ? 0 : item);
     }
     return result;
   }""", 1) + _PREVIEW_JS)
@@ -140,6 +145,7 @@ def _program(ir, *, preview=False):
     names, imports, lines = {}, {}, [runtime]
     uses_stdin = False
     results = _PREVIEW_RESULT_TYPES if preview else _SCALARS | _OPTIONS
+    types = _PREVIEW_RESULT_TYPES if preview else _TYPES
     if preview:
         lines.extend(["async function beeMain() {", "let pending;"])
 
@@ -148,7 +154,7 @@ def _program(ir, *, preview=False):
         op, typ = node["op"], node["type"]
         parts = node.get("operands", [])
         value = node.get("value")
-        if typ not in _TYPES:
+        if typ not in types:
             raise _unsupported(f"Unsupported value type {typ}")
         if op == "literal":
             if type(value) is int and abs(value) > 2**53 - 1:
@@ -159,7 +165,7 @@ def _program(ir, *, preview=False):
             return "readBeeInput()"
         if op == "name" and value in names:
             return names[value]
-        if op == "list" and typ == "List[Text]":
+        if op == "list" and typ in _PREVIEW_LIST_TYPES:
             return "[" + ", ".join(map(expr, parts)) + "]"
         if op == "guard":
             return f"check({expr(parts[0])}, {json.dumps(typ)})"
@@ -171,7 +177,12 @@ def _program(ir, *, preview=False):
             if (member["op"] == "attr" and len(module) == 1 and module[0]["op"] == "name"
                     and module[0]["value"] in imports and node.get("foreign", "").startswith("js:")):
                 binding, _ = imports[module[0]["value"]]
-                args = ", ".join(map(expr, parts[1:]))
+                # Copy new numeric list arguments at the boundary, just
+                # as the hosted bridge does. A library cannot mutate Bee's list.
+                args = ", ".join(
+                    f"check({expr(arg)}, 'List[Int]')" if preview and arg["type"] == "List[Int]" else expr(arg)
+                    for arg in parts[1:]
+                )
                 call = f"call({binding}, {json.dumps(member['value'])}, [{args}])"
                 if preview:
                     # Do not suspend a synchronous call or assimilate a value
@@ -222,8 +233,8 @@ beeMain().catch(error => {
 def _lock_value(value, typ):
     if typ.startswith("Option["):
         return value is None or _lock_value(value, typ[7:-1])
-    if typ == "List[Text]":
-        return isinstance(value, list) and all(isinstance(item, str) for item in value)
+    if typ in _PREVIEW_LIST_TYPES:
+        return isinstance(value, list) and all(_lock_value(item, typ[5:-1]) for item in value)
     if typ == "Int":
         return type(value) is int and abs(value) <= 2**53 - 1
     return type(value) is {"Text": str, "Bool": bool, "None": type(None)}.get(typ)
@@ -281,7 +292,7 @@ def _qualified_node_program(ir, lock, edition):
             if "error" in row or not signature["required"] <= len(argv) <= len(signature["parameters"]):
                 raise _unsupported(f"{path}: API locks need supported return-value examples")
             required = signature["parameters"][:len(argv)]
-            if any(typ not in _TYPES or not _lock_value(value, typ) for value, typ in zip(argv, required)):
+            if any(typ not in _PREVIEW_RESULT_TYPES or not _lock_value(value, typ) for value, typ in zip(argv, required)):
                 raise _unsupported(f"{path}: API lock uses unsupported argument values")
             if not _lock_value(row["output"], signature["result"]):
                 raise BError("E_API_CONTRACT", f"{path}: invalid expected result in API lock")
@@ -295,7 +306,7 @@ def _qualified_node_program(ir, lock, edition):
             result = json.dumps(signature["result"])
             message = json.dumps(f"E_API_BEHAVIOR: {path} on {key}: expected ")
             equal = ("actual.length === expected.length && actual.every((item, i) => item === expected[i])"
-                     if signature["result"] == "List[Text]" else "actual === expected")
+                     if signature["result"] in _PREVIEW_LIST_TYPES else "actual === expected")
             commands.extend(("{",
                 f"const value = call({loaded[target]}, {json.dumps(member)}, [{params}]);",
                 f"const actual = check(isNativePromise(value) ? await waitPreview(value) : value, {result});",
