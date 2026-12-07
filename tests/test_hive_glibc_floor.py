@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import zipfile
@@ -11,6 +12,13 @@ import zipfile
 import pytest
 
 from b_lang import native
+
+
+def _assert_requested_loader(report, engine):
+    if readelf := shutil.which("readelf"):
+        headers = subprocess.check_output([readelf, "-lW", engine], text=True, timeout=30)
+        interpreter = re.search(r"Requesting program interpreter: ([^\]]+)", headers)
+        assert report.get("elf_interpreter") == (interpreter.group(1) if interpreter else None)
 
 
 def test_inspect_glibc_reads_pinned_engine_and_library_without_launch(tmp_path):
@@ -48,6 +56,7 @@ def test_inspect_glibc_reads_pinned_engine_and_library_without_launch(tmp_path):
     under = inspect("1.0", digest)
     assert under.returncode == 3 and not under.stderr, under
     report = json.loads(under.stdout)
+    _assert_requested_loader(report, engine)
     assert report["host_below_symbol_floor"] is True
     assert report["objects"][0]["path"] == "@engine"
     assert report["objects"][0]["glibc_symbol_floor"]
@@ -119,6 +128,7 @@ def test_inspect_glibc_reads_pure_executable_inside_hive(tmp_path):
     assert (nested.returncode, nested.stdout, nested.stderr) == (direct.returncode, direct.stdout, b""), nested
     report = json.loads(nested.stdout)
     assert report["target"] == target
+    _assert_requested_loader(report, engine)
     assert report["objects"] == [{"path": "@engine", "glibc_symbol_floor": report["glibc_symbol_floor"]}]
     if report["glibc_symbol_floor"] is None:
         assert nested.returncode == 0 and "host_below_symbol_floor" not in report
@@ -126,4 +136,18 @@ def test_inspect_glibc_reads_pure_executable_inside_hive(tmp_path):
         assert nested.returncode == 3 and report["host_below_symbol_floor"] is True
     deny = run(*prefix, "0" * 64, archive)
     assert deny.returncode == 1 and not deny.stdout and b"SHA-256 mismatch" in deny.stderr
+    if target == "linux/amd64":
+        probe = ("inspect-glibc", "--embedded-native", "--target", target, "--host-x86-level")
+        supported = run(*probe, "v4", "--expect-sha256", receipt, archive)
+        assert not supported.returncode and not supported.stderr, supported
+        level = json.loads(supported.stdout)
+        assert level["engine_goamd64_floor"] in {"v1", "v2", "v3", "v4"}
+        assert level["host_x86_level"] == "v4"
+        assert level["host_below_engine_goamd64_floor"] is False
+        rejected = run(*probe, "v0", "--expect-sha256", receipt, archive)
+        assert rejected.returncode == 1 and not rejected.stdout
+    else:
+        rejected = run("inspect-glibc", "--embedded-native", "--target", target,
+                       "--host-x86-level", "v1", "--expect-sha256", receipt, archive)
+        assert rejected.returncode == 1 and not rejected.stdout
     assert not list(staging.iterdir()) and not cache.exists()

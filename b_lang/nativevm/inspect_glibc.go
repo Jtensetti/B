@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"debug/buildinfo"
 	"debug/elf"
 	"encoding/json"
 	"errors"
@@ -10,9 +12,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-const inspectGLIBCUsage = "bvm inspect-glibc [--embedded-native --target linux/ARCH] [--host-glibc VERSION] --expect-sha256 HEX INPUT"
+const inspectGLIBCUsage = "bvm inspect-glibc [--embedded-native --target linux/ARCH] [--host-glibc VERSION] [--host-x86-level v1|v2|v3|v4] --expect-sha256 HEX INPUT"
 
 type glibcVersion [3]uint32
 
@@ -49,11 +52,15 @@ type inspectedGLIBCObject struct {
 }
 
 type inspectedGLIBC struct {
-	Target      string                 `json:"target"`
-	SymbolFloor *string                `json:"glibc_symbol_floor"`
-	HostGLIBC   string                 `json:"host_glibc,omitempty"`
-	BelowFloor  *bool                  `json:"host_below_symbol_floor,omitempty"`
-	Objects     []inspectedGLIBCObject `json:"objects"`
+	Interpreter            string                 `json:"elf_interpreter,omitempty"`
+	Target                 string                 `json:"target"`
+	SymbolFloor            *string                `json:"glibc_symbol_floor"`
+	HostGLIBC              string                 `json:"host_glibc,omitempty"`
+	BelowFloor             *bool                  `json:"host_below_symbol_floor,omitempty"`
+	Objects                []inspectedGLIBCObject `json:"objects"`
+	EngineGOAMD64          string                 `json:"engine_goamd64_floor,omitempty"`
+	HostX86Level           string                 `json:"host_x86_level,omitempty"`
+	HostBelowEngineGOAMD64 *bool                  `json:"host_below_engine_goamd64_floor,omitempty"`
 }
 
 func glibcImports(file *elf.File, path string) (inspectedGLIBCObject, glibcVersion, error) {
@@ -100,6 +107,51 @@ func readGLIBCLibrary(b *bundle, row bundleFile, machine elf.Machine) (inspected
 	return glibcImports(file, row.Path)
 }
 
+func x86Level(s string) bool {
+	return s == "v1" || s == "v2" || s == "v3" || s == "v4"
+}
+
+// The Go baseline describes the engine, not its native providers or OS.
+func engineGOAMD64(file *os.File) (string, error) {
+	info, err := buildinfo.Read(file)
+	if err != nil || info.Path != "b-lang/bvm" {
+		return "", errors.New("no Bee engine Go build information")
+	}
+	settings := make(map[string]string)
+	for _, entry := range info.Settings {
+		settings[entry.Key] = entry.Value
+	}
+	floor := settings["GOAMD64"]
+	if settings["GOOS"] != "linux" || settings["GOARCH"] != "amd64" || !x86Level(floor) {
+		return "", errors.New("no recognized GOAMD64 baseline for the Linux Bee engine")
+	}
+	return floor, nil
+}
+
+// Inspect the archived engine's requested loader, not the current host's.
+// A binary without glibc imports may still require an external interpreter.
+func elfInterpreter(engine *elf.File) (string, error) {
+	var path string
+	for _, header := range engine.Progs {
+		if header.Type != elf.PT_INTERP {
+			continue
+		}
+		if path != "" || header.Filesz < 2 || header.Filesz > 4096 {
+			return "", errors.New("invalid or duplicate ELF interpreter header")
+		}
+		raw, err := io.ReadAll(io.LimitReader(header.Open(), int64(header.Filesz)))
+		if err != nil {
+			return "", fmt.Errorf("read ELF interpreter: %w", err)
+		}
+		if uint64(len(raw)) != header.Filesz || raw[len(raw)-1] != 0 ||
+			bytes.IndexByte(raw[:len(raw)-1], 0) >= 0 || !utf8.Valid(raw) {
+			return "", errors.New("invalid ELF interpreter pathname")
+		}
+		path = string(raw[:len(raw)-1])
+	}
+	return path, nil
+}
+
 func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	var platform, arch string
 	if len(args) > 0 && args[0] == "--embedded-native" {
@@ -122,6 +174,13 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 			return 1, fmt.Errorf("E_USAGE: %s", inspectGLIBCUsage)
 		}
 		args = args[2:]
+	}
+	var hostX86 string
+	if len(args) >= 2 && args[0] == "--host-x86-level" {
+		hostX86, args = args[1], args[2:]
+		if !x86Level(hostX86) {
+			return 1, fmt.Errorf("E_USAGE: %s", inspectGLIBCUsage)
+		}
 	}
 	if len(args) != 3 || args[0] != "--expect-sha256" || !validHash(strings.ToLower(args[1])) {
 		return 1, fmt.Errorf("E_USAGE: %s", inspectGLIBCUsage)
@@ -191,7 +250,11 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	result := inspectedGLIBC{Target: target.OS + "/" + target.Arch, SymbolFloor: entry.SymbolFloor,
+	interpreter, err := elfInterpreter(engine)
+	if err != nil {
+		return 1, err
+	}
+	result := inspectedGLIBC{Target: target.OS + "/" + target.Arch, SymbolFloor: entry.SymbolFloor, Interpreter: interpreter,
 		HostGLIBC: host, Objects: []inspectedGLIBCObject{entry}}
 	var total int64
 	for _, row := range libraryFiles {
@@ -219,6 +282,20 @@ func inspectGLIBC(args []string, output io.Writer) (int, error) {
 	if host != "" && result.SymbolFloor != nil {
 		below := slices.Compare(hostVersion[:], floor[:]) < 0
 		result.BelowFloor = &below
+		if below {
+			code = 3
+		}
+	}
+	if hostX86 != "" {
+		if target.Arch != "amd64" || engine.Machine != elf.EM_X86_64 {
+			return 1, errors.New("x86 level inspection requires a Linux amd64 executable")
+		}
+		required, err := engineGOAMD64(executable)
+		if err != nil {
+			return 1, err
+		}
+		below := hostX86 < required
+		result.EngineGOAMD64, result.HostX86Level, result.HostBelowEngineGOAMD64 = required, hostX86, &below
 		if below {
 			code = 3
 		}
