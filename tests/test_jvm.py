@@ -946,3 +946,62 @@ print write_typed_json(j.maybe_units(empty))
         source.write_text(imported + f"print j.{expression}\n", encoding="utf-8")
         failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
         assert failed.returncode and not failed.stdout and error in failed.stderr, failed
+
+
+def test_jvm_float_is_distinct_from_double_and_rounds_once(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "Readings.java"
+    src.write_text(
+        "package sample; public class Readings {"
+        "public static float echo(float x) {return x;}"
+        "public static double echo(double x) {return x;}"
+        "public static Float box(Float x) {return x;}"
+        "public static float[] copy(float[] x) {return x == null ? null : x.clone();}"
+        "public static float invalid(float x) {return Float.POSITIVE_INFINITY;}"
+        "public static float[] badArray(float[] x) {return new float[]{0f, Float.NaN};}}",
+        encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Readings.class"
+    with ZipFile(tmp_path / "readings.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "readings.toml"
+    declarations = (
+        ("single", "echo", "float"), ("double_width", "echo", "double"),
+        ("maybe_single", "box", "Float?"), ("single_list", "copy", "float[]"),
+        ("maybe_list", "copy", "float[]?"), ("invalid", "invalid", "float"),
+        ("invalid_array", "badArray", "float[]"),
+    )
+    manifest.write_text('jars = ["readings.jar"]\n' + "".join(
+        f'[functions.{alias}]\nclass = "sample.Readings"\nmethod = "{method}"\n'
+        f'args = ["{kind}"]\nreturns = "{kind}"\n' for alias, method, kind in declarations
+    ), encoding="utf-8")
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "readings_lib"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "client.bee"
+    imported = 'use py:readings_lib as j\n'
+    cmd = [*CLI, "run", "--strict", "--edition", "0.39-preview", source]
+    source.write_text(imported + """
+print j.single(16777217.0)
+print j.double_width(16777217.0)
+print j.maybe_single(16777219.0) ?? 0.0
+print write_typed_json(j.maybe_single(none))
+print write_typed_json(j.single_list([-0.0, 16777217.0, as_decimal("1.401298464324817e-45")]))
+print write_typed_json(j.maybe_list(none))
+let empty: List[Float] = []
+print write_typed_json(j.maybe_list(empty))
+""", encoding="utf-8")
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == (
+        "16777216.0\n16777217.0\n16777220.0\nnull\n"
+        "[-0.0, 16777216.0, 1.401298464324817e-45]\nnull\n[]\n"
+    )
+    for expression, error in (
+        ('single(as_decimal("1e40"))', "does not fit a finite Java float"),
+        ('maybe_single(as_decimal("1e40"))', "does not fit a finite Java float"),
+        ('single_list([0.0, as_decimal("1e40")])', "index 1 does not fit a finite Java float"),
+        ("invalid(0.0)", "not a finite Float"),
+        ("invalid_array([0.0])", "not a finite Float at index 1"),
+    ):
+        source.write_text(imported + f"print j.{expression}\n", encoding="utf-8")
+        failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert failed.returncode and not failed.stdout and error in failed.stderr, failed
