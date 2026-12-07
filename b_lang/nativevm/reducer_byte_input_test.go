@@ -24,12 +24,15 @@ func testByteSummary() *expr {
 
 func TestBinaryHistogramMatchesMeteredEvaluation(t *testing.T) {
 	e := testByteSummary()
-	for _, data := range []string{"", "\x00\xff\xfe\r\n\x80", strings.Repeat("Malmö", 42000)} {
-		fast := (&machine{in: bufio.NewReader(strings.NewReader(data))}).summarizeInputOctets(e)
-		work := 2000000
-		base := (&machine{in: bufio.NewReader(strings.NewReader(data)), work: &work}).summarize(e, &scope{})
-		if fast == nil || !equal(fast, base) {
-			t.Fatalf("len=%d: stream %v differs from reference %v", len(data), fast, base)
+	for _, op := range []string{"core", "builtin"} {
+		e.Operands[0].Op = op
+		for _, data := range []string{"", "\x00\xff\xfe\r\n\x80", strings.Repeat("Malmö", 42000)} {
+			fast := (&machine{in: bufio.NewReader(strings.NewReader(data))}).summarizeInputOctets(e)
+			work := 2000000
+			base := (&machine{in: bufio.NewReader(strings.NewReader(data)), work: &work}).summarize(e, &scope{})
+			if fast == nil || !equal(fast, base) {
+				t.Fatalf("%s len=%d: stream %v differs from reference %v", op, len(data), fast, base)
+			}
 		}
 	}
 	e.Operands[2] = &expr{Op: "core", Value: "read_line", Type: "Bool"}
