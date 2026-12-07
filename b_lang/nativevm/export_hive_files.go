@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const exportHiveFilesUsage = "bvm export-hive-files --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip MEMBER..."
+const exportHiveFilesUsage = "bvm export-hive-files [--standalone | --embedded-native] --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip MEMBER..."
 const maxExportMembers = 32
 
 // Batch outputs are shared with ordinary ZIP readers; reject ambiguous,
@@ -60,8 +60,16 @@ func repairZIPNames(members []string) error {
 }
 
 func exportHiveFiles(args []string) error {
+	standalone, embedded := false, false
+	if len(args) > 0 {
+		standalone = args[0] == "--standalone"
+		embedded = args[0] == "--embedded-native"
+		if standalone || embedded {
+			args = args[1:]
+		}
+	}
 	if len(args) < 8 || len(args) > 7+maxExportMembers || args[0] != "--target" ||
-		args[2] != "--expect-sha256" || args[5] != "-o" || !bundlePath(args[4]) ||
+		args[2] != "--expect-sha256" || args[5] != "-o" || (!standalone && !bundlePath(args[4])) ||
 		!strings.EqualFold(filepath.Ext(args[6]), ".zip") {
 		return fmt.Errorf("E_USAGE: %s", exportHiveFilesUsage)
 	}
@@ -87,9 +95,25 @@ func exportHiveFiles(args []string) error {
 	}
 	defer os.Remove(input.Name())
 	defer input.Close()
-	archive, err := openBundleFile(input)
+	open := openBundleFile
+	if standalone {
+		open = openNativeSnapshot
+	}
+	archive, err := open(input)
 	if err != nil {
 		return err
+	}
+	if embedded {
+		executable, err := os.CreateTemp("", ".bee-export-set-embedded-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(executable.Name())
+		defer executable.Close()
+		archive, err = openNestedExport(archive, executable, args[1], host, arch)
+		if err != nil {
+			return err
+		}
 	}
 	target, err := findFileExportTarget(archive, args[1], host, arch)
 	if err != nil {

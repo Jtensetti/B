@@ -15,7 +15,7 @@ from .types import BError
 
 _TYPES = {"byte": "int", "short": "int", "int": "int", "long": "int",
           "char": "int", "char[]": "list[int]",
-          "float": "float", "double": "float", "boolean": "bool", "String": "str", "BigDecimal": "str",
+          "float": "float", "double": "float", "boolean": "bool", "String": "str", "BigDecimal": "str", "UUID": "str",
           "byte[]": "list[int]", "short[]": "list[int]", "int[]": "list[int]", "long[]": "list[int]",
           "float[]": "list[float]", "double[]": "list[float]",
           "boolean[]": "list[bool]", "String[]": "list[str]", "BigInteger[]": "list[int]", "BigDecimal[]": "list[str]"}
@@ -23,11 +23,11 @@ _BOXED_FLOAT_ARRAY_TYPES = {
     f"{kind}{element}[]{container}": "list[" + ("float | None" if element else "float") + "]" + (" | None" if container else "")
     for kind in ("Float", "Double") for element in ("", "?") for container in ("", "?")
 }
-_RETURN_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
+_RETURN_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "UUID?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
                  **{name + suffix: "int | None" if suffix else "int"
                     for name in ("Byte", "Short", "Integer", "Long", "Character", "BigInteger") for suffix in ("", "?")},
                  "Boolean": "bool", "Float": "float", "Double": "float", "Boolean?": "bool | None", "Float?": "float | None", "Double?": "float | None"}
-_ARG_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
+_ARG_TYPES = {**_TYPES, **_BOXED_FLOAT_ARRAY_TYPES, "String?": "str | None", "BigDecimal?": "str | None", "UUID?": "str | None", "BigDecimal[]?": "list[str] | None", "byte[]?": "list[int] | None", "char[]?": "list[int] | None", "float[]?": "list[float] | None", "BigInteger[]?": "list[int] | None",
               **{name + suffix: _RETURN_TYPES[name + suffix]
                            for name in ("Byte", "Short", "Integer", "Long", "Character", "BigInteger", "Boolean", "Float", "Double") for suffix in ("", "?")}}
 _CLASS = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+", re.ASCII)

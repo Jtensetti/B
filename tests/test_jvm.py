@@ -1068,3 +1068,57 @@ print write_typed_json(j.mandatory([-0.0,2.5]))
                         encoding="utf-8")
     wrong = subprocess.run([*bind, "wrong_array"], cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
     assert wrong.returncode and "no matching public static JVM method" in wrong.stderr and not (tmp_path / "wrong_array").exists()
+
+
+def test_jvm_uuid_text_preserves_exact_overload_and_optional_values(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "Identifier.java"
+    src.write_text(
+        "package sample; import java.util.UUID; public class Identifier {"
+        "public static UUID same(UUID id) {return id;}"
+        "public static String same(String id) {return \"wrong overload\";}"
+        "public static UUID missing() {return null;} }", encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], check=True, timeout=30)
+    relative = "sample/Identifier.class"
+    with ZipFile(tmp_path / "identifier.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "identifier.toml"
+    manifest.write_text('''jars = ["identifier.jar"]
+[functions.known]
+class = "sample.Identifier"
+method = "same"
+args = ["UUID"]
+returns = "UUID"
+[functions.maybe]
+class = "sample.Identifier"
+method = "same"
+args = ["UUID?"]
+returns = "UUID?"
+[functions.missing]
+class = "sample.Identifier"
+method = "missing"
+args = []
+returns = "UUID"
+''', encoding="utf-8")
+    binding = subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "local_uuid"],
+                             cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert binding.returncode == 0, binding.stderr
+    source = tmp_path / "app.bee"
+    imported = "use py:local_uuid as ids\n"
+    command = [*CLI, "run", "--strict", "--edition", "0.39-preview", source]
+    source.write_text(imported + '''print ids.known("6BA7B810-9DAD-11D1-80B4-00C04FD430C8")
+print ids.maybe(none) ?? "missing"
+''', encoding="utf-8")
+    ran = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert (ran.returncode, ran.stdout, ran.stderr) == (
+        0, "6ba7b810-9dad-11d1-80b4-00c04fd430c8\nmissing\n", ""), ran
+    for expr, diagnostic in (
+        ('ids.known("1-1-1-1-1")', "requires canonical"),
+        ('ids.known("6ba7b8109dad11d180b400c04fd430c8")', "requires canonical"),
+        ('ids.known(17)', "expected Text"),
+        ('ids.missing()', "Null is not a Bee UUID value"),
+    ):
+        source.write_text(imported + f"print {expr}\n", encoding="utf-8")
+        ran = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert ran.returncode and not ran.stdout and diagnostic in ran.stderr, ran
