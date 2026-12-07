@@ -67,7 +67,9 @@ func isByteBinder(e *expr, binder string) bool {
 
 func (m *machine) summarizeInputOctets(e *expr) *object {
 	source := e.Operands[0]
-	if source.Op != "core" || source.Value != "stdin_bytes" || source.Type != "List[Int]" || len(source.Operands) != 0 {
+	// The reference and standalone compilers encode the same input word
+	// differently. Both operations resolve to machine.word at evaluation.
+	if (source.Op != "core" && source.Op != "builtin") || source.Value != "stdin_bytes" || source.Type != "List[Int]" || len(source.Operands) != 0 {
 		return nil
 	}
 	d := e.Value.(map[string]any)
