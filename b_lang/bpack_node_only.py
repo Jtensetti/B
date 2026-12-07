@@ -20,8 +20,8 @@ def _unsupported(detail):
 _SCALARS = {"Text", "Int", "Bool", "None"}
 _OPTIONS = {f"Option[{name}]" for name in ("Text", "Int", "Bool")}
 _TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
-_PREVIEW_INT_LIST_TYPES = {"List[Int]", "List[Option[Int]]"}
-_PREVIEW_LIST_TYPES = {"List[Text]"} | _PREVIEW_INT_LIST_TYPES
+_PREVIEW_COPIED_LIST_TYPES = {"List[Int]", "List[Option[Int]]", "List[Option[Text]]"}
+_PREVIEW_LIST_TYPES = {"List[Text]"} | _PREVIEW_COPIED_LIST_TYPES
 _PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | _PREVIEW_LIST_TYPES
 _JS = """\
 'use strict';
@@ -128,7 +128,7 @@ def _runtime(preview):
     return (_JS.replace("return v === null ? null : check(",
                         "return v === null || v === undefined ? null : check(", 1)
             .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """if (
-    (t === 'List[Text]' || t === 'List[Int]' || t === 'List[Option[Int]]') && Array.isArray(v)
+    Array.isArray(v) && BEE_PREVIEW_LIST_TYPES.includes(t)
   ) {
     if (Reflect.ownKeys(v).length !== v.length + 1) throw new TypeError('Expected a dense ' + t);
     const itemType = t.slice(5, -1);
@@ -140,7 +140,7 @@ def _runtime(preview):
       result.push((itemType === 'Int' || itemType === 'Option[Int]') && item === 0 ? 0 : item);
     }
     return result;
-  }""", 1) + _PREVIEW_JS)
+  }""".replace("BEE_PREVIEW_LIST_TYPES", json.dumps(sorted(_PREVIEW_LIST_TYPES))), 1) + _PREVIEW_JS)
 
 
 def _program(ir, *, preview=False):
@@ -186,11 +186,11 @@ def _program(ir, *, preview=False):
             if (member["op"] == "attr" and len(module) == 1 and module[0]["op"] == "name"
                     and module[0]["value"] in imports and node.get("foreign", "").startswith("js:")):
                 binding, _ = imports[module[0]["value"]]
-                # Copy new numeric list arguments at the boundary, just
+                # Copy new list arguments at the boundary, just
                 # as the hosted bridge does. A library cannot mutate Bee's list.
                 args = ", ".join(
                     f"check({expr(arg)}, {json.dumps(arg['type'])})"
-                    if preview and arg["type"] in _PREVIEW_INT_LIST_TYPES else expr(arg)
+                    if preview and arg["type"] in _PREVIEW_COPIED_LIST_TYPES else expr(arg)
                     for arg in parts[1:]
                 )
                 call = f"call({binding}, {json.dumps(member['value'])}, [{args}])"
