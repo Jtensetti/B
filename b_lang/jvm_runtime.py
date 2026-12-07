@@ -9,16 +9,16 @@ from threading import RLock
 
 _lock = RLock()
 _BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "double": "JDouble",
-          "boolean": "JBoolean", "String": "JString"}
-_REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long"}
+          "boolean": "JBoolean", "String": "JString", "char": "JChar"}
+_REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long", "Character": "char"}
 _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
                     "Boolean": "java.lang.Boolean", "Double": "java.lang.Double",
                     "BigInteger": "java.math.BigInteger", "BigDecimal": "java.math.BigDecimal"}
-_LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63}
+_LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63, "char": 1 << 16}
 _RESULTS = {"double": float, "boolean": bool, "String": str,
             **dict.fromkeys((*_LIMITS, *_REFERENCE_INTS), int)}
 _ARRAYS = {"byte[]": "JByte", "short[]": "JShort", "int[]": "JInt", "long[]": "JLong",
-           "double[]": "JDouble",
+           "double[]": "JDouble", "char[]": "JChar",
            "boolean[]": "JBoolean", "String[]": "JString"}
 
 
@@ -133,6 +133,13 @@ def _invoke(j, method, boxed, context_loader):
         thread.setContextClassLoader(previous)
 
 
+def _fits_integer(kind, value):
+    limit = _LIMITS[kind]
+    # Java char is an unsigned UTF-16 code unit, not a Unicode code point.
+    lower = 0 if kind == "char" else -limit
+    return type(value) is int and lower <= value < limit
+
+
 def call(origin, module, jars, cls, name, args, result, values, *, context_loader=False):
     converted = []
     reference_args = False
@@ -150,8 +157,7 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
             if value is None:
                 raise ValueError(f"Null is not a Bee {kind} argument")
             if kind in _REFERENCE_INTS:
-                limit = _LIMITS[_REFERENCE_INTS[kind]]
-                if type(value) is not int or not -limit <= value < limit:
+                if not _fits_integer(_REFERENCE_INTS[kind], value):
                     raise ValueError(f"JVM argument does not fit Java {kind}")
             elif kind == "BigInteger" and type(value) is not int:
                 raise ValueError("Java BigInteger requires a Bee Int")
@@ -163,7 +169,7 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 raise ValueError("Java Double requires a finite Bee Float")
             converted.append(value)
             continue
-        if kind in _LIMITS and (type(value) is not int or not -_LIMITS[kind] <= value < _LIMITS[kind]):
+        if kind in _LIMITS and not _fits_integer(kind, value):
             raise ValueError(f"JVM argument does not fit Java {kind}")
         if kind == "byte[]":
             if not isinstance(value, list) or any(type(x) is not int or not 0 <= x <= 255 for x in value):
@@ -195,11 +201,11 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
             if not isinstance(value, list) or any(type(item) is not expected for item in value):
                 raise ValueError(f"JVM {kind} expects a List[{kind_name}]")
         elif kind in _ARRAYS:
-            limit = _LIMITS[kind[:-2]]
+            item_kind = kind[:-2]
             if not isinstance(value, list):
                 raise ValueError(f"JVM {kind} expects a List[Int]")
             for index, item in enumerate(value):
-                if type(item) is not int or not -limit <= item < limit:
+                if not _fits_integer(item_kind, item):
                     raise ValueError(f"Value at index {index} does not fit Java {kind} element")
         converted.append(value)
     with _lock:
@@ -278,6 +284,8 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 raise ValueError(f"Null is not a Bee Text element at index {index}")
             items.append(str(item.toString()))
         return items
+    if result == "Character":
+        return int(value.charValue())
     if result == "Boolean":
         return bool(value.booleanValue())
     if result == "Double":

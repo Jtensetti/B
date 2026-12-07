@@ -284,10 +284,12 @@ Install `b-language[jvm]`. Run `b bind-jvm provider.toml -o local_java`,
 then `use py:local_java as j`. Declare local filenames in `jars = [...]`
 and, if needed, `licenses = [...]`. Each `[functions.NAME]` specifies
 `class`, `method`, `args` and `returns`. It must be a public static method
-with an exact signature using `byte`, `short`, `int`, `long`, `double`,
+with an exact signature using `byte`, `short`, `int`, `long`, `double`, `char`,
 `boolean`, `String`, or arrays of these types. Arrays map to Bee lists.
 Set `context_loader = true` for a method that discovers services from its
 provider JARs. Bee restores the previous thread loader after the call.
+`char`, boxed `Character`, and `char[]` use unsigned UTF-16 code units
+(0–65535), not Bee Text or full Unicode code points.
 Scalar `byte` and `short` are signed and checked before invocation. A
 `byte[]` still uses Bee integers 0–255; other integer arrays keep their Java
 ranges. Floats must be finite,

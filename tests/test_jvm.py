@@ -891,3 +891,58 @@ def test_jvm_context_loader_is_explicit_and_boolean(tmp_path):
     assert len(calls) == 2
     assert "'empty'" in calls[0] and "context_loader=True" in calls[0]
     assert "'twice'" in calls[1] and "context_loader" not in calls[1]
+
+
+def test_jvm_char_units_remain_numeric_across_exact_java_overloads(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "Units.java"
+    src.write_text(
+        "package sample; public class Units {"
+        "public static char echo(char x) {return x;}"
+        "public static int echo(int x) {return x + 1;}"
+        "public static Character nullable(Character x) {return x;}"
+        "public static char[] copy(char[] x) {return x == null ? null : x.clone();}}",
+        encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Units.class"
+    with ZipFile(tmp_path / "units.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "units.toml"
+    declarations = (
+        ("unit", "echo", "char"), ("increment", "echo", "int"),
+        ("maybe_unit", "nullable", "Character?"), ("units", "copy", "char[]"),
+        ("maybe_units", "copy", "char[]?"),
+    )
+    manifest.write_text('jars = ["units.jar"]\n' + "".join(
+        f'[functions.{alias}]\nclass = "sample.Units"\nmethod = "{method}"\n'
+        f'args = ["{kind}"]\nreturns = "{kind}"\n' for alias, method, kind in declarations
+    ), encoding="utf-8")
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o"]
+    subprocess.run([*bind, "units_lib"], cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "client.bee"
+    imported = 'use py:units_lib as j\n'
+    cmd = [*CLI, "run", "--strict", "--edition", "0.39-preview", source]
+    source.write_text(imported + """
+print j.unit(65535)
+print j.increment(65535)
+print j.maybe_unit(none) ?? 999
+print j.maybe_unit(0) ?? 999
+print write_typed_json(j.units([0, 65, 55357, 56349, 65535]))
+print write_typed_json(j.maybe_units(none))
+let empty: List[Int] = []
+print write_typed_json(j.maybe_units(empty))
+""", encoding="utf-8")
+    assert subprocess.check_output(cmd, cwd=tmp_path, env=ENV, text=True, timeout=30) == (
+        "65535\n65536\n999\n0\n[0, 65, 55357, 56349, 65535]\nnull\n[]\n"
+    )
+    for expression, error in (
+        ("unit(-1)", "does not fit Java char"),
+        ("unit(65536)", "does not fit Java char"),
+        ("maybe_unit(128029)", "does not fit Java Character"),
+        ("units([0, -1])", "index 1 does not fit Java char[] element"),
+        ('unit("A")', "E_TYPE"),
+    ):
+        source.write_text(imported + f"print j.{expression}\n", encoding="utf-8")
+        failed = subprocess.run(cmd, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert failed.returncode and not failed.stdout and error in failed.stderr, failed

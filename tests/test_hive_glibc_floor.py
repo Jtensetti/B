@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import shutil
 import subprocess
+import zipfile
 
 import pytest
 
@@ -58,4 +59,30 @@ def test_inspect_glibc_reads_pinned_engine_and_library_without_launch(tmp_path):
     assert json.loads(on_floor.stdout)["host_below_symbol_floor"] is False
     mismatch = inspect("1.0", "0" * 64)
     assert mismatch.returncode == 1 and not mismatch.stdout and b"SHA-256 mismatch" in mismatch.stderr
+    outer = tmp_path / "portable.hive"
+    subprocess.run([engine, "recover", artifact, "-o", outer, "--executable-snapshot",
+                    "--compress", "--expect-sha256", digest], cwd=tmp_path, env=env,
+                   check=True, timeout=30)
+    archive_bytes = outer.read_bytes()
+    receipt = sha256(archive_bytes).hexdigest()
+    with zipfile.ZipFile(outer) as contents:
+        assert any(row.compress_type == zipfile.ZIP_DEFLATED for row in contents.infolist()
+                   if row.filename.startswith("blobs/"))
+    artifact.unlink()
+    arch = "amd64" if platform.machine() == "x86_64" else "arm64"
+    missing = "arm64" if arch == "amd64" else "amd64"
+
+    def inspect_archive(target, expected_digest=receipt):
+        return subprocess.run([engine, "inspect-glibc", "--embedded-native", "--target", target,
+                               "--host-glibc", "1.0", "--expect-sha256", expected_digest, outer],
+                              cwd=tmp_path, env=env, capture_output=True, timeout=30)
+
+    nested = inspect_archive(f"linux/{arch}")
+    assert (nested.returncode, nested.stdout, nested.stderr) == (3, under.stdout, b""), nested
+    for target, expected_digest, error in ((f"linux/{missing}", receipt, b"no exact target"),
+                                ("windows/amd64", receipt, b"E_USAGE"),
+                                (f"linux/{arch}", "0" * 64, b"SHA-256 mismatch")):
+        denied = inspect_archive(target, expected_digest)
+        assert denied.returncode == 1 and not denied.stdout and error in denied.stderr, denied
+    assert outer.read_bytes() == archive_bytes
     assert not cache.exists() and not list(staging.iterdir())

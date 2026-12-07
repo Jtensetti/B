@@ -63,6 +63,9 @@ For a Linux executable with embedded native libraries, use
 `bvm inspect-glibc --host-glibc 2.31 --expect-sha256 HEX app`.
 Exit 3 means the supplied version is below a numeric loader version requirement
 in the engine or a bundled library. This check does not prove host compatibility.
+For a portable snapshot, add `--embedded-native --target linux/amd64` before
+the host and receipt flags. Only the chosen executable is inspected. Allow
+temporary space for the archive and that executable.
 
 With `bvm verify --expect-sha256 HEX app.hive`, the receipt and payload checks
 use the same private temporary copy. Allow temporary space for one archive.
