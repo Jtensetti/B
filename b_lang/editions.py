@@ -215,6 +215,7 @@ def host_reader(edition):
             _preview_read_bytes(root)
             _preview_decimal_text(root)
             _preview_json_scalars(root)
+            _preview_trim(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -437,6 +438,39 @@ def _preview_decimal_text(root):
                                     1)
             source = source.replace(js_int_end, js_int_end.replace(b"return value;", b"return value === 0 ? 0 : value;"), 1)
             source = source.replace(js_float, js_float.replace(b"text.trim()", b"_b_normalize_decimal(text)"), 1)
+        path.write_bytes(source)
+
+
+def _preview_trim(root):
+    # Text trim follows Bee's pinned whitespace table, not ECMAScript's.
+    # The doubled backslashes survive the lowering modules' Python literals.
+    space = json.loads((HERE / "nativevm/unicode.json").read_bytes())["space"]
+    spans = []
+    for lo, hi in space:
+        start, end = rf"\\u{lo:04x}", rf"\\u{hi:04x}"
+        spans.append(start if lo == hi else f"{start}-{end}")
+    chars = "".join(spans)
+    original = b"function _b_b_str_trim(s) { return s.trim(); }"
+    replacement = (
+        f"const _b_trim_space = /[{chars}]/;\n"
+        "function _b_b_str_trim(s) {\n"
+        "  let start = 0, end = s.length;\n"
+        "  while (start < end && _b_trim_space.test(s[start])) ++start;\n"
+        "  while (end > start && _b_trim_space.test(s[end - 1])) --end;\n"
+        "  return s.slice(start, end);\n"
+        "}"
+    ).encode("ascii")
+    for filename in ("lowering_js.py", "lowering_web.py"):
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        changes = [(original, replacement)]
+        if filename == "lowering_js.py":
+            changes.append((b'return f"({args[0]}).trim()"',
+                            b'return f"_b_b_str_trim({args[0]})"'))
+        for before, after in changes:
+            if source.count(before) != 1:
+                raise BError("E_EDITION", f"Invalid trim hook in {filename}")
+            source = source.replace(before, after, 1)
         path.write_bytes(source)
 
 

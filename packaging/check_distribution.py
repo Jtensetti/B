@@ -57,6 +57,13 @@ with tempfile.TemporaryDirectory() as work:
         input="\U00011f54.\U00011f55".encode("utf-8"), env=env,
     )
     assert decimal_result.splitlines() == [b"4.5"]
+    trim_source = tmp / "trim.bee"
+    trim_js = tmp / "trim.cjs"
+    trim_source.write_text("print strip(read_input())\n", encoding="utf-8")
+    subprocess.run([bundle / ("b" + exe), "build", trim_source, "--edition", "0.39-preview",
+                    "--target", "js", "-o", trim_js], env=env, check=True)
+    trim_output = trim_js.read_text(encoding="utf-8")
+    assert r"\u0085" in trim_output and "return s.trim();" not in trim_output
     json_source = tmp / "json_input.bee"
     json_source.write_text("let value: Text = read_json(read_input())\nprint value\n", encoding="utf-8")
     sealed = tmp / "reading.hive"
