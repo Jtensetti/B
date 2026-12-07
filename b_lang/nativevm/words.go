@@ -179,7 +179,13 @@ func (m *machine) word(name string, args []any) any {
 			return i
 		}
 		if s, ok := v.(string); ok {
-			n, good := new(big.Int).SetString(strings.TrimSpace(s), 10)
+			s = strings.TrimSpace(s)
+			if m.preview {
+				if small, err := strconv.ParseInt(s, 10, 64); err == nil {
+					return big.NewInt(small)
+				}
+			}
+			n, good := new(big.Int).SetString(s, 10)
 			if !good {
 				fail("E_VALUE: invalid Int")
 			}

@@ -53,3 +53,34 @@ def test_preview_sum_falls_back_to_ordinary_float_or_type_error(tmp_path, fronte
             assert (run.returncode, run.stdout, run.stderr) == (0, expected, ""), run
         else:
             assert run.returncode and not run.stdout and "number" in run.stderr.lower(), run
+
+
+def test_preview_decimal_input_keeps_big_int_fallback(tmp_path, frontends):
+    source = tmp_path / "parcel.bee"
+    source.write_text("print as_integer(next_line())\n", encoding="utf-8")
+    values = [
+        ("+0007", "7"), ("-0", "0"), ("\u20039223372036854775807\u00a0", "9223372036854775807"),
+        ("-9223372036854775808", "-9223372036854775808"),
+        ("9223372036854775808", "9223372036854775808"),
+        ("-9223372036854775809", "-9223372036854775809"),
+        ("18446744073709551616000", "18446744073709551616000"),
+    ]
+
+    def check(cmd):
+        for wire, expected in values:
+            ran = subprocess.run(cmd, input=wire + "\n", text=True, encoding="utf-8",
+                                 capture_output=True, timeout=30)
+            assert (ran.returncode, ran.stdout, ran.stderr) == (0, expected + "\n", ""), ran
+        for wire in ("", "0x10", "1_000", "1e9", "--7"):
+            ran = subprocess.run(cmd, input=wire + "\n", text=True, encoding="utf-8",
+                                 capture_output=True, timeout=30)
+            assert ran.returncode and not ran.stdout and "invalid int" in ran.stderr.lower(), ran
+
+    for command in frontends:
+        check([*command, "run", source, "--edition", PREVIEW])
+    _, engine = frontends
+    archive = tmp_path / "parcel.hive"
+    built = invoke(engine, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+    assert built.returncode == 0, built
+    source.unlink()
+    check([*engine, "run", archive])
