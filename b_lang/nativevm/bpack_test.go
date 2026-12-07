@@ -200,3 +200,17 @@ func TestBundleFallbackOrdering(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateTreeNamesTheFirstMissingMember(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]bundleFile{
+		"hosts/go-0":    {Path: "hosts/go-0"},
+		"node/bin/node": {Path: "node/bin/node"},
+	}
+	for i := 0; i < 10; i++ {
+		_, err := validateTree(root, files)
+		if err == nil || err.Error() != `cached target is incomplete: missing "hosts/go-0"` {
+			t.Fatalf("want actionable path, got %v", err)
+		}
+	}
+}
