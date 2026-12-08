@@ -587,13 +587,13 @@ def test_go_local_placeholder_version_matches_module_path(module, version):
     assert _local_require_version(module) == version
 
 
-def test_go_query_multimap_preserves_repeated_values_order_and_bad_escape(tmp_path):
+@pytest.fixture
+def go_query_case(tmp_path):
     import os
     from pathlib import Path
     import subprocess
     import sys
 
-    from b_lang import native
 
     library = tmp_path / "formatter"
     library.mkdir()
@@ -620,6 +620,11 @@ print f.Encode(fields)
 
     source.write_text(imports + body, encoding="utf-8")
     query = b"tag=b+two&empty&tag=a&r%C3%A4k=%F0%9F%90%9D&tag="
+    return source, library, imports, query, expected, invoke
+
+
+def test_go_query_multimap_preserves_repeated_values_order_and_bad_escape(go_query_case):
+    source, _, imports, query, expected, invoke = go_query_case
     for payload, answer in ((query, expected), (b"", b"\n")):
         result = invoke("run", data=payload)
         assert (result.returncode, result.stdout, result.stderr) == (0, answer, b""), result
@@ -633,7 +638,16 @@ print f.Encode(fields)
     source.write_text(imports + "print f.Fake()\n", encoding="utf-8")
     bad = invoke("check")
     assert bad.returncode and not bad.stdout and b"not a function B can type" in bad.stderr, bad
-    source.write_text(imports + body, encoding="utf-8")
+
+
+def test_go_query_multimap_replays_offline(go_query_case, tmp_path):
+    import os
+    import subprocess
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller", reason="Go Hive sealing needs the bpack extra")
+    source, library, _, query, expected, invoke = go_query_case
     hive = tmp_path / "query.hive"
     built = invoke("build", "--target", "hive", "-o", str(hive))
     assert built.returncode == 0, built
