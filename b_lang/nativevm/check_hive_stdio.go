@@ -115,6 +115,7 @@ func runHiveStdioCase(ctx context.Context, stage, vm string, job hiveStdioInput,
 		argv = []string{path}
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	configureHiveCaseCancellation(cmd)
 	cmd.Dir = space
 	// No inherited Hive cwd/cache or receipt-dependent stdout diagnostics.
 	cmd.Env = append(os.Environ(),

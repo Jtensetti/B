@@ -85,7 +85,9 @@ Before promoting a trusted native build, run
 `bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json`.
 Both exact artifacts must match every approved UTF-8 `stdin`/`stdout` case
 and exit cleanly. The command checks up to eight cases without replacing
-either artifact. It executes the programs with your permissions, not in a sandbox.
+either artifact. On Linux and macOS, a timeout also stops ordinary child processes
+in the case's process group. It executes the programs with your permissions,
+not in a sandbox.
 
 ### Direct native Hive (opt-in)
 
