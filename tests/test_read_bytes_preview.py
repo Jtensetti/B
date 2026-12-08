@@ -165,3 +165,79 @@ def test_preview_python_read_input_uses_utf8_not_console_encoding(monkeypatch):
     monkeypatch.setattr(sys, "stdin", bad)
     with pytest.raises(UnicodeDecodeError):
         b_preview_stdin_text()
+
+
+def test_preview_generated_js_text_input_matches_reference_decoding(tmp_path, frontends):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is not installed")
+    source = tmp_path / "read.bee"
+    source.write_text('print write_typed_json(read_input())\n', encoding="utf-8")
+    preview = tmp_path / "preview.cjs"
+    frozen = tmp_path / "frozen.cjs"
+    for path, edition in ((preview, PREVIEW), (frozen, "0.38")):
+        result = invoke(frontends[0], source, "build", edition, "--target", "js", "-o", path)
+        assert result.returncode == 0, result
+    samples = (
+        (b"", ""),
+        (b"A\r\nB\rC\n", "A\nB\nC\n"),
+        ("\ufeffräk🐝\r\r\n".encode(), "\ufeffräk🐝\n\n"),
+        (b"A\xffB", None),
+        (b"\xf0\x9f\x90", None),
+    )
+    for data, want in samples:
+        reference = subprocess.run([*frontends[0], "run", source, "--edition", PREVIEW], input=data,
+                                   capture_output=True, timeout=30)
+        generated = subprocess.run([node, preview], input=data, capture_output=True, timeout=30)
+        if want is None:
+            assert reference.returncode and not reference.stdout, reference
+            assert generated.returncode and not generated.stdout, generated
+        else:
+            assert (generated.returncode, generated.stdout, generated.stderr) == (
+                0, reference.stdout, b""), generated
+            assert reference.returncode == 0 and json.loads(reference.stdout) == want, reference
+    for data, want in ((b"A\r\nB\r", "A\r\nB\r"), (b"A\xffB", "A\ufffdB")):
+        generated = subprocess.run([node, frozen], input=data, capture_output=True, timeout=30)
+        assert generated.returncode == 0 and json.loads(generated.stdout) == want, generated
+
+
+def test_preview_native_text_input_uses_strict_utf8_without_changing_old_bir(tmp_path, frontends):
+    simple = tmp_path / "input.bee"
+    simple.write_text('print write_typed_json(read_input())\n', encoding="utf-8")
+    summary = tmp_path / "summary.bee"
+    summary.write_text(
+        'let report = summarize line in cut_text(read_input(), "\\n") {\n'
+        '    errors: count where begins_with(line, "ERROR ")\n'
+        '    records: count\n'
+        '}\nprint write_typed_json(report)\n', encoding="utf-8")
+    old = tmp_path / "previous.hive"
+    built = invoke(frontends[1], simple, "build", "0.38", "--target", "hive", "-o", old)
+    assert built.returncode == 0, built
+    clean = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        clean.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    archived = subprocess.run([*frontends[1], "run", old], input=b"A\r\nB\r", env=clean, capture_output=True, timeout=30)
+    assert archived.returncode == 0 and json.loads(archived.stdout) == "A\r\nB\r", archived
+    for source in (simple, summary):
+        paths = [[*frontend, "run", source, "--edition", PREVIEW] for frontend in frontends]
+        for i, frontend in enumerate(frontends):
+            hive = tmp_path / f"{source.stem}-{i}.hive"
+            made = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", hive)
+            assert made.returncode == 0, made
+            paths.append([*frontends[1], "run", hive])
+        samples = [
+            (b"ERROR A\r\nOK B\rERROR C", "ERROR A\nOK B\nERROR C", {"errors": 2, "records": 3}),
+            ("\ufeffräk🐝\r\n".encode(), "\ufeffräk🐝\n", {"errors": 0, "records": 2}),
+            (b"A" * 32767 + "🐝\r\nERROR C".encode(), "A" * 32767 + "🐝\nERROR C", {"errors": 1, "records": 2}),
+            (b"ERROR A\r\xff", None, None),
+            (b"ERROR A\n\xf0\x9f\x90", None, None),
+        ]
+        for command in paths:
+            for data, text, counts in samples:
+                want = text if source == simple else counts
+                got = subprocess.run(command, input=data, env=clean if str(command[-1]).endswith(".hive") else None,
+                                     capture_output=True, timeout=30)
+                if want is None:
+                    assert got.returncode and not got.stdout and b"utf-8" in got.stderr.lower(), got
+                else:
+                    assert got.returncode == 0 and not got.stderr and json.loads(got.stdout) == want, got

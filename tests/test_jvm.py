@@ -1220,3 +1220,60 @@ print t.maybe(none) ?? "missing"
     observed = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
     expected = b"PT47H59M59.999999999S\nPT0S\nmissing\n"
     assert (observed.returncode, observed.stdout, observed.stderr) == (0, expected, b""), observed
+
+
+def test_jvm_primitive_optionals_keep_absence_zero_width_and_null_distinct(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "Stats.java"
+    src.write_text('''package sample;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
+import java.util.stream.IntStream;
+import java.util.stream.LongStream;
+public class Stats {
+  public static OptionalInt minimum(int[] rows) { return IntStream.of(rows).min(); }
+  public static OptionalLong maximum(long[] rows) { return LongStream.of(rows).max(); }
+  public static OptionalInt integer(OptionalInt value) { return value; }
+  public static OptionalLong wide(OptionalLong value) { return value; }
+  public static OptionalInt javaNull() { return null; }
+}
+''', encoding="utf-8")
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    jarfile = tmp_path / "stats.jar"
+    with ZipFile(jarfile, "w") as archive:
+        archive.write(tmp_path / "sample/Stats.class", "sample/Stats.class")
+    manifest = tmp_path / "stats.toml"
+    declarations = [("minimum", "int[]", "OptionalInt"), ("maximum", "long[]", "OptionalLong"),
+                    ("integer", "OptionalInt", "OptionalInt"), ("wide", "OptionalLong", "OptionalLong"),
+                    ("javaNull", None, "OptionalInt")]
+    manifest.write_text('jars = ["stats.jar"]\n' + ''.join(
+        f'\n[functions.{method}]\nclass = "sample.Stats"\nmethod = "{method}"\n'
+        f'args = {json.dumps([arg] if arg else [])}\nreturns = "{result}"\n'
+        for method, arg, result in declarations
+    ), encoding="utf-8")
+    subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "int_stats"],
+                   cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "report.bee"
+    prefix = "use py:int_stats as j\n"
+    source.write_text(prefix + '''let no_rows: List[Int] = []
+print j.minimum(no_rows) ?? 17
+print j.minimum([0, 2]) ?? 17
+print j.minimum([-2147483648, 2]) ?? 17
+print j.maximum([9223372036854775807, 2]) ?? 17
+print j.wide(-9223372036854775808) ?? 17
+print j.integer(none) ?? 17
+print j.wide(j.minimum([0, 2])) ?? 17
+''', encoding="utf-8")
+    run = [*CLI, "run", source, "--strict", "--edition", "0.39-preview"]
+    got = subprocess.run(run, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
+    expected = b"17\n0\n-2147483648\n9223372036854775807\n-9223372036854775808\n17\n0\n"
+    assert (got.returncode, got.stdout, got.stderr) == (0, expected, b""), got
+    for expr, diagnostic in (
+        ('j.integer("0")', b"expected Option[Int]"),
+        ("j.integer(2147483648)", b"does not fit Java OptionalInt"),
+        ("j.wide(9223372036854775808)", b"does not fit Java OptionalLong"),
+        ("j.javaNull()", b"Null is not a Bee OptionalInt value"),
+    ):
+        source.write_text(prefix + f"print {expr} ?? 17\n", encoding="utf-8")
+        bad = subprocess.run(run, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
+        assert bad.returncode and not bad.stdout and diagnostic in bad.stderr, bad

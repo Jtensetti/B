@@ -349,10 +349,16 @@ def _preview_read_bytes(root):
         "lowering.py": (
             b'    "stdin_text": "_b_b_stdin_text",\n',
             b'    "stdin_bytes": "_b_b_stdin_bytes",\n'
+            b'    "stdin_text_preview": "_b_b_stdin_text_preview",\n'
         ),
         "lowering_js.py": (
             b'function _b_b_stdin_text() { return fs.readFileSync(0, \'utf8\'); }\n',
             b'function _b_b_stdin_bytes() { return Array.from(fs.readFileSync(0)); }\n'
+            rb'''function _b_b_stdin_text_preview() {
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  return decoder.decode(fs.readFileSync(0)).replace(/\\r\\n?/g, '\\n');
+}
+'''
         ),
         "runtime.py": (
             b'def b_stdin_text() -> str:\n',
@@ -366,6 +372,12 @@ def _preview_read_bytes(root):
             raise BError("E_EDITION", f"Invalid binary input preview hook in {filename}")
         path.write_bytes(source.replace(original, added + original, 1))
     (root / "b_lang/_preview_stdin.py").write_bytes((HERE / "_preview_stdin.py").read_bytes())
+    compiler = root / "b_lang/compiler.py"
+    source = compiler.read_bytes()
+    marker = b'return self.val(TEXT, "builtin", data="stdin_text")'
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid strict text input preview hook")
+    compiler.write_bytes(source.replace(marker, marker.replace(b"stdin_text", b"stdin_text_preview"), 1))
     # Generated Python imports the same helpers from the installed runtime.
     path = root / "b_lang/lowering.py"
     source = path.read_bytes()
@@ -373,7 +385,7 @@ def _preview_read_bytes(root):
         (b'ast.alias(name="read_line", asname="_b_read_line")',
          b'ast.alias(name="preview_read_line", asname="_b_read_line")'),
         (b'ast.alias(name=f"b_{bname}", asname=_BUILTIN_MAP[bname])',
-         b'ast.alias(name="b_preview_stdin_text" if bname == "stdin_text" else f"b_{bname}", asname=_BUILTIN_MAP[bname])'),
+         b'ast.alias(name="b_preview_stdin_text" if bname in ("stdin_text", "stdin_text_preview") else f"b_{bname}", asname=_BUILTIN_MAP[bname])'),
     )
     for before, after in replacements:
         if source.count(before) != 1:
@@ -385,7 +397,7 @@ def _preview_read_bytes(root):
     marker = b'(("builtin", "stdin_text"), ("core", "read_line"))'
     if source.count(marker) != 1:
         raise BError("E_EDITION", "Invalid binary input effect in preview")
-    path.write_bytes(source.replace(marker, b'(("builtin", "stdin_text"), ("builtin", "stdin_bytes"), ("core", "read_line"))', 1))
+    path.write_bytes(source.replace(marker, b'(("builtin", "stdin_text"), ("builtin", "stdin_text_preview"), ("builtin", "stdin_bytes"), ("core", "read_line"))', 1))
 
 
 def _preview_decimal_text(root):
@@ -421,8 +433,8 @@ def _preview_decimal_text(root):
             b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int\n\n\ndef b_to_float(value: Any) -> float:",
         ),
         "lowering.py": (
-            b'name="b_preview_stdin_text" if bname == "stdin_text" else f"b_{bname}"',
-            b'name={"stdin_text": "b_preview_stdin_text", "to_float": "b_preview_to_float", "to_int": "b_preview_to_int", "to_fixed": "b_preview_to_fixed"}.get(bname, f"b_{bname}")',
+            b'name="b_preview_stdin_text" if bname in ("stdin_text", "stdin_text_preview") else f"b_{bname}"',
+            b'name={"stdin_text": "b_preview_stdin_text", "stdin_text_preview": "b_preview_stdin_text", "to_float": "b_preview_to_float", "to_int": "b_preview_to_int", "to_fixed": "b_preview_to_fixed"}.get(bname, f"b_{bname}")',
         ),
     }
     for filename, (before, after) in patches.items():

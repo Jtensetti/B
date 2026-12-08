@@ -20,7 +20,7 @@ type arity struct{ min, max int }
 var wordArity = func() map[string]arity {
 	table := map[string]arity{}
 	for shape, names := range map[arity]string{
-		{0, 0}: "stdin_text stdin_bytes read_line",
+		{0, 0}: "stdin_text stdin_text_preview stdin_bytes read_line",
 		{1, 1}: "len abs round_even round_away scalar to_text to_float to_float_preview to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
 		{2, 2}: "min max to_fixed to_fixed_preview money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
 		{3, 3}: "str_replace replace clamp", {1, 2}: "round",
@@ -60,10 +60,18 @@ func (m *machine) word(name string, args []any) any {
 	if value, ok := experimentalWord(name, args); ok {
 		return value
 	}
-	if name == "stdin_text" {
+	if name == "stdin_text" || name == "stdin_text_preview" {
 		text, err := readProgramText(m.in, m.inputFile)
 		if err != nil {
 			fail("E_IO: %v", err)
+		}
+		if name == "stdin_text_preview" {
+			if !utf8.ValidString(text) {
+				fail("E_VALUE: invalid UTF-8 in read_input")
+			}
+			if strings.IndexByte(text, '\r') >= 0 {
+				text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+			}
 		}
 		return text
 	}

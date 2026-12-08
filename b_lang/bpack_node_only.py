@@ -202,7 +202,7 @@ def _program(ir, *, preview=False):
             if type(value) is int and abs(value) > 2**53 - 1:
                 raise _unsupported("Int literal exceeds Node's exact range")
             return json.dumps(value)
-        if preview and op == "builtin" and value == "stdin_text" and typ == "Text" and not parts:
+        if preview and op == "builtin" and value in ("stdin_text", "stdin_text_preview") and typ == "Text" and not parts:
             uses_stdin = True
             return "readBeeInput()"
         if op == "name" and value in names:

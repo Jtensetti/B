@@ -106,11 +106,16 @@ func planTextSegmentGuard(guard *expr, binder string) (textSegmentCount, bool) {
 func (m *machine) countSplitSegments(source *expr, s *scope, rules []textSegmentCount) []int64 {
 	text, sep := source.Operands[0], source.Operands[1]
 	if delimiter, ok := sep.Value.(string); ok && sep.Op == "literal" && len(delimiter) > 0 && len(delimiter) <= 16 &&
-		(text.Op == "core" || text.Op == "builtin") && text.Value == "stdin_text" && len(text.Operands) == 0 {
+		(text.Op == "core" || text.Op == "builtin") &&
+		(text.Value == "stdin_text" || text.Value == "stdin_text_preview") && len(text.Operands) == 0 {
 		// With direct input and a constant delimiter, no later expression
 		// can observe the position while counting. Consume EOF before
 		// returning a result, and retain the original input error.
-		return countTextReader(m.in, delimiter, rules)
+		input := m.in
+		if text.Value == "stdin_text_preview" {
+			input = bufio.NewReader(&previewTextReader{source: input})
+		}
+		return countTextReader(input, delimiter, rules)
 	}
 	// Dynamic split operands still evaluate once and left-to-right.
 	value := m.eval(text, s)
