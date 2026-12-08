@@ -133,9 +133,13 @@ func wireType(t types.Type, qualifier types.Qualifier, local bool, pkg *types.Pa
 		obj := named.Obj()
 		// Local source checks may use a package name rather than its real
 		// import path. A local package named time is not the standard one.
-		if obj.Pkg() != nil && obj.Pkg().Path() == "time" && obj.Name() == "Time" &&
-			(!local || obj.Pkg() != pkg) {
-			return "@time.Time"
+		if obj.Pkg() != nil && obj.Pkg().Path() == "time" && (!local || obj.Pkg() != pkg) {
+			switch obj.Name() {
+			case "Time":
+				return "@time.Time"
+			case "Duration":
+				return "@time.Duration"
+			}
 		}
 		if slice, ok := named.Underlying().(*types.Slice); ok &&
 			types.Identical(types.Unalias(slice.Elem()), types.Typ[types.Uint8]) {

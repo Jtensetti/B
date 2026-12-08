@@ -530,3 +530,58 @@ print calendar.Shift(input, 2)
     replay = subprocess.run([native.engine(), "run", hive], cwd=tmp_path, env=recipient,
                             capture_output=True, text=True, timeout=120)
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, expected, ""), replay
+
+
+def test_preview_go_duration_crosses_as_exact_int_nanoseconds(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    library = tmp_path / "duration"
+    library.mkdir()
+    (library / "go.mod").write_text("module local/duration/v2\n\ngo 1.22\n", encoding="utf-8")
+    (library / "lib.go").write_text(
+        'package duration\nimport "time"\n'
+        'func Format(value time.Duration) string {return value.String()}\n'
+        'type Duration int64\nfunc Unsupported(value Duration) Duration {return value}\n',
+        encoding="utf-8",
+    )
+    source = tmp_path / "durations.bee"
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    imports = 'use go:"time" as clock\nuse go:"./duration" as deadline\n'
+
+    def call(action):
+        return subprocess.run([*cli, action, source, "--strict", "--edition", "0.39-preview"],
+                              cwd=tmp_path, env=env, capture_output=True, timeout=180)
+    source.write_text(imports + '''
+let value: Int = clock.ParseDuration("2562047h47m16.854775807s")
+print value
+print deadline.Format(value)
+print deadline.Format(clock.ParseDuration("-1ns"))
+''', encoding="utf-8")
+    ran = call("run")
+    expected = b"9223372036854775807\n2562047h47m16.854775807s\n-1ns\n"
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, expected, b""), ran
+    for statement, action, message in (
+        ('print deadline.Format("1ns")', "check", b"expected Int"),
+        ('print deadline.Format(9223372036854775808)', "run", b"cannot unmarshal number"),
+        ('print deadline.Unsupported(1)', "check", b"Unsupported"),
+    ):
+        source.write_text(imports + statement + "\n", encoding="utf-8")
+        bad = call(action)
+        assert bad.returncode and not bad.stdout and message in bad.stderr, bad
+
+
+@pytest.mark.parametrize(("module", "version"), [
+    ("example.test/simple", "v0.0.0"),
+    ("example.test/decimal/v2", "v2.0.0"),
+    ("example.test/parser/v10", "v10.0.0"),
+    ("example.test/namesv2", "v0.0.0"),
+    ("gopkg.in/yaml.v3", "v3.0.0"),
+    ("gopkg.in/yaml.v1", "v1.0.0"),
+])
+def test_go_local_placeholder_version_matches_module_path(module, version):
+    from b_lang.goadapter import _local_require_version
+    assert _local_require_version(module) == version
