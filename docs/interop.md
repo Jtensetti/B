@@ -40,6 +40,9 @@ Arguments outside that range are rejected before the call.
 New native providers in Bee Preview also reject non-finite `Float` results.
 Native provider commands check types but reject `--strict` until the native
 compiler can also check unresolved assertions and contracts.
+`i32_two_bytes` passes two equal-length read-only byte lists to a C
+function taking two pointers and a shared size. Both lists are checked.
+
 Constant native integer arguments that cannot fit the declared C ABI are
 rejected before delivery. Values supplied at runtime are checked at each call.
 
@@ -77,6 +80,12 @@ in two receipt-pinned executable Hives without exporting them. Other targets
 are not compared.
 Add `--show-example-lines` to see added and removed sealed lines, without
 extracting either application. The comparison still checks exact contract bytes.
+
+Before promoting a trusted native build, run
+`bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json`.
+Both exact artifacts must match every approved UTF-8 `stdin`/`stdout` case
+and exit cleanly. The command checks up to eight cases without replacing
+either artifact. It executes the programs with your permissions, not in a sandbox.
 
 ### Direct native Hive (opt-in)
 

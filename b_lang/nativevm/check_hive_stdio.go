@@ -1,0 +1,138 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+)
+
+const checkHiveStdioUsage = "bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json"
+
+type hiveStdioInput struct {
+	label      string
+	source     string
+	digest     string
+	private    *os.File
+	standalone bool
+}
+
+type stdioRejection struct{ any bool }
+
+func (w *stdioRejection) Write(data []byte) (int, error) {
+	w.any = w.any || len(data) != 0
+	return len(data), nil
+}
+
+// An owner's validation step, not a sandbox: execute only both trusted,
+// receipt-pinned Hive artifacts. Compare exactly and disclose no case output.
+func checkHiveStdio(args []string) error {
+	if len(args) != 3 {
+		return errors.New(checkHiveStdioUsage)
+	}
+	digest := make([]string, len(args))
+	names := make([]string, len(args))
+	for i, arg := range args {
+		hash, path, ok := strings.Cut(arg, "=")
+		hash = strings.ToLower(hash)
+		if !ok || !validHash(hash) || path == "" {
+			return errors.New(checkHiveStdioUsage)
+		}
+		digest[i], names[i] = hash, path
+	}
+	cases, err := readReplacementCases(names[2], digest[2])
+	if err != nil {
+		return err
+	}
+	jobs := []hiveStdioInput{
+		{label: "baseline", source: names[0], digest: digest[0]},
+		{label: "candidate", source: names[1], digest: digest[1]},
+	}
+	// Authenticate the cases and both artifacts before either program starts.
+	for i := range jobs {
+		job := &jobs[i]
+		file, err := stagePinnedHive(job.source, job.digest)
+		if err != nil {
+			return fmt.Errorf("%s: %w", job.label, err)
+		}
+		defer os.Remove(file.Name())
+		defer file.Close()
+		job.private = file
+		job.standalone, err = hasNativeHiveTrailer(file)
+		if err != nil {
+			return fmt.Errorf("%s: %w", job.label, err)
+		}
+		if job.standalone {
+			if runtime.GOOS != "linux" {
+				return fmt.Errorf("%s: a native self-contained Hive requires Linux", job.label)
+			}
+			if err := file.Chmod(0700); err != nil {
+				return fmt.Errorf("%s: %w", job.label, err)
+			}
+			// A writable descriptor prevents executing the staged ELF on Linux.
+			if err := file.Close(); err != nil {
+				return fmt.Errorf("%s: %w", job.label, err)
+			}
+		} else if !bundlePath(job.source) {
+			return fmt.Errorf("%s: expected a .hive or self-contained native Hive", job.label)
+		}
+	}
+	vm, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp("", "bee-hive-stdio-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for i, test := range cases {
+		for _, job := range jobs {
+			if err := runHiveStdioCase(ctx, stage, vm, job, test); err != nil {
+				return fmt.Errorf("case %d: %s %w", i+1, job.label, err)
+			}
+		}
+	}
+	return nil
+}
+
+func runHiveStdioCase(ctx context.Context, stage, vm string, job hiveStdioInput, test replacementCase) error {
+	space, err := os.MkdirTemp(stage, "case-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(space)
+	path := job.private.Name()
+	argv := []string{vm, "run", "--expect-sha256", job.digest, path}
+	if job.standalone {
+		argv = []string{path}
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = space
+	// No inherited Hive cwd/cache or receipt-dependent stdout diagnostics.
+	cmd.Env = append(os.Environ(),
+		"B_PROGRAM_DIR="+space, "BPACK_ROOT=", "BPACK_CACHE="+filepath.Join(space, "cache"), "BEE_HIVE_TIMING=")
+	cmd.Stdin = strings.NewReader(*test.Input)
+	out := &expectedOutput{remaining: *test.Output}
+	stderr := &stdioRejection{}
+	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, stderr, time.Second
+	err = cmd.Run()
+	switch {
+	case ctx.Err() != nil:
+		return errors.New("exceeded the time limit")
+	case out.different || err == nil && out.remaining != "":
+		return errors.New("stdout differs from the approved result")
+	case err != nil:
+		return errors.New("did not run successfully")
+	case stderr.any:
+		return errors.New("wrote unexpected stderr")
+	}
+	return nil
+}
