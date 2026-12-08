@@ -766,3 +766,62 @@ def test_preview_node_byte_array_results_cross_both_boundaries(tmp_path, monkeyp
             assert result.returncode != 0 and result.stdout == b"" and b"Expected List[Int]" in result.stderr, result
         else:
             assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+
+
+def test_preview_node_only_text_concatenates_in_source_order(tmp_path, monkeypatch):
+    import os
+    from pathlib import Path
+    import sys
+
+    from b_lang import bpack_node_only, native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    project = tmp_path / "source"
+    package(project, "fixture-text-order", """
+        let order = [];
+        exports.first = async () => {
+            await Promise.resolve();
+            order.push("first");
+            return "räk";
+        };
+        exports.second = () => {
+            if (order.join(",") !== "first") throw Error("wrong order");
+            order.push("second");
+            return "smörgås 🐝";
+        };
+        exports.order = () => order.join(",");
+        exports.integer = () => 4;
+    """)
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
+    src = project / "label.bee"
+    imports = 'use js:"fixture-text-order" as labels\n'
+    src.write_text(imports + '''
+foreign labels.first() -> Text
+foreign labels.second() -> Text
+foreign labels.order() -> Text
+let whole: Text = labels.first() + ("" + labels.second())
+print whole + "!"
+print labels.order()
+''', encoding="utf-8")
+    preview = tmp_path / "preview.hive"
+    bpack_node_only.build(src, preview, "0.39-preview")
+    frozen = tmp_path / "frozen.hive"
+    with pytest.raises(BError, match="Unsupported expression add"):
+        bpack_node_only.build(src, frozen, "0.38")
+    assert not frozen.exists()
+    src.write_text(imports + 'foreign labels.integer() -> Int\nprint labels.integer() + 1\n', encoding="utf-8")
+    rejected = tmp_path / "not-text.hive"
+    with pytest.raises(BError, match="Unsupported expression add"):
+        bpack_node_only.build(src, rejected, "0.39-preview")
+    assert not rejected.exists()
+    engine = native.engine()
+    shutil.rmtree(project)
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    result = subprocess.run([engine, "run", preview], cwd=tmp_path, env=env, capture_output=True, timeout=60)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0, "räksmörgås 🐝!\nfirst,second\n".encode(), b""), result

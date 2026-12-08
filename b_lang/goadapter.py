@@ -29,6 +29,7 @@ from .types import BError, Signature, Type, parse_descriptor
 _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
 _TIME_WIRE = "@time.Time"
+_DURATION_WIRE = "@time.Duration"
 _FIXED_ARRAY = re.compile(r"\[([0-9]+)\](.+)")
 _INTS = {"byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
 
@@ -84,7 +85,7 @@ def _describe_tool() -> Path:
 
 
 def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
-    if go in _INTS:
+    if go in _INTS or go == _DURATION_WIRE:
         return "Int"
     if go in ("float64", "float32"):
         return "Float"
@@ -260,12 +261,16 @@ func wireByteLists(v reflect.Value) any {
 def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     cases = []
     needs_byte_lists = False
-    needs_time_parse = False
+    needs_time = False
     for f in functions.values():
         lines = [f'\tcase "{f.name}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
         for i, t in enumerate(f.params):
+            if t == _DURATION_WIRE:
+                # encoding/json enforces Duration's signed int64 limit.
+                needs_time = True
+                t = "beeTime.Duration"
             if t == _TIME_WIRE:
-                needs_time_parse = True
+                needs_time = True
                 lines += [
                     f"\t\tvar text{i} string",
                     f"\t\tif err := json.Unmarshal(q.Args[{i}], &text{i}); err != nil {{ return nil, err }}",
@@ -309,8 +314,8 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
             lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
         cases.append("\n".join(lines))
     reflect_import = '\t"reflect"\n' if needs_byte_lists else ""
-    time_import = '\tbeeTime "time"\n' if needs_time_parse else ""
-    if needs_time_parse and import_path == "time":
+    time_import = '\tbeeTime "time"\n' if needs_time else ""
+    if needs_time and import_path == "time":
         # The provider itself already imports time as pkg.
         time_import = ""
         cases = [case.replace("beeTime.", "pkg.") for case in cases]
@@ -379,6 +384,15 @@ def host_for_snapshot(path: str) -> Path:
     return host(path, stable_paths=os.name != "nt")
 
 
+def _local_require_version(module: str) -> str:
+    # This requirement is satisfied by a local replacement, not fetched.
+    # Its placeholder version must still match Go's module path version.
+    suffix = (r"\.v(0|[1-9][0-9]*)(?:-unstable)?$" if module.startswith("gopkg.in/")
+              else r"/v([2-9]|[1-9][0-9]+)$")
+    major = re.search(suffix, module)
+    return f"v{major.group(1) if major else '0'}.0.0"
+
+
 def host(path: str, *, stable_paths: bool = False) -> Path:
     """Build (once) and return the host executable for a Go package."""
     target = resolve(path)
@@ -394,7 +408,7 @@ def host(path: str, *, stable_paths: bool = False) -> Path:
             digest = _with_compiler_inputs(digest.encode(), active)
     import_path = _module_name(target) if local else target
     main = _host_source(import_path, functions)
-    imports = f"\nrequire {import_path} v0.0.0\n\n" if local else ""
+    imports = f"\nrequire {import_path} {_local_require_version(import_path)}\n\n" if local else ""
     links = [(import_path, target)] if local else []
     links.extend(replacements)
     prefix = "module bhost\n\ngo 1.22\n" + imports

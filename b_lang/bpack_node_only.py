@@ -203,6 +203,10 @@ def _program(ir, *, preview=False):
             return f"check({expr(parts[0])}, {json.dumps(typ)})"
         if op == "coalesce":
             return f"({expr(parts[0])} ?? {expr(parts[1])})"
+        if (preview and op == "add" and typ == "Text" and len(parts) == 2
+                and all(part["type"] == "Text" for part in parts)):
+            # Statically Text on both sides: no JS numeric widening or coercion.
+            return f"({expr(parts[0])} + {expr(parts[1])})"
         if op == "call" and typ in results:
             member = parts[0]
             module = member.get("operands", [])
