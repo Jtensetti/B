@@ -263,7 +263,7 @@ def _dispatch(argv: list[str]) -> int:
     if getattr(args, "self_contained", False):
         if args.target != "hive":
             parser.error("--self-contained requires --target hive")
-        storage_override = args.storage is not None and not (args.native_provider and args.storage == "fast-start")
+        storage_override = args.storage is not None and not (args.native_provider and args.storage in ("fast-start", "compact"))
         if args.node_only or args.include_python or args.include_npm or args.jvm_runtime or args.requires or storage_override:
             parser.error("--self-contained cannot use hosted dependencies, external requirements or storage overrides")
     if getattr(args, "native_examples", None) is not None and not args.native_provider:
@@ -311,8 +311,10 @@ def _dispatch(argv: list[str]) -> int:
         if args.command == "build":
             if args.jvm_runtime is not None:
                 parser.error("--jvm-runtime cannot be used with --native-provider")
-            if args.target != "hive" or args.include_python or args.include_npm or args.requires or args.storage not in (None, "fast-start"):
-                parser.error("--native-provider builds require --target hive, without hosted library, storage or external-service overrides")
+            if args.target != "hive" or args.include_python or args.include_npm or args.requires:
+                parser.error("--native-provider builds require --target hive, without hosted library or external-service overrides")
+            if args.storage not in (None, "fast-start", "compact"):
+                parser.error("--native-provider storage must be fast-start or compact")
             output = args.output or args.file.with_suffix("" if args.self_contained else ".hive")
         elif any((args.json, args.joint, args.explain, args.lock, args.require_proofs,
                   args.no_conditional_guarantees, args.library_examples)):
@@ -321,7 +323,8 @@ def _dispatch(argv: list[str]) -> int:
             status = native.provider_command(args.file, args.native_provider, output=output,
                                              self_contained=getattr(args, "self_contained", False),
                                              examples=args.native_examples, baseline=baseline, baseline_digest=baseline_digest,
-                                             example_jobs=jobs, edition=args.edition)
+                                             example_jobs=jobs, edition=args.edition,
+                                             storage=getattr(args, "storage", None))
         except (BError, OSError) as exc:
             print(f"Bee {args.command}: {exc}", file=sys.stderr)
             return 1

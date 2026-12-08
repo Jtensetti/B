@@ -86,6 +86,7 @@ type nativeProvider struct {
 	DependencyDir      string             `json:"dependency_dir,omitempty"`
 	DependencyLicenses map[string]string  `json:"dependency_licenses,omitempty"`
 	Functions          []nativeFunction   `json:"functions"`
+	Assets             []nativeAsset      `json:"assets,omitempty"`
 }
 
 type nativeELF struct {
@@ -452,11 +453,19 @@ func runEmbeddedNativeHive(path string, args []string) int {
 		fail("E_BPACK: %v", err)
 	}
 	nativeLibraryDir = filepath.Join(root, "native-libraries")
+	for path := range files {
+		if strings.HasPrefix(path, "native-assets/") {
+			if err := os.Setenv("BPACK_ROOT", root); err != nil {
+				fail("E_BPACK: %v", err)
+			}
+			break
+		}
+	}
 	execute(loadProgram(raw.Bytes()), os.Stdin, os.Stdout)
 	return 0
 }
 
-func writeNativeHive(output, edition string, files map[string][]byte, launcher *os.File, newOnly bool) {
+func writeNativeHive(output, edition string, files map[string][]byte, launcher *os.File, newOnly, compact bool) {
 	pending, err := os.CreateTemp(filepath.Dir(output), ".bee-native-hive-*")
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -484,6 +493,10 @@ func writeNativeHive(output, edition string, files map[string][]byte, launcher *
 		manifest.Targets[0].Args = []string{"app.comb"}
 	}
 	seen := map[string]bool{}
+	method := uint16(zip.Store)
+	if compact {
+		method = zip.Deflate
+	}
 	for _, path := range sortedModuleNames(files) {
 		data := files[path]
 		digest := fmt.Sprintf("%x", sha256.Sum256(data))
@@ -494,7 +507,7 @@ func writeNativeHive(output, edition string, files map[string][]byte, launcher *
 			continue
 		}
 		seen[digest] = true
-		member, err := z.CreateHeader(&zip.FileHeader{Name: "blobs/" + digest, Method: zip.Store})
+		member, err := z.CreateHeader(&zip.FileHeader{Name: "blobs/" + digest, Method: method})
 		if err != nil {
 			fail("E_IO: %v", err)
 		}
@@ -547,12 +560,12 @@ func nativeSourceEdition(edition string) string {
 }
 
 func buildNativeHive(exe *os.File, args []string) int {
-	const usage = "E_USAGE: bvm build-native-hive SOURCE --provider ALIAS=PROVIDER.json [--provider ...] (--check | -o APP [--self-contained]) [--edition EDITION] [--baseline OLD [--baseline-sha256 HEX]]"
+	const usage = "E_USAGE: bvm build-native-hive SOURCE --provider ALIAS=PROVIDER.json [--provider ...] (--check | -o APP [--self-contained]) [--edition EDITION] [--storage fast-start|compact] [--baseline OLD [--baseline-sha256 HEX]]"
 	if len(args) < 1 || !sourcePath(args[0]) {
 		fail(usage)
 	}
 	source := args[0]
-	var output, examples, baseline, baselineDigest, edition string
+	var output, examples, baseline, baselineDigest, edition, storage string
 	var selfContained, checkOnly bool
 	jobs := 0
 	manifests := map[string]string{}
@@ -582,6 +595,11 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail(usage)
 			}
 			output = args[i]
+		case "--storage":
+			if storage != "" || (args[i] != "fast-start" && args[i] != "compact") {
+				fail("E_USAGE: native Hive storage must be fast-start or compact")
+			}
+			storage = args[i]
 		case "--edition":
 			if edition != "" || args[i] == "" {
 				fail(usage)
@@ -619,7 +637,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail(usage)
 		}
 	}
-	if len(manifests) == 0 || (checkOnly && (output != "" || selfContained)) ||
+	if len(manifests) == 0 || (checkOnly && (output != "" || selfContained || storage != "")) ||
 		(!checkOnly && (output == "" || (!selfContained && filepath.Ext(output) != ".hive"))) {
 		fail(usage)
 	}
@@ -669,6 +687,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	packages := map[string]*program{}
 	files := map[string][]byte{}
+	var assetBudget nativeAssetBudget
 	for _, alias := range sortedModuleNames(manifests) {
 		path := manifests[alias]
 		protectInput(path, output)
@@ -682,6 +701,10 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail("E_NATIVE_ABI: unexpected data after provider manifest")
 		}
 		directory := filepath.Dir(path)
+		if len(config.Assets) != 0 && label != "" {
+			fail("E_NATIVE_ASSET: providers with assets do not yet support native examples or baseline replacement")
+		}
+		captureNativeAssets(output, directory, alias, config.Assets, files, &assetBudget)
 		root, data, license := readNativeELF(output, directory, config.nativeDependency)
 		files["native-libraries/"+root.hash+".so"] = data
 		files["licenses/"+alias+".txt"] = license
@@ -732,7 +755,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	if selfContained {
 		files["app.comb"] = raw
-		writeNativeHive(output, edition, files, exe, baseline != "")
+		writeNativeHive(output, edition, files, exe, baseline != "", storage == "compact")
 		return 0
 	}
 	stage, err := os.MkdirTemp("", "bee-native-hive-")
@@ -745,6 +768,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 		fail("E_NATIVE_ABI: %v", err)
 	}
 	files["app"] = nativeFile(embeddedApp)
-	writeNativeHive(output, edition, files, nil, baseline != "")
+	writeNativeHive(output, edition, files, nil, baseline != "", storage == "compact")
 	return 0
 }

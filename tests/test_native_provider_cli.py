@@ -8,7 +8,7 @@ import platform
 import shutil
 import subprocess
 import sys
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
 
@@ -683,3 +683,107 @@ RETURN_TYPE inspect_bytes(const void *payload, size_t countSEED_PARAM) {
         assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
     bad = subprocess.run([rejected], input=b"[0,-1]", env=receiver, capture_output=True, timeout=30)
     assert bad.returncode and not bad.stdout and b"byte at index 1" in bad.stderr, bad
+
+
+def test_native_provider_assets_are_exact_in_portable_and_self_contained_hive(tmp_path):
+    if (platform.system(), platform.machine()) not in {("Linux", "x86_64"), ("Linux", "aarch64")}:
+        pytest.skip("native ABI assets require Linux x86-64 or ARM64")
+    if not shutil.which("cc") or not shutil.which("go"):
+        pytest.skip("native ABI fixture needs Go and a C compiler")
+    project = tmp_path / "sender"
+    project.mkdir()
+    receiver = tmp_path / "receiver"
+    receiver.mkdir()
+    (project / "settings").mkdir()
+    content = b"\x00\x80\xff\x07"
+    asset = project / "settings/readings.bin"
+    asset.write_bytes(content)
+    c = project / "provider.c"
+    c.write_text("""
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+int64_t total(void) {
+    const char *root = getenv("BPACK_ROOT");
+    char path[4096];
+    if (!root || snprintf(path, sizeof path, "%s/native-assets/r/settings/readings.bin", root) >= sizeof path)
+        return -1;
+    FILE *file = fopen(path, "rb");
+    if (!file) return -2;
+    int64_t sum = 0;
+    for (int c; (c = fgetc(file)) != EOF;) sum += c;
+    fclose(file);
+    return sum;
+}
+""", encoding="utf-8")
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", project / "provider.so", c], check=True, timeout=30)
+    (project / "LICENSE.txt").write_text("test", encoding="utf-8")
+    manifest = project / "provider.json"
+    source = project / "app.bee"
+    source.write_text("print r.total()\n", encoding="utf-8")
+    expected_sha = hashlib.sha256(content).hexdigest()
+
+    def write_manifest(assets):
+        manifest.write_text(json.dumps({
+            "library": "provider.so", "license": "LICENSE.txt", "assets": assets,
+            "functions": [{"name": "total", "symbol": "total", "arity": 0, "type": "i64"}],
+        }), encoding="utf-8")
+
+    def call(*args):
+        return subprocess.run([*CLI, *args], cwd=project,
+                              env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, timeout=120)
+
+    options = ("--native-provider", "r=provider.json", "--edition", "0.39-preview")
+    pair = {"path": "settings/readings.bin", "sha256": expected_sha}
+    for declared, error in [
+        ([{**pair, "sha256": "0" * 64}], b"SHA-256 mismatch"),
+        ([{**pair, "path": "settings/missing.bin"}], b"no such file"),
+        ([pair, pair], b"duplicate provider asset"),
+    ]:
+        write_manifest(declared)
+        output = receiver / "blocked.hive"
+        result = call("build", source, *options, "--target", "hive", "-o", output)
+        assert result.returncode and error in result.stderr and not output.exists(), result
+    write_manifest([pair])
+    checked = call("check", source, *options)
+    assert checked.returncode == 0, checked
+    cases = project / "examples.bee"
+    cases.write_text("example r.total() == 390\n", encoding="utf-8")
+    result = call("check", source, *options, "--native-examples", cases)
+    assert result.returncode and b"do not yet support native examples" in result.stderr, result
+    outputs = {}
+    manifests = {}
+    for standalone in (False, True):
+        for compact in (False, True):
+            values = ["--self-contained"] if standalone else []
+            if compact:
+                values += ["--storage", "compact"]
+            output = receiver / (f"data-{compact}" + ("" if standalone else ".hive"))
+            result = call("build", source, *options, "--target", "hive", *values, "-o", output)
+            assert result.returncode == 0, result
+            outputs[standalone, compact] = output
+            with ZipFile(output) as archive:
+                index = json.loads(archive.read("bpack.json"))
+                manifests[standalone, compact] = index
+                record = next(f for f in index["targets"][0]["files"] if f["path"].startswith("native-assets/"))
+                assert (record["path"], record["sha256"], record["size"], record.get("executable", False)) == (
+                    "native-assets/r/settings/readings.bin", expected_sha, len(content), False,
+                )
+                assert archive.read(f"blobs/{expected_sha}") == content
+                method = ZIP_DEFLATED if compact else ZIP_STORED
+                assert all(archive.getinfo(name).compress_type == method for name in archive.namelist()
+                           if name.startswith("blobs/"))
+        assert manifests[standalone, True] == manifests[standalone, False]
+    unsupported = call("build", source, *options, "--target", "hive", "--storage", "zstd",
+                       "-o", receiver / "blocked.hive")
+    assert unsupported.returncode and b"storage must be fast-start or compact" in unsupported.stderr
+    assert not (receiver / "blocked.hive").exists()
+    shutil.rmtree(project)
+    from b_lang import native
+    engine = native.engine(cabi=True)
+    env = {"PATH": "", "HOME": str(receiver), "BPACK_ROOT": str(tmp_path / "not-the-bundle"),
+           "BPACK_CACHE": str(receiver / "clean-cache")}
+    for (standalone, _), output in outputs.items():
+        args = [output] if standalone else [engine, "run", output]
+        result = subprocess.run(args, cwd=receiver, env=env, capture_output=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, b"390\n", b""), result

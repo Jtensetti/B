@@ -547,6 +547,21 @@ def _preview_exact_js_integer_arithmetic(root):
   if (!Number.isSafeInteger(x)) throw new Error('Int outside JavaScript exact range');
   return x === 0 ? 0 : x;
 }
+function _b_int_total(values) {
+  let total = 0, wide = null;
+  for (const value of values) {
+    const x = _b_checked_int(value);
+    if (wide !== null) {
+      wide += BigInt(x);
+    } else {
+      const next = total + x;
+      if (Number.isSafeInteger(next)) total = next;
+      // The exact result may return to the Number range after a reversal.
+      else wide = BigInt(total) + BigInt(x);
+    }
+  }
+  return wide === null ? total : _b_checked_int(Number(wide));
+}
 function _b_int_arithmetic(op, left, right) {
   const a = _b_checked_int(left), b = _b_checked_int(right);
   if (op === 'add') return _b_checked_int(a + b);
@@ -573,6 +588,14 @@ function _b_int_arithmetic(op, left, right) {
             if source.count(lower) != 1:
                 raise BError("E_EDITION", "Invalid integer arithmetic lowering hook")
             source = source.replace(lower, extra + lower, 1)
+            total = b'            if data == "sum":\n'
+            typed_total = (
+                b'                if e.typ.name == "Int":\n'
+                b'                    return f"_b_int_total({args[0]})"\n'
+            )
+            if source.count(total) != 1:
+                raise BError("E_EDITION", "Invalid integer total lowering hook")
+            source = source.replace(total, total + typed_total, 1)
         path.write_bytes(source)
 
 
