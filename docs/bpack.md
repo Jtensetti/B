@@ -114,6 +114,9 @@ Use `--require-same-file PATH` (repeatable) with both receipts to protect a
 specific archived file across every target. Other file changes still appear
 in the report; a missing or changed protected file gives exit 3. This checks
 file contents and mode, not whether the program uses the file.
+Use `--require-same-tree DIR` to protect every member under one directory
+with the same two receipts, including additions, removals, bytes and modes.
+The directory must have members in both deliveries on every target.
 
 For two recovered native Hives, add `--embedded-native` to verify and compare the files sealed inside each executable as well. This does not start either app. Add `--library-names` with both expected Hive SHA-256 receipts to list changed Linux library names where the verified library declares one; the report still identifies each version by its content hash.
 With multiple archived executables, use both saved receipts to compare all

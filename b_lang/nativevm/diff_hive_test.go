@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -140,6 +141,75 @@ func TestPinnedHiveFilePolicyChecksBytesAndReceipts(t *testing.T) {
 		var opts hiveDiffOptions
 		if _, _, ok := opts.parse(flags); ok {
 			t.Fatalf("accepted unsupported policy: %v", flags)
+		}
+	}
+}
+
+func TestProtectedHiveTreeTracksMembersNotSiblingPaths(t *testing.T) {
+	runtimeFile := bundleFile{Path: "host/runtime/bin/java", SHA256: "same", Size: 3, Executable: true}
+	bundle := func(targets ...bundleTarget) *bundleManifest { return &bundleManifest{Targets: targets} }
+	target := func(os string, files ...bundleFile) bundleTarget {
+		return bundleTarget{OS: os, Arch: "amd64", Files: files}
+	}
+	before := bundle(target("linux", runtimeFile, bundleFile{Path: "host/runtime-old/extra"}),
+		target("windows", runtimeFile))
+	after := bundle(target("linux", runtimeFile, bundleFile{Path: "host/runtime-old/other"}),
+		target("windows", runtimeFile, bundleFile{Path: "host/runtime/new.txt"}),
+		target("darwin", runtimeFile))
+	got, err := compareHiveManifestsWithPolicy(before, after, nil, []string{"host/runtime"})
+	want := []hiveProtectedTree{
+		{"darwin", "amd64", "host/runtime", "missing_before", 0, 1},
+		{"linux", "amd64", "host/runtime", "same", 1, 1},
+		{"windows", "amd64", "host/runtime", "changed", 1, 2},
+	}
+	if err != nil || !slices.Equal(got.ProtectedTrees, want) {
+		t.Fatalf("got %+v, want %+v; %v", got.ProtectedTrees, want, err)
+	}
+	unlocked := runtimeFile
+	unlocked.Executable = false
+	got, err = compareHiveManifestsWithPolicy(after, bundle(target("linux", unlocked)), nil, []string{"host/runtime"})
+	if err != nil || got.ProtectedTrees[0].Status != "missing_after" || got.ProtectedTrees[1].Status != "changed" {
+		t.Fatalf("missing runtime and changed executable mode: %+v; %v", got.ProtectedTrees, err)
+	}
+}
+
+func TestPinnedHiveTreePolicyChecksReceiptsAndEmptyTrees(t *testing.T) {
+	old := writeTestBundle(t, []byte("v1"), runtime.GOOS, "host/runtime/bin/java")
+	next := writeTestBundle(t, []byte("v2"), runtime.GOOS, "host/runtime/bin/java")
+	pin := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	args := []string{"--require-same-tree", "host/runtime", "--expect-before-sha256", pin(old), "--expect-after-sha256", pin(next), old, next}
+	var opts hiveDiffOptions
+	if _, _, ok := opts.parse(args); !ok {
+		t.Fatal("tree rule rejected")
+	}
+	var out bytes.Buffer
+	if err := diffHiveWithOptions(old, next, opts, &out); !errors.Is(err, errHiveDifference) || !bytes.Contains(out.Bytes(), []byte(`"protected_trees"`)) {
+		t.Fatalf("changed member: %s; %v", out.Bytes(), err)
+	}
+	opts.requireTrees = []string{"host/runtime-old"}
+	out.Reset()
+	if err := diffHiveWithOptions(old, next, opts, &out); !errors.Is(err, errHiveDifference) || !bytes.Contains(out.Bytes(), []byte(`"missing_both"`)) {
+		t.Fatalf("empty trees: %s; %v", out.Bytes(), err)
+	}
+	opts.afterDigest = pin(old)
+	out.Reset()
+	if err := diffHiveWithOptions(old, next, opts, &out); err == nil || errors.Is(err, errHiveDifference) || out.Len() != 0 {
+		t.Fatalf("invalid receipt: %s; %v", out.Bytes(), err)
+	}
+	for _, invalid := range [][]string{
+		{"--require-same-tree", "host/runtime", old, next},
+		append([]string{"--require-same-embedded"}, args...),
+		append([]string{"--require-same-tree", "../runtime"}, args...),
+	} {
+		var bad hiveDiffOptions
+		if _, _, ok := bad.parse(invalid); ok {
+			t.Fatalf("accepted invalid rule: %v", invalid)
 		}
 	}
 }
