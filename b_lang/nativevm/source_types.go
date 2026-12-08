@@ -64,6 +64,14 @@ func (c *checker) withLocalScope() checker {
 	return child
 }
 
+func restoreSourceType(local, parent types, name string) {
+	if t, exists := parent[name]; exists {
+		local[name] = t
+	} else {
+		delete(local, name)
+	}
+}
+
 func (env types) local() types {
 	n := types{}
 	for k, v := range env {
@@ -1746,6 +1754,10 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 	imported, links := c.libraryCalls(libs)
 	env := types{}
 	c.globals = env
+	// Reuse a separate function scope as top-level bindings grow. The
+	// expression checker copies it for nested scopes; after each function
+	// strip only its parameters and implicit postcondition result.
+	functionScope := types{}
 	for i := range imported {
 		f := &imported[i]
 		c.funcs[f.Name] = f
@@ -1758,7 +1770,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 				fail("E_NAME: duplicate %s", s.Name)
 			}
 			c.funcs[s.Name] = s
-			local := env.local()
+			local := functionScope
 			params := map[string]bool{}
 			for i, f := range s.Parameters {
 				if params[f.Name] {
@@ -1806,6 +1818,12 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			c.checkAddedContracts(s)
 			c.activePure = false
 			c.effects[s.Name] = hasIO(s.Expression, c.effects)
+			for _, param := range s.Parameters {
+				restoreSourceType(local, env, param.Name)
+			}
+			if s.Ensures != nil {
+				restoreSourceType(local, env, "result")
+			}
 		case "let":
 			if c.funcs[s.Name] != nil || env[s.Name] != "" {
 				fail("E_NAME: duplicate %s", s.Name)
@@ -1819,6 +1837,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 			s.Type = s.Expression.Type
 			env[s.Name] = s.Type
+			functionScope[s.Name] = s.Type
 			if v, ok := constantValue(s.Expression, c.constants, c.proofMachine()); ok {
 				c.constants[s.Name] = v
 			}
