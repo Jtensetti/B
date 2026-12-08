@@ -95,7 +95,9 @@ C `unsigned long(unsigned long, const unsigned char *, size_t)` as Bee
 call, but must not write or retain their address. Use `u64_bytes` for the
 same ABI with `(Int, List[Int]) -> Int`: Bee checks every value is 0–255 and
 passes the exact bytes without UTF-8 conversion. Empty buffers have length
-zero and are not null. Use `size_bytes` for `size_t(const void *, size_t)`
+zero and are not null. For a seed-last C function
+`uint64_t(const void *, size_t, uint64_t)`, use `u64_seed_last_bytes` with
+the same Bee argument order `(seed, bytes)`. Use `size_bytes` for `size_t(const void *, size_t)`
 as Bee `(List[Int]) -> Int`, for example zstd's frame-size query.
 Use `i32_cstr` for `int32_t(const char *)`, as Bee `(Text) -> Int`. Bee
 passes a temporary NUL-terminated UTF-8 copy and rejects any embedded NUL. The
@@ -314,6 +316,8 @@ and plain `String[]` elements cannot be null. Use
 `none`; empty text and arrays remain present, and unmarked returns reject null.
 `String?` and `byte[]?` parameters pass missing Bee values as Java null,
 not as empty text or an empty array.
+`CharSequence` uses Bee `Text`, passing a Java String and copying returned text.
+`CharSequence?[]?` permits both null elements and a null array.
 Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
 `BigInteger` and `BigInteger?` use exact Bee integers, with no 64-bit limit.
 `BigInteger[]` uses exact `List[Int]` values. `BigInteger[]?` allows a null

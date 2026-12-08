@@ -225,6 +225,7 @@ def host_reader(edition):
             _preview_trim(root)
             _preview_text_boundaries(root)
             _preview_exact_js_integer_division(root)
+            _preview_exact_js_integer_arithmetic(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -535,6 +536,44 @@ function _b_b_rem_trunc(a, b) {
         if lo >= hi:
             raise BError("E_EDITION", f"Invalid integer division order in {name}")
         path.write_bytes(source[:lo] + exact + source[hi:])
+
+
+def _preview_exact_js_integer_arithmetic(root):
+    # A result advertised as an Int must not be rounded silently by Number.
+    # The signed-remainder correction adds opposite signs only, so it never
+    # needs a rounded intermediate even at the edge of the safe range.
+    hook = b"function _b_b_scalar(x) {"
+    runtime = b'''function _b_checked_int(x) {
+  if (!Number.isSafeInteger(x)) throw new Error('Int outside JavaScript exact range');
+  return x === 0 ? 0 : x;
+}
+function _b_int_arithmetic(op, left, right) {
+  const a = _b_checked_int(left), b = _b_checked_int(right);
+  if (op === 'add') return _b_checked_int(a + b);
+  if (op === 'sub') return _b_checked_int(a - b);
+  if (op === 'mul') return _b_checked_int(a * b);
+  if (b === 0) throw new Error('ZeroDivisionError: division by zero');
+  const r = a % b;
+  if (r === 0) return 0;
+  return (r < 0) !== (b < 0) ? r + b : r;
+}
+'''
+    for name in ("lowering_js.py", "lowering_web.py"):
+        path = root / "b_lang" / name
+        source = path.read_bytes()
+        if source.count(hook) != 1:
+            raise BError("E_EDITION", f"Invalid integer arithmetic runtime hook in {name}")
+        source = source.replace(hook, runtime + hook, 1)
+        if name == "lowering_js.py":
+            lower = b'        if op == "add":\n'
+            extra = (
+                b'        if e.typ.name == "Int" and op in ("add", "sub", "mul", "mod"):\n'
+                b'            return f"_b_int_arithmetic({json.dumps(op)}, {self.expr(ch[0])}, {self.expr(ch[1])})"\n'
+            )
+            if source.count(lower) != 1:
+                raise BError("E_EDITION", "Invalid integer arithmetic lowering hook")
+            source = source.replace(lower, extra + lower, 1)
+        path.write_bytes(source)
 
 
 def _preview_dict_membership(root):

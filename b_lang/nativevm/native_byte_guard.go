@@ -36,7 +36,7 @@ func isNativeByteLeaf(f *stmt) bool {
 	_, shape, _ = strings.Cut(shape, ":")
 	_, shape, _ = strings.Cut(shape, ":")
 	kind, _, _ := strings.Cut(shape, ":")
-	return (kind == "u64_bytes" && len(f.Parameters) == 2) ||
+	return ((kind == "u64_bytes" || kind == "u64_seed_last_bytes") && len(f.Parameters) == 2) ||
 		(kind == "size_bytes" && len(f.Parameters) == 1)
 }
 
