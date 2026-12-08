@@ -182,3 +182,39 @@ func TestChunkedTextUsesOneJoinAcrossScalarBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestOversizedTextKeepsBufferedPrefixAndFileRemainder(t *testing.T) {
+	f, err := os.Create(filepath.Join(t.TempDir(), "large.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	const head = "header\r\n"
+	const lead = "räksmörgås 🐝"
+	const tail = "끝"
+	const length = maxInputCapacityHint + 21
+	if _, err = f.WriteString(head + lead); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.WriteAt([]byte(tail), int64(len(head)+length-len(tail))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(f)
+	if line, err := reader.ReadString('\n'); err != nil || line != head || reader.Buffered() == 0 {
+		t.Fatalf("expected buffered remainder: %q, %v", line, err)
+	}
+	if hint, pipe, oversized := inputReadPlan(reader, f, maxInputCapacityHint); hint != 0 || pipe || !oversized {
+		t.Fatalf("did not select oversized regular-file plan: %d/%t/%t", hint, pipe, oversized)
+	}
+	got, err := readProgramText(reader, f)
+	if err != nil || len(got) != length || !strings.HasPrefix(got, lead) || !strings.HasSuffix(got, tail) ||
+		strings.Count(got, "\x00") != length-len(lead)-len(tail) {
+		t.Fatalf("changed bytes in oversized input: %d bytes, error %v", len(got), err)
+	}
+	if rest, err := readProgramText(reader, f); err != nil || rest != "" {
+		t.Fatalf("second read should be empty: %d bytes, error %v", len(rest), err)
+	}
+}

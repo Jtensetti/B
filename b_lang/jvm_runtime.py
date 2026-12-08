@@ -16,7 +16,7 @@ _REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "
 _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
                     "Boolean": "java.lang.Boolean", "Float": "java.lang.Float", "Double": "java.lang.Double",
                     "BigInteger": "java.math.BigInteger", "BigDecimal": "java.math.BigDecimal",
-                    "UUID": "java.util.UUID"}
+                    "UUID": "java.util.UUID", "Duration": "java.time.Duration"}
 _UUID_ARRAYS = {"UUID[]": False, "UUID?[]": True}
 _UUID_TEXT = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 _LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63, "char": 1 << 16}
@@ -187,6 +187,8 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 raise ValueError("Java BigInteger requires a Bee Int")
             elif kind == "BigDecimal" and type(value) is not str:
                 raise ValueError("Java BigDecimal requires Bee Text")
+            elif kind == "Duration" and type(value) is not str:
+                raise ValueError("Java Duration requires ISO-8601 Bee Text")
             elif kind == "UUID" and (type(value) is not str or not _UUID_TEXT.fullmatch(value)):
                 raise ValueError("Java UUID requires canonical 8-4-4-4-12 hexadecimal Bee Text")
             elif kind == "Boolean" and type(value) is not bool:
@@ -284,6 +286,11 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 return t(j.JString(value))
             if kind == "UUID":
                 return t.fromString(j.JString(value))
+            if kind == "Duration":
+                try:
+                    return t.parse(j.JString(value))
+                except j.JClass("java.time.format.DateTimeParseException") as error:
+                    raise ValueError("Invalid ISO-8601 Java Duration") from error
             if kind in _BOXED_FLOAT_ARRAYS:
                 component = _BOXED_FLOAT_ARRAYS[kind][0]
                 java = j.JClass(_REFERENCE_TYPES[component])
@@ -354,7 +361,7 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
     if result == "BigDecimal":
         # Java's canonical representation round-trips both the value and scale.
         return str(value.toString())
-    if result == "UUID":
+    if result in ("UUID", "Duration"):
         return str(value.toString())
     if result in _UUID_ARRAYS:
         items = []

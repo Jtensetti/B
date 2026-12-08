@@ -16,33 +16,40 @@ func inputCapacityHint(input *bufio.Reader, file *os.File) (hint int, pipe bool)
 }
 
 func boundedInputCapacityHint(input *bufio.Reader, file *os.File, ceiling int64) (hint int, pipe bool) {
+	hint, pipe, _ = inputReadPlan(input, file, ceiling)
+	return
+}
+
+func inputReadPlan(input *bufio.Reader, file *os.File, ceiling int64) (hint int, pipe, oversized bool) {
 	if file == nil {
-		return 0, false
+		return 0, false, false
 	}
 	info, err := file.Stat()
 	if err != nil {
-		return 0, false
+		return 0, false, false
 	}
 	if info.Mode()&os.ModeNamedPipe != 0 {
-		return 0, true
+		return 0, true, false
 	}
 	if !info.Mode().IsRegular() {
-		return 0, false
+		return 0, false, false
 	}
 	pos, err := file.Seek(0, io.SeekCurrent)
 	if err != nil || pos < 0 || pos > info.Size() {
-		return 0, false
+		return 0, false, false
 	}
 	remaining := info.Size() - pos
-	if remaining <= ceiling {
-		// Include bytes already pulled into bufio by a previous line read.
-		// This is an allocation hint only: continue to EOF if the file grows.
-		size := remaining + int64(input.Buffered())
-		if size >= 128<<10 && size <= ceiling {
-			return int(size), false
-		}
+	buffered := int64(input.Buffered())
+	// Include bytes already pulled into bufio by a previous line read.
+	// The plan is an allocation hint, never a length limit.
+	if remaining > ceiling || buffered > ceiling-remaining {
+		return 0, false, true
 	}
-	return 0, false
+	size := remaining + buffered
+	if size >= 128<<10 {
+		return int(size), false, false
+	}
+	return 0, false, false
 }
 
 func readProgramInput(input *bufio.Reader, file *os.File) ([]byte, error) {
@@ -66,8 +73,8 @@ func readProgramBytes(input *bufio.Reader, hint int, pipe bool) ([]byte, error) 
 // A large regular file gives us a useful reservation hint. Build its text
 // directly rather than copying all input bytes again when converting to Text.
 func readProgramText(input *bufio.Reader, file *os.File) (string, error) {
-	hint, pipe := inputCapacityHint(input, file)
-	if pipe {
+	hint, pipe, oversized := inputReadPlan(input, file, maxInputCapacityHint)
+	if pipe || oversized {
 		return readChunkedTextInput(input)
 	}
 	if hint >= 2<<20 {
