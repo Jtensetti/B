@@ -141,6 +141,12 @@ func wireType(t types.Type, qualifier types.Qualifier, local bool, pkg *types.Pa
 				return "@time.Duration"
 			}
 		}
+		// The standard query type is an ordinary multimap on the wire.
+		// An unnamed map argument is assignable to net/url.Values.
+		if obj.Pkg() != nil && obj.Pkg().Path() == "net/url" && obj.Name() == "Values" &&
+			(!local || obj.Pkg() != pkg) {
+			return "@net/url.Values"
+		}
 		if slice, ok := named.Underlying().(*types.Slice); ok &&
 			types.Identical(types.Unalias(slice.Elem()), types.Typ[types.Uint8]) {
 			return "[]byte"
