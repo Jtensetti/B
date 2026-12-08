@@ -234,10 +234,12 @@ def _preview_async_python(root):
     # published readers and pre-existing Hives exactly as they were.
     package = root / "b_lang"
     discovery = (HERE / "discovery.py").read_bytes()
-    marker = b"ALLOW_ASYNC_PYTHON_DISCOVERY = False"
-    if discovery.count(marker) != 1:
-        raise BError("E_EDITION", "Invalid Python preview discovery")
-    (package / "discovery.py").write_bytes(discovery.replace(marker, b"ALLOW_ASYNC_PYTHON_DISCOVERY = True", 1))
+    for flag in (b"ALLOW_ASYNC_PYTHON_DISCOVERY", b"ALLOW_SCALAR_NEWTYPE_DISCOVERY"):
+        marker = flag + b" = False"
+        if discovery.count(marker) != 1:
+            raise BError("E_EDITION", "Invalid Python preview discovery")
+        discovery = discovery.replace(marker, flag + b" = True", 1)
+    (package / "discovery.py").write_bytes(discovery)
     (package / "pyasync.py").write_bytes((HERE / "pyasync.py").read_bytes())
     runtime_path = package / "runtime.py"
     source = runtime_path.read_bytes()

@@ -274,6 +274,7 @@ The discovery reader now supports a **small explicit subset** of `@overload` set
 - `int | None`, `Optional[int]`, `Union[int, None]` map to `Option[Int]`.
 - `dict[str, float]` maps to `Dict[Text, Float]` and is recursively checked at typed boundaries.
 - `@overload` choices are selected by supported argument types; `Any` with ambiguous alternatives is rejected.
+- Preview can use the scalar base type of an explicit Python `NewType` import. This discovers the boundary representation, not the provider’s nominal constraints.
 - `b inspect py:b_examples.poly_lib --json` shows all supported variants, and all are **assumed interfaces** rather than proven behavior.
 - Unsupported annotations such as `TypedDict`, complex unions, `TypeVar` and keyword-only signatures remain unknown. B does not silently pretend they are supported.
 
