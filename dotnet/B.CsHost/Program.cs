@@ -99,7 +99,9 @@ static class Program
     {
         var u = Nullable.GetUnderlyingType(t);
         if (u != null) { var inner = BType(u); return inner == null ? null : $"Option[{inner}]"; }
-        if (t == typeof(int) || t == typeof(long) || t == typeof(short) || t == typeof(byte) || t == typeof(BigInteger)) return "Int";
+        if (t == typeof(sbyte) || t == typeof(byte) || t == typeof(short) || t == typeof(ushort)
+            || t == typeof(int) || t == typeof(uint) || t == typeof(long) || t == typeof(ulong)
+            || t == typeof(BigInteger)) return "Int";
         if (t == typeof(double) || t == typeof(float) || t == typeof(decimal)) return "Float";
         if (t == typeof(string) || t == typeof(Guid) || t == typeof(DateTimeOffset) || t == typeof(DateOnly) || t == typeof(TimeOnly)) return "Text";
         if (t == typeof(bool)) return "Bool";
