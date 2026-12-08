@@ -1277,3 +1277,75 @@ print j.wide(j.minimum([0, 2])) ?? 17
         source.write_text(prefix + f"print {expr} ?? 17\n", encoding="utf-8")
         bad = subprocess.run(run, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
         assert bad.returncode and not bad.stdout and diagnostic in bad.stderr, bad
+
+
+def test_jvm_optional_double_keeps_absence_signed_zero_and_finite_values(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "OptionalStats.java"
+    src.write_text("""package sample;
+import java.util.OptionalDouble;
+import java.util.stream.DoubleStream;
+public class OptionalStats {
+  public static OptionalDouble mean(double[] rows) { return DoubleStream.of(rows).average(); }
+  public static OptionalDouble echo(OptionalDouble value) { return value; }
+  public static long bits(OptionalDouble value) {
+    return value.isPresent() ? Double.doubleToRawLongBits(value.getAsDouble()) : 7L;
+  }
+  public static OptionalDouble invalid() { return OptionalDouble.of(Double.NaN); }
+  public static OptionalDouble infinite() { return OptionalDouble.of(Double.POSITIVE_INFINITY); }
+  public static OptionalDouble javaNull() { return null; }
+}
+""", encoding="utf-8")
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    with ZipFile(tmp_path / "stats.jar", "w") as archive:
+        archive.write(tmp_path / "sample/OptionalStats.class", "sample/OptionalStats.class")
+    manifest = tmp_path / "stats.toml"
+    methods = [
+        ("mean", ["double[]"], "OptionalDouble"),
+        ("echo", ["OptionalDouble"], "OptionalDouble"),
+        ("bits", ["OptionalDouble"], "long"),
+        *[(name, [], "OptionalDouble") for name in ("invalid", "infinite", "javaNull")],
+    ]
+    manifest.write_text('jars = ["stats.jar"]\n' + "".join(
+        f'\n[functions.{name}]\nclass = "sample.OptionalStats"\nmethod = "{name}"\n'
+        f'args = {json.dumps(args)}\nreturns = "{result}"\n'
+        for name, args, result in methods
+    ), encoding="utf-8")
+    subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "float_stats"],
+                   cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "report.bee"
+    prefix = "use py:float_stats as j\n"
+    source.write_text(prefix + """let no_rows: List[Float] = []
+let absent: Option[Float] = j.mean(no_rows)
+let present: Option[Float] = j.mean([0.5, 1.0])
+print write_typed_json(absent)
+print write_typed_json(present)
+print write_typed_json(j.echo(0.0))
+print write_typed_json(j.echo(-0.0))
+print j.bits(j.echo(-0.0))
+print j.bits(j.echo(none))
+""", encoding="utf-8")
+    run = [*CLI, "run", source, "--strict", "--edition", "0.39-preview"]
+    got = subprocess.run(run, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
+    assert (got.returncode, got.stdout, got.stderr) == (
+        0, b"null\n0.75\n0.0\n-0.0\n-9223372036854775808\n7\n", b""
+    ), got
+    for expr, diagnostic in (
+        ('j.echo("0.0")', b"expected Option[Float]"),
+        ("j.invalid()", b"Java OptionalDouble result is not a finite Float"),
+        ("j.infinite()", b"Java OptionalDouble result is not a finite Float"),
+        ("j.javaNull()", b"Null is not a Bee OptionalDouble value"),
+    ):
+        source.write_text(prefix + f"print {expr}\n", encoding="utf-8")
+        bad = subprocess.run(run, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
+        assert bad.returncode and not bad.stdout and diagnostic in bad.stderr, bad
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), True])
+def test_jvm_optional_double_rejects_bad_input_before_loading_java(invalid):
+    from b_lang import jvm_runtime
+
+    # No provider JAR or JVM is needed to reject an invalid optional argument.
+    with pytest.raises(ValueError, match="OptionalDouble argument requires a finite Bee Float"):
+        jvm_runtime.call(None, "unused", (), "sample.OptionalStats", "echo",
+                         ("OptionalDouble",), "OptionalDouble", (invalid,))

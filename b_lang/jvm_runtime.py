@@ -13,7 +13,8 @@ _lock = RLock()
 _BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "float": "JFloat", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString", "char": "JChar"}
 _REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long", "Character": "char"}
-_PRIMITIVE_OPTIONS = {"OptionalInt": ("int", "getAsInt"), "OptionalLong": ("long", "getAsLong")}
+_PRIMITIVE_OPTIONS = {"OptionalInt": ("int", "getAsInt"), "OptionalLong": ("long", "getAsLong"),
+                      "OptionalDouble": ("double", "getAsDouble")}
 _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
                     **{name: "java.util." + name for name in _PRIMITIVE_OPTIONS},
                     "Boolean": "java.lang.Boolean", "Float": "java.lang.Float", "Double": "java.lang.Double",
@@ -173,8 +174,12 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
         if kind in _PRIMITIVE_OPTIONS:
             reference_args = True
             primitive, _ = _PRIMITIVE_OPTIONS[kind]
-            if value is not None and not _fits_integer(primitive, value):
-                raise ValueError(f"JVM argument does not fit Java {kind} ({primitive})")
+            if value is not None:
+                if primitive == "double":
+                    if type(value) is not float or not math.isfinite(value):
+                        raise ValueError("Java OptionalDouble argument requires a finite Bee Float")
+                elif not _fits_integer(primitive, value):
+                    raise ValueError(f"JVM argument does not fit Java {kind} ({primitive})")
             converted.append(value)
             continue
         if kind.endswith("?"):
@@ -337,8 +342,16 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
         raise ValueError(f"Null is not a Bee {result} value")
     result = result.removesuffix("?")
     if result in _PRIMITIVE_OPTIONS:
-        _, accessor = _PRIMITIVE_OPTIONS[result]
-        return int(getattr(value, accessor)()) if value.isPresent() else None
+        if not value.isPresent():
+            return None
+        primitive, accessor = _PRIMITIVE_OPTIONS[result]
+        present = getattr(value, accessor)()
+        if primitive == "double":
+            observed = float(present)
+            if not math.isfinite(observed):
+                raise ValueError("Java OptionalDouble result is not a finite Float")
+            return observed
+        return int(present)
     if result == "byte[]":
         return [int(x) & 255 for x in value]
     if result == "String[]":
