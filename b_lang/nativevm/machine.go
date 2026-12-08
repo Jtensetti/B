@@ -368,6 +368,14 @@ func (m *machine) eval(e *expr, s *scope) any {
 			return nil
 		}
 		return xs[i]
+	case "dict_key_contains_preview":
+		needle, hay := arg(0), arg(1)
+		key, ok := needle.(string)
+		if !ok {
+			return false
+		}
+		_, ok = hay.(*object).lookup(key)
+		return ok
 	case "contains":
 		needle, hay := arg(0), arg(1)
 		switch v := hay.(type) {

@@ -218,6 +218,7 @@ def host_reader(edition):
             _preview_fallback(root)
             _preview_signed_zero_json(root)
             _preview_dict_value_context(root)
+            _preview_dict_membership(root)
             _preview_read_bytes(root)
             _preview_decimal_text(root)
             _preview_json_scalars(root)
@@ -532,6 +533,47 @@ function _b_b_rem_trunc(a, b) {
         if lo >= hi:
             raise BError("E_EDITION", f"Invalid integer division order in {name}")
         path.write_bytes(source[:lo] + exact + source[hi:])
+
+
+def _preview_dict_membership(root):
+    # A distinct instruction keeps old compiled membership behavior intact.
+    patches = {
+        "compiler.py": (
+            b'            return self.val(BOOL, "contains", item.node, container.node)\n',
+            b'            op = "dict_key_contains_preview" if kind_ == "Dict" else "contains"\n'
+            b'            return self.val(BOOL, op, item.node, container.node)\n',
+        ),
+        "lowering.py": (
+            b'        if op == "contains":\n',
+            b'        if op == "dict_key_contains_preview":\n'
+            b'            test = ast.parse("lambda k, d: _b_isinstance(k, _b_str_class) and k in d", mode="eval").body\n'
+            b'            return ast.Call(func=test, args=[self.expr(c) for c in children], keywords=[])\n'
+            b'        if op == "contains":\n',
+        ),
+        "lowering_js.py": (
+            b'        if op == "contains":\n',
+            b'        if op == "dict_key_contains_preview":\n'
+            b'            return (f"((k, d) => typeof k === \'string\' && "\n'
+            b'                    f"Object.prototype.hasOwnProperty.call(d, k))({self.expr(ch[0])}, {self.expr(ch[1])})")\n'
+            b'        if op == "contains":\n',
+        ),
+    }
+    for name, (old, new) in patches.items():
+        path = root / "b_lang" / name
+        source = path.read_bytes()
+        if source.count(old) != 1:
+            raise BError("E_EDITION", f"Invalid dictionary membership hook in {name}")
+        source = source.replace(old, new, 1)
+        if name == "lowering.py":
+            old = b'            ast.alias(name="getattr", asname="_b_getattr"),\n'
+            new = old + (
+                b'            ast.alias(name="isinstance", asname="_b_isinstance"),\n'
+                b'            ast.alias(name="str", asname="_b_str_class"),\n'
+            )
+            if source.count(old) != 1:
+                raise BError("E_EDITION", "Invalid dictionary membership builtin hook")
+            source = source.replace(old, new, 1)
+        path.write_bytes(source)
 
 
 def _preview_text_boundaries(root):
