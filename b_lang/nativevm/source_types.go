@@ -513,6 +513,10 @@ func (c *checker) word(name string, kids []*expr) string {
 		}
 		return arg
 	case "to_fixed":
+		// An untyped amount must cross a numeric guard before formatting.
+		if arg == "Any" && c.parser.edition == "0.39-preview" {
+			fail("E_TYPE: argument 1 to to_fixed: expected numeric value, got Any")
+		}
 		if !isNumericType(arg) && arg != "Any" {
 			fail("E_TYPE: to_fixed needs a number")
 		}
@@ -1288,7 +1292,18 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if !sourceProfiles()[c.parser.edition]["list_membership_parity"] || !assignable(k[0].Type, args[0]) {
 				expectType(args[0], k[0].Type)
 			}
-		case "Text", "Dict":
+		case "Dict":
+			if c.parser.edition == "0.39-preview" {
+				// Optional or dynamic keys can be absent or non-text at
+				// runtime; don't coerce them into a real dictionary key.
+				if !assignable(k[0].Type, "Text") && !assignable("Text", k[0].Type) {
+					expectType("Text", k[0].Type)
+				}
+				e.Op = "dict_key_contains_preview"
+			} else {
+				expectType("Text", k[0].Type)
+			}
+		case "Text":
 			expectType("Text", k[0].Type)
 		default:
 			fail("E_TYPE: expected a collection")

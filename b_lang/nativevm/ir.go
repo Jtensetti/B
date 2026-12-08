@@ -132,7 +132,7 @@ func validate(e *expr) {
 		require(n == 0, "unexpected operands")
 	case "guard", "neg", "not", "record_field", "field", "builtin_from_json", "builtin_from_json_preview":
 		require(n == 1, "expected one operand")
-	case "add", "sub", "mul", "div", "mod", "cmp", "and", "or", "coalesce", "bind", "let_expr", "lookup", "index", "contains", "history_count":
+	case "add", "sub", "mul", "div", "mod", "cmp", "and", "or", "coalesce", "bind", "let_expr", "lookup", "index", "contains", "dict_key_contains_preview", "history_count":
 		require(n == 2, "expected two operands")
 	case "conditional":
 		require(n == 3, "expected three operands")

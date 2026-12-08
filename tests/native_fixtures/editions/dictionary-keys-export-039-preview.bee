@@ -1,0 +1,3 @@
+fn check_key(x: Any) -> Bool = x in {"17": true}
+print check_key(17)
+print check_key("17")
