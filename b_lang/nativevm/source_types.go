@@ -334,6 +334,17 @@ func (c *checker) resolve(t string) string {
 	fail("E_TYPE: unknown type %s", t)
 	return ""
 }
+
+// Preview verifies an untyped index before the VM accesses the collection.
+// Frozen editions continue to emit the original instructions.
+func (c *checker) subscriptKey(e *expr, want string) *expr {
+	if c.parser.edition == "0.39-preview" {
+		return guardAs(e, want)
+	}
+	expectType(want, e.Type)
+	return e
+}
+
 func guardAs(e *expr, t string) *expr {
 	return guardArgument(e, t, nil, 0)
 }
@@ -1483,11 +1494,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		base, args := descriptor(k[0].Type)
 		switch base {
 		case "List":
-			expectType("Int", k[1].Type)
+			k[1] = c.subscriptKey(k[1], "Int")
 			e.Op = "index"
 			e.Type = option(args[0])
 		case "Dict":
-			expectType("Text", k[1].Type)
+			k[1] = c.subscriptKey(k[1], "Text")
 			e.Op = "lookup"
 			e.Type = option(args[1])
 		default:
