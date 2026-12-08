@@ -182,3 +182,54 @@ def test_bee_extension_and_compatibility(tmp_path: Path, capsys):
     assert main(['check', str(path), '--json']) == 1
     result = json.loads(capsys.readouterr().out)
     assert result['error']['code'] == 'E_EXTENSION'
+
+
+def test_preview_python_newtype_discovers_scalar_shape_without_import(tmp_path, monkeypatch):
+    import subprocess
+
+    (tmp_path / "b_nominal_fixture.py").write_text(
+        """from typing import NewType as Nominal
+import typing as hinting
+from pathlib import Path
+Path("provider-imported").touch()
+Normalized = Nominal("Normalized", str)
+Identifier = hinting.NewType("Identifier", int)
+Mismatched = Nominal("AnotherName", str)
+Nested = Nominal("Nested", list[str])
+def normalize(name: str) -> Normalized: return Normalized(name.lower())
+def id_value(name: Identifier) -> Identifier: return name
+def mismatched() -> Mismatched: ...
+def nested() -> Nested: ...
+""", encoding="utf-8")
+    (tmp_path / "b_shadowed_fixture.py").write_text(
+        """from typing import NewType
+def NewType(name, klass): return dict
+Name = NewType("Name", str)
+def make_name() -> Name: return {}
+""", encoding="utf-8")
+    (tmp_path / "b_early_nominal_fixture.py").write_text(
+        'Early = nominal.NewType("Early", bool)\n'
+        'import typing as nominal\n'
+        'def early() -> Early: ...\n', encoding="utf-8")
+    module = tmp_path / "check.bee"
+    prefix = "use py:b_nominal_fixture as p\n"
+    module.write_text(prefix + 'print p.normalize("BEE")\nprint p.id_value(7)\n', encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
+    def run(action, edition):
+        return subprocess.run([sys.executable, "-m", "b_lang.cli", action, module, "--strict", "--edition", edition],
+                              cwd=tmp_path, capture_output=True, text=True, timeout=30)
+
+    checked = run("check", "0.39-preview")
+    assert checked.returncode == 0, checked
+    assert not (tmp_path / "provider-imported").exists()
+    frozen = run("check", "0.38")
+    assert frozen.returncode, frozen
+    good = run("run", "0.39-preview")
+    assert (good.returncode, good.stdout, good.stderr) == (0, "bee\n7\n", ""), good
+    for invalid in ('p.normalize(7)', 'p.mismatched()', 'p.nested()'):
+        module.write_text(prefix + f"print {invalid}\n", encoding="utf-8")
+        assert run("check", "0.39-preview").returncode
+    module.write_text('use py:b_shadowed_fixture as s\nprint s.make_name()\n', encoding="utf-8")
+    assert run("check", "0.39-preview").returncode
+    module.write_text('use py:b_early_nominal_fixture as a\nprint a.early()\n', encoding="utf-8")
+    assert run("check", "0.39-preview").returncode
