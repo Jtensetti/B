@@ -30,6 +30,7 @@ _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
 _TIME_WIRE = "@time.Time"
 _DURATION_WIRE = "@time.Duration"
+_QUERY_WIRE = "@net/url.Values"
 _FIXED_ARRAY = re.compile(r"\[([0-9]+)\](.+)")
 _INTS = {"byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
 
@@ -87,6 +88,8 @@ def _describe_tool() -> Path:
 def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
     if go in _INTS or go == _DURATION_WIRE:
         return "Int"
+    if go == _QUERY_WIRE:
+        return "Dict[Text, List[Text]]"
     if go in ("float64", "float32"):
         return "Float"
     if go in ("string", _TIME_WIRE):
@@ -262,9 +265,12 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     cases = []
     needs_byte_lists = False
     needs_time = False
+    needs_query_utf8 = False
     for f in functions.values():
         lines = [f'\tcase "{f.name}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
         for i, t in enumerate(f.params):
+            if t == _QUERY_WIRE:
+                t = "map[string][]string"
             if t == _DURATION_WIRE:
                 # encoding/json enforces Duration's signed int64 limit.
                 needs_time = True
@@ -303,6 +309,23 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
                 '\t\tif _, offset := value.Zone(); offset%60 != 0 { return nil, fmt.Errorf("time.Time offset is not a whole minute") }',
                 "\t\ttext, err := value.MarshalText()", "\t\treturn string(text), err",
             ]
+        elif f.result == _QUERY_WIRE:
+            # URL escaping accepts arbitrary octets; JSON would otherwise
+            # silently substitute U+FFFD for bytes that are not Bee Text.
+            needs_query_utf8 = True
+            if f.fails:
+                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
+            else:
+                lines.append(f"\t\tvalue := {invocation}")
+            lines += [
+                '\t\tfor key, items := range value {',
+                '\t\t\tif !beeUTF8.ValidString(key) { return nil, fmt.Errorf("net/url.Values contains invalid UTF-8") }',
+                '\t\t\tfor _, item := range items {',
+                '\t\t\t\tif !beeUTF8.ValidString(item) { return nil, fmt.Errorf("net/url.Values contains invalid UTF-8") }',
+                '\t\t\t}',
+                '\t\t}',
+                '\t\treturn value, nil',
+            ]
         elif f.result.endswith(("[]byte", "[]uint8")):
             needs_byte_lists = True
             if f.fails:
@@ -313,6 +336,7 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
         else:
             lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
         cases.append("\n".join(lines))
+    query_import = '\tbeeUTF8 "unicode/utf8"\n' if needs_query_utf8 else ""
     reflect_import = '\t"reflect"\n' if needs_byte_lists else ""
     time_import = '\tbeeTime "time"\n' if needs_time else ""
     if needs_time and import_path == "time":
@@ -327,7 +351,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-{reflect_import}{time_import}
+{reflect_import}{time_import}{query_import}
 	pkg "{import_path}"
 )
 

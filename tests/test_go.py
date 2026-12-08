@@ -585,3 +585,81 @@ print deadline.Format(clock.ParseDuration("-1ns"))
 def test_go_local_placeholder_version_matches_module_path(module, version):
     from b_lang.goadapter import _local_require_version
     assert _local_require_version(module) == version
+
+
+@pytest.fixture
+def go_query_case(tmp_path):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+
+    library = tmp_path / "formatter"
+    library.mkdir()
+    (library / "go.mod").write_text("module example.test/query\n\ngo 1.22\n", encoding="utf-8")
+    (library / "query.go").write_text(
+        'package formatter\nimport "net/url"\n'
+        'func Encode(values url.Values) string { return values.Encode() }\n'
+        'type Values map[string][]string\n'
+        'func Fake() Values { return Values{} }\n',
+        encoding="utf-8",
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    source = tmp_path / "query.bee"
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    imports = 'use go:"net/url" as q\nuse go:"./formatter" as f\n'
+    body = '''let fields: Dict[Text, List[Text]] = q.ParseQuery(read_input())
+print f.Encode(fields)
+'''
+    expected = b"empty=&r%C3%A4k=%F0%9F%90%9D&tag=b+two&tag=a&tag=\n"
+
+    def invoke(action, *opts, data=None):
+        return subprocess.run([*cli, action, source, "--edition", "0.39-preview", "--strict", *opts],
+                              cwd=tmp_path, env=env, input=data, capture_output=True, timeout=180)
+
+    source.write_text(imports + body, encoding="utf-8")
+    query = b"tag=b+two&empty&tag=a&r%C3%A4k=%F0%9F%90%9D&tag="
+    return source, library, imports, query, expected, invoke
+
+
+def test_go_query_multimap_preserves_repeated_values_order_and_bad_escape(go_query_case):
+    source, _, imports, query, expected, invoke = go_query_case
+    for payload, answer in ((query, expected), (b"", b"\n")):
+        result = invoke("run", data=payload)
+        assert (result.returncode, result.stdout, result.stderr) == (0, answer, b""), result
+    for payload, diagnostic in (
+        (b"tag=ok&bad=%GG", b"invalid URL escape"),
+        (b"tag=ok&bad=%FF", b"contains invalid UTF-8"),
+        (b"tag=ok&%FF=bad", b"contains invalid UTF-8"),
+    ):
+        bad = invoke("run", data=payload)
+        assert bad.returncode and not bad.stdout and diagnostic in bad.stderr, bad
+    source.write_text(imports + "print f.Fake()\n", encoding="utf-8")
+    bad = invoke("check")
+    assert bad.returncode and not bad.stdout and b"not a function B can type" in bad.stderr, bad
+
+
+def test_go_query_multimap_replays_offline(go_query_case, tmp_path):
+    import os
+    import subprocess
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller", reason="Go Hive sealing needs the bpack extra")
+    source, library, _, query, expected, invoke = go_query_case
+    hive = tmp_path / "query.hive"
+    built = invoke("build", "--target", "hive", "-o", str(hive))
+    assert built.returncode == 0, built
+    engine = native.engine()
+    source.unlink()
+    shutil.rmtree(library)
+    recipient = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "fresh")}
+    if os.name == "nt":
+        recipient.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    result = subprocess.run([engine, "run", hive], cwd=tmp_path, env=recipient, input=query,
+                            capture_output=True, timeout=120)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+    bad = subprocess.run([engine, "run", hive], cwd=tmp_path, env=recipient, input=b"tag=%FF",
+                         capture_output=True, timeout=120)
+    assert bad.returncode and not bad.stdout and b"contains invalid UTF-8" in bad.stderr, bad
