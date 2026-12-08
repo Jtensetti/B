@@ -23,6 +23,7 @@ type nativeExample struct {
 	line int
 	name string
 	raw  []byte
+	text bool
 }
 
 func (p *sourceParser) nativeExampleNumber(signed bool) string {
@@ -144,9 +145,25 @@ func nativeExamplePrograms(path string, data []byte, providers map[string]*progr
 			}
 		}
 		p.need("==")
-		expected := p.nativeExampleNumber(true)
+		var expected string
+		printed := "bee_observed"
+		text := fn.Type == "Text"
+		if text {
+			if !strings.HasPrefix(p.peek(), "\"") {
+				p.problem("expected a Text literal")
+			}
+			expected = p.nativeExampleArgument()
+			// A Text result can contain newlines or private values.
+			// Keep the assertion, but write only a fixed success marker.
+			printed = "1"
+		} else {
+			expected = p.nativeExampleNumber(true)
+		}
 		compare := "bee_observed == bee_expected"
 		if p.accept("within") {
+			if text {
+				p.problem("Text examples require exact equality")
+			}
 			tolerance := p.nativeExampleNumber(false)
 			compare = "magnitude(bee_observed - bee_expected) <= " + tolerance
 		}
@@ -155,15 +172,15 @@ func nativeExamplePrograms(path string, data []byte, providers map[string]*progr
 			p.nl()
 		}
 		label := fmt.Sprintf("%s(%s) == %s", name, strings.Join(labels, ", "), expected)
-		src := locals.String() + fmt.Sprintf("let bee_expected: %s = %s\nlet bee_observed = %s(%s)\nprint bee_observed\nassert %s\n",
-			fn.Type, expected, name, strings.Join(args, ", "), compare)
+		src := locals.String() + fmt.Sprintf("let bee_expected: %s = %s\nlet bee_observed = %s(%s)\nprint %s\nassert %s\n",
+			fn.Type, expected, name, strings.Join(args, ", "), printed, compare)
 		checked, links := compileSource(path, src, "0.38", providers)
 		attach(checked, providers, links)
 		raw, err := json.Marshal(checked)
 		if err != nil {
 			fail("E_LIBRARY_EXAMPLE: %v", err)
 		}
-		examples = append(examples, nativeExample{line, label, raw})
+		examples = append(examples, nativeExample{line: line, name: label, raw: raw, text: text})
 	}
 	if len(examples) == 0 {
 		fail("E_LIBRARY_EXAMPLE: %s contains no native examples", path)
@@ -296,6 +313,9 @@ func replayNativeExample(ctx context.Context, path string, example nativeExample
 	}
 	if err != nil {
 		if strings.Contains(stderr.buffer.String(), "E_ASSERT: B assertion failed") {
+			if example.text {
+				return fmt.Errorf("E_LIBRARY_BEHAVIOR: %s no longer holds; Text result differs", where)
+			}
 			return fmt.Errorf("E_LIBRARY_BEHAVIOR: %s no longer holds; library returned %q", where, strings.TrimSpace(stdout.buffer.String()))
 		}
 		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s failed: %v (%q)", where, err, strings.TrimSpace(stderr.buffer.String()))
