@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -21,11 +22,11 @@ def _unsupported(detail):
 _SCALARS = {"Text", "Int", "Bool", "None"}
 _OPTIONS = {f"Option[{name}]" for name in ("Text", "Int", "Bool")}
 _TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
-_PREVIEW_COPIED_LIST_TYPES = {"List[Int]", "List[Option[Int]]", "List[Option[Text]]"}
+_PREVIEW_COPIED_LIST_TYPES = {"List[Int]", "List[Option[Int]]", "List[Option[Text]]", "List[Float]"}
 _PREVIEW_LIST_TYPES = {"List[Text]"} | _PREVIEW_COPIED_LIST_TYPES
 _PREVIEW_COUNT_MAP = "Dict[Text, Int]"
 _PREVIEW_COPIED_TYPES = _PREVIEW_COPIED_LIST_TYPES | {_PREVIEW_COUNT_MAP}
-_PREVIEW_RESULT_TYPES = _SCALARS | _OPTIONS | _PREVIEW_LIST_TYPES | {_PREVIEW_COUNT_MAP}
+_PREVIEW_RESULT_TYPES = _SCALARS | {"Float"} | _OPTIONS | _PREVIEW_LIST_TYPES | {_PREVIEW_COUNT_MAP}
 _JS = """\
 'use strict';
 const check = (v, t) => {
@@ -98,8 +99,10 @@ const loadPreview = async name => {
   // Errors from module initialization must not trigger a second load.
   return {namespace: load(name)};
 };
-const {isPromise: isNativePromise, isUint8Array: isByteArray} = require('node:util').types;
+const {isPromise: isNativePromise, isUint8Array: isByteArray,
+       isFloat32Array, isFloat64Array} = require('node:util').types;
 const ByteArray = Uint8Array;
+const FloatSnapshot = Float64Array;
 const waitPreview = async value => {
   let timer;
   try {
@@ -143,7 +146,12 @@ def _runtime(preview):
       return [key, item === 0 ? 0 : item];
     }));
   }
+  if (t === 'Float' && Number.isFinite(v)) return v;
   if (t === 'List[Int]' && isByteArray(v)) return Array.from(new ByteArray(v));
+  if (t === 'List[Float]' && (isFloat32Array(v) || isFloat64Array(v))) {
+    // Copy only the view, bypassing any provider-specified iterator.
+    return Array.from(new FloatSnapshot(v), item => check(item, 'Float'));
+  }
   if (
     Array.isArray(v) && BEE_PREVIEW_LIST_TYPES.includes(t)
   ) {
@@ -183,6 +191,14 @@ def _program(ir, *, preview=False):
                 and type(parts[0].get("value")) is int):
             op, value = "literal", -parts[0]["value"]
         if op == "literal":
+            if typ == "Float":
+                try:
+                    number = float(value)
+                except (ValueError, TypeError, OverflowError):
+                    raise _unsupported("Invalid Float literal") from None
+                if not math.isfinite(number):
+                    raise _unsupported("Float literal must be finite")
+                return json.dumps(number)
             if type(value) is int and abs(value) > 2**53 - 1:
                 raise _unsupported("Int literal exceeds Node's exact range")
             return json.dumps(value)

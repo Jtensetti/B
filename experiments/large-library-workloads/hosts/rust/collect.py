@@ -37,6 +37,24 @@ def collect(directory):
             "expected_stdout_sha256": hashlib.sha256(expected).hexdigest()}
 
 
+def failure_lines(results):
+    if results["status"] == "setup_failed":
+        yield "Rust comparison setup failed: " + results["reason"]
+        return
+    for index, run in enumerate(results.get("runs", ()), 1):
+        failures = run["failures"]
+        if failures:
+            reasons = ", ".join(
+                "sampled_rss (no sample; memory result is invalid)"
+                if name == "sampled_rss" and not run["sampled_tree_rss_kib"] else name
+                for name in failures
+            )
+            yield (f"Rust comparison run {index} ({run['caller']}): {reasons}; "
+                   f"exit={run['exit']}, elapsed={run['elapsed_seconds']:.6f}s, "
+                   f"tree_rss={run['sampled_tree_rss_kib']} KiB, "
+                   f"stdout_sha256={run['stdout_sha256']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path)
@@ -59,6 +77,8 @@ def main():
     report = json.dumps(results, indent=2) + "\n"
     if args.out:
         args.out.write_text(report)
+        for line in failure_lines(results):
+            print(line, file=sys.stderr)
     else:
         sys.stdout.write(report)
     return int(results["status"] != "passed")
