@@ -825,3 +825,81 @@ print labels.order()
     result = subprocess.run([engine, "run", preview], cwd=tmp_path, env=env, capture_output=True, timeout=60)
     assert (result.returncode, result.stdout, result.stderr) == (
         0, "räksmörgås 🐝!\nfirst,second\n".encode(), b""), result
+
+
+def test_preview_node_only_roundtrips_typed_float_views(tmp_path, monkeypatch):
+    import os
+    import sys
+    from pathlib import Path
+
+    from b_lang import bpack_node_only, native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    project = tmp_path / "source"
+    package(project, "fixture-float-views", """
+        exports.view = mode => {
+            switch (mode) {
+            case "single": {
+                const v = Float32Array.of(9, 0.1, -0, -2.25, 8).subarray(1, 4);
+                Object.defineProperty(v, Symbol.iterator, {
+                    get() { throw Error('iterator must not run'); }
+                });
+                return Promise.resolve(v);
+            }
+            case "double": return new Float64Array([0.1, -0, Number.MIN_VALUE]);
+            case "plain": return [0.125, -0, 42];
+            case "empty": return new Float32Array(0);
+            case "notfinite": return new Float32Array([1, NaN]);
+            case "infinite": return new Float64Array([Infinity]);
+            case "wide": return new Int32Array([1, 2]);
+            default: return [0.1, "not a number"];
+            }
+        };
+        exports.mutate = xs => { xs[0] = 123; return true; };
+        exports.asText = xs => {
+            if (!Array.isArray(xs)) throw Error('expected a Bee list');
+            return xs.map(x => Object.is(x, -0) ? '-zero' : String(x)).join('|');
+        };
+    """)
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
+    edition = "0.39-preview"
+    source = project / "measure.bee"
+    source.write_text('''use js:"fixture-float-views" as f
+foreign f.view(Text) -> List[Float]
+foreign f.mutate(List[Float]) -> Bool
+foreign f.asText(List[Float]) -> Text
+let xs: List[Float] = f.view(read_input())
+let mutation_done: Bool = f.mutate(xs)
+print f.asText(xs)
+''', encoding="utf-8")
+    hive = tmp_path / "measure.hive"
+    bpack_node_only.build(source, hive, edition)
+    frozen = tmp_path / "frozen.hive"
+    with pytest.raises(BError):
+        bpack_node_only.build(source, frozen, "0.38")
+    assert not frozen.exists()
+    expected = {"single": b"0.10000000149011612|-zero|-2.25\n",
+                "double": b"0.1|-zero|5e-324\n", "plain": b"0.125|-zero|42\n", "empty": b"\n",
+                "notfinite": None, "infinite": None, "wide": None, "mixed": None}
+    for mode, output in expected.items():
+        got = subprocess.run([sys.executable, "-m", "b_lang.cli", "run", source, "--strict", "--edition", edition],
+                             cwd=project, input=mode.encode(), capture_output=True, timeout=45)
+        if output is None:
+            assert got.returncode and not got.stdout and b"declared" in got.stderr, got
+        else:
+            assert (got.returncode, got.stdout, got.stderr) == (0, output, b""), got
+    engine = native.engine()
+    shutil.rmtree(project)
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    for mode, output in expected.items():
+        got = subprocess.run([engine, "run", hive], env=env, input=mode.encode(),
+                             capture_output=True, timeout=60)
+        if output is None:
+            assert got.returncode and not got.stdout and b"Expected " in got.stderr, got
+        else:
+            assert (got.returncode, got.stdout, got.stderr) == (0, output, b""), got
