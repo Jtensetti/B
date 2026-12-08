@@ -20,6 +20,7 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 	if !c.inLocalScope {
 		facts = c.constants
 	}
+	firstSize := -1
 	for i, arg := range args {
 		kind := parts[2]
 		switch {
@@ -35,9 +36,16 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 				}
 			}
 			continue
-		case (kind == "u64_bytes" || kind == "u64_seed_last_bytes") && i == 1, kind == "size_bytes" && i == 0:
+		case (kind == "u64_bytes" || kind == "u64_seed_last_bytes") && i == 1, kind == "size_bytes" && i == 0, kind == "i32_two_bytes":
 			raw, known := constantValue(arg, facts, c.proofMachine())
 			if bytes, ok := raw.([]any); known && ok {
+				if kind == "i32_two_bytes" {
+					if i == 0 {
+						firstSize = len(bytes)
+					} else if firstSize >= 0 && len(bytes) != firstSize {
+						fail("E_NATIVE_ABI: %s requires equal-length byte buffers", f.Name)
+					}
+				}
 				for index, value := range bytes {
 					if _, fits := nativeByteValue(value); !fits {
 						fail("E_NATIVE_ABI: %s argument %d: byte at index %d must be an Int from 0 to 255", f.Name, i+1, index)

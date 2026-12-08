@@ -39,6 +39,13 @@ static size_t bee_size_buffer(void *fn, const void *data, size_t size) {
     return ((size_t (*)(const void *, size_t))fn)(size ? data : &empty, size);
 }
 
+static int bee_i32_two_bytes(void *fn, const void *left, const void *right, size_t size) {
+    // Match the byte-buffer convention even when both spans are empty.
+    static const unsigned char empty = 0;
+    return ((int (*)(const void *, const void *, size_t))fn)
+        (size ? left : &empty, size ? right : &empty, size);
+}
+
 static int32_t bee_i32_cstr(void *fn, const char *text) {
     return ((int32_t (*)(const char *))fn)(text);
 }
@@ -317,6 +324,17 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 			unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data)))
 		runtime.KeepAlive(data)
 		return new(big.Int).SetUint64(uint64(result))
+	case "i32_two_bytes":
+		left := nativeOctets(args[0])
+		right := nativeOctets(args[1])
+		if len(left) != len(right) {
+			fail("E_NATIVE_ABI: paired byte buffers must have equal lengths")
+		}
+		result := C.bee_i32_two_bytes(site.address(),
+			unsafe.Pointer(unsafe.SliceData(left)), unsafe.Pointer(unsafe.SliceData(right)), C.size_t(len(left)))
+		runtime.KeepAlive(left)
+		runtime.KeepAlive(right)
+		return big.NewInt(int64(result))
 	case "size_bytes":
 		data := nativeOctets(args[0])
 		result := C.bee_size_buffer(site.address(), unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data)))

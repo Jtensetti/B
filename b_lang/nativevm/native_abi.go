@@ -40,6 +40,9 @@ func nativeCall(e *expr) nativeCallSpec {
 			((kind == "u64_bytes" || kind == "u64_seed_last_bytes") && e.Operands[1].Type == "List[Int]"))
 	sizeShape := kind == "size_bytes" && count == 1 && e.Type == "Int" &&
 		e.Operands[0] != nil && e.Operands[0].Type == "List[Int]"
+	twoByteShape := kind == "i32_two_bytes" && count == 2 && e.Type == "Int" &&
+		e.Operands[0] != nil && e.Operands[1] != nil &&
+		e.Operands[0].Type == "List[Int]" && e.Operands[1].Type == "List[Int]"
 	cStringShape := kind == "i32_cstr" && count == 1 && e.Type == "Int" &&
 		e.Operands[0] != nil && e.Operands[0].Type == "Text"
 	mixedShape := count == 2 && e.Type == "Float" && e.Operands[0] != nil && e.Operands[1] != nil &&
@@ -51,7 +54,7 @@ func nativeCall(e *expr) nativeCallSpec {
 			i64Shape = i64Shape && operand != nil && operand.Type == "Int"
 		}
 	}
-	require(bufferShape || sizeShape || cStringShape || mixedShape || i64Shape || (kind == "u64" && count == 0 && e.Type == "Int") ||
+	require(bufferShape || sizeShape || twoByteShape || cStringShape || mixedShape || i64Shape || (kind == "u64" && count == 0 && e.Type == "Int") ||
 		((count == 1 || count == 2) && ((kind == "i32" && e.Type == "Int") || (kind == "f64" && e.Type == "Float"))),
 		"unsupported C ABI signature")
 	call := nativeCallSpec{hash: parts[0], symbol: parts[1], kind: kind}
@@ -362,6 +365,10 @@ func nativeFunctions(config nativeProvider, hash string, deps []string, edition 
 			if f.Arity != 1 {
 				fail("E_NATIVE_ABI: size_bytes requires one List[Int] argument")
 			}
+		case "i32_two_bytes":
+			if f.Arity != 2 {
+				fail("E_NATIVE_ABI: i32_two_bytes requires two equal-length List[Int] arguments")
+			}
 		case "i32_cstr":
 			if f.Arity != 1 {
 				fail("E_NATIVE_ABI: i32_cstr requires one Text argument")
@@ -377,7 +384,7 @@ func nativeFunctions(config nativeProvider, hash string, deps []string, edition 
 			argType := typ
 			if (f.Type == "u64_text" && j == 1) || f.Type == "i32_cstr" {
 				argType = "Text"
-			} else if ((f.Type == "u64_bytes" || f.Type == "u64_seed_last_bytes") && j == 1) || f.Type == "size_bytes" {
+			} else if ((f.Type == "u64_bytes" || f.Type == "u64_seed_last_bytes") && j == 1) || f.Type == "size_bytes" || f.Type == "i32_two_bytes" {
 				argType = "List[Int]"
 			} else if (f.Type == "f64_f64_i32" && j == 1) || (f.Type == "f64_i32_f64" && j == 0) {
 				argType = "Int"

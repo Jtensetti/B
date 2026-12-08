@@ -847,3 +847,199 @@ int64_t total(void) {
         args = [output] if standalone else [engine, "run", output]
         result = subprocess.run(args, cwd=receiver, env=env, capture_output=True, timeout=30)
         assert (result.returncode, result.stdout, result.stderr) == (0, b"390\n", b""), result
+
+def test_hive_stdio_gate_catches_drift_that_native_function_examples_miss(tmp_path):
+    from b_lang import native
+
+    def digest(path):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    machine = platform.machine()
+    if platform.system() != "Linux" or machine not in ("x86_64", "aarch64"):
+        pytest.skip("native ABI fixtures require Linux x86-64 or ARM64")
+    if not shutil.which("go") or not shutil.which("cc"):
+        pytest.skip("native test needs Go and a C compiler")
+    libm = Path(f"/lib/{machine}-linux-gnu/libm.so.6")
+    copyright_file = Path("/usr/share/doc/libc6/copyright")
+    if not libm.is_file() or not copyright_file.is_file():
+        pytest.skip("fixture needs glibc libm and its license")
+    project = tmp_path / "source"
+    project.mkdir()
+    shutil.copyfile(libm, project / "libm.so.6")
+    shutil.copyfile(copyright_file, project / "libm-license.txt")
+    (project / "maths.json").write_text(json.dumps({
+        "library": "libm.so.6", "license": "libm-license.txt",
+        "functions": [{"name": "ldexp", "symbol": "ldexp", "type": "f64_f64_i32", "arity": 2}],
+    }), encoding="utf-8")
+    (project / "LICENSE").write_text("test-only implementation", encoding="utf-8")
+    fixture = project / "offset.c"
+    fixture.write_text(r'''
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+int64_t adjustment(int64_t exp) {
+    if (exp < 4) return 0;
+    const char *root = getenv("BPACK_ROOT");
+    char path[4096];
+    if (!root || snprintf(path, sizeof(path), "%s/native-assets/offset/rate", root) >= sizeof(path))
+        return 2;
+    FILE *p = fopen(path, "rb");
+    if (!p) return 2;
+    int c = fgetc(p);
+    fclose(p);
+    return c == '1';
+}
+''', encoding="utf-8")
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", "offset.so", fixture.name],
+                   cwd=project, check=True, timeout=30)
+    app = project / "app.bee"
+    app.write_text("let exponent: Int = read_json(read_input())\n"
+                   "print maths.ldexp(1.25, exponent + offset.adjust(exponent))\n", encoding="utf-8")
+    examples = project / "examples.bee"
+    examples.write_text("example offset.adjust(3) == 0\nexample maths.ldexp(1.25, 3) == 10.0\n", encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "BPACK_CACHE": str(tmp_path / "build-cache")}
+
+    def build(out, number, storage="fast-start", standalone=True):
+        rate = project / "rate"
+        rate.write_text(number, encoding="utf-8")
+        (project / "offset.json").write_text(json.dumps({
+            "library": "offset.so", "license": "LICENSE",
+            "assets": [{"path": rate.name, "sha256": digest(rate)}],
+            "functions": [{"name": "adjust", "symbol": "adjustment", "type": "i64", "arity": 1}],
+        }), encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-m", "b_lang.cli", "build", app, "--target", "hive",
+             *(["--self-contained"] if standalone else []), "--edition", "0.39-preview", "--storage", storage,
+             "--native-provider", "offset=offset.json", "--native-provider", "maths=maths.json",
+             "--native-examples", examples, "-o", out],
+            cwd=project, env=env, capture_output=True, timeout=120,
+        )
+        assert result.returncode == 0, result
+
+    old, equivalent, drift = (tmp_path / name for name in ("approved", "equivalent", "drift"))
+    build(old, "0")
+    build(equivalent, "0", "compact")
+    build(drift, "1")
+    portable = tmp_path / "candidate.hive"
+    build(portable, "0", standalone=False)
+    cases = tmp_path / "approved.json"
+    cases.write_text(json.dumps([{"stdin": "3", "stdout": "10.0\n"},
+                                 {"stdin": "4", "stdout": "20.0\n"}]), encoding="utf-8")
+    originals = {p: digest(p) for p in (old, equivalent, drift, cases, portable)}
+    assert originals[old] != originals[equivalent]
+    engine = native.engine(cabi=True)
+    shutil.rmtree(project)
+    isolated = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "ambient-cache"),
+                "BEE_HIVE_TIMING": "1"}
+
+    def compare(candidate, receipt=None, cases_receipt=None):
+        return subprocess.run(
+            [engine, "check-hive-stdio", f"{originals[old]}={old}",
+             f"{receipt or originals[candidate]}={candidate}", f"{cases_receipt or originals[cases]}={cases}"],
+            cwd=tmp_path, env=isolated, capture_output=True, timeout=35,
+        )
+
+    for candidate in (equivalent, portable):
+        accepted = compare(candidate)
+        assert (accepted.returncode, accepted.stdout, accepted.stderr) == (
+            0, b"Whole-program cases matched both Hive receipts.\n", b"",
+        ), accepted
+    rejected = compare(drift)
+    assert rejected.returncode and not rejected.stdout, rejected
+    assert b"case 2: candidate stdout differs" in rejected.stderr and b"40.0" not in rejected.stderr, rejected
+    rejected = compare(equivalent, receipt="0" * 64)
+    assert rejected.returncode and not rejected.stdout and b"candidate: Hive SHA-256 mismatch" in rejected.stderr
+    rejected = compare(equivalent, cases_receipt="0" * 64)
+    assert rejected.returncode and not rejected.stdout and b"cases SHA-256 mismatch" in rejected.stderr
+    assert {p: digest(p) for p in originals} == originals
+    assert not (tmp_path / "ambient-cache").exists()
+
+
+def test_native_two_byte_spans_match_pinned_openssl(tmp_path):
+    import ctypes
+    import re
+
+    machine = platform.machine()
+    if platform.system() != "Linux" or machine not in ("x86_64", "aarch64"):
+        pytest.skip("native ABI byte spans need Linux x86-64 or ARM64")
+    if not shutil.which("go") or not shutil.which("cc") or not shutil.which("readelf"):
+        pytest.skip("test needs Go and its C toolchain")
+    libraries = Path(f"/lib/{machine}-linux-gnu")
+    crypto = libraries / "libcrypto.so.3"
+    docs = Path("/usr/share/doc")
+    if not crypto.is_file() or not (docs / "openssl/copyright").is_file():
+        pytest.skip("OpenSSL 3 runtime and its license are needed")
+    project = tmp_path / "source"
+    project.mkdir()
+    depdir = project / "deps"
+    depdir.mkdir()
+    packages = {"libz.so.1": "zlib1g", "libzstd.so.1": "libzstd1"}
+    system = {"libc.so.6", "libdl.so.2", "libpthread.so.0", "libm.so.6", "librt.so.1",
+              "ld-linux-x86-64.so.2", "ld-linux-aarch64.so.1"}
+    dependencies = {}
+    pending = [crypto]
+    while pending:
+        lib = pending.pop()
+        tags = subprocess.check_output(["readelf", "-d", lib], text=True, timeout=30)
+        for dep in re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", tags):
+            if dep in system or dep in dependencies:
+                continue
+            license_path = docs / packages.get(dep, "absent") / "copyright"
+            if not (libraries / dep).is_file() or not license_path.is_file():
+                pytest.skip(f"missing licensed OpenSSL dependency {dep}")
+            pending.append(libraries / dep)
+            dependencies[dep] = dep + ".license"
+            shutil.copyfile(libraries / dep, depdir / dep)
+            shutil.copyfile(license_path, depdir / dependencies[dep])
+    shutil.copyfile(crypto, project / crypto.name)
+    shutil.copyfile(docs / "openssl/copyright", project / "license")
+    (project / "crypto.json").write_text(json.dumps({
+        "library": crypto.name, "license": "license", "dependency_dir": "deps",
+        "dependency_licenses": dependencies,
+        "functions": [{"name": "compare", "symbol": "CRYPTO_memcmp", "type": "i32_two_bytes", "arity": 2}],
+    }), encoding="utf-8")
+    app = project / "app.bee"
+    flags = ["--edition", "0.39-preview", "--native-provider", "crypto=crypto.json"]
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    for expr, diagnostic in (
+        ('crypto.compare([0], "no")', b"E_TYPE"),
+        ("crypto.compare([0], [1,2])", b"equal-length byte buffers"),
+        ("crypto.compare([0], [256])", b"argument 2: byte at index 0"),
+    ):
+        app.write_text("print " + expr + "\n", encoding="utf-8")
+        result = subprocess.run([*CLI, "check", app, *flags], cwd=project, env=env,
+                                capture_output=True, timeout=90)
+        assert result.returncode and diagnostic in result.stderr, result
+    app.write_text("let buffers: List[List[Int]] = read_json(read_input())\n"
+                   "let left: List[Int] = buffers[0] ?? []\n"
+                   "let right: List[Int] = buffers[1] ?? []\n"
+                   "print crypto.compare(left, right) == 0\n", encoding="utf-8")
+    cases = project / "examples.bee"
+    cases.write_text("example crypto.compare([], []) == 0\nexample crypto.compare([0,255], [0,255]) == 0\n",
+                     encoding="utf-8")
+    artifact = tmp_path / "byte-compare"
+    result = subprocess.run([*CLI, "build", app, *flags, "--target", "hive", "--self-contained",
+                             "--native-examples", cases, "-o", artifact], cwd=project, env=env,
+                            capture_output=True, timeout=90)
+    assert result.returncode == 0, result
+    encoded = hashlib.sha256(crypto.read_bytes()).hexdigest()
+    with ZipFile(artifact) as archive:
+        assert archive.read(f"blobs/{encoded}") == crypto.read_bytes()
+    compare = ctypes.CDLL(str(crypto)).CRYPTO_memcmp
+    compare.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_size_t]
+    compare.restype = ctypes.c_int
+    shutil.rmtree(project)
+    receiver = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "offline-cache")}
+    all_bytes = bytes(range(256)) * 2
+    pairs = ((b"", b""), (all_bytes, all_bytes), (all_bytes, all_bytes[:-1] + b"\x00"),
+             (b"\x00\x80\xff", b"\x00\x81\xff"))
+    for left, right in pairs:
+        expected = b"True\n" if compare(left, right, len(left)) == 0 else b"False\n"
+        data = json.dumps([list(left), list(right)]).encode()
+        received = subprocess.run([artifact], input=data, env=receiver, capture_output=True, timeout=30)
+        assert (received.returncode, received.stdout, received.stderr) == (0, expected, b""), received
+    for data, diagnostic in ((b"[[1],[1,2]]", b"must have equal lengths"),
+                             (b"[[0],[-1]]", b"byte at index 0")):
+        result = subprocess.run([artifact], input=data, env=receiver, capture_output=True, timeout=30)
+        assert result.returncode and not result.stdout and diagnostic in result.stderr, result
