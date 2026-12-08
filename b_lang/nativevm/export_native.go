@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-const exportNativeUsage = "bvm export-native SNAPSHOT.hive -o EXECUTABLE [--expect-sha256 HEX] | bvm export-native SNAPSHOT.hive -o NEW --target OS/ARCH --expect-sha256 HEX"
+const exportNativeUsage = "bvm export-native SNAPSHOT.hive -o EXECUTABLE [--expect-sha256 HEX [--new]] | bvm export-native SNAPSHOT.hive -o NEW --target OS/ARCH --expect-sha256 HEX"
 
-func exportNativeSnapshot(engine *os.File, input, output, digest, platform string) error {
+func exportNativeSnapshot(engine *os.File, input, output, digest, platform string, newOnly bool) error {
 	st, err := os.Stat(input)
 	if err != nil {
 		return err
@@ -87,12 +87,7 @@ func exportNativeSnapshot(engine *os.File, input, output, digest, platform strin
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	if platform != "" {
-		// Targeted recovery never replaces an existing path, even if one
-		// appeared after receipt verification.
-		return os.Link(temp.Name(), output)
-	}
-	return os.Rename(temp.Name(), output)
+	return publishRecovered(temp.Name(), output, newOnly || platform != "")
 }
 
 // Unwrap the verified original executable without running it. The caller owns dest.

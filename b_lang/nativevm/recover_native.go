@@ -14,11 +14,11 @@ import (
 	"slices"
 )
 
-func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA string, compress bool) error {
-	return writeExecutableSnapshot(source, size, output, expectedSHA, compress, verifiedNativeSnapshot)
+func recoverNativeSnapshot(source *os.File, size int64, output, expectedSHA string, compress, newOnly bool) error {
+	return writeExecutableSnapshot(source, size, output, expectedSHA, compress, newOnly, verifiedNativeSnapshot)
 }
 
-func writeExecutableSnapshot(source *os.File, size int64, output, expectedSHA string, compress bool,
+func writeExecutableSnapshot(source *os.File, size int64, output, expectedSHA string, compress, newOnly bool,
 	verify func(*os.File) (*bundleManifest, error),
 ) error {
 	// Copy the complete original executable. That keeps the original engine,
@@ -83,7 +83,7 @@ func writeExecutableSnapshot(source *os.File, size int64, output, expectedSHA st
 	if err = temp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), output)
+	return publishRecovered(temp.Name(), output, newOnly)
 }
 
 // Inspect the embedded archive's native target without starting the executable

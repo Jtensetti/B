@@ -98,7 +98,7 @@ func testRecoveredHiveContent(t *testing.T, data, arch string, machine elf.Machi
 		t.Fatal(err)
 	}
 	recovered := filepath.Join(tmp, "recovered.hive")
-	if err := recoverNativeSnapshot(executable, st.Size(), recovered, "", false); err != nil {
+	if err := recoverNativeSnapshot(executable, st.Size(), recovered, "", false, false); err != nil {
 		t.Fatal(err)
 	}
 	return recovered

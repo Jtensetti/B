@@ -197,11 +197,12 @@ func dispatchFull(exe *os.File, path string) int {
 			platform = opts[1]
 			opts = opts[2:]
 		}
+		opts, newOnly := newRecoveryOutput(opts)
 		snapshot, _, digest, ok := recoveryOptions(opts)
-		if !ok || snapshot != "" || (platform != "" && digest == "") {
+		if !ok || snapshot != "" || ((newOnly || platform != "") && digest == "") {
 			fail("E_USAGE: %s", exportNativeUsage)
 		}
-		if err := exportNativeSnapshot(exe, args[1], args[3], digest, platform); err != nil {
+		if err := exportNativeSnapshot(exe, args[1], args[3], digest, platform, newOnly); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0
@@ -210,11 +211,12 @@ func dispatchFull(exe *os.File, path string) int {
 		if len(args) < 4 || args[2] != "-o" || !bundlePath(args[3]) {
 			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		snapshot, compress, digest, ok := recoveryOptions(args[4:])
-		if !ok {
+		opts, newOnly := newRecoveryOutput(args[4:])
+		snapshot, compress, digest, ok := recoveryOptions(opts)
+		if !ok || (newOnly && digest == "") {
 			fail("E_USAGE: %s", recoverHiveUsage)
 		}
-		if err := recoverStandaloneHive(exe, args[1], args[3], digest, snapshot, compress); err != nil {
+		if err := recoverStandaloneHive(exe, args[1], args[3], digest, snapshot, compress, newOnly); err != nil {
 			fail("E_BPACK: %v", err)
 		}
 		return 0

@@ -346,6 +346,69 @@ def test_recover_preserves_comb_after_losing_source_and_hive(tmp_path):
     assert collision.read_bytes() == saved.read_bytes()
 
 
+def test_new_recovery_cannot_replace_saved_outputs(tmp_path):
+    import concurrent.futures
+    import platform
+
+    if sys.platform not in {"linux", "darwin", "win32"} or platform.machine().lower() not in {
+        "x86_64", "amd64", "aarch64", "arm64"
+    }:
+        pytest.skip("exact executable snapshots need a supported 64-bit platform")
+    vm = str(Path(native.engine()).resolve())
+    src = tmp_path / "invoice.bee"
+    src.write_text("print 173\n")
+    suffix = ".exe" if os.name == "nt" else ""
+    saved = tmp_path / ("saved" + suffix)
+    subprocess.run([vm, "build", src, "--target", "hive", "--edition", "0.38",
+                    "--self-contained", "-o", saved], check=True, timeout=30)
+    src.unlink()
+    binary = saved.read_bytes()
+    receipt = hashlib.sha256(binary).hexdigest()
+    isolated = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        isolated.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path),
+                        TMP=str(tmp_path), TEMP=str(tmp_path))
+
+    def run(*args):
+        return subprocess.run([vm, *args], cwd=tmp_path, env=isolated,
+                              capture_output=True, timeout=30)
+
+    old_output = b"previous approved delivery"
+    for extra in ([], ["--executable-snapshot", "--compress"]):
+        destination = tmp_path / ("snapshot.hive" if extra else "portable.hive")
+        command = ["recover", saved, "-o", destination, *extra, "--expect-sha256", receipt, "--new"]
+        destination.write_bytes(old_output)
+        unpinned = run("recover", saved, "-o", destination, *extra, "--new")
+        assert unpinned.returncode and b"E_USAGE" in unpinned.stderr
+        rejected = run(*command)
+        assert rejected.returncode and b"recovery output already exists" in rejected.stderr, rejected
+        assert destination.read_bytes() == old_output
+        destination.unlink()
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            outcomes = list(pool.map(lambda _: run(*command), range(2)))
+        assert sorted(output.returncode for output in outcomes) == [0, 1], outcomes
+        assert b"recovery output already exists" in next(o.stderr for o in outcomes if o.returncode)
+        if not extra:
+            assert run("run", destination).stdout == b"173\n"
+
+    backup = tmp_path / "snapshot.hive"
+    saved.unlink()
+    backup_receipt = hashlib.sha256(backup.read_bytes()).hexdigest()
+    output = tmp_path / ("restored" + suffix)
+    command = ["export-native", backup, "-o", output, "--expect-sha256", backup_receipt, "--new"]
+    output.write_bytes(old_output)
+    rejected = run(*command)
+    assert rejected.returncode and b"recovery output already exists" in rejected.stderr, rejected
+    assert output.read_bytes() == old_output
+    output.unlink()
+    assert run(*command).returncode == 0
+    assert output.read_bytes() == binary
+    assert hashlib.sha256(backup.read_bytes()).hexdigest() == backup_receipt
+    assert not list(tmp_path.glob(".bee-recover-*"))
+    assert not list(tmp_path.glob(".bee-export-native-*"))
+    assert not (tmp_path / "cache").exists()
+
+
 def test_exact_platform_snapshot_keeps_the_older_engine_and_program(tmp_path):
     import platform
     from zipfile import ZIP_DEFLATED, ZipFile

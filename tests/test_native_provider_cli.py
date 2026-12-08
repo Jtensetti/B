@@ -175,6 +175,12 @@ def test_native_provider_check_build_and_run(tmp_path, prebuilt, monkeypatch):
         assert archive.read(f"blobs/{receipt}") == exact
         assert json.loads(archive.read("bpack.json")) == manifest
     assert compressed.stat().st_size < recovered.stat().st_size
+    # A restore into a new path must not overwrite an established backup.
+    previous = compressed.read_bytes()
+    collision = subprocess.run([*compressed_command, receipt, "--new"], cwd=tmp_path, env=isolated,
+                               capture_output=True, timeout=60)
+    assert collision.returncode and b"recovery output already exists" in collision.stderr
+    assert compressed.read_bytes() == previous
     subprocess.run([vm, "diff-hive", "--require-same", "--embedded-native", recovered, compressed],
                    cwd=tmp_path, env=isolated, check=True, timeout=60)
     restored_compressed = tmp_path / "restored-compressed"

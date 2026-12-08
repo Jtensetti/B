@@ -19,6 +19,8 @@ Windows or macOS. Export Windows programs to a filename ending in `.exe`.
 Use `bvm export-native restored.hive -o app` to get that exact executable back
 without launching or rebuilding it. An optional `--expect-sha256 HEX` checks
 a saved receipt for the snapshot before extraction.
+Add `--new` after the receipt for either command to refuse an existing output,
+even if another recovery creates it first.
 From a multi-target executable snapshot, add `--target OS/ARCH --expect-sha256 HEX`
 to recover just that executable into a new output file without slicing first.
 Use `bvm verify --embedded-native --expect-sha256 HEX restored.hive` to check
