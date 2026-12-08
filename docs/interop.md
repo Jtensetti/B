@@ -95,7 +95,9 @@ C `unsigned long(unsigned long, const unsigned char *, size_t)` as Bee
 call, but must not write or retain their address. Use `u64_bytes` for the
 same ABI with `(Int, List[Int]) -> Int`: Bee checks every value is 0–255 and
 passes the exact bytes without UTF-8 conversion. Empty buffers have length
-zero and are not null. Use `size_bytes` for `size_t(const void *, size_t)`
+zero and are not null. For a seed-last C function
+`uint64_t(const void *, size_t, uint64_t)`, use `u64_seed_last_bytes` with
+the same Bee argument order `(seed, bytes)`. Use `size_bytes` for `size_t(const void *, size_t)`
 as Bee `(List[Int]) -> Int`, for example zstd's frame-size query.
 Use `i32_cstr` for `int32_t(const char *)`, as Bee `(Text) -> Int`. Bee
 passes a temporary NUL-terminated UTF-8 copy and rejects any embedded NUL. The

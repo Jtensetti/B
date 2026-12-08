@@ -614,7 +614,8 @@ def test_native_preview_runs_typed_input_with_real_library_and_pins_baseline_edi
         assert bad.returncode and not bad.stdout and "expected int" in bad.stderr.lower(), bad
 
 
-def test_native_size_buffer_is_read_only_and_checked(tmp_path):
+@pytest.mark.parametrize("seeded", [False, True], ids=["size", "seed_last"])
+def test_native_read_only_buffer_is_checked(tmp_path, seeded):
     if (platform.system(), platform.machine()) not in {("Linux", "x86_64"), ("Linux", "aarch64")}:
         pytest.skip("direct native fixture targets Linux x86-64 or ARM64")
     if not shutil.which("cc") or not shutil.which("go"):
@@ -623,42 +624,52 @@ def test_native_size_buffer_is_read_only_and_checked(tmp_path):
     c = tmp_path / "fixture.c"
     c.write_text("""
 #include <stddef.h>
+#include <stdint.h>
 
-size_t inspect_bytes(const void *payload, size_t count) {
+RETURN_TYPE inspect_bytes(const void *payload, size_t countSEED_PARAM) {
     if (!payload) return 1;
     const unsigned char *bytes = payload;
-    size_t result = (size_t)1 << 63;
+    RETURN_TYPE result = INITIAL;
     for (size_t i = 0; i < count; ++i) result += bytes[i];
     return result;
 }
-""")
+""".replace("RETURN_TYPE", "uint64_t" if seeded else "size_t")
+                .replace("SEED_PARAM", ", uint64_t seed" if seeded else "")
+                .replace("INITIAL", "seed" if seeded else "(size_t)1 << 63"))
     subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-soname," + lib.name, "-o", lib, c],
                    check=True, timeout=30)
     (tmp_path / "LICENSE.txt").write_text("Test fixture")
     spec = tmp_path / "provider.json"
     manifest = {
         "library": lib.name, "license": "LICENSE.txt",
-        "functions": [{"name": "count", "symbol": "inspect_bytes", "type": "size_bytes", "arity": 1}],
+        "functions": [{"name": "count", "symbol": "inspect_bytes", "type": "u64_seed_last_bytes" if seeded else "size_bytes",
+                       "arity": 2 if seeded else 1}],
     }
     spec.write_text(json.dumps(manifest))
     env = {**os.environ, "PYTHONPATH": str(ROOT), "B_CACHE_DIR": str(tmp_path / "build-cache"),
            "BPACK_CACHE": str(tmp_path / "run-cache")}
     flags = ["--edition", "0.39-preview", "--native-provider", "fixture=provider.json"]
+    seed = "9223372036854775808, " if seeded else ""
     source = tmp_path / "app.bee"
-    source.write_text("print fixture.count([256])\n")
+    source.write_text(f"print fixture.count({seed}[256])\n")
     check = subprocess.run([*CLI, "check", source, *flags], cwd=tmp_path, env=env,
                            capture_output=True, timeout=120)
-    assert check.returncode and b"argument 1: byte at index 0" in check.stderr, check
-    source.write_text("print fixture.count(read_bytes())\nprint fixture.count([])\n")
+    assert check.returncode and f"argument {2 if seeded else 1}: byte at index 0".encode() in check.stderr, check
+    if seeded:
+        source.write_text("print fixture.count(18446744073709551616, [])\n")
+        check = subprocess.run([*CLI, "check", source, *flags], cwd=tmp_path, env=env,
+                               capture_output=True, timeout=120)
+        assert check.returncode and b"argument 1 does not fit u64" in check.stderr, check
+    source.write_text(f"print fixture.count({seed}read_bytes())\nprint fixture.count({seed}[])\n")
     examples = tmp_path / "examples.bee"
-    examples.write_text("example fixture.count([0, 128, 255]) == 9223372036854776191\n")
+    examples.write_text(f"example fixture.count({seed}[0, 128, 255]) == 9223372036854776191\n")
     archive = tmp_path / "direct"
     built = subprocess.run([*CLI, "build", source, *flags, "--native-examples", examples,
                             "--self-contained", "--target", "hive", "-o", archive],
                            cwd=tmp_path, env=env, capture_output=True, timeout=120)
     assert built.returncode == 0, built
     invalid = tmp_path / "range.bee"
-    invalid.write_text("let bytes: List[Int] = read_json(read_input())\nprint fixture.count(bytes)\n")
+    invalid.write_text(f"let bytes: List[Int] = read_json(read_input())\nprint fixture.count({seed}bytes)\n")
     rejected = tmp_path / "range"
     built = subprocess.run([*CLI, "build", invalid, *flags, "--self-contained", "--target", "hive", "-o", rejected],
                            cwd=tmp_path, env=env, capture_output=True, timeout=120)

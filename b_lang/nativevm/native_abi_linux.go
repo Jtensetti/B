@@ -29,6 +29,11 @@ static unsigned long bee_u64_buffer(void *fn, unsigned long seed, const unsigned
         (seed, size ? data : &empty, size);
 }
 
+static uint64_t bee_u64_seed_last_buffer(void *fn, uint64_t seed, const void *data, size_t size) {
+    static const unsigned char empty = 0;
+    return ((uint64_t (*)(const void *, size_t, uint64_t))fn)(size ? data : &empty, size, seed);
+}
+
 static size_t bee_size_buffer(void *fn, const void *data, size_t size) {
     static const unsigned char empty = 0;
     return ((size_t (*)(const void *, size_t))fn)(size ? data : &empty, size);
@@ -303,6 +308,13 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 		// this synchronous call is covered by the borrowed buffer contract.
 		result := C.bee_u64_buffer(site.address(), seed,
 			(*C.uchar)(unsafe.Pointer(unsafe.SliceData(data))), C.size_t(len(data)))
+		runtime.KeepAlive(data)
+		return new(big.Int).SetUint64(uint64(result))
+	case "u64_seed_last_bytes":
+		seed := nativeU64(args[0])
+		data := nativeOctets(args[1])
+		result := C.bee_u64_seed_last_buffer(site.address(), C.uint64_t(seed),
+			unsafe.Pointer(unsafe.SliceData(data)), C.size_t(len(data)))
 		runtime.KeepAlive(data)
 		return new(big.Int).SetUint64(uint64(result))
 	case "size_bytes":
