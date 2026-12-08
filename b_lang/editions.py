@@ -223,6 +223,7 @@ def host_reader(edition):
             _preview_decimal_text(root)
             _preview_json_scalars(root)
             _preview_trim(root)
+            _preview_case(root)
             _preview_text_boundaries(root)
             _preview_exact_js_integer_division(root)
             _preview_exact_js_integer_arithmetic(root)
@@ -464,6 +465,67 @@ def _preview_decimal_text(root):
             source = source.replace(js_int_end, js_int_end.replace(b"return value;", b"return value === 0 ? 0 : value;"), 1)
             source = source.replace(js_float, js_float.replace(b"text.trim()", b"_b_normalize_decimal(text)"), 1)
         path.write_bytes(source)
+
+
+def _preview_case(root):
+    # Share the engine's immutable Unicode tables with the hosted and JS targets.
+    directory = root / "b_lang"
+    frozen = json.loads((HERE / "nativevm/unicode.json").read_bytes())
+    payload = json.dumps({k: frozen[k] for k in ("upper", "lower", "cased", "ignorable")},
+                         ensure_ascii=False, separators=(",", ":"))
+    helper = (HERE / "_preview_case.py").read_text(encoding="utf-8")
+    marker = '_CASE_DATA = ""'
+    if helper.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid casing table hook")
+    # Later frozen-edition hooks match LF bytes. Do not let text-mode
+    # writes translate the generated sources to CRLF on Windows.
+    (directory / "_preview_case.py").write_bytes(
+        helper.replace(marker, "_CASE_DATA = " + repr(payload), 1).encode("utf-8"))
+
+    js_wrappers = tuple(
+        (f"function _b_b_str_{direction}(s) {{ return s.to{direction.title()}Case(); }}",
+         f"function _b_b_str_{direction}(s) {{ return _b_frozen_case(s, {str(direction == 'upper').lower()}); }}")
+        for direction in ("upper", "lower")
+    )
+    for name in ("lowering_js.py", "lowering_web.py"):
+        path = directory / name
+        source = path.read_text(encoding="utf-8")
+        changes = list(js_wrappers)
+        if name == "lowering_js.py":
+            changes.extend((f'return f"({{args[0]}}).to{direction.title()}Case()"',
+                            f'return f"_b_b_str_{direction}({{args[0]}})"')
+                           for direction in ("upper", "lower"))
+            end = r'        return "\n".join(lines) + "\n"'
+            changes.append((end, "        add_js_case(lines)\n" + end))
+        else:
+            changes.append(("        # Escape </script>", "        add_js_case(js_lines)\n        # Escape </script>"))
+        for old, new in changes:
+            if source.count(old) != 1:
+                raise BError("E_EDITION", f"Invalid casing hook in {name}")
+            source = source.replace(old, new, 1)
+        marker = "from __future__ import annotations\n"
+        if source.count(marker) != 1:
+            raise BError("E_EDITION", f"Invalid casing import hook in {name}")
+        source = source.replace(marker, marker + "\nfrom ._preview_case import add_js_case\n", 1)
+        path.write_bytes(source.encode("utf-8"))
+    runtime = directory / "runtime.py"
+    source = runtime.read_text(encoding="utf-8")
+    old = ("def b_str_lower(s: str) -> str: return s.lower()\n"
+           "def b_str_upper(s: str) -> str: return s.upper()")
+    if source.count(old) != 1:
+        raise BError("E_EDITION", "Invalid hosted casing runtime hook")
+    runtime.write_bytes(source.replace(old, "from ._preview_case import b_frozen_lower as b_str_lower, b_frozen_upper as b_str_upper", 1).encode("utf-8"))
+    lowering = directory / "lowering.py"
+    source = lowering.read_text(encoding="utf-8")
+    marker = '            if data in ("upper", "lower", "trim"):'
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid hosted casing lowering hook")
+    lowering.write_bytes(source.replace(marker, """\
+            if data in ("upper", "lower"):
+                word = "str_" + data
+                self._used_builtins.add(word)
+                return ast.Call(func=_load(_BUILTIN_MAP[word]), args=args, keywords=[])
+            if data == "trim":""", 1).encode("utf-8"))
 
 
 def _preview_trim(root):

@@ -68,6 +68,13 @@ with tempfile.TemporaryDirectory() as work:
         input="\U00011f54.\U00011f55".encode("utf-8"), env=env,
     )
     assert decimal_result.splitlines() == [b"4.5"]
+    case_source = tmp / "case.bee"
+    case_source.write_text("print quiet_text(read_input())\n", encoding="utf-8")
+    case_result = subprocess.check_output(
+        [bundle / ("b" + exe), "run", case_source, "--edition", "0.39-preview"],
+        input="\u1c89 AΣ".encode("utf-8"), env=env,
+    )
+    assert case_result.splitlines() == ["\u1c89 aς".encode("utf-8")]
     trim_source = tmp / "trim.bee"
     trim_js = tmp / "trim.cjs"
     trim_source.write_text("print strip(read_input())\n", encoding="utf-8")
