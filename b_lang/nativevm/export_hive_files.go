@@ -10,8 +10,10 @@ import (
 	"strings"
 )
 
-const exportHiveFilesUsage = "bvm export-hive-files [--standalone | --embedded-native] [--with-receipt] --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip MEMBER..."
+const exportHiveFilesUsage = "bvm export-hive-files [--standalone | --embedded-native] [--with-receipt] [--tree DIR] --target OS/ARCH --expect-sha256 HEX INPUT -o NEW.zip [MEMBER...]"
 const maxExportMembers = 32
+const maxExportTreeMembers = 2048
+const maxExportTreeBytes = 512 << 20
 const recoveryReceiptName = "BEE-RECOVERY.sha256"
 
 // Batch outputs are shared with ordinary ZIP readers; reject ambiguous,
@@ -73,7 +75,15 @@ func exportHiveFiles(args []string) error {
 	if withReceipt {
 		args = args[1:]
 	}
-	if len(args) < 8 || len(args) > 7+maxExportMembers || args[0] != "--target" ||
+	var tree string
+	if len(args) >= 2 && args[0] == "--tree" {
+		tree, args = args[1], args[2:]
+		if err := repairZIPNames([]string{tree}); err != nil {
+			return err
+		}
+	}
+	if len(args) < 7 || (tree == "" && (len(args) == 7 || len(args) > 7+maxExportMembers)) ||
+		(tree != "" && len(args) != 7) || args[0] != "--target" ||
 		args[2] != "--expect-sha256" || args[5] != "-o" || (!standalone && !bundlePath(args[4])) ||
 		!strings.EqualFold(filepath.Ext(args[6]), ".zip") {
 		return fmt.Errorf("E_USAGE: %s", exportHiveFilesUsage)
@@ -85,11 +95,7 @@ func exportHiveFiles(args []string) error {
 	}
 	output := args[6]
 	members := append([]string(nil), args[7:]...)
-	names := members
-	if withReceipt {
-		names = append(append([]string(nil), members...), recoveryReceiptName)
-	}
-	if err := repairZIPNames(names); err != nil {
+	if err := validateRecoveryZIPNames(members, withReceipt); err != nil {
 		return err
 	}
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {
@@ -131,6 +137,15 @@ func exportHiveFiles(args []string) error {
 	files, err := archive.validateFiles(target)
 	if err != nil {
 		return err
+	}
+	if tree != "" {
+		members, err = recoveryTreeMembers(tree, files)
+		if err != nil {
+			return err
+		}
+		if err := validateRecoveryZIPNames(members, withReceipt); err != nil {
+			return err
+		}
 	}
 	sort.Strings(members)
 	for _, name := range members {
@@ -179,6 +194,33 @@ func exportHiveFiles(args []string) error {
 		return err
 	}
 	return os.Link(temp.Name(), output)
+}
+
+func validateRecoveryZIPNames(members []string, withReceipt bool) error {
+	if withReceipt {
+		members = append(append([]string(nil), members...), recoveryReceiptName)
+	}
+	return repairZIPNames(members)
+}
+
+func recoveryTreeMembers(tree string, files map[string]bundleFile) ([]string, error) {
+	prefix := tree + "/"
+	var members []string
+	var size int64
+	for name, file := range files {
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+		if len(members) >= maxExportTreeMembers || file.Size < 0 || file.Size > maxExportTreeBytes-size {
+			return nil, fmt.Errorf("recovery tree exceeds %d members or %d bytes", maxExportTreeMembers, maxExportTreeBytes)
+		}
+		size += file.Size
+		members = append(members, name)
+	}
+	if len(members) == 0 {
+		return nil, fmt.Errorf("no declared files beneath %q", tree)
+	}
+	return members, nil
 }
 
 func writeRecoveryReceipt(out *zip.Writer, format, digest, target string, members []string, files map[string]bundleFile) error {
