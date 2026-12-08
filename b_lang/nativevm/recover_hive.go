@@ -2,11 +2,13 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
-const recoverHiveUsage = "bvm recover EXECUTABLE -o RESTORED.hive [--native-snapshot|--executable-snapshot [--compress]] [--expect-sha256 HEX]"
+const recoverHiveUsage = "bvm recover EXECUTABLE -o RESTORED.hive [--native-snapshot|--executable-snapshot [--compress]] [--expect-sha256 HEX [--new]]"
 
 func recoveryOptions(args []string) (snapshot string, compress bool, digest string, ok bool) {
 	if len(args) > 0 && (args[0] == "--native-snapshot" || args[0] == "--executable-snapshot") {
@@ -26,7 +28,14 @@ func recoveryOptions(args []string) (snapshot string, compress bool, digest stri
 	return snapshot, compress, digest, ok
 }
 
-func recoverStandaloneHive(engine *os.File, input, output, digest, snapshot string, compress bool) error {
+func newRecoveryOutput(args []string) ([]string, bool) {
+	if len(args) > 0 && args[len(args)-1] == "--new" {
+		return args[:len(args)-1], true
+	}
+	return args, false
+}
+
+func recoverStandaloneHive(engine *os.File, input, output, digest, snapshot string, compress, newOnly bool) error {
 	info, err := os.Stat(input)
 	if err != nil {
 		return err
@@ -72,13 +81,13 @@ func recoverStandaloneHive(engine *os.File, input, output, digest, snapshot stri
 		return err
 	}
 	if snapshot == "--executable-snapshot" {
-		return writeExecutableSnapshot(source, info.Size(), output, digest, compress, verifiedArchivedExecutable)
+		return writeExecutableSnapshot(source, info.Size(), output, digest, compress, newOnly, verifiedArchivedExecutable)
 	}
 	if snapshot == "--native-snapshot" {
 		if !hasLibraries {
 			return errors.New("--native-snapshot requires a standalone Bee executable with embedded native libraries")
 		}
-		return recoverNativeSnapshot(source, info.Size(), output, digest, compress)
+		return recoverNativeSnapshot(source, info.Size(), output, digest, compress, newOnly)
 	}
 	if hasLibraries {
 		return errors.New("only pure Bee standalone executables can be recovered as portable Hive; use --native-snapshot to retain the target ABI")
@@ -95,8 +104,37 @@ func recoverStandaloneHive(engine *os.File, input, output, digest, snapshot stri
 		return errors.New("portable Hive recovery cannot include external native libraries")
 	}
 	hive, err := encodeCompact(raw)
-	if err == nil {
+	if err != nil {
+		return err
+	}
+	if !newOnly {
 		writeProduct(output, hive)
+		return nil
+	}
+	stage, err := os.CreateTemp(filepath.Dir(output), ".bee-recover-portable-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(stage.Name())
+	defer stage.Close()
+	if _, err := stage.Write(hive); err != nil {
+		return err
+	}
+	if err := stage.Close(); err != nil {
+		return err
+	}
+	return publishRecovered(stage.Name(), output, true)
+}
+
+// Installing a recovery into a new path must not replace an earlier delivery.
+// Link publishes the completed file and checks that the name is free atomically.
+func publishRecovered(stage, output string, newOnly bool) error {
+	if !newOnly {
+		return os.Rename(stage, output)
+	}
+	err := os.Link(stage, output)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("recovery output already exists: %w", err)
 	}
 	return err
 }
