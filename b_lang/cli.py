@@ -157,6 +157,8 @@ def _dispatch(argv: list[str]) -> int:
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
             p.add_argument("--workflow-cases", type=Path, metavar="CASES.json",
                            help="Check complete Preview output before publishing a Hive")
+            p.add_argument("--print-workflow-receipt", action="store_true",
+                           help="Print an unsigned JSON receipt after a regular Hive passes the sealed workflow check")
             p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
             p.add_argument("--include-python", action="append", default=[], metavar="MODULE",
                            help="Include a dynamically imported Python module in a Hive (repeatable)")
@@ -280,6 +282,8 @@ def _dispatch(argv: list[str]) -> int:
     jobs = getattr(args, "native_example_jobs", None)
     if jobs is not None and not (args.native_provider and (args.native_examples is not None or baseline is not None)):
         parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
+    if args.command == "build" and args.print_workflow_receipt and (args.workflow_cases is None or args.node_only):
+        parser.error("--print-workflow-receipt requires --workflow-cases on a regular Hive")
     if args.command == "build" and args.workflow_cases is not None and not args.node_only:
         if args.target != "hive" or args.self_contained or args.native_provider or args.delta:
             parser.error("--workflow-cases requires a regular --target hive build")
@@ -434,12 +438,17 @@ def _dispatch(argv: list[str]) -> int:
             try:
                 suffix = (".exe" if os.name == "nt" else "") if args.self_contained else "." + args.target
                 output = args.output or program.with_suffix(suffix)
-                build(program, output, edition=args.edition, strict=args.strict, delta=args.delta,
-                      modules=args.include_python, node_modules=args.include_npm,
-                      external_requirements=args.requires, jvm_runtime=args.jvm_runtime,
-                      storage=args.storage or "fast-start", self_contained=args.self_contained,
-                      workflow_cases=args.workflow_cases)
-                print(f"Sealed {program} -> {output}")
+                result = build(
+                    program, output, edition=args.edition, strict=args.strict, delta=args.delta,
+                    modules=args.include_python, node_modules=args.include_npm,
+                    external_requirements=args.requires, jvm_runtime=args.jvm_runtime,
+                    storage=args.storage or "fast-start", self_contained=args.self_contained,
+                    workflow_cases=args.workflow_cases, include_workflow_receipt=args.print_workflow_receipt,
+                )
+                if args.print_workflow_receipt:
+                    print(json.dumps(result["workflow_receipt"], sort_keys=True))
+                else:
+                    print(f"Sealed {program} -> {output}")
                 return 0
             except (BError, OSError, ValueError, RuntimeError) as exc:
                 print(f"B build: {exc}", file=sys.stderr)
