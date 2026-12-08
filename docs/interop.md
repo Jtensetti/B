@@ -319,7 +319,8 @@ Boxed `Byte`, `Short`, `Integer` and `Long` also map to Bee `Int`.
 array, not null elements.
 `OptionalInt` and `OptionalLong` use Bee `Option[Int]` in both directions.
 `none` means an empty Java optional, not Java null. Present values must fit
-the signed Java width; null returns are rejected.
+the signed Java width; null returns are rejected. `OptionalDouble` uses
+`Option[Float]`, preserves signed zero, and rejects nonfinite values.
 `UUID` uses Bee `Text` in 8-4-4-4-12 hexadecimal form; Java returns lowercase text.
 Use `UUID?` for null, or `UUID?[]?` for optional elements and an optional array.
 `BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
