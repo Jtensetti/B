@@ -27,9 +27,9 @@ _PREVIEW_COPIED_LIST_TYPES = {
     "List[Bool]", "List[Option[Bool]]",
 }
 _PREVIEW_LIST_TYPES = {"List[Text]"} | _PREVIEW_COPIED_LIST_TYPES
-_PREVIEW_COUNT_MAP = "Dict[Text, Int]"
-_PREVIEW_COPIED_TYPES = _PREVIEW_COPIED_LIST_TYPES | {_PREVIEW_COUNT_MAP}
-_PREVIEW_RESULT_TYPES = _SCALARS | {"Float"} | _OPTIONS | _PREVIEW_LIST_TYPES | {_PREVIEW_COUNT_MAP}
+_PREVIEW_MAP_TYPES = {f"Dict[Text, {name}]": name for name in ("Int", "Bool", "Text")}
+_PREVIEW_COPIED_TYPES = _PREVIEW_COPIED_LIST_TYPES | set(_PREVIEW_MAP_TYPES)
+_PREVIEW_RESULT_TYPES = _SCALARS | {"Float"} | _OPTIONS | _PREVIEW_LIST_TYPES | set(_PREVIEW_MAP_TYPES)
 _JS = """\
 'use strict';
 const check = (v, t) => {
@@ -135,9 +135,12 @@ const readBeeInput = () => {
 def _runtime(preview):
     if not preview:
         return _JS
-    return (_JS.replace("return v === null ? null : check(",
+    maps = json.dumps(_PREVIEW_MAP_TYPES)
+    return (_JS.replace("const check =", f"const previewMapTypes = {maps};\nconst check =", 1)
+            .replace("return v === null ? null : check(",
                         "return v === null || v === undefined ? null : check(", 1)
-            .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """if (t === 'Dict[Text, Int]' && v !== null && typeof v === 'object') {
+            .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """const valueType = previewMapTypes[t];
+  if (typeof valueType === 'string' && v !== null && typeof v === 'object') {
     const proto = Object.getPrototypeOf(v);
     if (proto !== null && proto !== Object.prototype) throw new TypeError('Expected a plain ' + t);
     return Object.fromEntries(Reflect.ownKeys(v).map(key => {
@@ -145,8 +148,8 @@ def _runtime(preview):
       if (typeof key !== 'string' || !field || !field.enumerable || !Object.hasOwn(field, 'value')) {
         throw new TypeError('Expected ' + t + ' data values');
       }
-      const item = check(field.value, 'Int');
-      return [key, item === 0 ? 0 : item];
+      const item = check(field.value, valueType);
+      return [key, valueType === 'Int' && item === 0 ? 0 : item];
     }));
   }
   if (t === 'Float' && Number.isFinite(v)) return v;
@@ -212,11 +215,11 @@ def _program(ir, *, preview=False):
             return names[value]
         if op == "list" and typ in _PREVIEW_LIST_TYPES:
             return "[" + ", ".join(map(expr, parts)) + "]"
-        if preview and op == "dict" and typ == _PREVIEW_COUNT_MAP:
+        if preview and op == "dict" and typ in _PREVIEW_MAP_TYPES:
             return "Object.fromEntries([" + ", ".join(
                 f"[{expr(parts[i])}, {expr(parts[i + 1])}]" for i in range(0, len(parts), 2)
             ) + "])"
-        if preview and op == "lookup" and parts[0]["type"] == _PREVIEW_COUNT_MAP:
+        if preview and op == "lookup" and parts[0]["type"] in _PREVIEW_MAP_TYPES:
             return f"((obj, key) => Object.hasOwn(obj, key) ? obj[key] : null)({expr(parts[0])}, {expr(parts[1])})"
         if op == "guard":
             return f"check({expr(parts[0])}, {json.dumps(typ)})"
@@ -291,8 +294,11 @@ def _lock_value(value, typ):
         return value is None or _lock_value(value, typ[7:-1])
     if typ in _PREVIEW_LIST_TYPES:
         return isinstance(value, list) and all(_lock_value(item, typ[5:-1]) for item in value)
-    if typ == _PREVIEW_COUNT_MAP:
-        return isinstance(value, dict) and all(type(key) is str and _lock_value(v, "Int") for key, v in value.items())
+    if typ in _PREVIEW_MAP_TYPES:
+        value_type = _PREVIEW_MAP_TYPES[typ]
+        return isinstance(value, dict) and all(
+            type(key) is str and _lock_value(item, value_type) for key, item in value.items()
+        )
     if typ == "Int":
         return type(value) is int and abs(value) <= 2**53 - 1
     return type(value) is {"Text": str, "Bool": bool, "None": type(None)}.get(typ)
@@ -300,7 +306,7 @@ def _lock_value(value, typ):
 
 def _lock_js(value, typ):
     encoded = json.dumps(value, allow_nan=False)
-    return f"JSON.parse({json.dumps(encoded)})" if typ == _PREVIEW_COUNT_MAP else encoded
+    return f"JSON.parse({json.dumps(encoded)})" if typ in _PREVIEW_MAP_TYPES else encoded
 
 
 def _lock_operations(lock, edition):
@@ -370,7 +376,7 @@ def _qualified_node_program(ir, lock, edition):
             message = json.dumps(f"E_API_BEHAVIOR: {path} on {key}: expected ")
             equal = ("actual.length === expected.length && actual.every((item, i) => item === expected[i])"
                      if signature["result"] in _PREVIEW_LIST_TYPES else "actual === expected")
-            if signature["result"] == _PREVIEW_COUNT_MAP:
+            if signature["result"] in _PREVIEW_MAP_TYPES:
                 equal = ("Object.keys(actual).length === Object.keys(expected).length && "
                          "Object.keys(expected).every(key => Object.hasOwn(actual, key) && actual[key] === expected[key])")
             commands.extend(("{",

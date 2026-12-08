@@ -50,6 +50,24 @@ def test_preparing_checked_hive_only_populates_cache_for_the_approved_delivery(t
     prepared = subprocess.run([engine, "prepare", "--expect-sha256", receipt,
                                "--allow-requirement", requirement, hive], cwd=tmp_path, env=env,
                               capture_output=True, timeout=30)
-    assert prepared.returncode == 0 and b"Prepared" in prepared.stdout and b"launched" not in prepared.stdout, prepared
+    assert (prepared.returncode, prepared.stderr) == (0, b""), prepared
+    assert b"Prepared" in prepared.stdout and b"launched" not in prepared.stdout, prepared
     assert (cache / "targets").is_dir()
     assert subprocess.check_output([engine, "run", hive], cwd=tmp_path, env=env, timeout=30).splitlines() == [b"launched"]
+
+    traced_cache = tmp_path / "traced-cache"
+    trace_env = {**env, "BEE_HIVE_TIMING": "1", "BPACK_CACHE": str(traced_cache)}
+    args = [engine, "prepare", "--expect-sha256", receipt, "--allow-requirement", requirement, hive]
+    traced = subprocess.run(args, cwd=tmp_path, env=trace_env, capture_output=True, timeout=30)
+    assert (traced.returncode, traced.stdout) == (0, prepared.stdout), traced
+    phases = {}
+    for line in traced.stderr.splitlines():
+        prefix, phase, nanos = line.split(b"\t")
+        assert prefix == b"BEE_HIVE_TIMING"
+        phases[phase] = int(nanos)
+    checkpoints = [b"receipt_checked", b"archive_open", b"manifest_check",
+                   b"cache_plan", b"cache_payloads", b"cache_publish", b"prepare_complete"]
+    elapsed = [phases[phase] for phase in checkpoints]
+    assert elapsed == sorted(elapsed)
+    assert b"launch_handoff" not in phases and b"child_started" not in phases
+    assert (traced_cache / "targets").is_dir()

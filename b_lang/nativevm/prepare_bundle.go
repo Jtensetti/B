@@ -11,6 +11,7 @@ const prepareHiveUsage = "bvm prepare [--expect-sha256 HEX] [--no-declared-exter
 
 // Prime the verified target while installing a package, without starting it.
 func prepareBundle(name string, allowed map[string]bool, digest string) error {
+	timing := startHiveTiming()
 	if digest != "" {
 		info, err := os.Stat(name)
 		if err != nil {
@@ -36,6 +37,7 @@ func prepareBundle(name string, allowed map[string]bool, digest string) error {
 		if err := verifyFileDigest(file, digest); err != nil {
 			return err
 		}
+		timing.mark("receipt_checked")
 	}
 	p, _, err := checkedCompactFile(file)
 	if err != nil {
@@ -46,6 +48,8 @@ func prepareBundle(name string, allowed map[string]bool, digest string) error {
 		if err != nil {
 			return err
 		}
+		b.timing = timing
+		timing.mark("archive_open")
 		if digest != "" && before != b.stamp {
 			return errors.New("Hive changed during preparation")
 		}
@@ -60,6 +64,7 @@ func prepareBundle(name string, allowed map[string]bool, digest string) error {
 		if err != nil {
 			return err
 		}
+		timing.mark("manifest_check")
 		if target.Entry == "@bir" {
 			err = b.writeBlob(io.Discard, files[target.Args[0]])
 		} else {
@@ -69,6 +74,7 @@ func prepareBundle(name string, allowed map[string]bool, digest string) error {
 			return err
 		}
 	}
+	timing.mark("prepare_complete")
 	fmt.Printf("Prepared %s\n", name)
 	return nil
 }
