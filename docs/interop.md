@@ -350,6 +350,8 @@ the signed Java width; null returns are rejected. `OptionalDouble` uses
 `Option[Float]`, preserves signed zero, and rejects nonfinite values.
 `UUID` uses Bee `Text` in 8-4-4-4-12 hexadecimal form; Java returns lowercase text.
 Use `UUID?` for null, or `UUID?[]?` for optional elements and an optional array.
+`Instant` uses ISO-8601 Bee `Text`; Java returns UTC text without losing
+nanosecond precision. Use `Instant?` to preserve null.
 `BigDecimal` uses Bee `Text` so Java parses and emits an exact decimal without
 binary rounding. Java's canonical text preserves scale and may use exponent
 notation. `BigDecimal?` additionally accepts or returns `none`.
