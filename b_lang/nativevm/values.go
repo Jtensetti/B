@@ -472,21 +472,29 @@ func (m *machine) guardValue(v any, typ string, owned bool) any {
 		}
 		if ok {
 			if o, ok := v.(*object); ok {
-				// Use the parsed object only if its keys already match the
-				// record declaration exactly and in order.
-				reuse := owned && len(o.keys) == len(fields)
-				if reuse {
+				exact := len(o.keys) == len(fields)
+				if exact {
 					for i, f := range fields {
 						if o.keys[i] != f.Name {
-							reuse = false
+							exact = false
 							break
 						}
 					}
 				}
-				out := o
-				if !reuse {
-					out = newObject()
+				if exact && (owned || (len(fields) > 0 && len(fields) <= 4)) {
+					out := o
+					if !owned {
+						// Only the ordered schema is shared, not field values.
+						// Clip capacity so a later extension cannot modify it.
+						keys := o.keys[:len(o.keys):len(o.keys)]
+						out = newTypedObject(keys)
+					}
+					for i, f := range fields {
+						out.setTyped(i, m.guardValue(o.value(i), f.Type, owned))
+					}
+					return out
 				}
+				out := newObject()
 				for _, f := range fields {
 					x, exists := o.lookup(f.Name)
 					if !exists && !strings.HasPrefix(f.Type, "Option[") {
