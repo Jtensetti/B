@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const replaceHiveLibraryUsage = "bvm replace-hive-library [--print-sha256] --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb [--library ...] [--expect-library-sha256 ALIAS=HEX ...] -o NEW.hive"
+const replaceHiveLibraryUsage = "bvm replace-hive-library [--print-sha256] --expect-sha256 HEX OLD.hive --library ALIAS=NEW.comb [--library ...] [--expect-library-sha256 ALIAS=HEX ...] [--verify-stdio HEX=CASES.json] -o NEW.hive"
 
 func replaceHiveLibrary(args []string, receipt io.Writer) error {
 	printReceipt := len(args) > 0 && args[0] == "--print-sha256"
@@ -28,12 +28,18 @@ func replaceHiveLibrary(args []string, receipt io.Writer) error {
 	}
 	replacements := map[string]string{}
 	receipts := map[string]string{}
+	var casesPath, casesSHA string
 	for i := 3; i < len(args)-2; i += 2 {
 		alias, value, ok := strings.Cut(args[i+1], "=")
-		if !ok || !ident(alias) {
+		if !ok || (args[i] != "--verify-stdio" && !ident(alias)) {
 			return errors.New(replaceHiveLibraryUsage)
 		}
 		switch args[i] {
+		case "--verify-stdio":
+			if casesPath != "" || !validHash(strings.ToLower(alias)) || value == "" {
+				return errors.New(replaceHiveLibraryUsage)
+			}
+			casesPath, casesSHA = value, strings.ToLower(alias)
 		case "--library":
 			if filepath.Ext(value) != ".comb" && filepath.Ext(value) != ".bir" {
 				return errors.New(replaceHiveLibraryUsage)
@@ -68,6 +74,17 @@ func replaceHiveLibrary(args []string, receipt io.Writer) error {
 			if _, pinned := receipts[alias]; !pinned {
 				return fmt.Errorf("missing library receipt for %s", alias)
 			}
+		}
+	}
+	var cases []replacementCase
+	if casesPath != "" {
+		if len(receipts) == 0 {
+			return errors.New("whole-program cases require receipts for all replacement libraries")
+		}
+		var err error
+		cases, err = readReplacementCases(casesPath, casesSHA)
+		if err != nil {
+			return err
 		}
 	}
 	output := args[len(args)-1]
@@ -131,7 +148,7 @@ func replaceHiveLibrary(args []string, receipt io.Writer) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(output), ".bee-replace-library-*")
+	tmp, err := os.CreateTemp(filepath.Dir(output), ".bee-replace-library-*.hive")
 	if err != nil {
 		return err
 	}
@@ -143,12 +160,21 @@ func replaceHiveLibrary(args []string, receipt io.Writer) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	var archiveSHA string
+	if printReceipt || len(cases) != 0 {
+		archiveSHA = fmt.Sprintf("%x", sha256.Sum256(archive))
+	}
+	if len(cases) != 0 {
+		if err := compareReplacementCases(staged.Name(), digest, tmp.Name(), archiveSHA, cases); err != nil {
+			return err
+		}
+	}
 	// Recheck at publication: no output or baseline may be overwritten.
 	if err := os.Link(tmp.Name(), output); err != nil {
 		return err
 	}
 	if printReceipt {
-		if _, err := fmt.Fprintf(receipt, "%x\n", sha256.Sum256(archive)); err != nil {
+		if _, err := fmt.Fprintln(receipt, archiveSHA); err != nil {
 			return fmt.Errorf("replacement published but receipt could not be written: %w", err)
 		}
 	}

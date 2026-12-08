@@ -44,6 +44,10 @@ for each replacement. Bee checks their bytes before loading the libraries.
 Put `--print-sha256` first to print the new Hive receipt only after publication.
 A single-Comb ZIP Hive keeps its declared external requirements; hosted Hives are not supported here.
 Every replaced operation the program calls must have sealed consumer examples.
+Add `--verify-stdio HEX=CASES.json` to run both releases before publishing.
+The SHA-256-pinned file contains 1–8 objects with exact UTF-8 `stdin` and
+`stdout` strings. All replacements must have approved library receipts.
+Disagreement or failure leaves the old Hive unchanged and writes no new Hive.
 Bee checks signatures and runs those examples before writing a separate Hive.
 This tests the supplied cases, not every possible behavior.
 
