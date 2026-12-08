@@ -477,8 +477,10 @@ def _preview_case(root):
     marker = '_CASE_DATA = ""'
     if helper.count(marker) != 1:
         raise BError("E_EDITION", "Invalid casing table hook")
-    (directory / "_preview_case.py").write_text(
-        helper.replace(marker, "_CASE_DATA = " + repr(payload), 1), encoding="utf-8")
+    # Later frozen-edition hooks match LF bytes. Do not let text-mode
+    # writes translate the generated sources to CRLF on Windows.
+    (directory / "_preview_case.py").write_bytes(
+        helper.replace(marker, "_CASE_DATA = " + repr(payload), 1).encode("utf-8"))
 
     js_wrappers = tuple(
         (f"function _b_b_str_{direction}(s) {{ return s.to{direction.title()}Case(); }}",
@@ -505,26 +507,25 @@ def _preview_case(root):
         if source.count(marker) != 1:
             raise BError("E_EDITION", f"Invalid casing import hook in {name}")
         source = source.replace(marker, marker + "\nfrom ._preview_case import add_js_case\n", 1)
-        path.write_text(source, encoding="utf-8")
+        path.write_bytes(source.encode("utf-8"))
     runtime = directory / "runtime.py"
     source = runtime.read_text(encoding="utf-8")
     old = ("def b_str_lower(s: str) -> str: return s.lower()\n"
            "def b_str_upper(s: str) -> str: return s.upper()")
     if source.count(old) != 1:
         raise BError("E_EDITION", "Invalid hosted casing runtime hook")
-    runtime.write_text(source.replace(old, "from ._preview_case import b_frozen_lower as b_str_lower, b_frozen_upper as b_str_upper", 1),
-                       encoding="utf-8")
+    runtime.write_bytes(source.replace(old, "from ._preview_case import b_frozen_lower as b_str_lower, b_frozen_upper as b_str_upper", 1).encode("utf-8"))
     lowering = directory / "lowering.py"
     source = lowering.read_text(encoding="utf-8")
     marker = '            if data in ("upper", "lower", "trim"):'
     if source.count(marker) != 1:
         raise BError("E_EDITION", "Invalid hosted casing lowering hook")
-    lowering.write_text(source.replace(marker, """\
+    lowering.write_bytes(source.replace(marker, """\
             if data in ("upper", "lower"):
                 word = "str_" + data
                 self._used_builtins.add(word)
                 return ast.Call(func=_load(_BUILTIN_MAP[word]), args=args, keywords=[])
-            if data == "trim":""", 1), encoding="utf-8")
+            if data == "trim":""", 1).encode("utf-8"))
 
 
 def _preview_trim(root):

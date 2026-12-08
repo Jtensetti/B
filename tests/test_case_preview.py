@@ -88,3 +88,26 @@ def test_preview_web_casing_and_no_unused_casing_table(tmp_path, frontends):
         built = invoke(reference, source, "build", PREVIEW, "--target", target, "-o", emitted)
         assert built.returncode == 0, built
         assert b"const _b_casing_data" not in emitted.read_bytes()
+
+
+def test_preview_casing_preserves_frozen_lf_before_later_hooks(tmp_path, monkeypatch):
+    from pathlib import Path
+    from b_lang import editions
+
+    directory = tmp_path / "b_lang"
+    directory.mkdir()
+    names = ("lowering_js.py", "lowering_web.py", "runtime.py", "lowering.py")
+    for name in names:
+        shutil.copyfile(Path(editions.__file__).parent / name, directory / name)
+
+    original = Path.write_text
+
+    def windows_write_text(self, text, encoding=None, errors=None, newline=None):
+        return original(self, text, encoding, errors, "\r\n" if newline is None else newline)
+
+    # Recreate Windows text-mode translation even when this test runs on Linux.
+    monkeypatch.setattr(Path, "write_text", windows_write_text)
+    editions._preview_case(tmp_path)
+    editions._preview_text_boundaries(tmp_path)
+    for name in (*names, "_preview_case.py"):
+        assert b"\r" not in (directory / name).read_bytes()
