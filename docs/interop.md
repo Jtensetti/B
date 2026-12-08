@@ -180,6 +180,7 @@ B reads a Go package with Go's own type checker (`go/types`), and a Rust crate's
 Literal C# project references also invalidate the provider build cache when their source changes.
 In Preview, C# `DateTimeOffset` crosses as round-trip `Text`, with seven fractional digits and a numeric offset (for example `2026-03-29T01:59:59.9999999+05:45`).
 C# `TimeOnly` crosses as `Text` with no date or time-zone offset.
+The live host and Preview also map C# `sbyte`, `ushort`, `uint` and `ulong` to exact Bee `Int`; out-of-range arguments fail before the method is called.
 
 ## A call that can fail
 

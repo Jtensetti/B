@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"testing"
@@ -62,5 +65,81 @@ func TestHiveDiffIncludesEntryModeRequirementsAndPlatformChanges(t *testing.T) {
 	old.Targets = append(old.Targets, a)
 	if _, err := compareHiveManifests(old, next); err == nil {
 		t.Fatal("duplicate target accepted")
+	}
+}
+
+func TestProtectedHiveFilesCoverEveryTarget(t *testing.T) {
+	const path = "data/zone"
+	old := &bundleManifest{Targets: []bundleTarget{
+		{OS: "linux", Arch: "amd64", Files: []bundleFile{{Path: path, SHA256: "v1", Size: 3}, {Path: "other"}}},
+		{OS: "windows", Arch: "amd64", Files: []bundleFile{{Path: path, SHA256: "v1", Size: 3}}},
+	}}
+	next := &bundleManifest{Targets: []bundleTarget{
+		{OS: "linux", Arch: "amd64", Files: []bundleFile{{Path: path, SHA256: "v1", Size: 3}, {Path: "other", Executable: true}}},
+		{OS: "darwin", Arch: "arm64", Files: []bundleFile{{Path: path, SHA256: "v1", Size: 3}}},
+	}}
+	diff, err := compareHiveManifests(old, next, path, "data/missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []hiveProtectedFile{
+		{"darwin", "arm64", "data/missing", "missing_both"},
+		{"darwin", "arm64", path, "missing_before"},
+		{"linux", "amd64", "data/missing", "missing_both"},
+		{"linux", "amd64", path, "same"},
+		{"windows", "amd64", "data/missing", "missing_both"},
+		{"windows", "amd64", path, "missing_after"},
+	}
+	if len(diff.ProtectedFiles) != len(want) {
+		t.Fatalf("incomplete file policy: %+v", diff.ProtectedFiles)
+	}
+	for i, entry := range want {
+		if diff.ProtectedFiles[i] != entry {
+			t.Fatalf("protected file %d: got %+v, want %+v", i, diff.ProtectedFiles[i], entry)
+		}
+	}
+}
+
+func TestPinnedHiveFilePolicyChecksBytesAndReceipts(t *testing.T) {
+	old := writeTestBundle(t, []byte("same size v1"), runtime.GOOS, "bin/client")
+	next := writeTestBundle(t, []byte("same size v2"), runtime.GOOS, "bin/client")
+	pin := func(path string) string {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%x", sha256.Sum256(data))
+	}
+	args := []string{"--require-same-file", "bin/client", "--expect-before-sha256", pin(old),
+		"--expect-after-sha256", pin(next), old, next}
+	var opts hiveDiffOptions
+	_, _, ok := opts.parse(args)
+	if !ok {
+		t.Fatal("invalid file policy syntax")
+	}
+	var out bytes.Buffer
+	if err := diffHiveWithOptions(old, next, opts, &out); !errors.Is(err, errHiveDifference) || !bytes.Contains(out.Bytes(), []byte("\"status\": \"changed\"")) {
+		t.Fatalf("changed protected file: %s; %v", out.Bytes(), err)
+	}
+	out.Reset()
+	opts.afterDigest = pin(old)
+	if err := diffHiveWithOptions(old, old, opts, &out); err != nil ||
+		!bytes.Contains(out.Bytes(), []byte("\"status\": \"same\"")) {
+		t.Fatalf("unchanged protected file: %s; %v", out.Bytes(), err)
+	}
+	out.Reset()
+	if err := diffHiveWithOptions(old, next, opts, &out); err == nil || errors.Is(err, errHiveDifference) || out.Len() != 0 {
+		t.Fatalf("wrong receipt emitted a report or passed: %s; %v", out.Bytes(), err)
+	}
+	for _, flags := range [][]string{
+		{"--require-same-file", "bin/client", old, next},
+		append([]string{"--require-same"}, args...),
+		append([]string{"--require-same-file", "bin/client"}, args...),
+		append([]string{"--require-same-file", "../not-a-member"}, args...),
+	} {
+		var opts hiveDiffOptions
+		if _, _, ok := opts.parse(flags); ok {
+			t.Fatalf("accepted unsupported policy: %v", flags)
+		}
 	}
 }

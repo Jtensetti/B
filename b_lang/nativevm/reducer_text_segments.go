@@ -113,7 +113,7 @@ func (m *machine) countSplitSegments(source *expr, s *scope, rules []textSegment
 		// returning a result, and retain the original input error.
 		input := m.in
 		if text.Value == "stdin_text_preview" {
-			input = bufio.NewReader(&previewTextReader{source: input})
+			input = bufio.NewReaderSize(&previewTextReader{source: input}, previewTextBlockSize)
 		}
 		return countTextReader(input, delimiter, rules)
 	}
