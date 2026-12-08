@@ -76,3 +76,37 @@ func TestOrdinaryRecordGuardDoesNotMutateSharedInput(t *testing.T) {
 		t.Fatal("ordinary guard failed to preserve the original value or widen the result")
 	}
 }
+
+func TestGuardedSmallRecordSharesSchemaNotValues(t *testing.T) {
+	m := machine{rules: 1, records: map[string][]field{
+		"Entry": {{Name: "amount", Type: "Float"}, {Name: "note", Type: "Option[Text]"}},
+	}}
+	input := newTypedObject([]string{"amount", "note"})
+	input.setTyped(0, integer(3))
+	input.setTyped(1, "original")
+	checked := m.guard(input, "Entry").(*object)
+	if input == checked || checked.small == nil || checked.data != nil ||
+		render(input, "compact") != `{"amount":3,"note":"original"}` ||
+		render(checked, "compact") != `{"amount":3.0,"note":"original"}` {
+		t.Fatal("ordinary check must copy fields into small slots and still widen Int")
+	}
+	checked.set("note", "new")
+	checked.set("extra", "more")
+	if render(input, "compact") != `{"amount":3,"note":"original"}` ||
+		render(checked, "compact") != `{"amount":3.0,"note":"new","extra":"more"}` {
+		t.Fatal("updating the checked value changed its source or key order")
+	}
+	owned := m.guardOwnedJSON(input, "Entry").(*object)
+	if owned != input || owned.small == nil || owned.data != nil ||
+		render(owned, "compact") != `{"amount":3.0,"note":"original"}` {
+		t.Fatal("owned check must preserve slots and validate")
+	}
+	unordered := parseJSON(`{"note":"again","amount":7,"extra":42}`)
+	if got := render(m.guard(unordered, "Entry"), "compact"); got != `{"amount":7.0,"note":"again"}` {
+		t.Fatalf("reorder and filter: got %s", got)
+	}
+	withMissing := parseJSON(`{"amount":8}`)
+	if got := render(m.guard(withMissing, "Entry"), "compact"); got != `{"amount":8.0,"note":null}` {
+		t.Fatalf("optional field should default to null: got %s", got)
+	}
+}
