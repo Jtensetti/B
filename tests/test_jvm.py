@@ -1174,3 +1174,49 @@ print write_typed_json(ids.strict(["6BA7B810-9DAD-11D1-80B4-00C04FD430C8"]))
         source.write_text(imported + body + "\n", encoding="utf-8")
         rejected = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
         assert rejected.returncode and not rejected.stdout and diagnostic in rejected.stderr, rejected
+
+
+def test_jvm_duration_uses_iso_text_and_keeps_nullable_reference(tmp_path):
+    pytest.importorskip("jpype")
+    src = tmp_path / "Timeouts.java"
+    src.write_text(
+        "package sample; import java.time.Duration; public class Timeouts {"
+        "public static Duration nanos(Duration value, long n) {return value.plusNanos(n);}"
+        "public static Duration same(Duration value) {return value;} }", encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, src], cwd=tmp_path, check=True, timeout=30)
+    relative = "sample/Timeouts.class"
+    with ZipFile(tmp_path / "timeouts.jar", "w") as archive:
+        archive.write(tmp_path / relative, relative)
+    manifest = tmp_path / "timeouts.toml"
+    manifest.write_text('''jars = ["timeouts.jar"]
+[functions.nanos]
+class = "sample.Timeouts"
+method = "nanos"
+args = ["Duration", "long"]
+returns = "Duration"
+[functions.maybe]
+class = "sample.Timeouts"
+method = "same"
+args = ["Duration?"]
+returns = "Duration?"
+''', encoding="utf-8")
+    bind = [*CLI, "bind-jvm", manifest, "--verify", "-o", "timeouts"]
+    subprocess.run(bind, cwd=tmp_path, env=ENV, check=True, timeout=30)
+    source = tmp_path / "client.bee"
+    command = [*CLI, "run", source, "--strict", "--edition", "0.38"]
+    prefix = "use py:timeouts as t\n"
+    for expr, diagnostic in (
+        ('t.nanos(1, 0)', b"expected Text"),
+        ('t.nanos("P1M", 0)', b"Invalid ISO-8601 Java Duration"),
+    ):
+        source.write_text(prefix + f"print {expr}\n", encoding="utf-8")
+        bad = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
+        assert bad.returncode and not bad.stdout and diagnostic in bad.stderr, bad
+    source.write_text(prefix + '''print t.nanos("P2DT0.000000123S", -124)
+print t.maybe("PT0S") ?? "missing"
+print t.maybe(none) ?? "missing"
+''', encoding="utf-8")
+    observed = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, timeout=30)
+    expected = b"PT47H59M59.999999999S\nPT0S\nmissing\n"
+    assert (observed.returncode, observed.stdout, observed.stderr) == (0, expected, b""), observed
