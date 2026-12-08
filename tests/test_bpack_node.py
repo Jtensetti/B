@@ -602,6 +602,96 @@ def test_preview_node_only_integer_map_chain_and_api_lock(tmp_path, capfd):
         assert b"getter called" not in result.stderr
 
 
+def test_preview_node_only_text_and_flag_maps_keep_types_and_approval(tmp_path, capfd):
+    import os
+    from pathlib import Path
+
+    from b_lang import bpack_node_only, native, qualification
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    edition = "0.39-preview"
+    project = tmp_path / "source"
+    module = package(project, "fixture-switches", """
+        exports.flags = () => ({sweden: false, finland: true});
+        exports.labels = () => ({sweden: 'Återställ', finland: ''});
+        exports.choose = (flags, labels) => {
+            const original = labels.sweden;
+            flags.sweden = true;
+            labels.sweden = 'changed';
+            return original;
+        };
+        exports.bad = () => ({sweden: 1});
+        exports.badLabel = () => ({sweden: false});
+        exports.accessor = () => ({ get sweden() { throw Error('getter called'); } });
+    """)
+    source = project / "app.bee"
+    imports = 'use js:"fixture-switches" as config\n'
+    program = imports + (
+        'foreign config.flags() -> Dict[Text,Bool]\n'
+        'foreign config.labels() -> Dict[Text,Text]\n'
+        'foreign config.choose(Dict[Text,Bool], Dict[Text,Text]) -> Text\n'
+        'let flags = config.flags()\n'
+        'let labels = config.labels()\n'
+        'print config.choose(flags, labels)\n'
+        'print flags["sweden"] ?? true\n'
+        'print flags["absent"] ?? true\n'
+        'print labels["sweden"] ?? "missing"\n'
+        'print labels["finland"] ?? "missing"\n'
+        'print labels["absent"] ?? "missing"\n'
+        'print config.choose({"sweden": true}, {"sweden": "local"})\n'
+    )
+    source.write_text(program, encoding="utf-8")
+    lock = qualification.for_edition(source, {
+        "js:fixture-switches.flags": [[]],
+        "js:fixture-switches.labels": [[]],
+        "js:fixture-switches.choose": [[{"sweden": False}, {"sweden": "Återställ"}]],
+    }, edition)
+    qualification.write_lock(qualification.sidecar(source), lock)
+    approved = tmp_path / "approved.hive"
+    bpack_node_only.build(source, approved, edition)
+    stable = approved.read_bytes()
+
+    entry = module / "index.cjs"
+    original = entry.read_text()
+    entry.write_text(original.replace("sweden: false, finland: true", "finland: true, sweden: false"))
+    bpack_node_only.build(source, tmp_path / "reordered.hive", edition)
+    entry.write_text(original.replace("sweden: false", "sweden: true"))
+    with pytest.raises(BError, match=r"E_API_BEHAVIOR: js:fixture-switches.flags"):
+        bpack_node_only.build(source, approved, edition)
+    assert approved.read_bytes() == stable
+
+    qualification.sidecar(source).unlink()
+    source.write_text(program.replace('config.choose(flags, labels)', 'config.choose(labels, flags)'), encoding="utf-8")
+    with pytest.raises(BError, match="Strict type checking failed"):
+        bpack_node_only.build(source, tmp_path / "wrong.hive", edition)
+    assert "expected Dict[Text, Bool], got Dict[Text, Text]" in capfd.readouterr().err
+
+    engine = Path(native.engine()).resolve()
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        env["SystemRoot"] = os.environ["SystemRoot"]
+    bad_hives = []
+    for name, value_type, fallback in (("bad", "Bool", "false"), ("accessor", "Bool", "false"),
+                                        ("badLabel", "Text", '"missing"')):
+        source.write_text(imports + f'foreign config.{name}() -> Dict[Text,{value_type}]\n'
+                          f'let result = config.{name}()\nprint result["sweden"] ?? {fallback}\n', encoding="utf-8")
+        hive = tmp_path / f"{name}.hive"
+        bpack_node_only.build(source, hive, edition)
+        bad_hives.append(hive)
+    shutil.rmtree(project)
+    result = subprocess.run([engine, "run", approved], cwd=tmp_path, env=env, capture_output=True, timeout=60)
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0, "Återställ\nFalse\nTrue\nÅterställ\n\nmissing\nlocal\n".encode(), b"",
+    ), result
+    for hive in bad_hives:
+        result = subprocess.run([engine, "run", hive], cwd=tmp_path, env=env, capture_output=True, timeout=60)
+        assert result.returncode and not result.stdout and b"Expected" in result.stderr, result
+        assert b"getter called" not in result.stderr
+
+
 def test_preview_workflow_cases_stop_composed_npm_drift(tmp_path, capsys):
     import os
     from zipfile import ZipFile
