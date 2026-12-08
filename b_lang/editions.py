@@ -226,6 +226,7 @@ def host_reader(edition):
             _preview_text_boundaries(root)
             _preview_exact_js_integer_division(root)
             _preview_exact_js_integer_arithmetic(root)
+            _preview_round_away(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -434,7 +435,7 @@ def _preview_decimal_text(root):
         ),
         "runtime.py": (
             b"def b_to_float(value: Any) -> float:",
-            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int\n\n\ndef b_to_float(value: Any) -> float:",
+            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int, b_round_away_preview\n\n\ndef b_to_float(value: Any) -> float:",
         ),
         "lowering.py": (
             b'name="b_preview_stdin_text" if bname in ("stdin_text", "stdin_text_preview") else f"b_{bname}"',
@@ -596,7 +597,63 @@ function _b_int_arithmetic(op, left, right) {
             if source.count(total) != 1:
                 raise BError("E_EDITION", "Invalid integer total lowering hook")
             source = source.replace(total, total + typed_total, 1)
+            # These paths create Int from Float without using a binary Int
+            # operator. Keep the same exact-range boundary as arithmetic.
+            old = b'            return f"_b_b_{data}({args})"\n        if op == "core":'
+            new = (
+                b'            if e.typ.name == "Int" and data in ("to_int", "round_even", "round_away_preview"):\n'
+                b'                return f"_b_checked_int(_b_b_{data}({args}))"\n'
+                + old
+            )
+            if source.count(old) != 1:
+                raise BError("E_EDITION", "Invalid integer conversion lowering hook")
+            source = source.replace(old, new, 1)
+            for expression in ("_b_b_round_even({args[0]})", "Math.ceil({args[0]})", "Math.floor({args[0]})"):
+                old = f'return f"{expression}"'.encode("ascii")
+                if source.count(old) != 1:
+                    raise BError("E_EDITION", f"Invalid integer rounding lowering hook: {expression}")
+                source = source.replace(old, f'return f"_b_checked_int({expression})"'.encode("ascii"), 1)
         path.write_bytes(source)
+
+
+def _preview_round_away(root):
+    # A new instruction protects already built artifacts from a semantic
+    # change while removing double rounding for new Preview programs.
+    patches = {
+        "compiler.py": (
+            b'            return self.val(INT, "builtin", v.node, data=name)\n'
+            b'        if name in ("div_euclid", "rem_euclid", "rem_trunc"):',
+            b'            op = "round_away_preview" if name == "round_away" else name\n'
+            b'            return self.val(INT, "builtin", v.node, data=op)\n'
+            b'        if name in ("div_euclid", "rem_euclid", "rem_trunc"):',
+        ),
+        "lowering.py": (
+            b'    "round_away": "_b_b_round_away",\n',
+            b'    "round_away": "_b_b_round_away",\n'
+            b'    "round_away_preview": "_b_b_round_away_preview",\n',
+        ),
+        "preservation.py": (
+            b'    "scalar", "abs", "min", "max", "round_even", "round_away",\n',
+            b'    "scalar", "abs", "min", "max", "round_even", "round_away", "round_away_preview",\n',
+        ),
+    }
+    for name in ("lowering_js.py", "lowering_web.py"):
+        hook = b"function _b_b_div_euclid(a, b) {"
+        patches[name] = (
+            hook,
+            b"""function _b_b_round_away_preview(x) {
+  if (!Number.isFinite(x)) throw new Error('Non-finite Float');
+  const whole = Math.trunc(x);
+  return Math.abs(x - whole) >= 0.5 ? whole + (x >= 0 ? 1 : -1) : whole;
+}
+""" + hook,
+        )
+    for name, (old, new) in patches.items():
+        path = root / "b_lang" / name
+        source = path.read_bytes()
+        if source.count(old) != 1:
+            raise BError("E_EDITION", f"Invalid round-from-zero hook in {name}")
+        path.write_bytes(source.replace(old, new, 1))
 
 
 def _preview_dict_membership(root):
