@@ -29,13 +29,15 @@ use `-o app` for direct delivery. No Go or C compiler is needed to run it.
 A native provider can declare `"assets": [{"path": "config/data.bin", "sha256": "<lowercase SHA-256>"}]`.
 Hive verifies and seals those regular files under
 `$BPACK_ROOT/native-assets/ALIAS/`. Paths are relative to the provider manifest.
-Providers with assets do not yet support native examples or baseline replacement.
+Native examples, including baseline checks, read captured assets from a private
+copy per example. Asset-dependent examples run serially.
 Use `--storage compact` to compress native Hive payloads. Their checksums and
 the embedded engine are unchanged; pin the new archive's own SHA-256.
 The default `fast-start` stores payloads uncompressed.
 For a declared `i64` provider function, zero to two Bee `Int` arguments cross
 as signed 64-bit values, without conversion through floating point.
 Arguments outside that range are rejected before the call.
+New native providers in Bee Preview also reject non-finite `Float` results.
 Native provider commands check types but reject `--strict` until the native
 compiler can also check unresolved assertions and contracts.
 Constant native integer arguments that cannot fit the declared C ABI are

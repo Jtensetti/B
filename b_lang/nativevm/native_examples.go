@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -184,6 +186,15 @@ func (b *exampleOutput) Write(p []byte) (int, error) {
 
 func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[string]*program, files map[string][]byte, jobs int) {
 	cases := nativeExamplePrograms(path, data, providers)
+	assets := make(map[string][]byte)
+	for name, data := range files {
+		if strings.HasPrefix(name, "native-assets/") {
+			assets[name] = data
+		}
+	}
+	if len(assets) != 0 && jobs != 1 {
+		fail("E_LIBRARY_EXAMPLE: examples with native assets require --native-example-jobs 1")
+	}
 	hashes, descriptors := exampleSealedFiles(files)
 	defer func() {
 		for _, f := range descriptors {
@@ -207,7 +218,7 @@ func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[
 		}
 		batch := cases[first:min(first+jobs, len(cases))]
 		if len(batch) == 1 {
-			if err := replayNativeExample(ctx, path, batch[0], stage, app, hashes, descriptors); err != nil {
+			if err := replayNativeExample(ctx, path, batch[0], stage, app, hashes, descriptors, assets); err != nil {
 				fail("%s", err)
 			}
 			continue
@@ -218,7 +229,7 @@ func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[
 			group.Add(1)
 			go func() {
 				defer group.Done()
-				results[i] = replayNativeExample(ctx, path, example, stage, app, hashes, descriptors)
+				results[i] = replayNativeExample(ctx, path, example, stage, app, hashes, descriptors, nil)
 			}()
 		}
 		group.Wait()
@@ -231,7 +242,7 @@ func verifyNativeExamples(exe *os.File, path string, data []byte, providers map[
 	}
 }
 
-func replayNativeExample(ctx context.Context, path string, example nativeExample, stage, app string, hashes []string, descriptors []*os.File) error {
+func replayNativeExample(ctx context.Context, path string, example nativeExample, stage, app string, hashes []string, descriptors []*os.File, assets map[string][]byte) error {
 	trial, done := context.WithTimeout(ctx, 5*time.Second)
 	defer done()
 	var cmd *exec.Cmd
@@ -247,6 +258,26 @@ func replayNativeExample(ctx context.Context, path string, example nativeExample
 		cmd = exec.CommandContext(trial, app, "run", entry)
 	}
 	cmd.Dir = stage
+	cmd.Env = make([]string, 0, len(os.Environ())+1)
+	for _, item := range os.Environ() {
+		key, _, _ := strings.Cut(item, "=")
+		if !strings.EqualFold(key, "BPACK_ROOT") {
+			cmd.Env = append(cmd.Env, item)
+		}
+	}
+	var assetRoot string
+	if len(assets) != 0 {
+		var err error
+		assetRoot, err = os.MkdirTemp(stage, "assets-")
+		if err != nil {
+			return fmt.Errorf("E_LIBRARY_EXAMPLE: %w", err)
+		}
+		defer os.RemoveAll(assetRoot)
+		if err := writeExampleAssets(assetRoot, assets); err != nil {
+			return fmt.Errorf("E_LIBRARY_EXAMPLE: could not stage native assets: %w", err)
+		}
+		cmd.Env = append(cmd.Env, "BPACK_ROOT="+assetRoot)
+	}
 	cmd.WaitDelay = time.Second
 	var stdout, stderr exampleOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -254,6 +285,11 @@ func replayNativeExample(ctx context.Context, path string, example nativeExample
 	where := fmt.Sprintf("%s:%d: %s", path, example.line, example.name)
 	if trial.Err() != nil {
 		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s timed out", where)
+	}
+	if assetRoot != "" {
+		if changed := changedExampleAssets(assetRoot, assets); changed != nil {
+			return fmt.Errorf("E_LIBRARY_EXAMPLE: %s changed staged native assets: %w", where, changed)
+		}
 	}
 	if stdout.overflow || stderr.overflow {
 		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s exceeded the output limit", where)
@@ -269,6 +305,74 @@ func replayNativeExample(ctx context.Context, path string, example nativeExample
 		return fmt.Errorf("E_LIBRARY_EXAMPLE: %s produced unexpected output", where)
 	}
 	return nil
+}
+
+func writeExampleAssets(root string, assets map[string][]byte) error {
+	for _, name := range sortedModuleNames(assets) {
+		dest := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dest, assets[name], 0400); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// These checks detect persistent changes to the private replay data. The
+// native provider still runs with the owner's permissions; this is not isolation.
+func changedExampleAssets(root string, assets map[string][]byte) error {
+	fd, err := syscall.Open(root, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	anchor := os.NewFile(uintptr(fd), root)
+	defer anchor.Close()
+	dirs := map[string]bool{".": true}
+	for name := range assets {
+		for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+			dirs[dir] = true
+		}
+	}
+	seen := 0
+	err = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && dirs[name] {
+			return nil
+		}
+		want, ok := assets[name]
+		if !ok || !entry.Type().IsRegular() {
+			return fmt.Errorf("unexpected entry %s", name)
+		}
+		file, err := openNativeAsset(anchor, name)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(want)) {
+			return fmt.Errorf("changed file %s", name)
+		}
+		h := sha256.New()
+		n, err := io.Copy(h, io.LimitReader(file, int64(len(want))+1))
+		digest := sha256.Sum256(want)
+		if err != nil || n != int64(len(want)) || !bytes.Equal(h.Sum(nil), digest[:]) {
+			return fmt.Errorf("changed file %s", name)
+		}
+		seen++
+		return nil
+	})
+	if err == nil && seen != len(assets) {
+		return fmt.Errorf("missing asset file")
+	}
+	return err
 }
 
 func stageExampleFiles(exe *os.File, stage, app string, files map[string][]byte) {

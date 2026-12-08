@@ -713,6 +713,13 @@ int64_t total(void) {
     int64_t sum = 0;
     for (int c; (c = fgetc(file)) != EOF;) sum += c;
     fclose(file);
+    if (getenv("BEE_TEST_WRITE_REPLAY_FILE")) {
+        if (snprintf(path, sizeof path, "%s/new-reading.bin", root) >= sizeof path) return -3;
+        file = fopen(path, "wb");
+        if (!file) return -4;
+        fputs("new reading", file);
+        fclose(file);
+    }
     return sum;
 }
 """, encoding="utf-8")
@@ -729,9 +736,9 @@ int64_t total(void) {
             "functions": [{"name": "total", "symbol": "total", "arity": 0, "type": "i64"}],
         }), encoding="utf-8")
 
-    def call(*args):
-        return subprocess.run([*CLI, *args], cwd=project,
-                              env={**os.environ, "PYTHONPATH": str(ROOT)}, capture_output=True, timeout=120)
+    def call(*args, **env):
+        return subprocess.run([*CLI, *args], cwd=project, capture_output=True, timeout=120,
+                              env={**os.environ, "PYTHONPATH": str(ROOT), **env})
 
     options = ("--native-provider", "r=provider.json", "--edition", "0.39-preview")
     pair = {"path": "settings/readings.bin", "sha256": expected_sha}
@@ -749,8 +756,48 @@ int64_t total(void) {
     assert checked.returncode == 0, checked
     cases = project / "examples.bee"
     cases.write_text("example r.total() == 390\n", encoding="utf-8")
-    result = call("check", source, *options, "--native-examples", cases)
-    assert result.returncode and b"do not yet support native examples" in result.stderr, result
+    ambient = tmp_path / "ambient"
+    (ambient / "native-assets/r/settings").mkdir(parents=True)
+    (ambient / "native-assets/r/settings/readings.bin").write_bytes(b"wrong ambient data")
+    env = {"BPACK_ROOT": str(ambient)}
+    result = call("check", source, *options, "--native-examples", cases, **env)
+    assert result.returncode == 0, result
+    result = call("check", source, *options, "--native-examples", cases,
+                  "--native-example-jobs", "2", **env)
+    assert result.returncode and b"require --native-example-jobs 1" in result.stderr, result
+    baseline = receiver / "approved"
+    result = call("build", source, *options, "--native-examples", cases,
+                  "--target", "hive", "--self-contained", "-o", baseline, **env)
+    assert result.returncode == 0, result
+    baseline_bytes = baseline.read_bytes()
+    receipt = hashlib.sha256(baseline_bytes).hexdigest()
+    replacement = receiver / "replacement"
+    replace = ("build", source, *options, "--native-baseline", baseline,
+               "--native-baseline-sha256", receipt, "--target", "hive",
+               "--self-contained", "-o", replacement)
+    asset.write_bytes(b"\x00")
+    write_manifest([{**pair, "sha256": hashlib.sha256(asset.read_bytes()).hexdigest()}])
+    result = call(*replace, **env)
+    assert result.returncode and b"E_LIBRARY_BEHAVIOR" in result.stderr, result
+    assert not replacement.exists() and baseline.read_bytes() == baseline_bytes
+    write_manifest([])
+    (ambient / "native-assets/r/settings/readings.bin").write_bytes(content)
+    result = call(*replace, **env)
+    assert result.returncode and b"E_LIBRARY_BEHAVIOR" in result.stderr, result
+    assert not replacement.exists() and baseline.read_bytes() == baseline_bytes
+    asset.write_bytes(content[::-1])  # Same reading sum, different approved bytes.
+    write_manifest([{**pair, "sha256": hashlib.sha256(asset.read_bytes()).hexdigest()}])
+    result = call(*replace, **env, BEE_TEST_WRITE_REPLAY_FILE="1")
+    assert result.returncode and b"changed staged native assets" in result.stderr, result
+    assert not replacement.exists() and not (ambient / "new-reading.bin").exists()
+    result = call(*replace, **env)
+    assert result.returncode == 0 and replacement.read_bytes() != baseline_bytes, result
+    for artifact, exact in [(baseline, content), (replacement, content[::-1])]:
+        with ZipFile(artifact) as archive:
+            digest = hashlib.sha256(exact).hexdigest()
+            assert archive.read(f"blobs/{digest}") == exact
+    asset.write_bytes(content)
+    write_manifest([pair])
     outputs = {}
     manifests = {}
     for standalone in (False, True):
@@ -783,6 +830,19 @@ int64_t total(void) {
     engine = native.engine(cabi=True)
     env = {"PATH": "", "HOME": str(receiver), "BPACK_ROOT": str(tmp_path / "not-the-bundle"),
            "BPACK_CACHE": str(receiver / "clean-cache")}
+    target = "linux/amd64" if platform.machine() == "x86_64" else "linux/arm64"
+    for artifact, exact in [(baseline, content), (replacement, content[::-1])]:
+        recovered = receiver / (artifact.name + ".bin")
+        result = subprocess.run(
+            [engine, "export-hive-file", "--standalone", "--target", target,
+             "--expect-sha256", hashlib.sha256(artifact.read_bytes()).hexdigest(),
+             artifact, "native-assets/r/settings/readings.bin", "-o", recovered],
+            cwd=receiver, env=env, capture_output=True, timeout=30,
+        )
+        assert result.returncode == 0 and recovered.read_bytes() == exact, result
+        assert not Path(env["BPACK_CACHE"]).exists()
+    outputs[True, "baseline"] = baseline
+    outputs[True, "replacement"] = replacement
     for (standalone, _), output in outputs.items():
         args = [output] if standalone else [engine, "run", output]
         result = subprocess.run(args, cwd=receiver, env=env, capture_output=True, timeout=30)

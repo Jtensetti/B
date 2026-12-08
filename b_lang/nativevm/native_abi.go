@@ -316,11 +316,13 @@ func nativeFile(path string) []byte {
 	return data
 }
 
-func nativeFunctions(config nativeProvider, hash string, deps []string) *program {
+func nativeFunctions(config nativeProvider, hash string, deps []string, edition string) *program {
 	if len(config.Functions) == 0 {
 		fail("E_NATIVE_ABI: provider has no functions")
 	}
-	p := &program{Schema: "bir", Version: 2, Rules: 1, Edition: "0.38", Statements: []stmt{}}
+	// New provider fragments pin the consumer's edition. Older serialized
+	// fragments retain their historical rules when replayed.
+	p := &program{Schema: "bir", Version: 2, Rules: 1, Edition: edition, Statements: []stmt{}}
 	seen := map[string]bool{}
 	for _, f := range config.Functions {
 		if !ident(f.Name) || !nativeSymbol.MatchString(f.Symbol) || seen[f.Name] {
@@ -701,9 +703,6 @@ func buildNativeHive(exe *os.File, args []string) int {
 			fail("E_NATIVE_ABI: unexpected data after provider manifest")
 		}
 		directory := filepath.Dir(path)
-		if len(config.Assets) != 0 && label != "" {
-			fail("E_NATIVE_ASSET: providers with assets do not yet support native examples or baseline replacement")
-		}
 		captureNativeAssets(output, directory, alias, config.Assets, files, &assetBudget)
 		root, data, license := readNativeELF(output, directory, config.nativeDependency)
 		files["native-libraries/"+root.hash+".so"] = data
@@ -715,7 +714,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 				fail("E_NATIVE_ABI: shared library does not export %s", f.Symbol)
 			}
 		}
-		packages[alias] = nativeFunctions(config, root.hash, order)
+		packages[alias] = nativeFunctions(config, root.hash, order, edition)
 	}
 	imports := map[string][]byte{}
 	readImport := func(path string) ([]byte, error) {
