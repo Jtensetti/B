@@ -25,7 +25,7 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 		switch {
 		case kind == "i32", kind == "f64_i32_f64" && i == 0, kind == "f64_f64_i32" && i == 1:
 			kind = "i32"
-		case (kind == "u64_text" || kind == "u64_bytes") && i == 0:
+		case (kind == "u64_text" || kind == "u64_bytes" || kind == "u64_seed_last_bytes") && i == 0:
 			kind = "u64"
 		case kind == "i32_cstr" && i == 0:
 			raw, known := constantValue(arg, facts, c.proofMachine())
@@ -35,7 +35,7 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 				}
 			}
 			continue
-		case kind == "u64_bytes" && i == 1, kind == "size_bytes" && i == 0:
+		case (kind == "u64_bytes" || kind == "u64_seed_last_bytes") && i == 1, kind == "size_bytes" && i == 0:
 			raw, known := constantValue(arg, facts, c.proofMachine())
 			if bytes, ok := raw.([]any); known && ok {
 				for index, value := range bytes {

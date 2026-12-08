@@ -37,7 +37,7 @@ func nativeCall(e *expr) nativeCallSpec {
 	bufferShape := count == 2 && e.Type == "Int" &&
 		e.Operands[0] != nil && e.Operands[0].Type == "Int" && e.Operands[1] != nil &&
 		((kind == "u64_text" && e.Operands[1].Type == "Text") ||
-			(kind == "u64_bytes" && e.Operands[1].Type == "List[Int]"))
+			((kind == "u64_bytes" || kind == "u64_seed_last_bytes") && e.Operands[1].Type == "List[Int]"))
 	sizeShape := kind == "size_bytes" && count == 1 && e.Type == "Int" &&
 		e.Operands[0] != nil && e.Operands[0].Type == "List[Int]"
 	cStringShape := kind == "i32_cstr" && count == 1 && e.Type == "Int" &&
@@ -351,9 +351,9 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 			if f.Arity != 2 {
 				fail("E_NATIVE_ABI: u64_text requires two arguments, Int and Text")
 			}
-		case "u64_bytes":
+		case "u64_bytes", "u64_seed_last_bytes":
 			if f.Arity != 2 {
-				fail("E_NATIVE_ABI: u64_bytes requires two arguments, Int and List[Int]")
+				fail("E_NATIVE_ABI: %s requires two arguments, Int and List[Int]", f.Type)
 			}
 		case "size_bytes":
 			if f.Arity != 1 {
@@ -374,7 +374,7 @@ func nativeFunctions(config nativeProvider, hash string, deps []string) *program
 			argType := typ
 			if (f.Type == "u64_text" && j == 1) || f.Type == "i32_cstr" {
 				argType = "Text"
-			} else if (f.Type == "u64_bytes" && j == 1) || f.Type == "size_bytes" {
+			} else if ((f.Type == "u64_bytes" || f.Type == "u64_seed_last_bytes") && j == 1) || f.Type == "size_bytes" {
 				argType = "List[Int]"
 			} else if (f.Type == "f64_f64_i32" && j == 1) || (f.Type == "f64_i32_f64" && j == 0) {
 				argType = "Int"

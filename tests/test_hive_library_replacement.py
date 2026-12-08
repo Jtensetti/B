@@ -208,3 +208,74 @@ def test_hive_replacement_batches_two_related_libraries_or_publishes_neither(tmp
     for name in ("tariff_new", "shipping_new", "shipping_wrong"):
         (tmp_path / (name + ".comb")).unlink()
     assert call("run", "old.hive") == call("run", "new.hive") == "266\n"
+
+
+@pytest.mark.parametrize("portable_zip", [False, True], ids=["compact", "zip"])
+def test_hive_replacement_can_gate_on_approved_whole_program_outputs(tmp_path, portable_zip):
+    bvm = native.engine()
+
+    def call(*args, stdin=None, expected=0, diagnostic=""):
+        result = subprocess.run([bvm, *map(str, args)], cwd=tmp_path, input=stdin, capture_output=True, timeout=30)
+        assert result.returncode == expected and diagnostic.encode() in result.stderr, result
+        return result.stdout
+
+    def sha(file):
+        return hashlib.sha256((tmp_path / file).read_bytes()).hexdigest()
+
+    for name, operation in {
+        "original": "n * 2",
+        "same": "n + n",
+        "changed": "if n >= 500 then n * 3 else n * 2",
+    }.items():
+        source = tmp_path / "provider.bee"
+        source.write_text(f"fn rate(n: Int) -> Int pure = {operation}\n", encoding="utf-8")
+        call("build", source, "--edition", "0.38", "--target", "comb", "-o", name + ".comb")
+        source.unlink()
+    app, examples = tmp_path / "ledger.bee", tmp_path / "examples.json"
+    app.write_text('let n: Int = read_json(next_line())\nprint rates.rate(n) + 9\n', encoding="utf-8")
+    examples.write_text('{"rates.rate":[{"args":[125],"output":250},{"args":[-8],"output":-16}]}', encoding="utf-8")
+    requirements = ["--requires", "Invoice count on stdin"] if portable_zip else []
+    call("build", app, "--edition", "0.38", "--target", "hive", "--library", "rates=original.comb",
+         "--examples", examples, *requirements, "-o", "approved.hive")
+    app.unlink()
+    examples.unlink()
+    (tmp_path / "original.comb").unlink()
+    parent_sha = sha("approved.hive")
+    assert (tmp_path / "approved.hive").read_bytes().startswith(b"PK") == portable_zip
+
+    fixture = tmp_path / "cases.json"
+    fixture.write_text(json.dumps([{"stdin": "125\n", "stdout": "259\n"},
+                                   {"stdin": "600\n", "stdout": "1209\n"}]), encoding="utf-8")
+    case_sha = sha("cases.json")
+    prefix = ("replace-hive-library", "--print-sha256", "--expect-sha256", parent_sha, "approved.hive")
+
+    def replace(library, output, *, proof=case_sha, pinned=True, **options):
+        flags = ["--expect-library-sha256", f"rates={sha(library)}"] if pinned else []
+        if proof is not None:
+            flags += ["--verify-stdio", f"{proof}={fixture.name}"]
+        return call(*prefix, "--library", f"rates={library}", *flags, "-o", output, **options)
+
+    assert replace("changed.comb", "per-call.hive", proof=None).strip() == sha("per-call.hive").encode()
+    assert call("run", "per-call.hive", stdin=b"600\n") == b"1809\n"
+    assert not replace("changed.comb", "blocked.hive", expected=1,
+                       diagnostic="case 2: replacement stdout differs")
+    assert not replace("same.comb", "blocked.hive", pinned=False, expected=1,
+                       diagnostic="require receipts for all replacement")
+    assert not replace("same.comb", "blocked.hive", proof="0" * 64, expected=1, diagnostic="cases SHA-256")
+    fixture.write_text('[{"stdin":"600\\n","stdout":"wrong\\n"}]', encoding="utf-8")
+    assert not replace("same.comb", "blocked.hive", proof=sha("cases.json"), expected=1,
+                       diagnostic="case 1: baseline stdout differs")
+    fixture.write_text('[{"stdin":"600\\n","stdout":null}]', encoding="utf-8")
+    assert not replace("same.comb", "blocked.hive", proof=sha("cases.json"), expected=1,
+                       diagnostic="require stdin and stdout")
+    fixture.write_text(json.dumps([{"stdin": "125\n", "stdout": "259\n"},
+                                   {"stdin": "600\n", "stdout": "1209\n"}]), encoding="utf-8")
+    receipt = replace("same.comb", "verified.hive")
+    assert receipt.strip() == sha("verified.hive").encode()
+    assert not (tmp_path / "blocked.hive").exists()
+    assert not list(tmp_path.glob(".bee-replace-library-*"))
+    assert sha("approved.hive") == parent_sha
+    for library in ("same.comb", "changed.comb", "cases.json"):
+        (tmp_path / library).unlink()
+    for bundle in ("approved.hive", "verified.hive"):
+        assert call("run", "--expect-sha256", sha(bundle), bundle, stdin=b"600\n") == b"1209\n"

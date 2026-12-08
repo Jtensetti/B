@@ -1349,3 +1349,71 @@ def test_jvm_optional_double_rejects_bad_input_before_loading_java(invalid):
     with pytest.raises(ValueError, match="OptionalDouble argument requires a finite Bee Float"):
         jvm_runtime.call(None, "unused", (), "sample.OptionalStats", "echo",
                          ("OptionalDouble",), "OptionalDouble", (invalid,))
+
+
+def test_jvm_char_sequences_copy_text_and_keep_nullability_separate(tmp_path):
+    pytest.importorskip("jpype")
+    source = tmp_path / "Labels.java"
+    source.write_text(
+        """package sample;
+public class Labels {
+  public static CharSequence[] mirror(CharSequence[] in) {
+    if (in == null) return null;
+    CharSequence[] out = new CharSequence[in.length];
+    for (int i = 0; i < in.length; i++)
+      if (in[i] != null) out[i] = new StringBuilder(in[i]);
+    return out;
+  }
+  public static String[] mirror(String[] in) { return new String[]{"wrong overload"}; }
+  public static CharSequence echo(CharSequence in) {
+    return in == null ? null : new StringBuilder(in);
+  }
+  public static CharSequence[] missing() { return new CharSequence[]{null}; }
+}
+""", encoding="utf-8",
+    )
+    subprocess.run([*_javac(), "-d", tmp_path, source], cwd=tmp_path, check=True, timeout=30)
+    with ZipFile(tmp_path / "labels.jar", "w") as archive:
+        archive.write(tmp_path / "sample/Labels.class", "sample/Labels.class")
+    specs = [
+        ("convert", "mirror", ["CharSequence?[]?"], "CharSequence?[]?"),
+        ("echo", "echo", ["CharSequence?"], "CharSequence?"),
+        ("strict", "missing", [], "CharSequence[]"),
+    ]
+    manifest = tmp_path / "labels.toml"
+    header = 'jars = ["labels.jar"]\n'
+    manifest.write_text(header + "".join(
+        f'[functions.{alias}]\nclass = "sample.Labels"\nmethod = {json.dumps(method)}\n'
+        f'args = {json.dumps(args)}\nreturns = {json.dumps(result)}\n'
+        for alias, method, args, result in specs
+    ), encoding="utf-8")
+    result = subprocess.run([*CLI, "bind-jvm", manifest, "--verify", "-o", "labels"], cwd=tmp_path,
+                            env=ENV, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result
+    bad_manifest = tmp_path / "bad.toml"
+    bad_manifest.write_text(manifest.read_text(encoding="utf-8").replace('["CharSequence?[]?"]', '["String[]"]', 1),
+                            encoding="utf-8")
+    result = subprocess.run([*CLI, "bind-jvm", bad_manifest, "--verify", "-o", "incorrect"], cwd=tmp_path,
+                            env=ENV, capture_output=True, text=True, timeout=30)
+    assert result.returncode and "Expected exact public static JVM signature" in result.stderr, result
+    program = tmp_path / "client.bee"
+    prefix = "use py:labels as j\n"
+    command = [*CLI, "run", program, "--strict", "--edition", "0.39-preview"]
+    program.write_text(prefix + '''let labels: List[Option[Text]] = ["", none, "Å🚀"]
+let empty: List[Option[Text]] = []
+print write_typed_json(j.convert(labels))
+print write_typed_json(j.convert(none))
+print write_typed_json(j.convert(empty))
+print write_typed_json(j.echo("Namn 🚀"))
+print write_typed_json(j.echo(none))
+''', encoding="utf-8")
+    result = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and not result.stderr, result
+    assert list(map(json.loads, result.stdout.splitlines())) == [["", None, "Å🚀"], None, [], "Namn 🚀", None]
+    for body, message in [
+        ("print j.strict()", "Null is not a Bee Text element at index 0"),
+        ("print j.echo(12)", "expected Option[Text]"),
+    ]:
+        program.write_text(prefix + body + "\n", encoding="utf-8")
+        result = subprocess.run(command, cwd=tmp_path, env=ENV, capture_output=True, text=True, timeout=30)
+        assert result.returncode and not result.stdout and message in result.stderr, result

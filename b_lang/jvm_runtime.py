@@ -19,8 +19,10 @@ _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
                     **{name: "java.util." + name for name in _PRIMITIVE_OPTIONS},
                     "Boolean": "java.lang.Boolean", "Float": "java.lang.Float", "Double": "java.lang.Double",
                     "BigInteger": "java.math.BigInteger", "BigDecimal": "java.math.BigDecimal",
-                    "UUID": "java.util.UUID", "Duration": "java.time.Duration"}
+                    "UUID": "java.util.UUID", "Duration": "java.time.Duration",
+                    "CharSequence": "java.lang.CharSequence"}
 _UUID_ARRAYS = {"UUID[]": False, "UUID?[]": True}
+_CHAR_SEQUENCE_ARRAYS = {"CharSequence[]": False, "CharSequence?[]": True}
 _UUID_TEXT = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 _LIMITS = {"byte": 1 << 7, "short": 1 << 15, "int": 1 << 31, "long": 1 << 63, "char": 1 << 16}
 _RESULTS = {"float": float, "double": float, "boolean": bool, "String": str,
@@ -74,6 +76,8 @@ def _java_type(j, kind):
         return j.JArray(j.JClass(_REFERENCE_TYPES[_BOXED_FLOAT_ARRAYS[kind][0]]))
     if kind in _UUID_ARRAYS:
         return j.JArray(j.JClass(_REFERENCE_TYPES["UUID"]))
+    if kind in _CHAR_SEQUENCE_ARRAYS:
+        return j.JArray(j.JClass(_REFERENCE_TYPES["CharSequence"]))
     if kind in ("BigInteger[]", "BigDecimal[]"):
         return j.JArray(j.JClass(_REFERENCE_TYPES[kind[:-2]]))
     if kind in _ARRAYS:
@@ -167,6 +171,13 @@ def _as_java_float(value, location):
     return narrowed
 
 
+def _char_sequence_text(value):
+    text = value.toString()
+    if text is None:
+        raise ValueError("Java CharSequence.toString() returned null")
+    return str(text)
+
+
 def call(origin, module, jars, cls, name, args, result, values, *, context_loader=False):
     converted = []
     reference_args = False
@@ -199,6 +210,8 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                     raise ValueError(f"JVM argument does not fit Java {kind}")
             elif kind == "BigInteger" and type(value) is not int:
                 raise ValueError("Java BigInteger requires a Bee Int")
+            elif kind == "CharSequence" and type(value) is not str:
+                raise ValueError("Java CharSequence requires Bee Text")
             elif kind == "BigDecimal" and type(value) is not str:
                 raise ValueError("Java BigDecimal requires Bee Text")
             elif kind == "Duration" and type(value) is not str:
@@ -248,6 +261,15 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
                 else:
                     raise ValueError(f"Java {kind} argument needs a finite Float at index {index}")
             value = items
+        elif kind in _CHAR_SEQUENCE_ARRAYS:
+            reference_args = True
+            if not isinstance(value, list):
+                raise ValueError(f"JVM {kind} expects a Bee List")
+            for index, item in enumerate(value):
+                if item is None and _CHAR_SEQUENCE_ARRAYS[kind]:
+                    continue
+                if type(item) is not str:
+                    raise ValueError(f"Java {kind} requires Bee Text at index {index}")
         elif kind in _UUID_ARRAYS:
             reference_args = True
             if not isinstance(value, list):
@@ -297,6 +319,10 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
             if value is None:
                 return j.JObject(None, t)
             kind = kind.removesuffix("?")
+            if kind == "CharSequence":
+                return j.JString(value)
+            if kind in _CHAR_SEQUENCE_ARRAYS:
+                return t([None if item is None else j.JString(item) for item in value])
             if kind == "BigInteger":
                 return _box_big_integer(j, t, value)
             if kind == "BigDecimal":
@@ -354,6 +380,18 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
         return int(present)
     if result == "byte[]":
         return [int(x) & 255 for x in value]
+    if result == "CharSequence":
+        return _char_sequence_text(value)
+    if result in _CHAR_SEQUENCE_ARRAYS:
+        items = []
+        for index, item in enumerate(value):
+            if item is None:
+                if not _CHAR_SEQUENCE_ARRAYS[result]:
+                    raise ValueError(f"Null is not a Bee Text element at index {index}")
+                items.append(None)
+            else:
+                items.append(_char_sequence_text(item))
+        return items
     if result == "String[]":
         items = []
         for index, item in enumerate(value):
