@@ -171,7 +171,7 @@ def _platform():
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
           strict=False, delta=None, storage="fast-start", jvm_runtime=None, self_contained=False,
-          workflow_cases=None):
+          workflow_cases=None, include_workflow_receipt=False):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
@@ -210,6 +210,8 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         workflow_cases = Path(workflow_cases).resolve(strict=True)
         inputs.append(workflow_cases)
         cases = load_workflow(workflow_cases)
+    if include_workflow_receipt and cases is None:
+        raise BError("E_WORKFLOW_CASES", "A workflow receipt requires workflow cases")
     _check_outputs(output, None, inputs)
 
     def publish(write):
@@ -221,9 +223,9 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
             work = Path(tmp).resolve()
             candidate = work / "candidate.hive"
             manifest = write(candidate)
-            verify_archive(engine, candidate, cases, work)
+            receipt = verify_archive(engine, candidate, cases, work)
             os.replace(candidate, output)
-            return manifest
+            return {**manifest, "workflow_receipt": receipt} if include_workflow_receipt else manifest
     if lock.is_file():
         qualification.for_edition(source, json.loads(lock.read_bytes()), edition, verify=True)
     with tempfile.TemporaryDirectory(prefix="b-pack-") as tmp:

@@ -1,4 +1,5 @@
 """Verify composed behavior before publishing an ordinary Preview Hive."""
+import hashlib
 import json
 import shutil
 import subprocess
@@ -14,7 +15,7 @@ from b_lang.cli import main
 pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="ordinary workflow check uses Linux pipes")
 
 
-def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch):
+def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch, capsys):
     pytest.importorskip("PyInstaller")
     if not shutil.which("go"):
         pytest.skip("needs Go to seal")
@@ -44,8 +45,18 @@ def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch
     output = tmp_path / "deployed.hive"
     args = ["build", str(source), "--target", "hive", "--strict", "--edition", edition]
     before_cases = cases.read_bytes()
-    assert main([*args, "--workflow-cases", str(cases), "-o", str(output)]) == 0
+    receipt_args = ["--workflow-cases", str(cases), "--print-workflow-receipt", "-o", str(output)]
+    assert main([*args, *receipt_args]) == 0
+    printed = capsys.readouterr()
     before = output.read_bytes()
+    canonical = rb'[{"stdin":"  123  \n","stdout":"invoice:123\n"}]'
+    assert json.loads(printed.out) == {
+        "format": "bee-hive-workflow-v1",
+        "hive_sha256": hashlib.sha256(before).hexdigest(),
+        "cases_sha256": hashlib.sha256(canonical).hexdigest(),
+        "case_count": 1,
+    }
+    assert "invoice:" not in printed.out
     with zipfile.ZipFile(output) as arch:
         meta = json.loads(arch.read("bpack.json"))
         for t in meta["targets"]:
@@ -56,7 +67,9 @@ def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch
     # Retain exactly the same per-call observations: the drift only shows for
     # a composed workflow input that was not in the operation-level lock.
     assert main([*args, "-o", str(tmp_path / "unqualified-pipeline.hive")]) == 0
-    assert main([*args, "--workflow-cases", str(cases), "-o", str(output)]) == 1
+    capsys.readouterr()
+    assert main([*args, *receipt_args]) == 1
+    assert not capsys.readouterr().out
     assert before == output.read_bytes() and cases.read_bytes() == before_cases
     assert not list(tmp_path.glob(".bee-workflow-*"))
 
@@ -90,3 +103,32 @@ def test_workflow_does_not_approve_a_candidate_changed_during_check(tmp_path, mo
     monkeypatch.setattr(bpack_workflow, "_run_bounded", finished)
     with pytest.raises(BError, match="sealing candidate changed"):
         bpack_workflow.verify_archive("unused", archive, [{"stdin": "", "stdout": "expected\n"}], tmp_path)
+
+
+def test_workflow_case_receipt_ignores_json_key_order_and_escaping(tmp_path, monkeypatch):
+    archive = tmp_path / "release.hive"
+    archive.write_bytes(b"exact release bytes")
+    monkeypatch.setattr(bpack_workflow, "_run_bounded", lambda *args: (0, "svar 🐝".encode(), b""))
+    rows = [{"stdin": "räk", "stdout": "svar 🐝"}]
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    a.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    b.write_text(' [ {"stdout":"svar 🐝", "stdin":"räk"} ] ', encoding="utf-8")
+    probes = []
+    for casefile in (a, b):
+        work = tmp_path / casefile.stem
+        work.mkdir()
+        probes.append(bpack_workflow.verify_archive("unused", archive, bpack_workflow.load_workflow(casefile), work))
+    assert probes[0] == probes[1]
+    assert probes[0]["case_count"] == 1
+    assert "svar" not in json.dumps(probes[0])
+
+
+@pytest.mark.parametrize("options", [[], ["--node-only", "--workflow-cases", "cases.json"]])
+def test_workflow_receipt_requires_regular_workflow_cases(tmp_path, options, capsys):
+    source = tmp_path / "main.bee"
+    source.write_text('print "ready"\n', encoding="utf-8")
+    with pytest.raises(SystemExit) as exc:
+        main(["build", str(source), "--target", "hive", "--print-workflow-receipt", *options])
+    assert exc.value.code == 2
+    assert "--print-workflow-receipt requires" in capsys.readouterr().err
+    assert not source.with_suffix(".hive").exists()

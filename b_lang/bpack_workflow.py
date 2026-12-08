@@ -134,3 +134,10 @@ def verify_archive(engine, archive, cases, work):
         after = hashlib.file_digest(stream, "sha256").hexdigest()
     if digest != after:
         raise BError("E_WORKFLOW_BEHAVIOR", "sealing candidate changed during the workflow check")
+    canonical = json.dumps(cases, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return {
+        "format": "bee-hive-workflow-v1",
+        "hive_sha256": digest,
+        "cases_sha256": hashlib.sha256(canonical).hexdigest(),
+        "case_count": len(cases),
+    }

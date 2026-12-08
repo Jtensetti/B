@@ -61,6 +61,10 @@ bvm run app.hive
 For an ordinary Preview Hive on Linux, `--workflow-cases cases.json` checks up
 to eight exact stdin/stdout examples against the sealed delivery before publishing.
 Use trusted code and cases; this check is not a network sandbox.
+Add `--print-workflow-receipt` to write an unsigned JSON record to stdout only
+after publication. It records the Hive hash, a canonical hash of the checks,
+and how many passed, without including their inputs or outputs. Keep it with
+trusted release records; it is not a signature or proof of origin.
 
 Use `bvm inspect --expect-sha256 HEX app.hive` to print the manifest only from
 the archive matching a saved receipt, without starting it. Add `--standalone`
