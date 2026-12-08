@@ -126,6 +126,10 @@ def main():
     report_file = Path(flags[1]) if calls and len(flags) == 2 else None
     try:
         if action == 'cli':
+            # Frozen Windows tools can start redirected stdout in the
+            # active code page, even when the caller uses UTF-8.
+            if edition == "0.39-preview" and not sys.stdout.isatty():
+                sys.stdout.reconfigure(encoding="utf-8")
             if (Path(package_root) / 'b_lang' / 'editions.py').is_file():
                 # This historical CLI has its own dispatcher. Its compiler is
                 # already loaded; all nested actions must reuse this same reader.

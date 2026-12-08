@@ -111,3 +111,26 @@ def test_preview_casing_preserves_frozen_lf_before_later_hooks(tmp_path, monkeyp
     editions._preview_text_boundaries(tmp_path)
     for name in (*names, "_preview_case.py"):
         assert b"\r" not in (directory / name).read_bytes()
+
+
+def test_preview_hosted_worker_prints_utf8_to_a_legacy_codepage_pipe(tmp_path):
+    import sys
+    from pathlib import Path
+    from b_lang import editions
+
+    source = tmp_path / "case.bee"
+    source.write_text("print quiet_text(read_input())\n", encoding="utf-8")
+    worker = Path(editions.__file__).with_name("edition_worker.py")
+    bootstrap = (
+        "import runpy,sys; sys.stdout.reconfigure(encoding='cp1252'); "
+        "sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0],run_name='__main__')"
+    )
+    with editions.host_reader(PREVIEW) as root:
+        observed = subprocess.run(
+            [sys.executable, "-I", "-c", bootstrap, str(worker), str(root),
+             str(source), PREVIEW, "cli", "run", str(source)],
+            input="\u1c89 AΣ".encode("utf-8"), capture_output=True, timeout=30,
+        )
+    assert (observed.returncode, observed.stdout.splitlines(), observed.stderr) == (
+        0, ["\u1c89 aς".encode("utf-8")], b"",
+    ), observed
