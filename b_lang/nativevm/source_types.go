@@ -1054,7 +1054,15 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed" || name == "stdin_text" || name == "round_away") {
 			name += "_preview"
 		}
-		return &expr{Op: "core", Type: t, Value: name, Operands: args}
+		result := &expr{Op: "core", Type: t, Value: name, Operands: args}
+		if c.parser.edition == "0.39-preview" && name == "clamp" && t == "Float" {
+			for _, operand := range args {
+				if operand.Type == "Int" {
+					return &expr{Op: "guard", Type: t, Operands: []*expr{result}}
+				}
+			}
+		}
+		return result
 	case "bind":
 		local := env.local()
 		if c.funcs[e.Value.(string)] != nil {
