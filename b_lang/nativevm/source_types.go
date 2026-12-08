@@ -1043,7 +1043,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				args[i] = c.widen(v, t, "minmax")
 			}
 		}
-		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed" || name == "stdin_text") {
+		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed" || name == "stdin_text" || name == "round_away") {
 			name += "_preview"
 		}
 		return &expr{Op: "core", Type: t, Value: name, Operands: args}

@@ -110,3 +110,19 @@ function _b_b_to_fixed(value, places) {
     return (word >> 63n ? "-" : "") + result;
 }
 """
+
+
+def b_round_away_preview(value) -> int:
+    from .runtime import BBoundaryError
+
+    if type(value) is int:
+        return value
+    f = float(value)
+    if not math.isfinite(f):
+        raise BBoundaryError("Non-finite Float cannot be rounded")
+    whole = math.trunc(f)
+    # Adding 0.5 first rounds one extra time, which can move the input
+    # across a tie or turn an already integral Float into its neighbour.
+    if abs(f - whole) >= 0.5:
+        return whole + (1 if f >= 0 else -1)
+    return whole
