@@ -22,7 +22,10 @@ def _unsupported(detail):
 _SCALARS = {"Text", "Int", "Bool", "None"}
 _OPTIONS = {f"Option[{name}]" for name in ("Text", "Int", "Bool")}
 _TYPES = _SCALARS | _OPTIONS | {"List[Text]"}
-_PREVIEW_COPIED_LIST_TYPES = {"List[Int]", "List[Option[Int]]", "List[Option[Text]]", "List[Float]"}
+_PREVIEW_COPIED_LIST_TYPES = {
+    "List[Int]", "List[Option[Int]]", "List[Option[Text]]", "List[Float]",
+    "List[Bool]", "List[Option[Bool]]",
+}
 _PREVIEW_LIST_TYPES = {"List[Text]"} | _PREVIEW_COPIED_LIST_TYPES
 _PREVIEW_COUNT_MAP = "Dict[Text, Int]"
 _PREVIEW_COPIED_TYPES = _PREVIEW_COPIED_LIST_TYPES | {_PREVIEW_COUNT_MAP}

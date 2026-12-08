@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const diffHiveUsage = "bvm diff-hive [--require-same | --require-same-embedded | --require-same-file FILE ...] [--embedded-native] [--target OS/ARCH] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
+const diffHiveUsage = "bvm diff-hive [--require-same | --require-same-embedded | --require-same-file FILE ... | --require-same-tree DIR ...] [--embedded-native] [--target OS/ARCH] [--library-names] [--expect-before-sha256 HEX] [--expect-after-sha256 HEX] BEFORE.hive AFTER.hive"
 
 var errHiveDifference = errors.New("Hive deliveries differ")
 
@@ -45,7 +45,17 @@ type hiveProtectedFile struct {
 	Status string `json:"status"`
 }
 
+type hiveProtectedTree struct {
+	OS          string `json:"os"`
+	Arch        string `json:"arch"`
+	Path        string `json:"path"`
+	Status      string `json:"status"`
+	BeforeFiles int    `json:"before_files"`
+	AfterFiles  int    `json:"after_files"`
+}
+
 type hiveDiff struct {
+	ProtectedTrees []hiveProtectedTree   `json:"protected_trees,omitempty"`
 	ProtectedFiles []hiveProtectedFile   `json:"protected_files,omitempty"`
 	SelectedTarget string                `json:"selected_target,omitempty"`
 	Edition        *hiveChange[string]   `json:"edition,omitempty"`
@@ -64,6 +74,7 @@ type hiveDiffOptions struct {
 	requireSame     bool
 	requireEmbedded bool
 	requireFiles    []string
+	requireTrees    []string
 	nested          bool
 	libraryNames    bool
 	target          string
@@ -86,12 +97,16 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 			}
 			opts.requireEmbedded = true
 			args = args[1:]
-		case "--require-same-file":
+		case "--require-same-file", "--require-same-tree":
 			path := args[1]
-			if len(opts.requireFiles) >= 32 || !localBundlePath(path) || slices.Contains(opts.requireFiles, path) {
+			rules := &opts.requireFiles
+			if args[0] == "--require-same-tree" {
+				rules = &opts.requireTrees
+			}
+			if len(opts.requireFiles)+len(opts.requireTrees) >= 32 || !localBundlePath(path) || slices.Contains(*rules, path) {
 				return "", "", false
 			}
-			opts.requireFiles = append(opts.requireFiles, path)
+			*rules = append(*rules, path)
 			args = args[2:]
 		case "--embedded-native":
 			if opts.nested {
@@ -150,7 +165,7 @@ func (opts *hiveDiffOptions) parse(args []string) (string, string, bool) {
 }
 
 func (opts hiveDiffOptions) validFilePolicy() bool {
-	return len(opts.requireFiles) == 0 || (!opts.nested && !opts.requireSame && !opts.requireEmbedded &&
+	return len(opts.requireFiles) == 0 && len(opts.requireTrees) == 0 || (!opts.nested && !opts.requireSame && !opts.requireEmbedded &&
 		opts.target == "" && opts.beforeDigest != "" && opts.afterDigest != "")
 }
 
@@ -160,7 +175,7 @@ func diffHiveLayers(before, after string, nested bool, output io.Writer) error {
 
 func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.Writer) error {
 	if !opts.validFilePolicy() {
-		return fmt.Errorf("protected file comparison needs both exact receipts and no other comparison policy")
+		return fmt.Errorf("protected archive paths need both exact receipts and no other comparison policy")
 	}
 	if opts.target != "" && (!opts.nested || opts.requireSame || opts.libraryNames ||
 		opts.beforeDigest == "" || opts.afterDigest == "") {
@@ -195,7 +210,7 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 	if err != nil {
 		return fmt.Errorf("after Hive: %w", err)
 	}
-	result, err := compareHiveManifests(old, next, opts.requireFiles...)
+	result, err := compareHiveManifestsWithPolicy(old, next, opts.requireFiles, opts.requireTrees)
 	if err != nil {
 		return err
 	}
@@ -217,6 +232,8 @@ func diffHiveWithOptions(before, after string, opts hiveDiffOptions, output io.W
 	}
 	if (opts.requireSame && result.changed()) || slices.ContainsFunc(result.ProtectedFiles, func(f hiveProtectedFile) bool {
 		return f.Status != "same"
+	}) || slices.ContainsFunc(result.ProtectedTrees, func(t hiveProtectedTree) bool {
+		return t.Status != "same"
 	}) ||
 		(opts.requireEmbedded && (result.Embedded == nil || result.Embedded.changed())) {
 		return errHiveDifference
@@ -309,6 +326,10 @@ func verifiedHiveTargetLayers(archive *bundle, temp *os.File, platform string) (
 }
 
 func compareHiveManifests(before, after *bundleManifest, protected ...string) (hiveDiff, error) {
+	return compareHiveManifestsWithPolicy(before, after, protected, nil)
+}
+
+func compareHiveManifestsWithPolicy(before, after *bundleManifest, protected, trees []string) (hiveDiff, error) {
 	out := hiveDiff{Targets: []hiveTargetChange{}}
 	if before.Edition != after.Edition {
 		out.Edition = &hiveChange[string]{before.Edition, after.Edition}
@@ -350,6 +371,8 @@ func compareHiveManifests(before, after *bundleManifest, protected ...string) (h
 	})
 	protected = slices.Clone(protected)
 	slices.Sort(protected)
+	trees = slices.Clone(trees)
+	slices.Sort(trees)
 	for _, k := range targets {
 		a, left := old[k]
 		b, right := next[k]
@@ -372,6 +395,31 @@ func compareHiveManifests(before, after *bundleManifest, protected ...string) (h
 			}
 		}
 		t := hiveTargetChange{OS: k.os, Arch: k.arch, Status: "changed", Files: compareHiveFiles(a.Files, b.Files)}
+		for _, path := range trees {
+			prefix := path + "/"
+			count := func(files []bundleFile) int {
+				n := 0
+				for _, f := range files {
+					if strings.HasPrefix(f.Path, prefix) {
+						n++
+					}
+				}
+				return n
+			}
+			left, right := count(a.Files), count(b.Files)
+			rule := hiveProtectedTree{k.os, k.arch, path, "same", left, right}
+			switch {
+			case left == 0 && right == 0:
+				rule.Status = "missing_both"
+			case left == 0:
+				rule.Status = "missing_before"
+			case right == 0:
+				rule.Status = "missing_after"
+			case slices.ContainsFunc(t.Files, func(f hiveFileChange) bool { return strings.HasPrefix(f.Path, prefix) }):
+				rule.Status = "changed"
+			}
+			out.ProtectedTrees = append(out.ProtectedTrees, rule)
+		}
 		if !left {
 			t.Status = "added"
 		} else if !right {

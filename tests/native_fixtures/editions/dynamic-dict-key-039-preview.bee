@@ -1,0 +1,2 @@
+let key: Any = read_json(read_input())
+print {"17": "paid","open":"missing"}[key] ?? "unknown"

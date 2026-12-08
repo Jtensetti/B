@@ -1,0 +1,2 @@
+let key: Any = read_json(read_input())
+print ["left", "right"][key] ?? "missing"
