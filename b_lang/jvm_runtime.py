@@ -13,7 +13,9 @@ _lock = RLock()
 _BOXES = {"byte": "JByte", "short": "JShort", "int": "JInt", "long": "JLong", "float": "JFloat", "double": "JDouble",
           "boolean": "JBoolean", "String": "JString", "char": "JChar"}
 _REFERENCE_INTS = {"Byte": "byte", "Short": "short", "Integer": "int", "Long": "long", "Character": "char"}
+_PRIMITIVE_OPTIONS = {"OptionalInt": ("int", "getAsInt"), "OptionalLong": ("long", "getAsLong")}
 _REFERENCE_TYPES = {**{name: "java.lang." + name for name in _REFERENCE_INTS},
+                    **{name: "java.util." + name for name in _PRIMITIVE_OPTIONS},
                     "Boolean": "java.lang.Boolean", "Float": "java.lang.Float", "Double": "java.lang.Double",
                     "BigInteger": "java.math.BigInteger", "BigDecimal": "java.math.BigDecimal",
                     "UUID": "java.util.UUID", "Duration": "java.time.Duration"}
@@ -168,6 +170,13 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
     converted = []
     reference_args = False
     for kind, value in zip(args, values, strict=True):
+        if kind in _PRIMITIVE_OPTIONS:
+            reference_args = True
+            primitive, _ = _PRIMITIVE_OPTIONS[kind]
+            if value is not None and not _fits_integer(primitive, value):
+                raise ValueError(f"JVM argument does not fit Java {kind} ({primitive})")
+            converted.append(value)
+            continue
         if kind.endswith("?"):
             reference_args = True
             if value is None:
@@ -277,6 +286,9 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
         # Keep a null or a reference array as a single argument, rather than
         # treating it as Method.invoke's entire Object... argument vector.
         def box(kind, t, value):
+            if kind in _PRIMITIVE_OPTIONS:
+                primitive, _ = _PRIMITIVE_OPTIONS[kind]
+                return t.empty() if value is None else t.of(getattr(j, _BOXES[primitive])(value))
             if value is None:
                 return j.JObject(None, t)
             kind = kind.removesuffix("?")
@@ -324,6 +336,9 @@ def call(origin, module, jars, cls, name, args, result, values, *, context_loade
             return None
         raise ValueError(f"Null is not a Bee {result} value")
     result = result.removesuffix("?")
+    if result in _PRIMITIVE_OPTIONS:
+        _, accessor = _PRIMITIVE_OPTIONS[result]
+        return int(getattr(value, accessor)()) if value.isPresent() else None
     if result == "byte[]":
         return [int(x) & 255 for x in value]
     if result == "String[]":

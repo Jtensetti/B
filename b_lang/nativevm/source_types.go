@@ -1028,7 +1028,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				args[i] = c.widen(v, t, "minmax")
 			}
 		}
-		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed") {
+		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed" || name == "stdin_text") {
 			name += "_preview"
 		}
 		return &expr{Op: "core", Type: t, Value: name, Operands: args}
@@ -1862,7 +1862,7 @@ func hasIO(e *expr, effects map[string]bool) bool {
 	if e == nil {
 		return false
 	}
-	if e.Op == "core" && (e.Value == "stdin_text" || e.Value == "stdin_bytes" || e.Value == "read_line") {
+	if e.Op == "core" && (e.Value == "stdin_text" || e.Value == "stdin_text_preview" || e.Value == "stdin_bytes" || e.Value == "read_line") {
 		return true
 	}
 	if e.Op == "call" && len(e.Operands) > 0 && effects[e.Operands[0].Value.(string)] {
