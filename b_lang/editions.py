@@ -187,7 +187,8 @@ def host_reader(edition):
             _preview_comprehension_context(root)
             _preview_async_python(root)
             worker = (HERE / "node_host.cjs").read_bytes()
-            for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults", b"allowByteArrayResults"):
+            for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults",
+                         b"allowByteArrayResults", b"allowTypedFloatResults"):
                 prefix = b"const " + flag + b" = "
                 disabled = prefix + b"false;"
                 if worker.count(disabled) != 1:
@@ -222,6 +223,7 @@ def host_reader(edition):
             _preview_json_scalars(root)
             _preview_trim(root)
             _preview_text_boundaries(root)
+            _preview_exact_js_integer_division(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -479,6 +481,45 @@ def _preview_trim(root):
             source = source.replace(before, after, 1)
         path.write_bytes(source)
 
+
+
+def _preview_exact_js_integer_division(root):
+    # Recover the truncated quotient from the signed remainder. a - r
+    # moves toward zero, so both it and the final quotient remain safe Ints.
+    start = b"function _b_b_div_euclid(a, b) {"
+    end = b"function _b_b_scalar(x) {"
+    exact = b'''function _b_div_operands(a, b) {
+  if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) {
+    throw new Error('Integer division requires safe JS Int operands');
+  }
+  if (b === 0) throw new Error('ZeroDivisionError');
+}
+function _b_b_div_euclid(a, b) {
+  _b_div_operands(a, b);
+  const r = a % b, q = (a - r) / b;
+  if (r < 0) return q + (b < 0 ? 1 : -1);
+  return q === 0 ? 0 : q;
+}
+function _b_b_rem_euclid(a, b) {
+  _b_div_operands(a, b);
+  const r = a % b;
+  return r === 0 ? 0 : (r < 0 ? r + Math.abs(b) : r);
+}
+function _b_b_rem_trunc(a, b) {
+  _b_div_operands(a, b);
+  const r = a % b;
+  return r === 0 ? 0 : r;
+}
+'''
+    for name in ("lowering_js.py", "lowering_web.py"):
+        path = root / "b_lang" / name
+        source = path.read_bytes()
+        if source.count(start) != 1 or source.count(end) != 1:
+            raise BError("E_EDITION", f"Invalid integer division hook in {name}")
+        lo, hi = source.index(start), source.index(end)
+        if lo >= hi:
+            raise BError("E_EDITION", f"Invalid integer division order in {name}")
+        path.write_bytes(source[:lo] + exact + source[hi:])
 
 
 def _preview_text_boundaries(root):
