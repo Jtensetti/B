@@ -1,8 +1,11 @@
 """B's Node calls share a worker and preserve the supported typed boundary."""
 import json
 import math
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 
 import pytest
 
@@ -193,3 +196,53 @@ fn missing() -> Int = lib.missing()
         assert ns["echo"]([2**53 - 1, 1 - 2**53]) == [2**53 - 1, 1 - 2**53]
     finally:
         ns["_b_js_session"].close()
+
+
+def test_preview_float_typed_views_preserve_actual_values(tmp_path):
+    if not shutil.which("node"):
+        pytest.skip("needs Node for interop")
+    package = tmp_path / "node_modules" / "fixture-floats"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text(
+        '{"name":"fixture-floats","version":"1.0.0","main":"index.cjs"}', encoding="utf-8")
+    (package / "index.cjs").write_text("""
+exports.single = () => {
+    const view = Float32Array.of(42, 0.1, -0, -2.25, -42).subarray(1, 4);
+    Object.defineProperty(view, Symbol.iterator, {
+        get() { throw new Error('library iterator must not run'); }
+    });
+    return view;
+};
+exports.doubles = () => new Float64Array([0.1, -0, Number.MIN_VALUE]);
+exports.empty = () => new Float32Array(0);
+exports.notfinite = () => new Float32Array([1.0, NaN]);
+exports.infinite = () => new Float64Array([Infinity]);
+exports.wrongwidth = () => new Int32Array([1, 2]);
+exports.kind = xs => xs.map(n => Object.is(n, -0) ? '-zero' : String(n)).join('|');
+""", encoding="utf-8")
+    source = tmp_path / "values.bee"
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    prefix = 'use js:"fixture-floats" as f\nforeign f.kind(List[Float]) -> Text\n'
+    for name, expected in {
+        "single": b"0.10000000149011612|-zero|-2.25\n",
+        "doubles": b"0.1|-zero|5e-324\n",
+        "empty": b"\n",
+        "notfinite": b"",
+        "infinite": b"",
+        "wrongwidth": b"",
+    }.items():
+        source.write_text(prefix + f"foreign f.{name}() -> List[Float]\nprint f.kind(f.{name}())\n",
+                          encoding="utf-8")
+        command = [sys.executable, "-m", "b_lang.cli", "run", source, "--strict"]
+        result = subprocess.run([*command, "--edition", "0.39-preview"], cwd=tmp_path, env=env,
+                                capture_output=True, timeout=45)
+        if expected:
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+        else:
+            assert result.returncode and not result.stdout and (
+                b"declared Float" in result.stderr or b"declared List" in result.stderr), result
+    source.write_text('use js:"fixture-floats" as f\nforeign f.single() -> List[Float]\nprint f.single()\n',
+                      encoding="utf-8")
+    frozen = subprocess.run([*command, "--edition", "0.38"], cwd=tmp_path, env=env,
+                            capture_output=True, timeout=45)
+    assert frozen.returncode and not frozen.stdout and b"declared List" in frozen.stderr, frozen

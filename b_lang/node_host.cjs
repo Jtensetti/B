@@ -7,8 +7,10 @@ const { Worker, isMainThread, workerData, parentPort } = require('node:worker_th
 const optionalUndefinedAsNone = false;
 const allowNativePromiseResults = false;
 const allowByteArrayResults = false;
-const isByteArray = require('node:util').types.isUint8Array;
+const allowTypedFloatResults = false;
+const {isUint8Array: isByteArray, isFloat32Array, isFloat64Array} = require('node:util').types;
 const ByteArray = Uint8Array;
+const FloatSnapshot = Float64Array;
 
 function serialize(value, type) {
     const [kind, inner, itemType] = type;
@@ -30,6 +32,12 @@ function serialize(value, type) {
         // The typed-array constructor copies only the view and does not call a
         // package-provided iterator or species constructor.
         return Array.from(new ByteArray(value));
+    }
+    if (allowTypedFloatResults && kind === 'List' && inner[0] === 'Float' &&
+            (isFloat32Array(value) || isFloat64Array(value))) {
+        // Snapshot this exact view without a package-defined iterator. Widening
+        // Float32 to a JS Number is exact; the Float boundary checks finiteness.
+        return Array.from(new FloatSnapshot(value), (item) => serialize(item, inner));
     }
     if (kind === 'List' && Array.isArray(value)) {
         if (Reflect.ownKeys(value).length !== value.length + 1) throw Error('Expected a dense plain array');
