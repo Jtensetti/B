@@ -7,6 +7,7 @@ from pathlib import Path
 from .types import ANY, BError, BOOL, FLOAT, INT, NONE, TEXT, Signature, Type, option
 
 POSIX = "node:path/posix"
+ALLOW_PACKAGE_SUBPATHS = False
 CATALOG = {
     POSIX: {
         name: Signature((TEXT,) * arity, TEXT)
@@ -176,6 +177,9 @@ def _locate_dts_file(module: str, search_dir: Path | None = None) -> Path | None
 
 def discover_dts(module: str, search_dir: Path | None = None) -> tuple[dict[str, Signature], str | None]:
     """Statically parse exported synchronous function signatures from a package's .d.ts file."""
+    # A subpath is a distinct interface. Do not infer from the root .d.ts.
+    if module != POSIX and not _PACKAGE.fullmatch(module):
+        return {}, None
     dts = _locate_dts_file(module, search_dir)
     if dts is None:
         return {}, None
@@ -219,9 +223,27 @@ def discover_dts(module: str, search_dir: Path | None = None) -> tuple[dict[str,
     return found, str(dts)
 
 
+def package_root(name: str, *, allow_subpaths: bool = False) -> str | None:
+    if _PACKAGE.fullmatch(name):
+        return name
+    if not allow_subpaths or len(name) > 512:
+        return None
+    parts = name.split("/")
+    width = 2 if name.startswith("@") else 1
+    root = "/".join(parts[:width])
+    inner = parts[width:]
+    if not _PACKAGE.fullmatch(root) or not inner:
+        return None
+    if not all(len(part) <= 128 and re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?", part)
+               and part.casefold() != "node_modules" for part in inner):
+        return None
+    return root
+
+
 def check_target(name: str):
-    if name != POSIX and not _PACKAGE.fullmatch(name):
-        raise BError("E_IMPORT", f"Expected {POSIX} or a bare npm package name, got {name!r}")
+    if name != POSIX and package_root(name, allow_subpaths=ALLOW_PACKAGE_SUBPATHS) is None:
+        expected = "an npm package or package subpath" if ALLOW_PACKAGE_SUBPATHS else "a bare npm package name"
+        raise BError("E_IMPORT", f"Expected {POSIX} or {expected}, got {name!r}")
 
 
 def check_declaration(module, member, signature):

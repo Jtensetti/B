@@ -54,8 +54,15 @@ def _find_package(start, name):
     return None
 
 
-def _packages(start, names):
-    pending = [(start, name, False) for name in names if name != jsmeta.POSIX]
+def _packages(start, names, *, allow_subpaths=False):
+    pending = []
+    for name in names:
+        if name == jsmeta.POSIX:
+            continue
+        root = jsmeta.package_root(name, allow_subpaths=allow_subpaths)
+        if root is None:
+            raise _error(f"Invalid installed npm target {name!r}")
+        pending.append((start, root, False))
     packages = {}
     while pending:
         parent, name, optional = pending.pop()
@@ -125,7 +132,7 @@ def snapshot(source: Path, stage: Path, targets: list[str], *, edition: str | No
     """Capture B's synchronous js: bridge, resolved graph, installed lock and Node."""
     executable, version = _node_executable()
     start = source.resolve().parent
-    graph = _packages(start, targets)
+    graph = _packages(start, targets, allow_subpaths=edition == "0.39-preview")
     # Mirror nested vs hoisted placement (including cycles and different
     # installed versions) without embedding absolute source-machine paths.
     roots = [parent for parent in (start, *start.parents)
