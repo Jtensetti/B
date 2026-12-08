@@ -550,10 +550,24 @@ def _preview_text_boundaries(root):
 }'''
     low = b"function _b_b_min(a, b) { return a <= b ? a : b; }"
     high = b"function _b_b_max(a, b) { return a >= b ? a : b; }"
+    length = b"  if (typeof x === 'string') return Array.from(x).length;"
+    length_preview = b'''  if (typeof x === 'string') {
+    let count = x.length;
+    // A paired UTF-16 unit is one scalar, without materializing a list.
+    for (let i = 0; i + 1 < x.length; ++i) {
+      const leading = x.charCodeAt(i);
+      if (leading >= 0xD800 && leading <= 0xDBFF) {
+        const following = x.charCodeAt(i + 1);
+        if (following >= 0xDC00 && following <= 0xDFFF) { --count; ++i; }
+      }
+    }
+    return count;
+  }'''
     changes = (
         (split, split_preview),
         (replace, replace_preview),
         (compare, compare_preview),
+        (length, length_preview),
         (low, low.replace(b"a <= b", b"_b_cmp(a, b) <= 0")),
         (high, high.replace(b"a >= b", b"_b_cmp(a, b) >= 0")),
     )
