@@ -225,6 +225,8 @@ def host_reader(edition):
             _preview_trim(root)
             _preview_case(root)
             _preview_text_boundaries(root)
+            _preview_clamp_type(root)
+            _preview_spell_float(root)
             _preview_exact_js_integer_division(root)
             _preview_exact_js_integer_arithmetic(root)
             _preview_round_away(root)
@@ -757,6 +759,60 @@ def _preview_dict_membership(root):
                 raise BError("E_EDITION", "Invalid dictionary membership builtin hook")
             source = source.replace(old, new, 1)
         path.write_bytes(source)
+
+
+def _preview_spell_float(root):
+    # JavaScript does not distinguish an integral Float from an Int at runtime.
+    # Preserve the checked type when spelling an ordinary finite Float.
+    marker = b"function _b_b_to_text(x) {"
+    helper = b"""function _b_b_spell_float(x) {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return _b_b_to_text(x);
+  if (Object.is(x, -0)) return '-0.0';
+  if (x === 0) return '0.0';
+  const [coefficient, exponent] = x.toExponential().split('e');
+  const power = Number(exponent);
+  if (power < -4 || power >= 16) {
+    return coefficient + 'e' + (power < 0 ? '-' : '+') + String(Math.abs(power)).padStart(2, '0');
+  }
+  const decimal = String(x);
+  return decimal.includes('.') ? decimal : decimal + '.0';
+}
+"""
+    for name in ("lowering_js.py", "lowering_web.py"):
+        path = root / "b_lang" / name
+        source = path.read_bytes()
+        if source.count(marker) != 1:
+            raise BError("E_EDITION", f"Invalid Float spelling hook in {name}")
+        source = source.replace(marker, helper + marker, 1)
+        if name == "lowering_js.py":
+            builtin = b'            return f"_b_b_{data}({args})"'
+            static = b'            if data == "text":\n                return f"_b_b_to_text({args[0]})"'
+            if source.count(builtin) != 1 or source.count(static) != 1:
+                raise BError("E_EDITION", "Invalid typed Float spelling hooks")
+            source = source.replace(builtin,
+                b'            if data == "to_text" and ch[0].typ.name == "Float":\n'
+                b'                return f"_b_b_spell_float({args})"\n' + builtin, 1)
+            source = source.replace(static,
+                b'            if data == "text":\n'
+                b'                fn = "_b_b_spell_float" if ch[0].typ.name == "Float" else "_b_b_to_text"\n'
+                b'                return f"{fn}({args[0]})"', 1)
+        path.write_bytes(source)
+
+
+def _preview_clamp_type(root):
+    # Widen the selected value, not the operands used for comparison.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    marker = b'            return self.val(out_t, "builtin", vx.node, vlo.node, vhi.node, data="clamp")\n'
+    replacement = (
+        b'            result = self.val(out_t, "builtin", vx.node, vlo.node, vhi.node, data="clamp")\n'
+        b'            if out_t == FLOAT and INT in (vx.type, vlo.type, vhi.type):\n'
+        b'                return Value(out_t, self.guard(result.node, out_t))\n'
+        b'            return result\n'
+    )
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid clamp result hook")
+    path.write_bytes(source.replace(marker, replacement, 1))
 
 
 def _preview_text_boundaries(root):
