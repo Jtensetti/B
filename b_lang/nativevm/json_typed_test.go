@@ -517,3 +517,20 @@ func TestTypedJSONLargeRowReservationKeepsLateRowsAndFallback(t *testing.T) {
 		t.Fatalf("estimated allocation must be bounded and not overflow, got %d", got)
 	}
 }
+
+func TestTypedJSONTextListMatchesCanonicalDecoder(t *testing.T) {
+	for _, input := range []string{
+		`[]`, ` ["one","Malmö","🐝","", "file\\path", "line\nbreak", "\uD83D\uDC1D", "\uD800"] `,
+		`["qu\"ote","slash\/","back\b","form\f","return\r","tab\t"]`,
+		`["ok", 1]`, `["ok",null]`, `["ok",{}]`, `["ok",]`, `["ok"]true`, `["ok","bad\x"]`,
+		"[\"invalid\xff\"]", "[\"unescaped\t\"]", "[\"unterminated",
+		"[" + strings.Repeat("\"manifest/build-output.json\",", 100000) + "\"last\"]",
+	} {
+		m := &machine{}
+		got, gotErr := jsonObservation(func() any { return m.decodeTypedJSON(input, "List[Text]") })
+		want, wantErr := jsonObservation(func() any { return m.guardOwnedJSON(parseJSON(input), "List[Text]") })
+		if got != want || gotErr != wantErr {
+			t.Fatalf("input prefix %q: mismatch (got %s, want %s)", input[:min(len(input), 64)], gotErr, wantErr)
+		}
+	}
+}

@@ -27,6 +27,12 @@ func (m *machine) decodeTypedJSON(input, typ string) any {
 		}
 		return m.guardOwnedJSON(parseJSON(input), typ)
 	}
+	if typ == "List[Text]" {
+		if values, ok := scanTypedJSONTexts(input); ok {
+			return values
+		}
+		return m.guardOwnedJSON(parseJSON(input), typ)
+	}
 	rows, suffix, ok := m.scanTypedJSONRecords(input, typ)
 	if ok {
 		return rows
@@ -99,6 +105,42 @@ func scanTypedJSONInts(input string) ([]any, bool) {
 		}
 		if !p.take(',') {
 			return nil, false
+		}
+	}
+}
+
+// Large manifests often carry plain text paths. Reuse the scalar scanner,
+// but detach strings so retaining one path never holds the whole input.
+func scanTypedJSONTexts(input string) ([]any, bool) {
+	p := orderedJSONCursor{rest: input}
+	if !p.take('[') {
+		return nil, false
+	}
+	values := []any{}
+	if p.take(']') {
+		return values, p.atEnd()
+	}
+	var text typedJSONTextReuse
+	reserved := len(input) < typedJSONBlockThreshold
+	for {
+		value, ok := p.text()
+		if !ok {
+			return nil, false
+		}
+		values = append(values, text.boxed(value))
+		if p.take(']') {
+			return values, p.atEnd()
+		}
+		if !p.take(',') {
+			return nil, false
+		}
+		if !reserved && len(input)-len(p.rest) >= typedJSONReserveAfter {
+			if capacity := typedJSONEstimatedRows(len(values), len(input)-len(p.rest), len(p.rest)); capacity > cap(values) {
+				larger := make([]any, len(values), capacity)
+				copy(larger, values)
+				values = larger
+			}
+			reserved = true
 		}
 	}
 }
