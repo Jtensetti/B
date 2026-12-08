@@ -66,7 +66,7 @@ def engine(program=None, *, cabi=False):
 
 
 def provider_command(source, providers, *, output=None, self_contained=False, examples=None, baseline=None,
-                     baseline_digest=None, example_jobs=None, edition=None):
+                     baseline_digest=None, example_jobs=None, edition=None, storage=None):
     command = [engine(cabi=True), 'build-native-hive', str(source)]
     if edition is not None:
         command.extend(('--edition', edition))
@@ -84,6 +84,8 @@ def provider_command(source, providers, *, output=None, self_contained=False, ex
         command.append('--check')
     else:
         command.extend(('-o', str(output)))
+        if storage == 'compact':
+            command.extend(('--storage', storage))
         if self_contained:
             command.append('--self-contained')
     return subprocess.run(command).returncode
