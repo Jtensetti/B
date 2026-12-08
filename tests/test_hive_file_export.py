@@ -335,3 +335,45 @@ def test_batch_receipt_travels_with_selected_files(tmp_path):
         assert result.returncode and message in result.stderr, result
         assert not no_output.exists()
     assert not cache.exists()
+
+
+def test_receipt_pinned_tree_recovers_all_target_members_without_launch(tmp_path):
+    bvm = native.engine()
+    archive, output = tmp_path / "release.hive", tmp_path / "tree.zip"
+    members = {f"runtime/bin/member-{n}": f"body {n}".encode() for n in range(40)}
+    all_files = {**members, "runtime-old/bin/member": b"unrelated", "app": MARKER}
+    files = [dict(path=name, sha256=hashlib.sha256(data).hexdigest(), size=len(data),
+                  executable=name.endswith("-2") or name == "app") for name, data in all_files.items()]
+    with ZipFile(archive, "w", compression=ZIP_DEFLATED) as z:
+        z.writestr("bpack.json", json.dumps(dict(format="bpack", version=1, edition="0.38",
+                                                targets=[dict(os="linux", arch="amd64", entry="app", files=files)])))
+        for item in files:
+            z.writestr("blobs/" + item["sha256"], all_files[item["path"]])
+    pin = hashlib.sha256(archive.read_bytes()).hexdigest()
+    cache = tmp_path / "cache"
+    env = {**os.environ, "BPACK_CACHE": str(cache)}
+
+    def export(tree, digest, destination, *extra, target="linux/amd64"):
+        return subprocess.run([bvm, "export-hive-files", "--with-receipt", "--tree", tree,
+                               "--target", target, "--expect-sha256", digest, archive, "-o", destination, *extra],
+                              env=env, capture_output=True, timeout=30)
+
+    result = export("runtime", pin, output)
+    assert (result.returncode, result.stdout, result.stderr) == (0, b"", b""), result
+    with ZipFile(output) as z:
+        assert z.namelist() == sorted(members) + ["BEE-RECOVERY.sha256"]
+        assert {name: z.read(name) for name in members} == members
+        assert z.getinfo("runtime/bin/member-2").external_attr >> 16 & 0o777 == 0o555
+        assert z.getinfo("runtime/bin/member-3").external_attr >> 16 & 0o777 == 0o444
+        assert z.read("BEE-RECOVERY.sha256").count(b"  runtime/bin/member-") == len(members)
+    again = tmp_path / "again.zip"
+    assert export("runtime", pin, again).returncode == 0 and again.read_bytes() == output.read_bytes()
+    assert export("runtime", pin, output).returncode != 0
+    rejected = tmp_path / "rejected.zip"
+    assert export("runtime", pin, rejected, "app").returncode
+    assert export("runtime", pin, rejected, target="windows/arm64").returncode
+    assert export("wrong", pin, rejected).returncode
+    assert export("../runtime", pin, rejected).returncode
+    assert export("runtime", "0" * 64, rejected).returncode
+    assert not rejected.exists() and not cache.exists()
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == pin

@@ -104,6 +104,8 @@ recovered executable Hive. Add `--with-receipt` before `--target` to include
 the source receipt, target and file checksums in `BEE-RECOVERY.sha256`.
 After extraction, run `sha256sum -c BEE-RECOVERY.sha256` in that directory.
 Keep the original trusted Hive receipt; the ZIP receipt is not a signature.
+Use `--tree DIR` before `--target` instead of listing files to recover a whole
+portable subtree (up to 2,048 members and 512 MiB of recovered content).
 
 Use `bvm diff-hive old.hive new.hive` to verify both deliveries and see which
 payload files, targets or declared requirements changed without running them.

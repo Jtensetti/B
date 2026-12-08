@@ -74,9 +74,46 @@ def _dotted(node: ast.expr) -> str | None:
     return None
 
 
+def _newtype_factories(tree: ast.Module) -> dict[str, int]:
+    """Recognize only explicit, unambiguous imports of the typing constructor."""
+    candidates: dict[str, tuple[str, int]] = {}
+    typing_bases = {"typing", "typing_extensions"}
+    bindings: dict[str, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for item in node.names:
+                if item.name == "*":
+                    return {}  # An unknown import could shadow any factory.
+                local = item.asname or item.name.split(".")[0]
+                bindings[local] = bindings.get(local, 0) + 1
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            bindings[node.id] = bindings.get(node.id, 0) + 1
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler,
+                               ast.MatchAs, ast.MatchStar)) and node.name:
+            bindings[node.name] = bindings.get(node.name, 0) + 1
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bindings[node.rest] = bindings.get(node.rest, 0) + 1
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module in typing_bases:
+            for item in node.names:
+                if item.name == "NewType":
+                    local = item.asname or item.name
+                    candidates[local] = (local, node.lineno)
+        elif isinstance(node, ast.Import):
+            for item in node.names:
+                if item.name in typing_bases:
+                    local = item.asname or item.name
+                    candidates[local] = (f"{local}.NewType", node.lineno)
+    written_attributes = {_dotted(n) for n in ast.walk(tree)
+                          if isinstance(n, ast.Attribute) and isinstance(n.ctx, (ast.Store, ast.Del))}
+    return {call: line for local, (call, line) in candidates.items()
+            if bindings.get(local) == 1 and call not in written_attributes}
+
+
 def _extract_type_env(tree: ast.Module) -> dict[str, Type]:
-    """Extract simple module-level TypeVar bounds and TypeAlias definitions statically."""
+    """Resolve supported aliases without importing or evaluating the provider."""
     env: dict[str, Type] = {}
+    factories = _newtype_factories(tree) if ALLOW_SCALAR_NEWTYPE_DISCOVERY else {}
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             tname = node.targets[0].id
@@ -89,6 +126,12 @@ def _extract_type_env(tree: ast.Module) -> dict[str, Type]:
                         if parsed is not None:
                             bound = parsed
                 env[tname] = bound
+            elif isinstance(val, ast.Call) and _dotted(val.func) in factories:
+                if (factories[_dotted(val.func)] < val.lineno and len(val.args) == 2 and not val.keywords
+                        and isinstance(val.args[0], ast.Constant) and val.args[0].value == tname):
+                    base = _annotation(val.args[1], env)
+                    if base in (INT, FLOAT, BOOL, TEXT):
+                        env[tname] = base
             else:
                 parsed = _annotation(val, env)
                 if parsed is not None and parsed != NONE:
@@ -221,6 +264,7 @@ def _annotation(expr: ast.expr | None, env: dict[str, Type] | None = None) -> Ty
 
 
 ALLOW_ASYNC_PYTHON_DISCOVERY = False
+ALLOW_SCALAR_NEWTYPE_DISCOVERY = False
 
 
 def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef, env: dict[str, Type] | None = None,
