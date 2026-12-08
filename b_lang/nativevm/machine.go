@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"os"
 	"strings"
@@ -100,6 +101,16 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 	}
 	return &m
 }
+func (m *machine) callNative(e *expr, args []any) any {
+	value := m.native.invoke(e, args)
+	if m.preview && e.Type == "Float" {
+		if x, ok := value.(float64); !ok || math.IsNaN(x) || math.IsInf(x, 0) {
+			fail("E_NATIVE_ABI: native function returned a non-finite Float")
+		}
+	}
+	return value
+}
+
 func (m *machine) call(f *stmt, args []any) any {
 	require(len(args) == len(f.Parameters), "wrong function arity")
 	target, linked := m.links[f.Name]
@@ -135,7 +146,7 @@ func (m *machine) call(f *stmt, args []any) any {
 			for i, arg := range args {
 				passed[i] = owner.guard(arg, "Float")
 			}
-			return owner.native.invoke(leaf.Expression, passed[:len(args)])
+			return owner.callNative(leaf.Expression, passed[:len(args)])
 		}
 	}
 	// The link normally validates arguments before the callee repeats the
@@ -210,7 +221,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 	name, _ := e.Value.(string)
 	switch e.Op {
 	case "native_cabi_v1":
-		return m.native.invoke(e, args(0))
+		return m.callNative(e, args(0))
 	case "literal":
 		if n, ok := e.Value.(json.Number); ok {
 			return m.numericLiteral(n)
