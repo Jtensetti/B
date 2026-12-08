@@ -51,7 +51,7 @@ consumer examples against the exact captured libraries, not the main
 program. For example, put `example alias.hypot(3.0, 4.0) == 5.0` in the
 file. Arguments may be numeric or Text literals, or literal byte lists such
 as `[0, 128, 255]` for `u64_bytes`. Expected results are numeric, with optional
-`within` tolerance.
+`within` tolerance, or exact Text literals for Text-returning providers.
 A failed example leaves any existing output untouched. This opt-in executes
 trusted native code with your permissions; it is not a sandbox or a proof.
 Examples run in order by default. Use `--native-example-jobs 4` only if
@@ -121,6 +121,9 @@ as Bee `(List[Int]) -> Int`, for example zstd's frame-size query.
 Use `i32_cstr` for `int32_t(const char *)`, as Bee `(Text) -> Int`. Bee
 passes a temporary NUL-terminated UTF-8 copy and rejects any embedded NUL. The
 library must not modify or retain the pointer.
+Use `text_cstr0` for `const char *(void)`, as Bee `() -> Text`. The library
+keeps ownership of an immutable NUL-terminated string; Bee copies at most
+4,096 UTF-8 bytes and rejects null, oversized or malformed results.
 Export names are checked but the manifest must match
 the real calling convention. Declare private
 dynamic dependencies and their licenses in the manifest; Bee checks the

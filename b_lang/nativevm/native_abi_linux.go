@@ -9,6 +9,7 @@ package main
 #include <link.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 static void *bee_namespace_load(const char *file, Lmid_t *ns) {
     void *handle = dlmopen(*ns, file, RTLD_NOW | RTLD_LOCAL);
@@ -44,6 +45,10 @@ static int bee_i32_two_bytes(void *fn, const void *left, const void *right, size
     static const unsigned char empty = 0;
     return ((int (*)(const void *, const void *, size_t))fn)
         (size ? left : &empty, size ? right : &empty, size);
+}
+
+static const char *bee_text_cstr0(void *fn) {
+    return ((const char *(*)(void))fn)();
 }
 
 static int32_t bee_i32_cstr(void *fn, const char *text) {
@@ -92,6 +97,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -283,6 +289,23 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 		}
 	}
 	switch call.kind {
+	case "text_cstr0":
+		// The provider must return an immutable, readable C string owned
+		// by the loaded library. Copy it; never free or keep the pointer.
+		const maxText = 4096
+		ptr := C.bee_text_cstr0(site.address())
+		if ptr == nil {
+			fail("E_NATIVE_ABI: text_cstr0 returned NULL")
+		}
+		length := C.strnlen(ptr, maxText+1)
+		if length > maxText {
+			fail("E_NATIVE_ABI: text_cstr0 result exceeds 4096 bytes")
+		}
+		text := C.GoStringN(ptr, C.int(length))
+		if !utf8.ValidString(text) {
+			fail("E_NATIVE_ABI: text_cstr0 returned invalid UTF-8")
+		}
+		return text
 	case "i32_cstr":
 		text, ok := args[0].(string)
 		if !ok {
