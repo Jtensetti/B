@@ -903,3 +903,81 @@ print f.asText(xs)
             assert got.returncode and not got.stdout and b"Expected " in got.stderr, got
         else:
             assert (got.returncode, got.stdout, got.stderr) == (0, output, b""), got
+
+
+def test_preview_node_only_roundtrips_boolean_lists(tmp_path, monkeypatch):
+    import os
+    import sys
+    from pathlib import Path
+
+    from b_lang import bpack_node_only, native
+
+    try:
+        bpack_node._node_executable()
+    except BError as exc:
+        pytest.skip(str(exc))
+    if shutil.which("node") is None:
+        pytest.skip("Needs Node")
+    project = tmp_path / "source"
+    package(project, "fixture-flags", """
+        exports.values = mode => {
+            switch (mode) {
+            case 'flags': return [false, true];
+            case 'empty': return [];
+            case 'optional': return [false, undefined, null, true];
+            case 'hole': return [, false];
+            case 'accessor': return Object.defineProperty([true], '0', {get() { throw Error('getter was executed'); }});
+            case 'bad': return [false, 1];
+            default: return [false, true];
+            }
+        };
+        exports.reverse = list => list.reverse();
+        exports.render = list => list.map(x => x === null ? 'missing' : String(x)).join('|');
+    """)
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).resolve().parents[1]))
+    edition = "0.39-preview"
+    source = project / "flags.bee"
+    def program(typ):
+        return f'''use js:"fixture-flags" as f
+foreign f.values(Text) -> {typ}
+foreign f.reverse({typ}) -> {typ}
+foreign f.render({typ}) -> Text
+let original: {typ} = f.values(read_input())
+let reversed: {typ} = f.reverse(original)
+print f.render(original)
+print f.render(reversed)
+'''
+
+    cases = [
+        ("List[Bool]", {"flags": b"false|true\ntrue|false\n", "empty": b"\n\n", "optional": None}),
+        ("List[Option[Bool]]", {"optional": b"false|missing|missing|true\ntrue|missing|missing|false\n"}),
+    ]
+    hives = []
+    for index, (typ, outputs) in enumerate(cases):
+        source.write_text(program(typ), encoding="utf-8")
+        hive = tmp_path / f"flags-{index}.hive"
+        bpack_node_only.build(source, hive, edition)
+        outputs.update({"hole": None, "accessor": None, "bad": None})
+        hives.append((hive, outputs))
+        for mode, output in outputs.items():
+            got = subprocess.run([sys.executable, "-m", "b_lang.cli", "run", source, "--strict", "--edition", edition],
+                                 cwd=project, input=mode.encode(), capture_output=True, timeout=45)
+            if output is None:
+                assert got.returncode and not got.stdout and b"getter was executed" not in got.stderr, got
+            else:
+                assert (got.returncode, got.stdout, got.stderr) == (0, output, b""), got
+
+    engine = native.engine()
+    shutil.rmtree(project)
+    env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "cache")}
+    if os.name == "nt":
+        env.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path))
+    for hive, outputs in hives:
+        for mode, output in outputs.items():
+            got = subprocess.run([engine, "run", hive], env=env, input=mode.encode(),
+                                 capture_output=True, timeout=60)
+            if output is None:
+                assert got.returncode and not got.stdout and b"Expected" in got.stderr, got
+                assert b"getter was executed" not in got.stderr
+            else:
+                assert (got.returncode, got.stdout, got.stderr) == (0, output, b""), got
