@@ -513,6 +513,10 @@ func (c *checker) word(name string, kids []*expr) string {
 		}
 		return arg
 	case "to_fixed":
+		// An untyped amount must cross a numeric guard before formatting.
+		if arg == "Any" && c.parser.edition == "0.39-preview" {
+			fail("E_TYPE: argument 1 to to_fixed: expected numeric value, got Any")
+		}
 		if !isNumericType(arg) && arg != "Any" {
 			fail("E_TYPE: to_fixed needs a number")
 		}

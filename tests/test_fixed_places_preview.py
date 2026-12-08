@@ -102,3 +102,42 @@ globalThis.document = { createElement: makeNode, getElementById: () => root };
     )
     render = subprocess.run([node, runner], capture_output=True, check=True, timeout=30)
     assert not render.stderr and json.loads(render.stdout) == expected
+
+
+def test_preview_requires_typed_invoice_amount_before_publishing(tmp_path, frontends):
+    source = tmp_path / "invoice.bee"
+    delivery = tmp_path / "approved.hive"
+    raw = 'let raw: Any = read_json(read_input())\n'
+    untyped = raw + 'print show_decimals(raw, 2)\n'
+    checked = raw + 'let amount: Float = raw\nprint show_decimals(amount, 2)\n'
+    approved = []
+    for i, frontend in enumerate(frontends):
+        accepted = tmp_path / f"checked-{i}.hive"
+        source.write_text(checked, encoding="utf-8")
+        # The explicit Float annotation creates a runtime guard at the
+        # untyped boundary, before the formatter can produce an answer.
+        sealed = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", accepted)
+        assert sealed.returncode == 0, sealed
+        approved.append((accepted, accepted.read_bytes()))
+        delivery.write_bytes(approved[-1][1])
+        source.write_text(untyped, encoding="utf-8")
+        stopped = invoke(frontend, source, "check")
+        assert stopped.returncode == 1 and "expected numeric value, got Any" in stopped.stderr, stopped
+        stopped = invoke(frontend, source, "build", PREVIEW, "--target", "hive", "-o", delivery)
+        assert stopped.returncode == 1 and "expected numeric value, got Any" in stopped.stderr, stopped
+        assert delivery.read_bytes() == approved[-1][1]
+
+    # Frozen source acceptance in the old native frontend is unchanged.
+    assert invoke(frontends[1], source, "check", "0.38").returncode == 0
+    source.unlink()
+    for path, exact in approved:
+        def replay(data):
+            return subprocess.run([*frontends[1], "run", path], input=data,
+                                  capture_output=True, text=True, timeout=30)
+
+        for amount, expected in (("30.25", "30.25\n"), ("30", "30.00\n")):
+            ok = replay(amount)
+            assert (ok.returncode, ok.stdout, ok.stderr) == (0, expected, ""), ok
+        wrong = replay('"30.25"')
+        assert wrong.returncode == 1 and not wrong.stdout and "expected float" in wrong.stderr.lower(), wrong
+        assert path.read_bytes() == exact
