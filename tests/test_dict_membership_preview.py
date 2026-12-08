@@ -49,8 +49,8 @@ def test_preview_dictionary_membership_without_key_coercion(tmp_path, frontends)
         rejected = invoke(cmd, source, "check")
         assert rejected.returncode and "E_TYPE" in rejected.stderr, rejected
     # An exported Python file must also run against the installed runtime.
-    source.write_text('fn check_key(x: Any) -> Bool = x in {"17": true}\n'
-                      'print check_key(17)\nprint check_key("17")\n', encoding="utf-8")
+    fixture = Path(__file__).parent / "native_fixtures/editions/dictionary-keys-export-039-preview.bee"
+    source.write_bytes(fixture.read_bytes())
     exported = tmp_path / "keys.py"
     built = invoke(frontends[0], source, "build", PREVIEW, "--target", "py", "-o", exported)
     assert built.returncode == 0, built
