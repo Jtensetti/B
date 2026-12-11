@@ -94,6 +94,7 @@ func sourceUnits() (map[string]sourceUnit, map[string]string, map[string]bool) {
 }
 func (p *sourceParser) declareUnit(kind string) {
 	n := p.id()
+	delete(p.moduleUnits, n)
 	p.tagged[n] = true
 	if p.accept("=") {
 		factor := rat(p.pop())
@@ -117,6 +118,7 @@ func (p *sourceParser) declareUnit(kind string) {
 			break
 		}
 		n = p.id()
+		delete(p.moduleUnits, n)
 		p.tagged[n] = true
 	}
 }
