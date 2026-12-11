@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 )
 
 const pinnedHiveUsage = "bvm run --expect-sha256 HEX FILE.hive [PROGRAM_ARGS...]"
@@ -13,6 +14,10 @@ const pinnedHiveUsage = "bvm run --expect-sha256 HEX FILE.hive [PROGRAM_ARGS...]
 // Return a private copy whose exact bytes match the caller's receipt.
 // The caller owns the returned file and must remove it when finished.
 func stagePinnedHive(name, digest string) (*os.File, error) {
+	return stagePinnedPath(name, digest, false)
+}
+
+func stagePinnedPath(name, digest string, anonymous bool) (*os.File, error) {
 	info, err := os.Stat(name)
 	if err != nil {
 		return nil, err
@@ -25,12 +30,16 @@ func stagePinnedHive(name, digest string) (*os.File, error) {
 		return nil, err
 	}
 	defer source.Close()
-	return stagePinnedFile(source, digest)
+	return stagePinnedCopy(source, digest, anonymous)
 }
 
 // Stage and authenticate the opened input, so operators consume the receipt's
 // bytes from the same private copy even if the original file later changes.
 func stagePinnedFile(source *os.File, digest string) (*os.File, error) {
+	return stagePinnedCopy(source, digest, false)
+}
+
+func stagePinnedCopy(source *os.File, digest string, anonymous bool) (*os.File, error) {
 	info, err := source.Stat()
 	if err != nil {
 		return nil, err
@@ -49,6 +58,13 @@ func stagePinnedFile(source *os.File, digest string) (*os.File, error) {
 			os.Remove(stage.Name())
 		}
 	}()
+	// On POSIX the open descriptor stays readable after unlink. Hide the
+	// empty file before copying so a killed launcher cannot strand its bytes.
+	if anonymous {
+		if err := os.Remove(stage.Name()); err != nil {
+			return nil, err
+		}
+	}
 	hash := sha256.New()
 	// Reduce syscalls for large receipts while hashing the exact staged
 	// bytes in the same pass. Small archives keep the standard buffer.
@@ -76,11 +92,18 @@ func stagePinnedFile(source *os.File, digest string) (*os.File, error) {
 
 func runPinnedHive(name, digest string, extra []string) (int, error) {
 	timing := startHiveTiming()
-	stage, err := stagePinnedHive(name, digest)
+	anonymous := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
+	stage, err := stagePinnedPath(name, digest, anonymous)
 	if err != nil {
 		return 1, err
 	}
-	defer os.Remove(stage.Name())
+	removeStage := func() error {
+		if anonymous {
+			return nil
+		}
+		return os.Remove(stage.Name())
+	}
+	defer removeStage()
 	defer stage.Close()
 	timing.mark("receipt_checked")
 
@@ -95,7 +118,7 @@ func runPinnedHive(name, digest string, extra []string) (int, error) {
 		if err := stage.Close(); err != nil {
 			return 1, err
 		}
-		if err := os.Remove(stage.Name()); err != nil {
+		if err := removeStage(); err != nil {
 			return 1, err
 		}
 		execute(p, os.Stdin, os.Stdout)
@@ -107,5 +130,5 @@ func runPinnedHive(name, digest string, extra []string) (int, error) {
 	}
 	// The staged name goes away before launch; don't publish a warm index for it.
 	b.stamp = fileStamp{}
-	return runOpenedBundle(b, extra, timing, func() error { return os.Remove(stage.Name()) })
+	return runOpenedBundle(b, extra, timing, removeStage)
 }
