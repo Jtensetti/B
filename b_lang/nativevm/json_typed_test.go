@@ -534,3 +534,21 @@ func TestTypedJSONTextListMatchesCanonicalDecoder(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedJSONMatchingKeyPrefixDoesNotChangeNames(t *testing.T) {
+	m := &machine{rules: 1, records: map[string][]field{
+		"Entry": {{Name: "a", Type: "Int"}, {Name: "amount", Type: "Int"}, {Name: "år", Type: "Text"}},
+	}}
+	for _, input := range []string{
+		`[{"a":1,"amount":42,"år":"pågår🐝"}]`,
+		`[{"\u00e5r":"pågår🐝","amount":42,"a":1}]`,
+		`[{"a" :1, "amount" :42, "år" : "pågår🐝"}]`,
+		`[{"a":1,"amount":42,"år":"pågår🐝","\u0061":2}]`,
+		`[{"amount":42,"aa":1,"år":"pågår🐝"}]`,
+		`[{"a":1,"amount"x:42,"år":"pågår🐝"}]`,
+		`[{"a":1,"amount":42,"år":"pågår🐝"},]`,
+		`[{"a":1,"amount":42,"år":"pågår🐝"}] []`,
+	} {
+		assertTypedJSONMatches(t, m, input)
+	}
+}

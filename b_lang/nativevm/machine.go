@@ -78,7 +78,13 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 		}
 		m.enums[ed.Name] = vm
 	}
-	for i := range p.Statements {
+	for i := 0; i < len(p.Statements); i++ {
+		if m.preview && len(p.Modules) == 0 && len(p.Links) == 0 {
+			if consumed := m.tryFusedJSONFold(p.Statements, i); consumed != 0 {
+				i += consumed - 1
+				continue
+			}
+		}
 		s := &p.Statements[i]
 		switch s.Op {
 		case "fn":
