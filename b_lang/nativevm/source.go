@@ -59,6 +59,7 @@ type sourceParser struct {
 	additions     map[string][][]*expr
 	pending       []sourcePending
 	tagged        map[string]bool
+	moduleUnits   map[string]bool
 	importing     map[string]bool
 	imports       map[string]string
 	readImport    func(string) ([]byte, error)
@@ -834,13 +835,17 @@ func (p *sourceParser) read() *program {
 				readImport: p.readImport,
 			}
 			for k, v := range p.units {
-				child.units[k] = v
+				if !p.moduleUnits[k] {
+					child.units[k] = v
+				}
 			}
 			for k, v := range p.currencies {
 				child.currencies[k] = v
 			}
 			for k, v := range p.tagged {
-				child.tagged[k] = v
+				if !p.moduleUnits[k] {
+					child.tagged[k] = v
+				}
 			}
 			part := child.read()
 			delete(p.importing, absPath)
@@ -992,8 +997,8 @@ func prefixTypeStr(t string, renamed, aliases map[string]string) string {
 func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 	renamed := map[string]string{}
 	var aliases map[string]string
-	if parent.readImport != nil {
-		// Native-provider builds flatten the compiled imports, but a module's
+	if len(child.imports) > 0 && (parent.readImport != nil || parent.edition == "0.39-preview") {
+		// Source builds flatten the compiled imports, but a module's
 		// private import aliases must not resolve in the importing file's scope.
 		// Use names the source cannot spell and map them to the new prefixes.
 		aliases = map[string]string{}
@@ -1027,16 +1032,35 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 			s.Name = prefix + s.Name
 		}
 	}
+	// Module-generated unit aliases are usable inside the module's own
+	// graph but are not ambient unit declarations of subsequent siblings.
+	// Inheriting them re-prefixes the previous imports on every import.
+	previewUnits := parent.edition == "0.39-preview"
+	if previewUnits && parent.moduleUnits == nil {
+		parent.moduleUnits = map[string]bool{}
+	}
 	for k, v := range child.units {
 		if _, exists := parent.units[k]; !exists {
 			parent.units[k] = v
+			if previewUnits && child.moduleUnits[k] {
+				parent.moduleUnits[k] = true
+			}
 		}
 		parent.units[prefix+k] = v
+		if previewUnits {
+			parent.moduleUnits[prefix+k] = true
+		}
 	}
 	for k, v := range child.tagged {
 		if v {
+			if previewUnits && child.moduleUnits[k] && !parent.tagged[k] {
+				parent.moduleUnits[k] = true
+			}
 			parent.tagged[k] = true
 			parent.tagged[prefix+k] = true
+			if previewUnits {
+				parent.moduleUnits[prefix+k] = true
+			}
 		}
 	}
 	for i := range part.Records {
