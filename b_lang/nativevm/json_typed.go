@@ -160,6 +160,12 @@ func (m *machine) tryCanonicalJSONSuffix(suffix, typ string) (rows []any, ok boo
 }
 
 func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) {
+	return m.scanTypedJSONRecordsWith(input, typ, nil)
+}
+
+// Scope of borrowed row values is limited to the synchronous callback.
+func (m *machine) scanTypedJSONRecordsWith(input, typ string, visit func(*object) bool) ([]any, string, bool) {
+
 	base, args := descriptor(typ)
 	if base != "List" || len(args) != 1 {
 		return nil, "", false
@@ -183,6 +189,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	// separate storage, which is enforced by len(keys) == cap(keys).
 	keys := make([]string, len(fields))
 	positions := make(map[string]int, len(fields))
+	var prefixes [32]string
 	for i, field := range fields {
 		if field.Type != "Int" && field.Type != "Text" && field.Type != "Bool" {
 			return nil, "", false
@@ -192,6 +199,10 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		}
 		positions[field.Name] = i
 		keys[i] = field.Name
+		if utf8.ValidString(field.Name) {
+			encoded, _ := json.Marshal(field.Name) // marshaling a string cannot fail
+			prefixes[i] = string(encoded) + ":"
+		}
 	}
 	p := orderedJSONCursor{rest: input}
 	if !p.take('[') {
@@ -201,7 +212,12 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	var reuseText [32]typedJSONTextReuse
 	var blocks typedJSONRowBlocks
 	var integers typedJSONIntBlocks
-	useBlocks := len(input) >= typedJSONBlockThreshold && len(fields) <= 4
+	useBlocks := visit == nil && len(input) >= typedJSONBlockThreshold && len(fields) <= 4
+	var scratch *object
+	var scratchInts [32]big.Int
+	if visit != nil {
+		scratch = newTypedObject(keys)
+	}
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -213,7 +229,9 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		// As in the canonical typed guard, object order follows the schema
 		// rather than the input. Reject duplicates here by falling back.
 		var obj *object
-		if useBlocks {
+		if visit != nil {
+			obj = scratch
+		} else if useBlocks {
 			obj = blocks.newRow(keys)
 		} else {
 			obj = newTypedObject(keys)
@@ -223,17 +241,23 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			if i != 0 && !p.take(',') {
 				return rows, rowStart, false
 			}
-			key, ok := p.text()
-			if !ok || !p.take(':') {
-				return rows, rowStart, false
-			}
 			index := i
-			if key != f.Name {
-				index, ok = positions[key]
-				if !ok {
+			// A byte-for-byte property name and colon need no key decoding.
+			// Escapes, spacing and different field orders use the ordinary scanner.
+			if prefix := prefixes[i]; prefix != "" && strings.HasPrefix(p.rest, prefix) {
+				p.rest = p.rest[len(prefix):]
+			} else {
+				key, ok := p.text()
+				if !ok || !p.take(':') {
 					return rows, rowStart, false
 				}
-				f = fields[index]
+				if key != f.Name {
+					index, ok = positions[key]
+					if !ok {
+						return rows, rowStart, false
+					}
+					f = fields[index]
+				}
 			}
 			bit := uint32(1) << index
 			if seen&bit != 0 {
@@ -256,7 +280,9 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 					obj.setTyped(index, wide)
 					continue
 				}
-				if useBlocks {
+				if visit != nil {
+					obj.setTyped(index, scratchInts[index].SetInt64(value))
+				} else if useBlocks {
 					obj.setTyped(index, integers.next(value))
 				} else {
 					obj.setTyped(index, big.NewInt(value))
@@ -278,7 +304,13 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		if !p.take('}') {
 			return rows, rowStart, false
 		}
-		rows = append(rows, obj)
+		if visit != nil {
+			if !visit(obj) {
+				return nil, "", false
+			}
+		} else {
+			rows = append(rows, obj)
+		}
 		if useBlocks && len(rows) == typedJSONReserveAfter && len(p.rest) >= typedJSONBlockThreshold {
 			capacity := typedJSONEstimatedRows(len(rows), len(input)-len(p.rest), len(p.rest))
 			if capacity > cap(rows)*2 {
