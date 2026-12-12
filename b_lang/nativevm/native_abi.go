@@ -426,11 +426,12 @@ func embeddedNativeHive(exe *os.File) bool {
 }
 
 // A single-file delivery already contains its engine. Store Comb, not a second executable.
-func runEmbeddedNativeHive(path string, args []string) int {
+func runEmbeddedNativeHive(exe *os.File, args []string) int {
 	if len(args) != 0 {
 		fail("E_USAGE: this native Hive does not accept command-line arguments")
 	}
-	b, err := openBundle(path)
+	// The archive owns the same descriptor used for the trailer check.
+	b, err := openBundleFile(exe)
 	if err != nil {
 		fail("E_BPACK: %v", err)
 	}

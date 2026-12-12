@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -104,6 +105,16 @@ func readFile(path string) []byte {
 	}
 	return raw
 }
+
+// On Linux the installed name can already refer to the next release.
+// Read and re-execute the kernel's reference to this exact engine image.
+func runningEnginePath() (string, error) {
+	if runtime.GOOS == "linux" {
+		return "/proc/self/exe", nil
+	}
+	return os.Executable()
+}
+
 func run() (status int) {
 	defer func() {
 		if problem := recover(); problem != nil {
@@ -115,7 +126,7 @@ func run() (status int) {
 			status = 1
 		}
 	}()
-	path, err := os.Executable()
+	path, err := runningEnginePath()
 	if err != nil {
 		fail("E_IO: %v", err)
 	}
@@ -128,13 +139,13 @@ func run() (status int) {
 		execute(loadProgram(raw), os.Stdin, os.Stdout)
 		return 0
 	}
-	return dispatch(exe, path)
+	return dispatch(exe)
 }
 
-func dispatchFull(exe *os.File, path string) int {
+func dispatchFull(exe *os.File) int {
 	var err error
 	if embeddedNativeHive(exe) {
-		return runEmbeddedNativeHive(path, os.Args[1:])
+		return runEmbeddedNativeHive(exe, os.Args[1:])
 	}
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == nativeExampleCommand {

@@ -337,7 +337,12 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	}
 	if (target == "native" || selfContained) && output == "" {
 		output = strings.TrimSuffix(file, filepath.Ext(file))
-		if filepath.Ext(exe.Name()) == ".exe" {
+		// Retain the installed filename's extension for default output naming.
+		name := exe.Name()
+		if name == "/proc/self/exe" {
+			name, _ = os.Executable()
+		}
+		if filepath.Ext(name) == ".exe" {
 			output += ".exe"
 		}
 	}

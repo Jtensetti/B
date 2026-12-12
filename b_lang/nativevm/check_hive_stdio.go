@@ -96,7 +96,7 @@ func checkHiveStdio(args []string, engine *os.File, result io.Writer) error {
 }
 
 func runHiveStdioCases(jobs []hiveStdioInput, cases []replacementCase) error {
-	vm, err := os.Executable()
+	vm, err := runningEnginePath()
 	if err != nil {
 		return err
 	}
