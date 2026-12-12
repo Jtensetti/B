@@ -54,6 +54,8 @@ type bundle struct {
 	members   map[string]*zip.File
 	manifest  bundleManifest
 	key       string
+
+	storedSplit int64 // largest stored member size to hash inline during staging
 }
 
 func validHash(h string) bool {
@@ -263,7 +265,7 @@ func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
 	defer f.Close()
 	var n int64
 	var sum []byte
-	if _, file := dest.(*os.File); file && member.Method == zip.Store && spec.Size >= 1<<20 && runtime.GOMAXPROCS(0) > 1 {
+	if _, file := dest.(*os.File); file && member.Method == zip.Store && spec.Size >= 1<<20 && spec.Size > b.storedSplit && runtime.GOMAXPROCS(0) > 1 {
 		n, sum, err = streamStored(dest, f, buf)
 	} else {
 		hash := sha256.New()
@@ -402,7 +404,12 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 	}
 	sort.Slice(work, func(i, j int) bool { return work[i][0].Size > work[j][0].Size })
 	b.timing.mark("cache_plan")
-	workers := min(runtime.GOMAXPROCS(0), len(work), 8)
+	cpus := min(runtime.GOMAXPROCS(0), 8)
+	workers := min(cpus, len(work))
+	// A target may be staged concurrently for different consumers. Keep the
+	// work estimate local, sharing immutable archive data and the buffer pool.
+	stageBundle := *b
+	stageBundle.storedSplit = independentShare(work, cpus)
 	queue := make(chan []bundleFile, len(work))
 	for _, set := range work {
 		queue <- set
@@ -412,7 +419,7 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 	for i := 0; i < workers; i++ {
 		go func() {
 			for set := range queue {
-				if err := b.placeFiles(stage, objects, set); err != nil {
+				if err := stageBundle.placeFiles(stage, objects, set); err != nil {
 					results <- err
 					return
 				}

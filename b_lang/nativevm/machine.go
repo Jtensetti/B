@@ -283,6 +283,18 @@ func (m *machine) eval(e *expr, s *scope) any {
 		return v
 	case "call":
 		f := arg(0).(*stmt)
+		if owner, body := m.integerLeaf(f, len(a)-1); owner != nil {
+			// Evaluate all arguments left-to-right before checking any, as
+			// the ordinary call does. Never reuse an earlier call's values.
+			var passed [2]any
+			for i := range f.Parameters {
+				passed[i] = arg(i + 1)
+			}
+			for i, p := range f.Parameters {
+				m.guard(passed[i], p.Type)
+			}
+			return owner.native.invoke(body, passed[:len(f.Parameters)])
+		}
 		if owner, leaf := m.inlineNativeByteLeaf(f, a); owner != nil {
 			// Evaluate the seed first, then consume input, then validate the
 			// arguments, in the same order as the ordinary call.
