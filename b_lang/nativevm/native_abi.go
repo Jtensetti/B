@@ -22,6 +22,14 @@ var nativeSymbol = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const maxNativePrivate = 12
 
+// GNU ELF assigns value 10 to indirect functions. debug/elf only
+// introduced the STT_GNU_IFUNC name in Go 1.23. Keep Go 1.22 builds.
+func callableELFSymbol(info byte) bool {
+	const gnuIFunc elf.SymType = 10
+	kind := elf.ST_TYPE(info)
+	return kind == elf.STT_FUNC || kind == gnuIFunc
+}
+
 type nativeCallSpec struct {
 	hash, symbol, kind string
 	deps               []string
@@ -177,7 +185,7 @@ func readNativeELF(output, directory string, item nativeDependency) (nativeELF, 
 			continue
 		}
 		x.provides[s.Name] = true
-		if elf.ST_TYPE(s.Info) == elf.STT_FUNC || elf.ST_TYPE(s.Info) == elf.STT_GNU_IFUNC {
+		if callableELFSymbol(s.Info) {
 			x.exports[s.Name] = true
 		}
 	}
