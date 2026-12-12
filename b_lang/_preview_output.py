@@ -17,8 +17,27 @@ function _b_dict(entries) {
   return object;
 }
 function _b_keys(x) { return _b_order.get(x)?.slice() ?? Object.keys(x); }
-function _b_values(x) { return _b_keys(x).map(k => x[k]); }
 function _b_entries(x) { return _b_keys(x).map(k => [k, x[k]]); }
+function _b_iter(source, pairs) {
+  if (Array.isArray(source)) {
+    if (!pairs) return source;
+  } else if (source !== null && typeof source === 'object' &&
+             [Object.prototype, null].includes(Object.getPrototypeOf(source))) {
+    return pairs ? _b_entries(source) : _b_keys(source);
+  }
+  throw new TypeError('Invalid iteration over Any');
+}
+function _b_reindexed(xs, keys) {
+  const shape = _b_shapes.get(xs), values = keys.map(k => xs[k]);
+  if (shape) _b_shapes.set(values, new Map(keys.map((k, i) => [i, shape.get(k)])));
+  return values;
+}
+function _b_values(x) { return _b_reindexed(x, _b_keys(x)); }
+function _b_sorted(xs) {
+  if (!_b_shapes.has(xs)) return xs.slice().sort(_b_cmp);
+  const keys = Array.from(xs.keys()).sort((i, j) => _b_cmp(xs[i], xs[j]));
+  return _b_reindexed(xs, keys);
+}
 // A dynamic key can select different numeric types under one joined type.
 // Keep the original descriptor off the object so JSON and equality see only data.
 const _b_shapes = new WeakMap();
@@ -61,9 +80,14 @@ function _b_selected_total(xs) {
   }
   return [lo && Number.isFinite(lo) ? hi + lo : hi, ['Float']];
 }
-function _b_selected_lookup(xs, key) {
+function _b_selected_lookup(xs, key, type) {
   if (Array.isArray(xs) && key < 0) key += xs.length;
-  return Object.hasOwn(xs, key) ? [xs[key], _b_field_shape(xs, key, ['Float'])] : [null, null];
+  return Object.hasOwn(xs, key) ? [xs[key], _b_field_shape(xs, key, type)] : [null, type];
+}
+function _b_selected_text([x, type], core) {
+  if (x === null && !core) return 'none';
+  if (typeof x === 'string' || typeof x === 'boolean') return String(x);
+  return _b_render(x, type, false);
 }
 function _b_quoted(text) {
   const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
@@ -125,18 +149,15 @@ def render_source(source, web, error):
 
     start = b'function _b_b_json_encode(x) {'
     edit(start, FORMAT.replace(b"\\", b"\\\\") + start)
-    edit(b'Object.entries({src_v})', b'_b_entries({src_v})')
-    edit(b'Object.keys({src_v})', b'_b_keys({src_v})')
-    # A dictionary comprehension evaluates keys and values once in order.
-    # Array entries also avoid the inherited __proto__ setter on plain objects.
-    key = b"{key_js}" if web else b"{self.expr(key_expr)}"
-    value = b"{val_js}" if web else b"{self.expr(val_expr)}"
-    edit(b'step = f"{out_v}[' + key + b'] = ' + value + b';"\n                init = "{}"',
-         b'step = f"{out_v}.push([' + key + b', ' + value + b']);"\n                init = "[]"')
-    edit(b'            return f"(() => {{ const {src_v} = {src_js};',
-         b'            result = f"_b_dict({out_v})" if shape == "dict" else out_v\n'
-         b'            return f"(() => {{ const {src_v} = {src_js};')
-    edit(b'{step} }} return {out_v};', b'{step} }} return {result};')
+    # Replace the two archived comprehension paths with a single method
+    # shared by the standalone and Web lowerers.
+    for op, following in (("list_comp", "match" if web else "record_make"),
+                          ("each", "summarize" if web else "contains")):
+        start = f'        if op == "{op}":'.encode()
+        end = f'        if op == "{following}":'.encode()
+        if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
+            raise error("E_EDITION", "Invalid Preview comprehension hook")
+        edit(source[source.index(start):source.index(end)], b"")
     if web:
         edit(b"        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS]", b"""        from .lowering_js import _descriptor
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
@@ -175,6 +196,7 @@ def render_source(source, web, error):
         edit(b'Object.fromEntries(Object.entries(value).map', b'_b_dict(_b_entries(value).map')
         edit(b'Object.keys({args[0]})', b'_b_keys({args[0]})')
         edit(b'Object.values({args[0]})', b'_b_values({args[0]})')
+        edit(b'({args[0]}).slice().sort(_b_cmp)', b'_b_sorted({args[0]})')
         edit(b'f"[{self.expr(ch[i])}]: {self.expr(ch[i + 1])}"',
              b'f"[{self.expr(ch[i])}, {self.expr(ch[i + 1])}]"')
         edit(b'return f"({{{items}}})"', b'return f"_b_dict([{items}])"')
@@ -198,10 +220,21 @@ def render_source(source, web, error):
             return json.dumps(_descriptor(value.typ))
         return _output_descriptor(value)
 
+    @staticmethod
+    def _base_type(typ):
+        while typ.name == "Option":
+            typ = typ.args[0]
+        return typ
+
     def _selected_result(self, value):
+        if self._base_type(value.typ).name in ("Any", "Float") and (
+                self._name_tag(value) is not None or
+                value.op in ("let_expr", "lookup", "index", "record_field", "coalesce", "conditional")):
+            return True
+        if value.typ.name == "Any" and value.op in ("builtin_from_json_preview", "guard"):
+            return True
         return value.typ == FLOAT and (
-            value.op in ("let_expr", "record_field", "add", "sub", "mul", "mod", "neg", "coalesce") or
-            self._name_tag(value) is not None or
+            value.op in ("add", "sub", "mul", "mod", "neg") or
             (value.op == "core" and value.data in ("round", "sum")) or
             (value.op == "builtin" and value.data == "clamp"))
 
@@ -234,16 +267,22 @@ def render_source(source, web, error):
             return f"[{self.expr(value)}, {self._number_type(value)}]"
         if value.op == "let_expr":
             return self._selected_let(value, True)
-        if value.op == "record_field":
-            key = json.dumps(value.data)
+        if value.op == "builtin_from_json_preview":
+            return f"_b_json_pair({self.expr(value.operands[0])})"
+        if value.op == "guard":
+            # Any is the identity guard. Keep the operand's runtime kind.
+            return self._selected_pair(value.operands[0])
+        if value.op in ("index", "lookup", "record_field"):
             owner = self.expr(value.operands[0])
-            return f'((o) => [o[{key}], _b_field_shape(o, {key}, ["Float"])])({owner})'
+            key = json.dumps(value.data) if value.op == "record_field" else self.expr(value.operands[1])
+            desc = json.dumps(_descriptor(self._base_type(value.typ)))
+            return f"_b_selected_lookup({owner}, {key}, {desc})"
+        if value.op == "conditional":
+            cond, yes, no = value.operands
+            return f"(({self.expr(cond)}) ? {self._selected_pair(yes)} : {self._selected_pair(no)})"
         if value.op == "coalesce":
             earlier, later = value.operands
-            if earlier.op in ("lookup", "index"):
-                first = "_b_selected_lookup(" + ", ".join(map(self.expr, earlier.operands)) + ")"
-            else:
-                first = f'[{self.expr(earlier)}, ["Float"]]'
+            first = self._selected_pair(earlier)
             tag = self._fresh("optional")
             return f"(({tag}) => {tag}[0] == null ? {self._selected_pair(later)} : {tag})({first})"
         if value.op == "neg":
@@ -256,7 +295,63 @@ def render_source(source, web, error):
             return f"_b_selected_number({json.dumps(op)}, {args})"
         return f"((x,l,h) => x[0] < l[0] ? l : x[0] > h[0] ? h : x)({args})"
 
+    def _comprehension(self, e):
+        # Evaluate a source once. The predicate and value for each retained
+        # element run before advancing, including when either consumes input.
+        source, *rest = e.operands
+        is_dict = e.op == "each" and e.data["shape"] == "dict"
+        names = [e.data] if e.op == "list_comp" else e.data["binders"]
+        key = rest.pop(0) if is_dict else None
+        value = rest.pop(0)
+        src, out = self._fresh("source"), self._fresh("out")
+        source_js = self.expr(source)
+        kind = source.typ.name
+        pairs = len(names) == 2
+        if kind == "Any":
+            iterable = f"_b_iter({src}, {json.dumps(pairs)})"
+            element = source.typ
+        elif kind == "Dict":
+            iterable = f"_b_entries({src})" if pairs else f"_b_keys({src})"
+            element = source.typ.args[1 if pairs else 0]
+        else:
+            iterable = src
+            element = source.typ.args[0]
+        binder = _js_name(names[-1])
+        element = self._base_type(element)
+        index = _js_name(names[0]) if pairs else None
+        tag = None
+        if element.name in ("Float", "Any"):
+            if not pairs:
+                index = self._fresh("index")
+                iterable += ".entries()"
+            tag = f"_b_field_shape({src}, {index}, {json.dumps(_descriptor(element))})"
+        if index is not None:
+            binder = f"[{index}, {binder}]"
+
+        locals_ = getattr(self, "_locals", set())
+        tags = getattr(self, "_local_tags", {})
+        self._locals = locals_ | set(names)
+        self._local_tags = {**tags, **dict.fromkeys(names), names[-1]: tag}
+        try:
+            test = f"if (!({self.expr(rest[0])})) continue; " if rest else ""
+            selected = self._selected_result(value)
+            key_js = self.expr(key) if is_dict else f"{out}.length"
+            item = self._selected_pair(value) if selected else self.expr(value)
+        finally:
+            self._locals, self._local_tags = locals_, tags
+        if is_dict or selected:
+            item = f"[{key_js}, {item}]"
+        if selected:
+            result = f"_b_selected_collection({out}, {json.dumps(not is_dict)})"
+        else:
+            result = f"_b_dict({out})" if is_dict else out
+        return (f"(() => {{ const {src} = {source_js}; const {out} = []; "
+                f"for (const {binder} of {iterable}) {{ {test}{out}.push({item}); }} "
+                f"return {result}; }})()")
+
     def expr(self, e: ExprIR) -> str:
+        if e.op in ("list_comp", "each"):
+            return self._comprehension(e)
         if e.op == "let_expr":
             return self._selected_let(e, False)
         if e.op in ("list", "dict", "record"):
@@ -268,16 +363,16 @@ def render_source(source, web, error):
                     keys = map(json.dumps, e.data if e.op == "record" else range(len(values)))
                 items = ", ".join(f"[{k}, {self._selected_pair(v)}]" for k, v in zip(keys, values))
                 return f"_b_selected_collection([{items}], {json.dumps(e.op == 'list')})"
-        # Dynamic Any retains its own JSON encoder. Concrete numeric
-        # operands share their selected type across all three renderings.
+        # A dynamically decoded Number needs the same display information
+        # for print, both text conversions and both JSON encoders.
         if (e.op == "builtin" and e.data == "json_encode" and
-                e.operands[0].typ.name in ("Float", "List", "Dict", "Record")):
+                e.operands[0].typ.name in ("Float", "List", "Dict", "Record", "Option", "Any")):
             mode = "'compact'"
-        elif e.op == "core" and e.data == "to_json" and e.operands[0].typ == FLOAT:
+        elif e.op == "core" and e.data == "to_json" and self._base_type(e.operands[0].typ) == FLOAT:
             mode = "true"
         elif ((e.op == "builtin" and e.data == "to_text") or
-                (e.op == "core" and e.data == "text")) and e.operands[0].typ == FLOAT:
-            mode = "false"
+              (e.op == "core" and e.data == "text")):
+            return f"_b_selected_text({self._selected_pair(e.operands[0])}, {json.dumps(e.op == 'core')})"
         else:
             mode = None
         if mode is not None:

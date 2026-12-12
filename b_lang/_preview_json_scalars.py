@@ -63,12 +63,20 @@ function _b_json_unwrap(value) {
   }
   return value;
 }
+function _b_json_pair(text) {
+  // Root scalar values have no owning object on which to keep a shape.
+  const value = _b_guard(_b_b_from_json(text), ['Any']);
+  const kind = value instanceof _b_json_float ? 'Float' : 'Any';
+  return [_b_json_unwrap(value), [kind]];
+}
 function _b_ordered_json(text, number) {
   // Prefix every actual key, including escaped ones, to preserve insertion
   // order. The empty key is now reserved for synthetic numeric tokens.
   const tokens = /"(?:[^"\\\\]|\\\\.)*"(\\s*:)?|-?(?:0|[1-9][0-9]*)(?:[.][0-9]+)?(?:[eE][+-]?[0-9]+)?/g;
   const keyed = text.replace(tokens, (token, colon) => {
     if (token[0] === '"') return colon ? '"_' + token.slice(1) : token;
+    // Integer zero has no sign, unlike -0.0 and -0e0.
+    if (token === '-0') return '0';
     if (!number && /[.eE]/.test(token) && Number.isInteger(Number(token))) return '{"":' + token + '}';
     return token;
   });

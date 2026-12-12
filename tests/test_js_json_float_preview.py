@@ -69,3 +69,55 @@ def test_web_rejects_integral_float_as_int_before_render(tmp_path, frontends, no
             assert (result.returncode, result.stdout, result.stderr) == (0, '{"id": 1, "rate": 2.0}\n', ""), result
         else:
             assert result.returncode and not result.stdout and "Expected Int at B boundary" in result.stderr, result
+
+
+def test_dynamic_scalar_spelling_and_json_keep_the_token_kind(tmp_path, frontends, node):
+    src = tmp_path / "scalar.bee"
+    src.write_text("""let value: Any = read_json(next_line())
+let alias = value
+print alias
+print write_json(alias)
+print spell(alias)
+print spell_value(alias)
+print write_json([value, alias])
+print let value = read_json(next_line()) in write_json(value)
+print next_line()
+""")
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    for target in ("js", "js-exact"):
+        dest = tmp_path / (target + ".cjs")
+        build(frontends, src, dest, target)
+        commands.append([node, dest])
+    for wire in ('1.0', '2e3', '-0.0', '-0', '0', 'true', 'null', '"2.0"', '[1.0,2]', '{"x":1.0}'):
+        value = json.loads(wire)
+        text = str(value)
+        encoded = json.dumps(value, separators=(",", ":"))
+        core = encoded if isinstance(value, bool) else text
+        spell = "none" if value is None else core
+        expected = [text, encoded, spell, core, f"[{encoded},{encoded}]", "3.0", "end"]
+        for command in commands:
+            result = subprocess.run(command, input=f"{wire}\n3e0\nend\n", capture_output=True,
+                                    text=True, timeout=30)
+            assert not result.returncode and not result.stderr and result.stdout.splitlines() == expected, result
+
+
+def test_dynamic_numbers_follow_dict_lookups_and_lazy_fallback(tmp_path, frontends, node):
+    src = tmp_path / "lookups.bee"
+    src.write_text("""let values: Dict[Text,Any] = read_json(next_line())
+let key = next_line()
+let found = values[key]
+print found
+print write_json(found)
+print write_json(found ?? read_json(next_line()))
+print write_json(values["absent"] ?? read_json(next_line()))
+print next_line()
+""")
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    for target in ("js", "js-exact"):
+        dest = tmp_path / (target + ".cjs")
+        build(frontends, src, dest, target)
+        commands.append([node, dest])
+    for command in commands:
+        result = subprocess.run(command, input='{"0":1.0}\n0\n2e0\nend\n',
+                                capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, "1.0\n1.0\n1.0\n2.0\nend\n", ""), result
