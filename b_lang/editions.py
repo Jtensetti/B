@@ -248,6 +248,7 @@ def host_reader(edition):
             _preview_exact_js_integer_division(root)
             _preview_exact_js_integer_arithmetic(root)
             _preview_integer_rounding(root)
+            _preview_total(root)
             _preview_colors(root)
             _preview_web_guard(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
@@ -932,6 +933,24 @@ function _b_int_arithmetic(op, left, right) {
                     raise BError("E_EDITION", f"Invalid integer rounding lowering hook: {expression}")
                 source = source.replace(old, f'return f"_b_checked_int({expression})"'.encode("ascii"), 1)
         path.write_bytes(source)
+
+
+def _preview_total(root):
+    # Only the Preview reader gets the new binding. Earlier readers still
+    # load their original lowering and builtins from the edition archive.
+    package = root / "b_lang"
+    helper = "_preview_total.py"
+    (package / helper).write_bytes((HERE / helper).read_bytes())
+    lowering = package / "lowering.py"
+    source = lowering.read_bytes()
+    builtin = b'            ast.alias(name="sum", asname="_b_sum"),\n'
+    runtime = b'        rt_names = [\n'
+    if source.count(builtin) != 1 or source.count(runtime) != 1:
+        raise BError("E_EDITION", "Invalid Preview total binding")
+    alias = b'            ast.alias(name="preview_total", asname="_b_sum"),\n'
+    lowering.write_bytes(source.replace(builtin, b"").replace(runtime, runtime + alias))
+    with (package / "runtime.py").open("ab") as module:
+        module.write(b"\nfrom ._preview_total import preview_total\n")
 
 
 def _preview_integer_rounding(root):
