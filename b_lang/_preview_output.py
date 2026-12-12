@@ -78,6 +78,28 @@ def render_source(source, web, error):
         edit(b"        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS]", b"""        from .lowering_js import _descriptor
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
         js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS, f"const _b_records = new Map({json.dumps(records)});"]""")
+        # Web emits functions before values. Reserve each lexical tag
+        # first, then assign it alongside the value at every recomputation.
+        edit(b'        css = _emit_style_css(program.styles)', b"""        self._selected = {}
+        for s in program.statements:
+            if s.op != "let":
+                continue
+            if self._mixed_clamp(s.expr):
+                self._selected[s.name] = self._fresh("selected")
+            elif s.expr.op == "name" and s.expr.data in self._selected:
+                self._selected[s.name] = self._selected[s.expr.data]
+        css = _emit_style_css(program.styles)""")
+        edit(b'            js_lines.append(f"const {_js_name(s.name)} = {self.expr(s.expr)};")', b"""            if self._mixed_clamp(s.expr):
+                js_lines.append(f"const [{_js_name(s.name)}, {self._selected[s.name]}] = {self._selected_pair(s.expr)};")
+            else:
+                js_lines.append(f"const {_js_name(s.name)} = {self.expr(s.expr)};")""")
+        edit(b'            js_lines.append(f"let {_js_name(s.name)};")', b"""            js_lines.append(f"let {_js_name(s.name)};")
+            if self._mixed_clamp(s.expr):
+                js_lines.append(f"let {self._selected[s.name]};")""")
+        edit(b'            recomp_lines.append(f"  {_js_name(s.name)} = {self.expr(s.expr)};")', b"""            if self._mixed_clamp(s.expr):
+                recomp_lines.append(f"  [{_js_name(s.name)}, {self._selected[s.name]}] = {self._selected_pair(s.expr)};")
+            else:
+                recomp_lines.append(f"  {_js_name(s.name)} = {self.expr(s.expr)};")""")
     else:
         edit(b'            return f"({{{pairs}}})"\n        if op == "field":',
              b'            return f"_b_shaped(({{{pairs}}}), {json.dumps(_descriptor(e.typ))})"\n        if op == "field":')
@@ -85,23 +107,30 @@ def render_source(source, web, error):
         # integral Float spellings and the sign of zero. A mixed clamp
         # returns the selected operand unchanged, including its type.
         edit(b'    def expr(self, e: ExprIR) -> str:', b"""    def _number_type(self, value):
-        if value.op == "name" and value.data in getattr(self, "_selected", {}):
+        if (value.op == "name" and value.data in getattr(self, "_selected", {})
+                and value.data not in getattr(self, "_locals", ())):
             return self._selected[value.data]
         if self._web_target:
             return json.dumps(_descriptor(value.typ))
         return _output_descriptor(value)
 
+    @staticmethod
+    def _mixed_clamp(value):
+        return value.op == "builtin" and value.data == "clamp" and value.typ == FLOAT
+
     def _selected_pair(self, value):
-        args = ", ".join(self.expr(c) for c in value.operands)
-        tags = ", ".join(self._number_type(c) for c in value.operands)
-        return (f"((x,l,h,t,a,b) => x < l ? [l,a] : x > h ? [h,b] : [x,t])"
-                f"({args}, {tags})")
+        # Keep each operand and descriptor together all the way through
+        # nested selections. Evaluate each expression once in source order.
+        if not self._mixed_clamp(value):
+            return f"[{self.expr(value)}, {self._number_type(value)}]"
+        args = ", ".join(self._selected_pair(c) for c in value.operands)
+        return f"((x,l,h) => x[0] < l[0] ? l : x[0] > h[0] ? h : x)({args})"
 
     def expr(self, e: ExprIR) -> str:
         if ((e.op == "builtin" and e.data == "to_text") or
                 (e.op == "core" and e.data == "text")) and e.operands[0].typ == FLOAT:
             value = e.operands[0]
-            if value.op == "builtin" and value.data == "clamp":
+            if self._mixed_clamp(value):
                 return f"((p) => _b_render(p[0],p[1],false))({self._selected_pair(value)})"
             return f"_b_render({self.expr(value)}, {self._number_type(value)}, false)"
         if e.op == "let_expr" and e.data in getattr(self, "_selected", {}):
@@ -156,7 +185,7 @@ class JavaScriptLowerer:""")
                     (e.op == "coalesce" and e.operands[0].op == "guard")
                 ):
                     descriptor = "null"
-                if e.op == "builtin" and e.data == "clamp" and e.typ == FLOAT:
+                if self._mixed_clamp(e):
                     pair = self._selected_pair(e)
                     if s.op == "print":
                         lines.append(f"((p) => _b_print(p[0],p[1]))({pair});")

@@ -115,3 +115,51 @@ print keep_between(w, 1, 10.0)
             result = subprocess.run(command, input=str(n), text=True, capture_output=True, timeout=30)
             assert (result.returncode, result.stdout, result.stderr) == (
                 0, f"{value}\n{value}\n{value}\n2.0\n{value}\n", ""), result
+
+
+def test_nested_clamps_do_not_duplicate_reads(tmp_path, frontends):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("install Node to run the generated JavaScript")
+    src = tmp_path / "nested.bee"
+    src.write_text("""print spell(keep_between(keep_between(3, 1, 10.0), 1, 20.0))
+let value = keep_between(keep_between(as_integer(next_line()), 1, 10.0), 1, 20.0)
+print spell(value)
+print spell_value(keep_between(12, 1, keep_between(as_integer(next_line()), 3, 10.0)))
+print next_line()
+""", encoding="utf-8")
+    commands = [[*cmd, "run", src, "--edition", PREVIEW] for cmd in frontends]
+    for target in ("js", "js-exact"):
+        dest = tmp_path / f"{target}.cjs"
+        assert not invoke(frontends[0], src, "build", PREVIEW, "--target", target, "-o", dest).returncode
+        commands.append([node, dest])
+    for n, value in ((4, "4"), (22, "10.0")):
+        for cmd in commands:
+            r = subprocess.run(cmd, input=f"{n}\n{n}\nlast\n", text=True, capture_output=True, timeout=30)
+            assert (r.returncode, r.stdout, r.stderr) == (0, f"3\n{value}\n{value}\nlast\n", ""), r
+
+
+def test_web_preserves_static_and_reactive_clamp_choices(tmp_path, frontends):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("install Node to run the generated JavaScript")
+    src, html, script = [tmp_path / name for name in ("clamp.bee", "view.html", "view.cjs")]
+    src.write_text("""let v = keep_between(3, 1, 10.0)
+state { n: Int = 3 }
+action raise_value() { n = n + 4 }
+let bounded = keep_between(n, 1, 10.0)
+let selected = bounded
+view app() = page(title: "Reading", [metric("Value", spell(v) + "/" + spell_value(selected))])
+""", encoding="utf-8")
+    built = invoke(frontends[0], src, "build", PREVIEW, "--target", "web", "-o", html)
+    assert not built.returncode, built
+    content = html.read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
+    script.write_text(
+        "const root=makeNode(); function makeNode(){return {children:[], "
+        "appendChild(x){this.children.push(x)},append(...xs){this.children.push(...xs)},"
+        "setAttribute(){},replaceChildren(...xs){this.children=xs}};}"
+        "globalThis.document={createElement:makeNode,getElementById:()=>root};\n"
+        + content + "\nfor(let i=0;i<3;i++){console.log(root.children[0].children[0].children[1].textContent);"
+        "_act_raise_value();}\n", encoding="utf-8")
+    r = subprocess.run([node, script], capture_output=True, timeout=30)
+    assert (r.returncode, r.stdout, r.stderr) == (0, b"3/3\n3/7\n3/10.0\n", b""), r
