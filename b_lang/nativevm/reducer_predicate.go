@@ -14,8 +14,10 @@ type rowPredicate func(row any) (bool, bool)
 // current binder. Missing fields (including optional ones) and different
 // row shapes stay with eval, which owns the edition's error behavior.
 type rowField struct {
-	key   string
-	valid bool
+	schema *string
+	slot   int
+	key    string
+	valid  bool
 }
 
 func planRowField(field *expr, binder string) rowField {
@@ -25,15 +27,29 @@ func planRowField(field *expr, binder string) rowField {
 		return rowField{}
 	}
 	key, ok := field.Value.(string)
-	return rowField{key, ok}
+	return rowField{key: key, valid: ok}
 }
 
-func (f rowField) read(row any) (any, bool) {
+func (f *rowField) read(row any) (any, bool) {
 	record, ok := row.(*object)
 	if !ok || record == nil {
 		return nil, false
 	}
-	return record.lookup(f.key)
+	if record.small == nil {
+		return record.lookup(f.key)
+	}
+	// Typed rows share immutable schema keys, never values. Cache a
+	// slot per running reducer, not on the shared expression tree.
+	if len(record.keys) > f.slot && &record.keys[0] == f.schema {
+		return record.small[f.slot], true
+	}
+	for i, key := range record.keys {
+		if key == f.key {
+			f.schema, f.slot = &record.keys[0], i
+			return record.small[i], true
+		}
+	}
+	return nil, false
 }
 
 func planRowPredicate(e *expr, binder string) rowPredicate {

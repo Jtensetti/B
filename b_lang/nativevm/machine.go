@@ -95,6 +95,7 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 		m.enums[ed.Name] = vm
 	}
 	var uses packedReads
+	var consumers projectionUses
 	for i := 0; i < len(p.Statements); i++ {
 		if m.preview && m.work == nil && m.takePackedOrder(p.Statements, i, &uses) {
 			continue
@@ -110,6 +111,9 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 		case "fn":
 			m.global.values[s.Name] = s
 		case "let":
+			if m.work == nil && consumers.bind(p, s, m.global) {
+				continue
+			}
 			m.global.values[s.Name] = m.binding(s.Expression, m.global)
 		case "print":
 			if _, err := fmt.Fprintln(output, render(m.eval(s.Expression, m.global), "print")); err != nil {
@@ -473,6 +477,21 @@ func (m *machine) eval(e *expr, s *scope) any {
 			return ok
 		}
 	case "core", "builtin":
+		if m.work == nil && len(a) == 1 && (name == "sum" || name == "len") {
+			if a[0].Op == "name" && a[0].Type == "List[Int]" {
+				key, _ := a[0].Value.(string)
+				if column, ok := s.raw(key).(*projectionTotals); ok {
+					if name == "len" {
+						return integer(column.count)
+					}
+					return &column.sum
+				}
+			} else if name == "sum" {
+				if column := projectIntegers(a[0], s); column != nil {
+					return &column.sum
+				}
+			}
+		}
 		if name == "len" && len(a) == 1 && m.work == nil {
 			line := a[0]
 			if xs := m.packedName(line, s); xs != nil {
