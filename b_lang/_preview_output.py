@@ -33,6 +33,18 @@ function _b_reindexed(xs, keys) {
   return values;
 }
 function _b_values(x) { return _b_reindexed(x, _b_keys(x)); }
+function _b_concat(a, b) {
+  const values = a.concat(b);
+  const left = _b_shapes.get(a), right = _b_shapes.get(b);
+  if (left || right) {
+    // An untagged position inherits the list's declared element type.
+    // The result owns its map even when both operands are the same list.
+    const shape = new Map(left);
+    if (right) for (const [i, t] of right) shape.set(a.length + i, t);
+    _b_shapes.set(values, shape);
+  }
+  return values;
+}
 function _b_sorted(xs) {
   if (!_b_shapes.has(xs)) return xs.slice().sort(_b_cmp);
   const keys = Array.from(xs.keys()).sort((i, j) => _b_cmp(xs[i], xs[j]));
@@ -70,11 +82,16 @@ function _b_selected_number(op, [x, left], [y, right]) {
 }
 function _b_selected_total(xs) {
   const shape = _b_shapes.get(xs);
-  if (!xs.length || (shape && xs.every((_, i) => shape.get(i)?.[0] === 'Int')))
-    return [_b_int_total(xs), ['Int']];
-  let hi = 0, lo = 0;
-  for (const x of xs) {
-    const next = hi + x;
+  // Accumulate the Int prefix exactly and widen it once, at the first
+  // Float. Compensating a rounded integer prefix would change its value.
+  let i = 0, prefix = 0n;
+  while (i < xs.length && shape?.get(i)?.[0] === 'Int') {
+    prefix += BigInt(_b_checked_int(xs[i++]));
+  }
+  if (i === xs.length) return [_b_checked_int(Number(prefix)), ['Int']];
+  let hi = Number(prefix), lo = 0;
+  for (; i < xs.length; ++i) {
+    const x = xs[i], next = hi + x;
     lo += Math.abs(hi) >= Math.abs(x) ? (hi - next) + x : (x - next) + hi;
     hi = next;
   }
@@ -147,6 +164,7 @@ def render_source(source, web, error):
             raise error("E_EDITION", "Invalid Preview output hook")
         source = source.replace(old, new, 1)
 
+    edit(b'return a.concat(b);', b'return _b_concat(a, b);')
     start = b'function _b_b_json_encode(x) {'
     edit(start, FORMAT.replace(b"\\", b"\\\\") + start)
     # Replace the two archived comprehension paths with a single method
@@ -197,6 +215,8 @@ def render_source(source, web, error):
         edit(b'Object.keys({args[0]})', b'_b_keys({args[0]})')
         edit(b'Object.values({args[0]})', b'_b_values({args[0]})')
         edit(b'({args[0]}).slice().sort(_b_cmp)', b'_b_sorted({args[0]})')
+        # The value-only path is used by comparisons and conversions.
+        edit(b'({args[0]}).reduce((_a, _b) => _a + _b, 0)', b'_b_selected_total({args[0]})[0]')
         edit(b'f"[{self.expr(ch[i])}]: {self.expr(ch[i + 1])}"',
              b'f"[{self.expr(ch[i])}, {self.expr(ch[i + 1])}]"')
         edit(b'return f"({{{items}}})"', b'return f"_b_dict([{items}])"')

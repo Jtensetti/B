@@ -91,3 +91,63 @@ view app() = text(amount + "/" + write_typed_json(stats))
 """ + script, encoding="utf-8")
     result = subprocess.run([node, runner], text=True, capture_output=True, timeout=30)
     assert (result.returncode, result.stdout, result.stderr) == (0, '2.67/20/{"net": 2}\n', ""), result
+
+
+def test_total_widens_exact_prefix_once_and_concat_preserves_selected_types(tmp_path, frontends, node):
+    src = tmp_path / "combined.bee"
+    src.write_text("""let xs = [keep_between(i, -9007199254740990.0, 9007199254740991) for i in [9007199254740991, 2, -9007199254740991]]
+let ys = [keep_between(i, -9007199254740991, 9007199254740990.0) for i in [-9007199254740991, -2, 9007199254740991]]
+print total(xs)
+print total(ys)
+print total([1.0, 10000000000000000.0, -10000000000000000.0]) == 1.0
+let a = [keep_between(3, 0, 10.0)]
+let twice = a + a
+print twice
+print total(twice)
+print a + [4.0]
+print [4.0] + a
+print write_typed_json(a + [4.0] + a)
+print total(a + [4.0] + a)
+print line_up([4.0] + twice)
+print (twice + a)[-1]
+print a
+""")
+    expected = """2.0
+-2.0
+True
+[3, 3]
+6
+[3, 4.0]
+[4.0, 3]
+[3, 4.0, 3]
+10.0
+[3, 3, 4.0]
+3
+[3]
+"""
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    for target in ("js", "js-exact"):
+        dest = tmp_path / (target + ".cjs")
+        build(frontends, src, dest, target)
+        commands.append([node, dest])
+    for command in commands:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+
+def test_web_mixed_prefix_and_concatenation(tmp_path, frontends, node):
+    src, html, runner = [tmp_path / name for name in ("app.bee", "app.html", "app.cjs")]
+    src.write_text("""let xs = [keep_between(i, -9007199254740990.0, 9007199254740991) for i in [9007199254740991, 2, -9007199254740991]]
+let a = [keep_between(3, 0, 10.0)]
+view app() = text(spell(total(xs)) + "/" + spell(total(a+a)) + "/" + write_json(a + [2.0] + a))
+""")
+    build(frontends, src, html, "web")
+    script = html.read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
+    runner.write_text("""global.document = {
+  readyState: 'complete',
+  getElementById() { return {replaceChildren(el) { console.log(el.textContent); }}; },
+  createElement() { return {}; },
+};
+""" + script, encoding="utf-8")
+    result = subprocess.run([node, runner], text=True, capture_output=True, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (0, '2.0/6/[3,2.0,3]\n', ""), result
