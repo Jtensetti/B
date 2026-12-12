@@ -553,6 +553,16 @@ func (c *checker) word(name string, kids []*expr) string {
 			}
 		}
 		return "Text"
+	case "money_add", "money_sub", "money_mul":
+		for _, k := range kids {
+			if strings.Contains(k.Type, "^") {
+				fail("E_UNIT: convert a quantity before calling %s", name)
+			}
+			if !isNumericType(k.Type) {
+				fail("E_TYPE: %s expects numeric arguments", name)
+			}
+		}
+		return "Float"
 	case "clamp":
 		if !isNumericType(arg) || !isNumericType(kids[1].Type) || !isNumericType(kids[2].Type) {
 			fail("E_TYPE: clamp expects numeric arguments")
