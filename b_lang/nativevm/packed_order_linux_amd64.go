@@ -198,3 +198,13 @@ func vectorOrder(data []int64) []int64 {
 	}
 	return result
 }
+
+// A bounded partition can stop after partially ordering its destination.
+// The caller owns every word, and completes such a permutation in Go.
+func vectorOrderOwned(data []int64) bool {
+	if len(data) < 2 {
+		return true
+	}
+	ptr := (*C.int64_t)(unsafe.Pointer(&data[0]))
+	return C.bee_partition(ptr, ptr, C.size_t(len(data)), 48) != 0
+}

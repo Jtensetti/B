@@ -95,6 +95,35 @@ func (m *machine) binding(e *expr, s *scope) any {
 	return m.eval(e, s)
 }
 
+// A failed packed-column scan restarts with the exact JSON decoder,
+// so a wide token need not be consumed. Up to 19 unsigned decimal digits
+// fit in one word; check the signed limit before converting the magnitude.
+func (p *orderedJSONCursor) packedWord() (int64, bool) {
+	p.space()
+	raw := p.rest
+	start := 0
+	if len(raw) > 0 && raw[0] == '-' {
+		start = 1
+	}
+	var magnitude uint64
+	i := start
+	for i < len(raw) && raw[i] >= '0' && raw[i] <= '9' {
+		if i-start == 19 {
+			return 0, false
+		}
+		magnitude = 10*magnitude + uint64(raw[i]-'0')
+		i++
+	}
+	if i == start || i-start > 1 && raw[start] == '0' || magnitude > uint64(math.MaxInt64)+uint64(start) {
+		return 0, false
+	}
+	p.rest = raw[i:]
+	if start != 0 {
+		return int64(0 - magnitude), true
+	}
+	return int64(magnitude), true
+}
+
 func packJSONInts(input string) *packedInts {
 	// Bound speculative work and storage on untrusted input.
 	if len(input) < 512 || len(input) > 32<<20 {
@@ -104,11 +133,21 @@ func packJSONInts(input string) *packedInts {
 	if !p.take('[') {
 		return nil
 	}
-	xs := &packedInts{small: make([]int32, 0, min(len(input)/6, 32768))}
+	xs := &packedInts{}
 	for xs.size() < 1<<20 {
-		v, ok := p.int64()
+		v, ok := p.packedWord()
 		if !ok {
 			return nil
+		}
+		// Avoid allocating and immediately discarding the narrow buffer
+		// on wide columns. Mixed inputs still widen losslessly below.
+		if xs.size() == 0 {
+			hint := min(len(input)/6, 32768)
+			if int64(int32(v)) == v {
+				xs.small = make([]int32, 0, hint)
+			} else {
+				xs.data = make([]int64, 0, hint)
+			}
 		}
 		if xs.small != nil && int64(int32(v)) == v {
 			xs.small = append(xs.small, int32(v))

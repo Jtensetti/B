@@ -112,7 +112,7 @@ class JavaScriptLowerer:""")
                 if e.op == "name":
                     descriptor = display_types.get(e.data, descriptor)
                 elif e.typ == FLOAT and not (
-                    e.op in ("guard", "literal", "div", "call") or
+                    e.op in ("guard", "literal", "div", "mod", "call") or
                     (e.op == "record_field" and e.operands[0].op == "name") or
                     (e.op == "let_expr" and e.operands[0].op == "guard" and
                      e.operands[1].op == "name" and e.operands[1].data == e.data) or

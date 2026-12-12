@@ -32,6 +32,16 @@ def _runtime():
     # This target preserves both numeric kinds even in an untyped collection
     # or a coalesced field whose display descriptor was erased.
     js = _replace(js, "(kind === 'Float' || !Number.isInteger(x))", "(kind !== 'Int')")
+    # BigInt and Number retain the runtime kind even across mixed clamps
+    # and dynamic input. Top-level text and booleans are not quoted, and
+    # only spell (not spell_value) uses the lowercase missing-value token.
+    js = _between(js, "function _b_b_to_text(", "function _b_b_to_float(", """
+function _b_b_to_text(x, core = false) {
+  if (x === null && !core) return 'none';
+  if (typeof x === 'string' || typeof x === 'boolean') return String(x);
+  return _b_render(x, null, false);
+}
+""")
     js = _replace(js, "if ((name === 'Int' && Number.isSafeInteger(value)) ||",
                   """if (name === 'Float' && typeof value === 'bigint') return _b_b_to_float(value);
   if ((name === 'Int' && typeof value === 'bigint') ||""")
@@ -169,6 +179,8 @@ class ExactJS(JavaScriptLowerer):
         if op == "history_count":
             return f"BigInt({super().expr(e)})"
         if op in ("core", "builtin"):
+            if name == "text":
+                return f"_b_b_to_text({self.expr(ch[0])}, true)"
             if name == "range":
                 return "_b_exact_steps(" + ", ".join(map(self.expr, ch)) + ")"
             if name == "len":
