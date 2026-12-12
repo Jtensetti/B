@@ -121,3 +121,35 @@ print next_line()
         result = subprocess.run(command, input='{"0":1.0}\n0\n2e0\nend\n',
                                 capture_output=True, text=True, timeout=30)
         assert (result.returncode, result.stdout, result.stderr) == (0, "1.0\n1.0\n1.0\n2.0\nend\n", ""), result
+
+
+def test_explicit_numeric_widening_overrides_earlier_display_kinds(tmp_path, frontends, node):
+    src = tmp_path / "typed.bee"
+    src.write_text("""record Row { paid: Float, raw: Any }
+record Ledger { rows: List[Row] }
+let row: Row = read_json(next_line())
+let ledger: Ledger = {rows = [{paid = 25, raw = 7}]}
+let selected = keep_between(3, 1, 10.0)
+let values: List[Float] = [selected, selected]
+let fields: Dict[Text, Float] = {"a":selected}
+print write_typed_json(row)
+print write_typed_json(ledger)
+print write_json(values)
+print write_json(fields)
+print selected
+""")
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    for target in ("js", "js-exact"):
+        dest = tmp_path / (target + ".cjs")
+        build(frontends, src, dest, target)
+        commands.append([node, dest])
+    expected = """{"paid": 2.0, "raw": 3.0}
+{"rows": [{"paid": 25.0, "raw": 7}]}
+[3.0,3.0]
+{"a":3.0}
+3
+"""
+    for command in commands:
+        result = subprocess.run(command, input='{"paid":2,"raw":3.0}\n',
+                                capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result

@@ -1107,8 +1107,26 @@ def _preview_json_scalars(root):
             (b"function _b_guard(value, type) {",
              b'''function _b_guard(value, type) {
   const checked = _b_validate(value, type);
-  // A second guard can copy a collection of Any after JSON unwrapping.
-  if (checked !== value && _b_shapes.has(value)) _b_shapes.set(checked, _b_shapes.get(value));
+  // A second guard can copy a collection after JSON unwrapping. Preserve
+  // only dynamic fields. A concrete guard may have widened an Int to Float.
+  const shape = _b_shapes.get(value);
+  if (!shape || checked === value) return checked;
+  const [name, ...args] = type;
+  function dynamic(t) {
+    while (t[0] === 'Option') t = t[1];
+    return t[0] === 'Any';
+  }
+  if (name === 'List' || name === 'Dict') {
+    if (dynamic(args[args.length - 1])) _b_shapes.set(checked, shape);
+  } else {
+    const fields = name === 'Record' ? args : _b_records.get(name);
+    if (fields) {
+      const retained = new Map();
+      for (const [k, t] of fields)
+        if (dynamic(t) && shape.has(k)) retained.set(k, shape.get(k));
+      if (retained.size) _b_shapes.set(checked, retained);
+    }
+  }
   return checked;
 }
 function _b_validate(value, type) {'''),
