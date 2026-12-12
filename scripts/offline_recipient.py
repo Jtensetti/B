@@ -47,7 +47,7 @@ def run(bvm: Path, hive: Path, *flags: str, stdin: bytes = b"",
         image = os.environ.get("BEE_EMPTY_IMAGE")
         if image:
             argv = ["docker", "run", "--rm", "-i", "--network=none", "--read-only",
-                    "--tmpfs", "/cache:exec", "--tmpfs", "/tmp:exec", "--tmpfs", "/home",
+                    "--tmpfs", "/cache:exec,mode=0700", "--tmpfs", "/tmp:exec", "--tmpfs", "/home",
                     "-e", "HOME=/home", "-e", "PATH=", "-e", "BPACK_CACHE=/cache",
                     "-e", "LANG=C.UTF-8"]
             for name in ("bvm", "app.hive", "lib", "lib64"):
