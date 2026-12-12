@@ -81,6 +81,39 @@ def render_source(source, web, error):
     else:
         edit(b'            return f"({{{pairs}}})"\n        if op == "field":',
              b'            return f"_b_shaped(({{{pairs}}}), {json.dumps(_descriptor(e.typ))})"\n        if op == "field":')
+        # WebLowerer inherits this expression method. Number alone loses
+        # integral Float spellings and the sign of zero. A mixed clamp
+        # returns the selected operand unchanged, including its type.
+        edit(b'    def expr(self, e: ExprIR) -> str:', b"""    def _number_type(self, value):
+        if value.op == "name" and value.data in getattr(self, "_selected", {}):
+            return self._selected[value.data]
+        if self._web_target:
+            return json.dumps(_descriptor(value.typ))
+        return _output_descriptor(value)
+
+    def _selected_pair(self, value):
+        args = ", ".join(self.expr(c) for c in value.operands)
+        tags = ", ".join(self._number_type(c) for c in value.operands)
+        return (f"((x,l,h,t,a,b) => x < l ? [l,a] : x > h ? [h,b] : [x,t])"
+                f"({args}, {tags})")
+
+    def expr(self, e: ExprIR) -> str:
+        if ((e.op == "builtin" and e.data == "to_text") or
+                (e.op == "core" and e.data == "text")) and e.operands[0].typ == FLOAT:
+            value = e.operands[0]
+            if value.op == "builtin" and value.data == "clamp":
+                return f"((p) => _b_render(p[0],p[1],false))({self._selected_pair(value)})"
+            return f"_b_render({self.expr(value)}, {self._number_type(value)}, false)"
+        if e.op == "let_expr" and e.data in getattr(self, "_selected", {}):
+            # A local binding can shadow a top-level result.
+            arg = self.expr(e.operands[0])
+            old = self._selected.pop(e.data)
+            try:
+                body = self.expr(e.operands[1])
+            finally:
+                self._selected[e.data] = old
+            return f"((({_js_name(e.data)}) => ({body}))({arg}))"
+""")
         edit(b'class JavaScriptLowerer:', b"""def _output_descriptor(e):
     default = json.dumps(_descriptor(e.typ))
     if e.op == "record_field" and e.operands[0].op == "name":
@@ -105,6 +138,7 @@ class JavaScriptLowerer:""")
         # A joined Float type alone cannot force .0, e.g. a mixed clamp can
         # return the unconverted Int operand. Keep explicit widening evidence.
         edit(b"        for s in program.statements:\n", b"""        display_types = {}
+        self._selected = {}
         for s in program.statements:
             if s.op in ("let", "print"):
                 e = s.expr
@@ -122,7 +156,18 @@ class JavaScriptLowerer:""")
                     (e.op == "coalesce" and e.operands[0].op == "guard")
                 ):
                     descriptor = "null"
+                if e.op == "builtin" and e.data == "clamp" and e.typ == FLOAT:
+                    pair = self._selected_pair(e)
+                    if s.op == "print":
+                        lines.append(f"((p) => _b_print(p[0],p[1]))({pair});")
+                    else:
+                        tag = self._fresh("selected")
+                        lines.append(f"const [{_js_name(s.name)}, {tag}] = {pair};")
+                        self._selected[s.name] = display_types[s.name] = tag
+                    continue
                 if s.op == "let":
+                    if e.op == "name" and e.data in self._selected:
+                        self._selected[s.name] = self._selected[e.data]
                     display_types[s.name] = descriptor
 """)
         edit(b'                lines.append(f"_b_print({self.expr(s.expr)});")',
