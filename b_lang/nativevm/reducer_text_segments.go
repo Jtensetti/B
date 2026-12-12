@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"math/big"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,8 @@ const (
 	countTextSubstring
 )
 
+const maxTextSegmentFields = 32
+
 // Fuse a fresh split feeding only pure count predicates. All other summaries,
 // including metered execution, retain the ordinary evaluator and list.
 func (m *machine) summarizeTextSegments(e *expr, s *scope) *object {
@@ -30,7 +33,7 @@ func (m *machine) summarizeTextSegments(e *expr, s *scope) *object {
 	d := e.Value.(map[string]any)
 	binder := d["binder"].(string)
 	fields := d["fields"].([]any)
-	if len(fields) == 0 || len(fields) > 32 {
+	if len(fields) == 0 || len(fields) > maxTextSegmentFields {
 		return nil
 	}
 	rules := make([]textSegmentCount, len(fields))
@@ -131,6 +134,11 @@ func (m *machine) countSplitSegments(source *expr, s *scope, rules []textSegment
 var countTextEdges func(string, byte, string, string) (int64, int64, int64)
 
 func countTextSegments(rest, separator string, rules []textSegmentCount) []int64 {
+	// Split and Count both consume non-overlapping separators. The split
+	// retains a final segment, even on empty input or a trailing separator.
+	if len(rules) == 1 && rules[0].kind == countAllText {
+		return []int64{int64(strings.Count(rest, separator)) + 1}
+	}
 	if countTextEdges != nil && len(rest) >= 4096 && len(separator) == 1 {
 		if counts := countEdgeRules(rest, separator[0], rules); counts != nil {
 			return counts
@@ -140,38 +148,40 @@ func countTextSegments(rest, separator string, rules []textSegmentCount) []int64
 }
 
 func countEdgeRules(text string, sep byte, rules []textSegmentCount) []int64 {
-	var prefix, suffix string
+	if len(rules) > maxTextSegmentFields {
+		return nil
+	}
+	// The vector kernel handles one prefix and one suffix per scan. Pair
+	// distinct guards in declaration order, leaving unused edges empty.
+	var prefixes, suffixes [maxTextSegmentFields]string
+	p, s := prefixes[:0], suffixes[:0]
 	for _, r := range rules {
 		switch r.kind {
 		case countAllText:
 		case countTextPrefix:
-			if r.text != "" {
-				if prefix != "" && r.text != prefix {
-					return nil
-				}
-				prefix = r.text
+			if r.text != "" && !slices.Contains(p, r.text) {
+				p = append(p, r.text)
 			}
 		case countTextSuffix:
-			if r.text != "" {
-				if suffix != "" && r.text != suffix {
-					return nil
-				}
-				suffix = r.text
+			if r.text != "" && !slices.Contains(s, r.text) {
+				s = append(s, r.text)
 			}
 		default:
 			return nil
 		}
 	}
-	total, before, after := countTextEdges(text, sep, prefix, suffix)
 	counts := make([]int64, len(rules))
-	for i, r := range rules {
-		switch {
-		case r.kind == countAllText || r.text == "":
-			counts[i] = total
-		case r.kind == countTextPrefix:
-			counts[i] = before
-		default:
-			counts[i] = after
+	for i := 0; i < max(1, len(p), len(s)); i++ {
+		total, before, after := countTextEdges(text, sep, prefixes[i], suffixes[i])
+		for j, r := range rules {
+			switch {
+			case r.kind == countAllText || r.text == "":
+				counts[j] = total
+			case r.kind == countTextPrefix && r.text == prefixes[i]:
+				counts[j] = before
+			case r.kind == countTextSuffix && r.text == suffixes[i]:
+				counts[j] = after
+			}
 		}
 	}
 	return counts

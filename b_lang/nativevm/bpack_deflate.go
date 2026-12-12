@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sync"
 	"sync/atomic"
 )
 
@@ -73,9 +74,12 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 	}
 	workers := min(runtime.GOMAXPROCS(0), count, 8)
 	var next atomic.Int64
-	results := make(chan error, workers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	completed := make(chan indexedBlock, workers)
 	for k := 0; k < workers; k++ {
 		go func() {
+			defer wg.Done()
 			buf := b.takeBuffer()
 			defer func() { b.inflaters <- buf }()
 			var err error
@@ -101,25 +105,60 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 				offset := int64(i) * restartBlock
 				want := min(int64(restartBlock), s.Size-offset)
 				err = decoder.inflate(input, compressed, io.NewOffsetWriter(dest, offset), want)
+				completed <- indexedBlock{i, err}
 			}
-			results <- err
 		}()
 	}
+	go func() {
+		wg.Wait()
+		close(completed)
+	}()
+	return verifyIndexed(dest, s, member.CRC32, count, completed)
+}
+
+type indexedBlock struct {
+	index int
+	err   error
+}
+
+// Read each completed prefix while workers inflate later blocks. Both hashes
+// still cover the whole staged file in byte order. Drain workers on any error
+// before writeBlob can truncate the file and fall back to the ZIP reader.
+func verifyIndexed(dest io.ReaderAt, s bundleFile, checksum uint32, count int, completed <-chan indexedBlock) error {
+	h, crc := sha256.New(), crc32.NewIEEE()
+	out := io.MultiWriter(h, crc)
+	buf := make([]byte, 64<<10)
+	ready := make([]bool, count)
+	frontier := 0
 	var problem error
-	for k := 0; k < workers; k++ {
-		if e := <-results; e != nil && problem == nil {
-			problem = e
+	for block := range completed {
+		if problem != nil {
+			continue
+		}
+		if block.err != nil {
+			problem = block.err
+			continue
+		}
+		ready[block.index] = true
+		if block.index != frontier {
+			continue
+		}
+		start := int64(frontier) * restartBlock
+		for frontier < count && ready[frontier] {
+			frontier++
+		}
+		size := min(s.Size, int64(frontier)*restartBlock) - start
+		n, err := io.CopyBuffer(out, io.NewSectionReader(dest, start, size), buf)
+		if err != nil {
+			problem = err
+		} else if n != size {
+			problem = io.ErrUnexpectedEOF
 		}
 	}
 	if problem != nil {
 		return problem
 	}
-	h, crc := sha256.New(), crc32.NewIEEE()
-	n, err := io.Copy(io.MultiWriter(h, crc), io.NewSectionReader(dest, 0, s.Size))
-	if err != nil {
-		return err
-	}
-	if n != s.Size || crc.Sum32() != member.CRC32 || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
+	if frontier != count || crc.Sum32() != checksum || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
 		return fmt.Errorf("checksum mismatch: %s", s.Path)
 	}
 	return nil

@@ -49,3 +49,42 @@ func TestTextEdgesShortLiterals(t *testing.T) {
 		}
 	}
 }
+
+func TestTextCountOnlyMatchesSplit(t *testing.T) {
+	rules := []textSegmentCount{{kind: countAllText}}
+	for _, sep := range []string{"a", "aba", "aa", "🐝", "\x00", "\r\n"} {
+		for _, data := range []string{"", sep, "abababa", "aaaaa", strings.Repeat(sep+"ö"+sep, 2048)} {
+			want := len(strings.Split(data, sep))
+			if got := countTextSegments(data, sep, rules); len(got) != 1 || got[0] != int64(want) {
+				t.Fatalf("length %d, separator %q: got %v, want %d", len(data), sep, got, want)
+			}
+		}
+	}
+}
+
+func TestTextMultipleAffixesMatchSplit(t *testing.T) {
+	text := strings.Repeat("|Göteborg|Örebro kr|blå|G|Ö|", 512)
+	for _, kind := range []uint8{countTextPrefix, countTextSuffix} {
+		var rules []textSegmentCount
+		for i := 0; i < maxTextSegmentFields; i++ {
+			needle := strings.Repeat("x", i)
+			rules = append(rules, textSegmentCount{kind: kind, text: needle})
+			text += needle + "|"
+		}
+		for _, control := range [][]textSegmentCount{
+			rules,
+			{
+				{kind: countTextSuffix, text: "å"}, {kind: countTextPrefix, text: "G"},
+				{kind: countAllText}, {kind: countTextSuffix, text: "kr"},
+				{kind: countTextPrefix, text: "Gö"}, {kind: countTextPrefix, text: "Ö"},
+				{kind: kind, text: ""}, {kind: kind, text: "|"}, {kind: kind, text: "Ö"},
+			},
+		} {
+			want := scalarTextCounts(text, "|", control)
+			got := countTextSegments(text, "|", control)
+			if !slices.Equal(got, want) {
+				t.Fatalf("multi-edge count: got %v, want %v", got, want)
+			}
+		}
+	}
+}

@@ -61,3 +61,30 @@ func TestNarrowLaneOverflow(t *testing.T) {
 		}
 	}
 }
+
+func TestSmallReductionWidenBeforeCombining(t *testing.T) {
+	// At the batch boundary the four partial sums may be individually
+	// representable while their pairwise sum is not.
+	for _, magnitude := range []int64{math.MaxInt32 / 9, math.MaxInt32 / 8, math.MaxInt32/8 + 1, 1 << 31} {
+		data := make([]int32, 2*64*9+64)
+		for i := range data {
+			data[i] = int32(-magnitude)
+			if i%31 == 0 {
+				data[i] = int32(magnitude - 1)
+			}
+		}
+		for size := 128; size < len(data); size++ {
+			for _, eq := range []bool{false, true} {
+				bound := int64(0)
+				if eq {
+					bound = -magnitude
+				}
+				got := reduceSmall(data[:size], bound, eq, uint64(magnitude))
+				want := scalarSmall(data[:size], bound, eq, uint64(magnitude))
+				if got != want {
+					t.Fatal(magnitude, size, eq, got, want)
+				}
+			}
+		}
+	}
+}

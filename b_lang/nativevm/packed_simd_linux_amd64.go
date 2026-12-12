@@ -75,19 +75,54 @@ static bee_stats bee_reduce_small(const int32_t *a, size_t n, int32_t limit, int
     __m512i one = _mm512_set1_epi32(1), counts = _mm512_setzero_si512();
     bee_stats result = {0,0,0};
     size_t i = 0;
-    while (i+16 <= n) {
-        size_t blocks = (n-i)/16;
-        if (blocks>batch) blocks=batch;
+    if (batch < 8) {
+        // Full-range values (including INT32_MIN) must be widened before
+        // addition. No 32-bit lane is required to hold even one magnitude.
+        __m512i wide_bound = _mm512_set1_epi64(limit);
         __m512i all = _mm512_setzero_si512(), selected = _mm512_setzero_si512();
-        for (size_t j=0; j<blocks; ++j,i+=16) {
-            __m512i v = _mm512_loadu_si512(a+i);
-            __mmask16 hit = equal ? _mm512_cmpeq_epi32_mask(v,bound) : _mm512_cmplt_epi32_mask(v,bound);
-            all = _mm512_add_epi32(all,v);
-            selected = _mm512_mask_add_epi32(selected,hit,selected,v);
+        for (; i+8 <= n; i+=8) {
+            __m512i v = _mm512_cvtepi32_epi64(_mm256_loadu_si256((const __m256i *)(a+i)));
+            __mmask8 hit = equal ? _mm512_cmpeq_epi64_mask(v,wide_bound) : _mm512_cmplt_epi64_mask(v,wide_bound);
+            all = _mm512_add_epi64(all,v);
+            selected = _mm512_mask_add_epi64(selected,hit,selected,v);
             counts = _mm512_mask_add_epi32(counts,hit,counts,one);
         }
-        result.total += bee_sum_lanes(all);
-        result.sum += bee_sum_lanes(selected);
+        result.total = _mm512_reduce_add_epi64(all);
+        result.sum = _mm512_reduce_add_epi64(selected);
+    } else {
+        // Spread consecutive loads over four independent accumulators.
+        // Each sees at most batch values per lane. Widen them separately:
+        // summing their lanes before conversion could overflow int32.
+        const __m512i zero = _mm512_setzero_si512();
+        __m512i hits[4] = {zero,zero,zero,zero};
+        while (i+64 <= n) {
+            size_t blocks = (n-i)/64;
+            if (blocks>batch) blocks=batch;
+            __m512i all[4] = {zero,zero,zero,zero};
+            __m512i selected[4] = {zero,zero,zero,zero};
+            for (size_t j=0; j<blocks; ++j,i+=64) {
+                #pragma GCC unroll 4
+                for (int k=0; k<4; ++k) {
+                    __m512i v = _mm512_loadu_si512(a+i+k*16);
+                    __mmask16 hit = equal ? _mm512_cmpeq_epi32_mask(v,bound) : _mm512_cmplt_epi32_mask(v,bound);
+                    all[k] = _mm512_add_epi32(all[k],v);
+                    selected[k] = _mm512_mask_add_epi32(selected[k],hit,selected[k],v);
+                    hits[k] = _mm512_mask_add_epi32(hits[k],hit,hits[k],one);
+                }
+            }
+            for (int k=0; k<4; ++k) {
+                result.total += bee_sum_lanes(all[k]);
+                result.sum += bee_sum_lanes(selected[k]);
+            }
+        }
+        for (int k=0; k<4; ++k) counts = _mm512_add_epi32(counts,hits[k]);
+        for (; i+16 <= n; i+=16) {
+            __m512i v = _mm512_loadu_si512(a+i);
+            __mmask16 hit = equal ? _mm512_cmpeq_epi32_mask(v,bound) : _mm512_cmplt_epi32_mask(v,bound);
+            result.total += bee_sum_lanes(v);
+            result.sum += bee_sum_lanes(_mm512_maskz_mov_epi32(hit,v));
+            counts = _mm512_mask_add_epi32(counts,hit,counts,one);
+        }
     }
     result.count = _mm512_reduce_add_epi32(counts);
     for (;i<n;++i) {
@@ -126,7 +161,7 @@ func vectorStats(data []int64, bound int64, equal bool) intStats {
 }
 
 func vectorSmall(data []int32, bound int64, equal bool, magnitude uint64) intStats {
-	if len(data) < 128 || bound < math.MinInt32 || bound > math.MaxInt32 || magnitude > math.MaxInt32/8 {
+	if len(data) < 128 || bound < math.MinInt32 || bound > math.MaxInt32 || len(data) > math.MaxInt32 {
 		return scalarSmall(data, bound, equal, magnitude)
 	}
 	batch := uint64(math.MaxInt32) / max(magnitude, 1)

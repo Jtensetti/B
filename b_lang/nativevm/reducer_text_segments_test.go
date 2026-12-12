@@ -150,3 +150,32 @@ func TestFusedCompoundTextGuardMatchesMeteredWithFallback(t *testing.T) {
 		t.Fatal("large expression must retain the ordinary evaluator")
 	}
 }
+
+// A fixed, public diagnostic for dispatch overhead on UTF-8 product records.
+// Compare the portable and native builds with Go 1.24 and identical input:
+// go test -run '^$' -bench '^BenchmarkSegmentCounts$' -benchtime=500ms -count=3 -cpu=1
+// Repeat with -tags bee_native_cabi. This is separate from the locked series.
+func BenchmarkSegmentCounts(b *testing.B) {
+	text := strings.Repeat("SÅLD 1234 Göteborg pris=17,50 kr|NY Malmö nr=76|SÅLD Örebro blå|", 8192)
+	for _, test := range []struct {
+		name  string
+		rules []textSegmentCount
+	}{
+		{"total", []textSegmentCount{{kind: countAllText}}},
+		{"prefix", []textSegmentCount{{kind: countTextPrefix, text: "NY"}}},
+		{"mixed", []textSegmentCount{
+			{kind: countTextSuffix, text: " blå"},
+			{kind: countTextPrefix, text: "SÅLD "},
+			{kind: countTextSuffix, text: "pris=17,50 kr"},
+			{kind: countAllText},
+		}},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			b.SetBytes(int64(len(text)))
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				countTextSegments(text, "|", test.rules)
+			}
+		})
+	}
+}
