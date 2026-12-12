@@ -70,6 +70,33 @@ static int64_t bee_i64_i64(void *fn, int64_t a) {
 static int64_t bee_i64_i64_i64(void *fn, int64_t a, int64_t b) {
     return ((int64_t (*)(int64_t, int64_t))fn)(a, b);
 }
+// Preserve the full sequence of foreign calls, even for stateful
+// providers. The entire range fits a signed 128-bit accumulator: at most
+// INT64_MAX calls, each with magnitude no greater than UINT64_MAX.
+enum bee_repeat_kind {
+    BEE_I32_1, BEE_I32_2, BEE_I64_0, BEE_I64_1, BEE_I64_2, BEE_U64_0, BEE_U64_TEXT
+};
+typedef struct { uint64_t hi, lo; int negative; } bee_wide_int;
+static bee_wide_int bee_sum_calls(void *fn, enum bee_repeat_kind kind,
+        int64_t a, int64_t b, unsigned long seed, const unsigned char *text, size_t size,
+        unsigned int count, bee_wide_int previous) {
+    __int128 total = ((__int128)previous.hi << 64) | previous.lo;
+    if (previous.negative) total = -total;
+    for (unsigned int i = 0; i < count; ++i) {
+        switch (kind) {
+        case BEE_I32_1: total += bee_i32_i32(fn, a); break;
+        case BEE_I32_2: total += bee_i32_i32_i32(fn, a, b); break;
+        case BEE_I64_0: total += bee_i64_0(fn); break;
+        case BEE_I64_1: total += bee_i64_i64(fn, a); break;
+        case BEE_I64_2: total += bee_i64_i64_i64(fn, a, b); break;
+        case BEE_U64_0: total += bee_z_u64(fn); break;
+        case BEE_U64_TEXT: total += bee_u64_buffer(fn, seed, text, size); break;
+        }
+    }
+    unsigned __int128 mag = total < 0 ? -total : total;
+    return (bee_wide_int){(uint64_t)(mag >> 64), (uint64_t)mag, total < 0};
+}
+
 static double bee_f64_f64(void *fn, double a) {
     return ((double (*)(double))fn)(a);
 }
@@ -266,7 +293,7 @@ func nativeOctets(value any) []byte {
 	return data
 }
 
-func (cache *nativePlanCache) invoke(e *expr, args []any) any {
+func (cache *nativePlanCache) site(e *expr) *nativeBoundCall {
 	site := cache.sites[e]
 	if site == nil {
 		site = &nativeBoundCall{spec: nativeCall(e)}
@@ -275,6 +302,90 @@ func (cache *nativePlanCache) invoke(e *expr, args []any) any {
 		}
 		cache.sites[e] = site
 	}
+	return site
+}
+
+// Only the lookup and checks of invariant scalar arguments may move out
+// of the loop. Never hoist an input, call, guard or binder-dependent value.
+func (m *machine) repeatedIntegerSum(value *expr, s *scope, binder string, count int) any {
+	if !m.preview || m.work != nil || count < 2 || value.Op != "call" || value.Type != "Int" ||
+		len(value.Operands) < 1 || len(value.Operands) > 3 || value.Operands[0].Op != "name" {
+		return nil
+	}
+	for _, e := range value.Operands {
+		if e.Op == "name" {
+			if name, ok := e.Value.(string); !ok || name == binder {
+				return nil
+			}
+		} else if e.Op != "literal" {
+			return nil
+		}
+	}
+	f, _ := s.raw(value.Operands[0].Value.(string)).(*stmt)
+	owner, body := m.integerLeaf(f, len(value.Operands)-1)
+	if owner == nil {
+		return nil
+	}
+	var args [2]any
+	for i, arg := range value.Operands[1:] {
+		args[i] = m.eval(arg, s)
+	}
+	for i, p := range f.Parameters {
+		m.guard(args[i], p.Type)
+	}
+
+	site := owner.native.site(body)
+	var kind C.enum_bee_repeat_kind
+	var a, b C.int64_t
+	var seed C.ulong
+	var text string
+	switch site.spec.kind {
+	case "i32":
+		a = C.int64_t(nativeI32(args[0]))
+		kind = C.BEE_I32_1
+		if len(f.Parameters) == 2 {
+			b = C.int64_t(nativeI32(args[1]))
+			kind = C.BEE_I32_2
+		}
+	case "i64":
+		kind = C.BEE_I64_0
+		if len(f.Parameters) > 0 {
+			a = nativeI64(args[0])
+			kind = C.BEE_I64_1
+		}
+		if len(f.Parameters) == 2 {
+			b = nativeI64(args[1])
+			kind = C.BEE_I64_2
+		}
+	case "u64":
+		kind = C.BEE_U64_0
+	case "u64_text":
+		kind = C.BEE_U64_TEXT
+		seed = nativeU64(args[0])
+		text = args[1].(string)
+	default:
+		return nil
+	}
+	fn := site.address()
+	// Keep crossings bounded, carrying the exact sum across blocks. Only
+	// the final value needs a Bee Int. Both supported targets use 64-bit words.
+	var sum C.bee_wide_int
+	for count > 0 {
+		n := min(count, 256)
+		sum = C.bee_sum_calls(fn, kind, a, b, seed, (*C.uchar)(unsafe.Pointer(unsafe.StringData(text))),
+			C.size_t(len(text)), C.uint(n), sum)
+		count -= n
+	}
+	runtime.KeepAlive(text)
+	total := new(big.Int).SetBits([]big.Word{big.Word(sum.lo), big.Word(sum.hi)})
+	if sum.negative != 0 {
+		total.Neg(total)
+	}
+	return total
+}
+
+func (cache *nativePlanCache) invoke(e *expr, args []any) any {
+	site := cache.site(e)
 	call := &site.spec
 	if call.kind == "i64" {
 		switch len(args) {

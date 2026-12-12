@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,5 +96,44 @@ func TestIndexedExtractionChecksTheWholeFileAndZIPChecksum(t *testing.T) {
 	member.CRC32 ^= 1
 	if err := b.writeIndexed(output, spec); err == nil {
 		t.Fatal("wrong ZIP checksum accepted")
+	}
+}
+
+func TestVerifyIndexedOutOfOrder(t *testing.T) {
+	// The first two blocks have distinct bytes.
+	// Their logical positions, not the order of completion, govern the hashes.
+	data := append(bytes.Repeat([]byte{1}, restartBlock), bytes.Repeat([]byte{2}, restartBlock)...)
+	data = append(data, 3, 4)
+	spec := bundleFile{Path: "sample", SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Size: int64(len(data))}
+	crc := crc32.ChecksumIEEE(data)
+	verify := func(source []byte, expected bundleFile, blocks ...indexedBlock) error {
+		completed := make(chan indexedBlock, len(blocks))
+		for _, b := range blocks {
+			completed <- b
+		}
+		close(completed)
+		err := verifyIndexed(bytes.NewReader(source), expected, crc, 3, completed)
+		if len(completed) != 0 {
+			t.Fatal("returned before workers finished")
+		}
+		return err
+	}
+	late := []indexedBlock{{index: 1}, {index: 0}, {index: 2}}
+	if err := verify(data, spec, late...); err != nil {
+		t.Fatal(err)
+	}
+	wrong := spec
+	wrong.SHA256 = fmt.Sprintf("%x", sha256.Sum256(nil))
+	if err := verify(data, wrong, late...); err == nil {
+		t.Fatal("accepted wrong content address with valid ZIP CRC")
+	}
+	if err := verify(data, spec, late[:2]...); err == nil {
+		t.Fatal("accepted missing worker completion")
+	}
+	if err := verify(data[:restartBlock-1], spec, late...); err != io.ErrUnexpectedEOF {
+		t.Fatalf("short read: %v", err)
+	}
+	if err := verify(data, spec, indexedBlock{0, io.ErrShortWrite}, late[0], late[2]); err != io.ErrShortWrite {
+		t.Fatalf("worker failure: %v", err)
 	}
 }

@@ -10,19 +10,24 @@ import (
 )
 
 type checker struct {
-	constants    map[string]any
-	globals      types
-	locals       types
-	parser       *sourceParser
-	program      *program
-	funcs        map[string]*stmt
-	records      map[string][]field
-	joinedShapes map[string]bool
-	enums        map[string]enumDecl
-	dimensions   map[string]string
-	effects      map[string]bool
-	activePure   bool
-	inLocalScope bool
+	// Homogeneous Preview summaries have ordinary dictionary types. Only
+	// inferred aliases retain their labels for checked field access. These
+	// facts are lexical and never become part of a serialized type.
+	summaryFields map[*expr][]field
+	summaryNames  map[string][]field
+	constants     map[string]any
+	globals       types
+	locals        types
+	parser        *sourceParser
+	program       *program
+	funcs         map[string]*stmt
+	records       map[string][]field
+	joinedShapes  map[string]bool
+	enums         map[string]enumDecl
+	dimensions    map[string]string
+	effects       map[string]bool
+	activePure    bool
+	inLocalScope  bool
 }
 type types map[string]string
 
@@ -43,8 +48,15 @@ func (c *checker) hidePreviewFacts(names ...string) checker {
 	if !sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
 		return child
 	}
-	copied := false
+	copied, copiedNames := false, false
 	for _, name := range names {
+		if _, exists := child.summaryNames[name]; exists {
+			if !copiedNames {
+				child.summaryNames = maps.Clone(c.summaryNames)
+				copiedNames = true
+			}
+			delete(child.summaryNames, name)
+		}
 		if _, exists := child.constants[name]; exists {
 			if !copied {
 				child.constants = maps.Clone(c.constants)
@@ -280,6 +292,9 @@ func expectType(want, got string) {
 	}
 }
 func (c *checker) resolve(t string) string {
+	if t == "Color" && c.parser.edition == "0.39-preview" {
+		return t
+	}
 	if dot := strings.IndexByte(t, '.'); dot > 0 && !strings.Contains(t, "[") {
 		alias, rest := t[:dot], t[dot+1:]
 		if prefix, ok := c.parser.imports[alias]; ok {
@@ -330,7 +345,11 @@ func (c *checker) resolve(t string) string {
 		}
 	case "Dict":
 		if len(args) == 2 && args[0] == "Text" {
-			return "Dict[Text, " + c.resolve(args[1]) + "]"
+			item := c.resolve(args[1])
+			if c.parser.edition == "0.39-preview" && strings.Contains(item, "^") {
+				fail("E_UNIT: quantities inside Dict need a scalar representation")
+			}
+			return "Dict[Text, " + item + "]"
 		}
 	}
 	if c.parser.tagged[t] && sourceProfiles()[c.parser.edition]["bare_unit_tag"] {
@@ -373,6 +392,16 @@ func guardArgument(e *expr, t string, site *callSite, argument int) *expr {
 		return e
 	}
 	return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
+}
+
+// An explicit binding must carry its declared dimension even when its
+// value is zero. Function returns and arguments keep their zero exception.
+func (c *checker) annotatedBinding(e *expr, t string) *expr {
+	if c.parser.edition == "0.39-preview" && e.Type != t &&
+		(strings.Contains(e.Type, "^") || strings.Contains(t, "^")) {
+		fail("E_UNIT: binding expects %s, found %s", t, e.Type)
+	}
+	return c.annotatedValue(e, t)
 }
 
 // A Preview expression can infer Float from a structural join without
@@ -482,7 +511,7 @@ func (c *checker) effect(name string) {
 }
 func (c *checker) word(name string, kids []*expr) string {
 	a, ok := wordArity[name]
-	if !ok {
+	if !ok || colorWord(name) && c.parser.edition != "0.39-preview" {
 		fail("E_NAME: unknown function %s", name)
 	}
 	if len(kids) < a.min || len(kids) > a.max {
@@ -553,6 +582,18 @@ func (c *checker) word(name string, kids []*expr) string {
 			}
 		}
 		return "Text"
+	case "hex", "rgb", "contrast_ratio":
+		return c.colorType(name, kids)
+	case "money_add", "money_sub", "money_mul":
+		for _, k := range kids {
+			if strings.Contains(k.Type, "^") {
+				fail("E_UNIT: convert a quantity before calling %s", name)
+			}
+			if !isNumericType(k.Type) {
+				fail("E_TYPE: %s expects numeric arguments", name)
+			}
+		}
+		return "Float"
 	case "clamp":
 		if !isNumericType(arg) || !isNumericType(kids[1].Type) || !isNumericType(kids[2].Type) {
 			fail("E_TYPE: clamp expects numeric arguments")
@@ -677,6 +718,21 @@ func (c *checker) shape(fields []field) string {
 	c.records[name] = fields
 	return name
 }
+
+// Module-qualified types are resolved separately. Only value expressions
+// can see a let or match binding that hides an import in the current scope.
+func (c *checker) valueImport(alias string, env types, op string) (string, bool) {
+	prefix, found := c.parser.imports[alias]
+	if found && c.parser.edition == "0.39-preview" && env[alias] != "" {
+		// Qualified calls must not fall through to a linked library.
+		if op == "invoke" {
+			fail("E_TYPE: cannot call module member on %s", env[alias])
+		}
+		return "", false
+	}
+	return prefix, found
+}
+
 func (c *checker) check(e *expr, env types, hint string) *expr {
 	if e == nil {
 		return nil
@@ -718,6 +774,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if !ok {
 			fail("E_NAME: undefined %s", n)
 		}
+		if fields := c.summaryNames[n]; fields != nil {
+			c.summaryFields[e] = fields
+		}
 		return e
 	case "neg":
 		if k[0].Op == "quantity" && k[0].Operands[0].Op == "literal" {
@@ -730,7 +789,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if k[0].Op == "name" {
 			head := k[0].Value.(string)
 			member := e.Value.(string)
-			if prefix, isMod := c.parser.imports[head]; isMod {
+			if prefix, isMod := c.valueImport(head, env, op); isMod {
 				return c.check(&expr{Op: "name", Value: prefix + member}, env, hint)
 			}
 			if ed, isEnum := c.enums[head]; isEnum {
@@ -746,7 +805,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 		} else if k[0].Op == "attribute" && k[0].Operands[0].Op == "name" {
 			alias := k[0].Operands[0].Value.(string)
-			if prefix, isMod := c.parser.imports[alias]; isMod {
+			if prefix, isMod := c.valueImport(alias, env, op); isMod {
 				ename := prefix + k[0].Value.(string)
 				member := e.Value.(string)
 				if ed, isEnum := c.enums[ename]; isEnum {
@@ -894,7 +953,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				}
 			} else if target.Operands[0].Op == "attribute" && target.Operands[0].Operands[0].Op == "name" {
 				alias := target.Operands[0].Operands[0].Value.(string)
-				if prefix, isMod := c.parser.imports[alias]; isMod {
+				if prefix, isMod := c.valueImport(alias, env, op); isMod {
 					cand := prefix + target.Operands[0].Value.(string)
 					if _, ok := c.enums[cand]; ok {
 						ename = cand
@@ -922,7 +981,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		name, _ := target.Value.(string)
 		if target.Op == "attribute" && target.Operands[0].Op == "name" {
 			head := target.Operands[0].Value.(string)
-			if prefix, isMod := c.parser.imports[head]; isMod {
+			if prefix, isMod := c.valueImport(head, env, op); isMod {
 				name = prefix + name
 			} else {
 				name = qualifiedName(head, name)
@@ -1014,7 +1073,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			return &expr{Op: "call", Type: f.Type, Operands: args}
 		}
-		if _, builtin := wordArity[name]; builtin && (canonicalWord || env[name] != "Any") {
+		if _, builtin := wordArity[name]; builtin && !colorWord(name) && (canonicalWord || env[name] != "Any") {
 			feat := name
 			switch name {
 			case "contains":
@@ -1051,7 +1110,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				args[i] = c.widen(v, t, "minmax")
 			}
 		}
-		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed" || name == "stdin_text" || name == "round_away") {
+		if c.parser.edition == "0.39-preview" && (name == "to_float" || name == "to_fixed" || name == "stdin_text" || name == "round_even" || name == "round_away") {
 			name += "_preview"
 		}
 		return &expr{Op: "core", Type: t, Value: name, Operands: args}
@@ -1068,15 +1127,20 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			bindHint = c.resolve(bindHint)
 		}
 		v := c.check(k[0], env, bindHint)
+		labels := c.summaryFields[v]
 		if bindHint != "" {
 			if !resolveFirst {
 				bindHint = c.resolve(bindHint)
 			}
-			v = c.annotatedValue(v, bindHint)
+			v = c.annotatedBinding(v, bindHint)
 		}
 		name := e.Value.(string)
 		local[name] = v.Type
 		child := c.hidePreviewFacts(name)
+		if labels != nil {
+			child.summaryNames = maps.Clone(child.summaryNames)
+			child.summaryNames[name] = labels
+		}
 		if sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
 			child.locals = c.locals.local()
 			child.locals[name] = v.Type
@@ -1089,6 +1153,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		body := child.check(k[1], local, hint)
 		e.Operands = []*expr{v, body}
+		if fields := child.summaryFields[body]; fields != nil {
+			c.summaryFields[e] = fields
+		}
 		e.Type = body.Type
 		return e
 	case "conditional":
@@ -1117,6 +1184,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			v.Type = v.Type + "[" + spec + "]"
 			return v
+		}
+		if op == "to" && c.parser.edition == "0.39-preview" {
+			return c.parser.convertTag(v, spec)
 		}
 		u := c.parser.measure(spec)
 		t := dimName(u.dim)
@@ -1156,6 +1226,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_NAME: duplicate binders")
 		}
 		for _, n := range names {
+			c.checkPreviewBinder("for", n, env)
 			if env[n] != "" || c.funcs[n] != nil {
 				fail("E_NAME: binder hides %s", n)
 			}
@@ -1171,6 +1242,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if len(names) == 2 {
 				local[names[1]] = args[1]
 			}
+		} else if c.parser.edition == "0.39-preview" && base == "Any" {
+			// A dynamic collection is checked once at iteration time.
+			// The binder types remain unknown, including for mixed lists.
+			for _, name := range names {
+				local[name] = "Any"
+			}
+			d["source"] = "Any"
 		} else {
 			fail("E_TYPE: invalid iteration over %s", k[0].Type)
 		}
@@ -1179,8 +1257,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			last = 2
 		}
 		if len(k) > last+1 {
-			g := child.check(k[last+1], local, "Bool")
-			expectType("Bool", g.Type)
+			g := child.booleanOperand(child.check(k[last+1], local, "Bool"))
 			k[last+1] = g
 			local = c.narrowed(local, g, true)
 		}
@@ -1203,7 +1280,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		k[last] = child.check(k[last], local, valueHint)
 		if last == 2 {
-			expectType("Text", k[1].Type)
+			if c.parser.edition == "0.39-preview" {
+				k[1] = guardAs(k[1], "Text")
+			} else {
+				expectType("Text", k[1].Type)
+			}
 			e.Type = "Dict[Text, " + k[2].Type + "]"
 		} else {
 			e.Type = "List[" + k[1].Type + "]"
@@ -1564,12 +1645,20 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			return e
 		}
 		n := e.Value.(string)
-		for _, f := range c.records[k[0].Type] {
+		fields := c.records[k[0].Type]
+		labels := c.summaryFields[k[0]]
+		if labels != nil {
+			fields = labels
+		}
+		for _, f := range fields {
 			if f.Name == n {
 				e.Op = "field"
 				e.Type = f.Type
 				return e
 			}
+		}
+		if labels != nil {
+			fail("E_NAME: Summary has no field %s", n)
 		}
 		fail("E_TYPE: %s has no field %s", k[0].Type, n)
 	case "record", "record_equals", "record_with":
@@ -1702,6 +1791,9 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			p.tagged[name] = true
 		}
 	}
+	if edition == "0.39-preview" {
+		p.initPreviewUnits(&unitVocabulary{units, p.tagged})
+	}
 	p.domains = map[string][]any{}
 	p.groups = map[string]sourceGroup{}
 	p.facts = map[string][]sourceFact{}
@@ -1713,13 +1805,23 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 	pr := p.read()
 	p.expandDecisions(pr)
 	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, joinedShapes: map[string]bool{}, enums: map[string]enumDecl{}, dimensions: dims, effects: map[string]bool{}}
+	if p.edition == "0.39-preview" {
+		c.summaryFields = make(map[*expr][]field)
+		c.summaryNames = make(map[string][]field)
+	}
 	for _, ed := range pr.Enums {
+		if ed.Name == "Color" && p.edition == "0.39-preview" {
+			fail("E_TYPE: Type Color is already defined")
+		}
 		if _, ok := c.enums[ed.Name]; ok || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, ed.Name) {
 			fail("E_NAME: duplicate enum %s", ed.Name)
 		}
 		c.enums[ed.Name] = ed
 	}
 	for _, r := range pr.Records {
+		if r.Name == "Color" && p.edition == "0.39-preview" {
+			fail("E_TYPE: Type Color is already defined")
+		}
 		if _, ok := c.records[r.Name]; ok || c.enums[r.Name].Name != "" || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, r.Name) {
 			fail("E_NAME: duplicate record %s", r.Name)
 		}
@@ -1738,6 +1840,11 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 		}
 		c.enums[pr.Enums[i].Name] = pr.Enums[i]
 	}
+	// Unit erasure in the reference reader tracks a field's physical
+	// dimension by name inside each module. Keep modules independent after
+	// flattening and compare resolved dimensions so type aliases agree.
+	type fieldScope struct{ file, name string }
+	fieldDimensions := map[fieldScope]string{}
 	for _, r := range pr.Records {
 		seen := map[string]bool{}
 		for i, f := range r.Fields {
@@ -1746,6 +1853,17 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 			seen[f.Name] = true
 			r.Fields[i].Type = c.resolve(f.Type)
+			if edition == "0.39-preview" {
+				key := fieldScope{r.sourceFile, f.Name}
+				dimension := r.Fields[i].Type
+				if !strings.Contains(dimension, "^") {
+					dimension = ""
+				}
+				if previous, ok := fieldDimensions[key]; ok && previous != dimension {
+					fail("E_UNIT: field %s must have one dimension within a module", f.Name)
+				}
+				fieldDimensions[key] = dimension
+			}
 		}
 	}
 	c.checkRecordCycles()
@@ -1817,7 +1935,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			c.verifyContracts(s)
 			c.checkAddedContracts(s)
 			c.activePure = false
-			c.effects[s.Name] = hasIO(s.Expression, c.effects)
+			c.effects[s.Name] = hasIO(s.Expression, c.effects, true)
 			for _, param := range s.Parameters {
 				restoreSourceType(local, env, param.Name)
 			}
@@ -1833,7 +1951,9 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 			s.Expression = c.check(s.Expression, env, s.Type)
 			if s.Type != "" {
-				s.Expression = c.annotatedValue(s.Expression, s.Type)
+				s.Expression = c.annotatedBinding(s.Expression, s.Type)
+			} else if fields := c.summaryFields[s.Expression]; fields != nil {
+				c.summaryNames[s.Name] = fields
 			}
 			s.Type = s.Expression.Type
 			env[s.Name] = s.Type
@@ -1900,21 +2020,30 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 	}
 	c.checkKeeping()
 	c.checkFacts()
+	if p.preloaded > 0 {
+		// The reference reader checks an imported module's top-level
+		// commands without running them as part of the client.
+		kept := slices.DeleteFunc(pr.Statements[:p.preloaded], func(s stmt) bool {
+			return s.Op == "print" || s.Op == "assert" || s.Op == "probe"
+		})
+		pr.Statements = append(kept, pr.Statements[p.preloaded:]...)
+	}
 	pr.Statements = append(imported, pr.Statements...)
 	return pr, links
 }
-func hasIO(e *expr, effects map[string]bool) bool {
+func hasIO(e *expr, effects map[string]bool, includeBuiltins bool) bool {
 	if e == nil {
 		return false
 	}
-	if e.Op == "core" && (e.Value == "stdin_text" || e.Value == "stdin_text_preview" || e.Value == "stdin_bytes" || e.Value == "read_line") {
+	if (e.Op == "core" || includeBuiltins && e.Op == "builtin") &&
+		(e.Value == "stdin_text" || e.Value == "stdin_text_preview" || e.Value == "stdin_bytes" || e.Value == "read_line") {
 		return true
 	}
 	if e.Op == "call" && len(e.Operands) > 0 && effects[e.Operands[0].Value.(string)] {
 		return true
 	}
 	for _, v := range e.Operands {
-		if hasIO(v, effects) {
+		if hasIO(v, effects, includeBuiltins) {
 			return true
 		}
 	}

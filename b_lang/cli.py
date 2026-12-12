@@ -150,13 +150,15 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("--library-examples", action="store_true",
                            help="Run each example of an imported function on its own and report it")
         elif cmd == "build":
-            p.add_argument("--target", choices=("py", "js", "comb", "bir", "native", "web", *BUNDLE_TARGETS), default="py",
-                           help="Build Python, JavaScript, Web (HTML+CSS+JS), portable Comb, a standalone executable, or a sealed .hive (or .bpack)")
+            p.add_argument("--target", choices=("py", "js", "js-exact", "comb", "bir", "native", "web", *BUNDLE_TARGETS), default="py",
+                           help="Build Python, JavaScript (js-exact uses BigInt in 0.39-preview), Web (HTML+CSS+JS), portable Comb, a standalone executable, or a sealed .hive (or .bpack)")
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
             p.add_argument("--node-only", action="store_true",
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
             p.add_argument("--workflow-cases", type=Path, metavar="CASES.json",
                            help="Check complete Preview output before publishing a Hive")
+            p.add_argument("--workflow-baseline", type=Path, nargs=2, metavar=("OLD.hive", "RECEIPT.json"),
+                           help="Check both the approved release and its replacement before creating a new Hive")
             p.add_argument("--print-workflow-receipt", action="store_true",
                            help="Print an unsigned JSON receipt after a regular Hive passes the sealed workflow check")
             p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
@@ -282,6 +284,8 @@ def _dispatch(argv: list[str]) -> int:
     jobs = getattr(args, "native_example_jobs", None)
     if jobs is not None and not (args.native_provider and (args.native_examples is not None or baseline is not None)):
         parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
+    if args.command == "build" and args.workflow_baseline and (args.workflow_cases is None or args.node_only):
+        parser.error("--workflow-baseline requires --workflow-cases on a regular Hive")
     if args.command == "build" and args.print_workflow_receipt and (args.workflow_cases is None or args.node_only):
         parser.error("--print-workflow-receipt requires --workflow-cases on a regular Hive")
     if args.command == "build" and args.workflow_cases is not None and not args.node_only:
@@ -447,6 +451,7 @@ def _dispatch(argv: list[str]) -> int:
                     external_requirements=args.requires, jvm_runtime=args.jvm_runtime,
                     storage=args.storage or "fast-start", self_contained=args.self_contained,
                     workflow_cases=args.workflow_cases, include_workflow_receipt=args.print_workflow_receipt,
+                    workflow_baseline=args.workflow_baseline,
                 )
                 if args.print_workflow_receipt:
                     print(json.dumps(result["workflow_receipt"], sort_keys=True))
@@ -501,7 +506,7 @@ def _dispatch(argv: list[str]) -> int:
                 from . import package_link
                 options = package_link.configuration(source_file)
                 if options:
-                    if args.command == "build" and args.target in ("py", "js"):
+                    if args.command == "build" and args.target in ("py", "js", "js-exact"):
                         original_flags = sys.argv[1:] if argv is None else argv
                         if any(x == "--target" or x.startswith("--target=") for x in original_flags):
                             raise BError("E_BACKEND", "Linked distribution targets are bir and native. Hosted applications use b run.")
@@ -515,6 +520,19 @@ def _dispatch(argv: list[str]) -> int:
                         status = package_link.hosted(source_file, edition, options, flags, run=args.command=="run")
                         if status or args.command == "run":
                             return status
+            if args.command == "build" and args.target == "js-exact":
+                if edition != "0.39-preview":
+                    raise BError("E_BACKEND", "js-exact requires edition 0.39-preview")
+                native.output_ok(source_file, args.output)
+                flags = ["--strict"] if args.strict else []
+                if args.delta:
+                    flags.extend(["--with", str(args.delta.resolve())])
+                built = editions.invoke(source_file, edition, "js-exact", flags, capture=True)
+                if built.returncode == 0:
+                    if args.output is not None:
+                        args.output.parent.mkdir(parents=True, exist_ok=True)
+                    native.publish(built.stdout, args.output)
+                return built.returncode
             frozen_build = ((args.command == "build" and args.target in ("bir", "native")) or
                             (args.command == "run" and args.backend == "native"))
             if marked is not None or frozen_build or (args.command == "ir" and options):

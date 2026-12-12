@@ -80,7 +80,7 @@ func functionIndex(p *program) map[string]*stmt {
 	return result
 }
 
-func checkLinks(p *program) {
+func checkLinks(p *program, publishing bool) {
 	clients := functionIndex(p)
 	providers := map[string]map[string]*stmt{}
 	for _, alias := range sortedModuleNames(p.Modules) {
@@ -88,13 +88,13 @@ func checkLinks(p *program) {
 		if mod == nil || alias == "" || strings.Contains(alias, ".") {
 			fail("E_API_SIGNATURE: invalid library %q", alias)
 		}
-		checkProgram(mod)
+		checkProgramLinks(mod, publishing)
 		providers[alias] = functionIndex(mod)
 		for _, s := range mod.Statements {
 			switch s.Op {
 			case "fn", "record", "enum", "unit", "currency", "permit", "let", "example_check", "assert", "import_b":
 				for _, e := range []*expr{s.Expression, s.Requires, s.Ensures} {
-					if hasIO(e, nil) {
+					if hasIO(e, nil, publishing) {
 						fail("E_LIBRARY: %s.%s reads application input", alias, s.Name)
 					}
 				}
@@ -124,7 +124,8 @@ func checkLinks(p *program) {
 }
 
 func attach(p *program, libs map[string]*program, links map[string]string) {
-	if len(libs) == 0 && len(links) == 0 {
+	// Revalidate previously linked Combs when building a new delivery.
+	if len(libs) == 0 && len(links) == 0 && len(p.Modules) == 0 {
 		return
 	}
 	if p.Version == 1 {
@@ -143,7 +144,7 @@ func attach(p *program, libs map[string]*program, links map[string]string) {
 		p.Links[k] = v
 	}
 	p.Version = 3
-	checkLinks(p)
+	checkLinks(p, true)
 }
 
 func qualifiedName(alias, fn string) string { return fmt.Sprintf("%s.%s", alias, fn) }

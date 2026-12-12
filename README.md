@@ -30,6 +30,8 @@ In a separate blind pilot on twelve synthetic upgrades, the baseline checker cor
 
 Unit annotations check the values a program passes across a boundary. `Money[SEK]`, `Money[USD]`, `Money[EUR]` and declared currencies execute with **exact decimal arithmetic** across Python, standalone Go `bvm`, Node.js and Web (`0.1 SEK + 0.2 SEK == 0.3 SEK`, `19.99 USD * 3 == 59.97 USD`). A library's declared behavior can be exercised with `b check --library-examples`. `b lock` and `b check --lock` compare recorded signatures and supported behavioral probes. These checks cover the declared interface and the inputs exercised.
 
+For pure Preview programs, `b build app.bee --edition 0.39-preview --target js-exact -o app.cjs` uses BigInt and lossless integer JSON tokens on Node 24. Run with `node app.cjs`. Foreign imports and web views are outside this target. The original `js` target retains its safe-integer limits. Compare either target with `python -m scripts.replay_preview_exports --target js-exact` or `--target js`.
+
 ## What the measurements show
 
 | Experiment | Result on its own protocol |

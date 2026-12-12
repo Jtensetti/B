@@ -73,12 +73,43 @@ def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch
     assert before == output.read_bytes() and cases.read_bytes() == before_cases
     assert not list(tmp_path.glob(".bee-workflow-*"))
 
+    # An owner with the three approvals can publish the checked bytes after
+    # the source tree, provider and build tools have all gone away.
+    go_file.write_text(stable.replace('return "invoice:" + s',
+                                      'return strings.Join([]string{"invoice:", s}, "")'), encoding="utf-8")
+    good = tmp_path / "refactored.hive"
+    assert main([*args, "-o", str(good)]) == 0
+    assert good.read_bytes() != before
     engine = native.engine()
     shutil.rmtree(root)
     env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "replay-cache")}
     replay = subprocess.run([engine, "run", output], input=b"  123  \n", env=env, cwd=tmp_path,
                             capture_output=True, timeout=30)
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"invoice:123\n", b""), replay
+
+    def pinned(path):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest() + "=" + str(path)
+
+    published = tmp_path / "release.hive"
+    for candidate in (tmp_path / "unqualified-pipeline.hive", good):
+        data = subprocess.run([engine, "check-hive-stdio", pinned(output), pinned(candidate), pinned(cases),
+                               "--publish", published], cwd=tmp_path, env=env, capture_output=True, timeout=40)
+        if candidate != good:
+            assert data.returncode == 1 and b"candidate stdout differs" in data.stderr, data
+            assert not data.stdout and not published.exists()
+        else:
+            assert data.returncode == 0 and not data.stderr, data
+            receipt = json.loads(data.stdout)
+            assert receipt["hive_sha256"] == hashlib.sha256(good.read_bytes()).hexdigest()
+            assert published.read_bytes() == good.read_bytes()
+            proof = tmp_path / "receipt.json"
+            proof.write_bytes(data.stdout)
+            for args in [(published,), ("--baseline", output)]:
+                replay = subprocess.run([engine, "run", "--publication", pinned(proof), *args], cwd=tmp_path,
+                                        env=env, capture_output=True, input=b"  123  \n", timeout=30)
+                assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"invoice:123\n", b""), replay
+    assert output.read_bytes() == before and cases.read_bytes() == before_cases
 
 
 def test_workflow_bounded_runner_stops_output_and_timeout(tmp_path, monkeypatch):
@@ -132,3 +163,59 @@ def test_workflow_receipt_requires_regular_workflow_cases(tmp_path, options, cap
     assert exc.value.code == 2
     assert "--print-workflow-receipt requires" in capsys.readouterr().err
     assert not source.with_suffix(".hive").exists()
+
+
+def test_pinned_workflow_replays_expected_failures_before_publication(tmp_path, capsys):
+    source, cases = tmp_path / "bill.bee", tmp_path / "cases.json"
+    baseline, receipt, candidate = [tmp_path / name for name in ("old.hive", "old.json", "new.hive")]
+    program = ("fn charge(n: Int) -> Int pure requires n >= 0 = n * 2\n"
+               "let n: Int = read_json(next_line())\nprint charge(n)\n")
+    source.write_text(program)
+    rows = [{"stdin": "21", "stdout": "42\n"},
+            {"stdin": "-1", "stdout": "", "stderr": "E_CONTRACT: Precondition of charge failed\n"}]
+    cases.write_text(json.dumps(rows))
+    options = ["build", str(source), "--target", "hive", "--edition", "0.39-preview",
+               "--workflow-cases", str(cases), "--print-workflow-receipt"]
+    assert main([*options, "-o", str(baseline)]) == 0
+    receipt.write_text(capsys.readouterr().out)
+    before = baseline.read_bytes()
+    approved = json.loads(receipt.read_text())
+    assert approved["hive_sha256"] == hashlib.sha256(before).hexdigest()
+    update = [*options, "--workflow-baseline", str(baseline), str(receipt)]
+    def blocked(why, output=candidate):
+        assert main([*update, "-o", str(output)]) == 1
+        logs = capsys.readouterr()
+        assert why in logs.err and not logs.out, logs
+        assert not candidate.exists() and baseline.read_bytes() == before
+        assert not list(tmp_path.glob(".bee-workflow-*"))
+
+    blocked("overlaps", baseline)
+    receipt.write_text(json.dumps({**approved, "hive_sha256": "0" * 64}))
+    blocked("baseline SHA-256")
+    receipt.write_text(json.dumps(approved))
+    cases.write_text(json.dumps(rows[:1]))
+    blocked("cases receipt")
+    cases.write_text(json.dumps(rows, indent=2))
+    source.write_text(program.replace("charge", "debit"))
+    blocked("stderr did not match")
+    source.write_text(program.replace(" requires n >= 0", ""))
+    blocked("exit status")
+    source.write_text(program.replace("n * 2", "n + n"))
+    assert main([*update, "-o", str(candidate)]) == 0
+    released = json.loads(capsys.readouterr().out)
+    assert released["cases_sha256"] == approved["cases_sha256"]
+    assert released["hive_sha256"] == hashlib.sha256(candidate.read_bytes()).hexdigest()
+    assert released["hive_sha256"] != approved["hive_sha256"]
+    assert baseline.read_bytes() == before
+    assert main([*update, "-o", str(candidate)]) == 1
+    assert "exists" in capsys.readouterr().err and not list(tmp_path.glob(".bee-workflow-*"))
+
+
+@pytest.mark.parametrize("error", ["", None, "E_BPACK: cannot launch\n", "E_CONTRACT: missing newline",
+                                   "E_ASSERT: x\nextra\n", "E_VALUE: \n"])
+def test_workflow_rejects_non_program_diagnostics(tmp_path, error):
+    from b_lang.types import BError
+    cases = tmp_path / "cases.json"
+    cases.write_text(json.dumps([{"stdin": "", "stdout": "", "stderr": error}]))
+    with pytest.raises(BError, match="E_WORKFLOW_CASES"):
+        bpack_workflow.load_workflow(cases, allow_errors=True)

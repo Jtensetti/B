@@ -14,6 +14,29 @@ B's value proposition is reuse of existing software. The linked libraries execut
 | Java libraries | [`b bind-jvm`](#java-libraries-jvm) builds typed providers; supported Linux Hives can ship the JRE. |
 | Not implemented | Direct shell-command and WebAssembly component adapters. Wrapping them does not make them statically verified. |
 
+### Linux release checks for 0.39 Preview
+
+Run [the Linux checks](../scripts/verify_release_linux.sh) on a glibc builder.
+These are the specific bindings exercised by the [transfer and catalog tests](../tests/test_release_interop.py)
+and [release record test](../tests/test_release_managed.py). A passing row covers its named calls only.
+
+| Ecosystem | Library and checked failure | Execution inside Hive |
+| --- | --- | --- |
+| C | zlib `crc32_z`, out-of-range byte | Direct C ABI in the Bee engine |
+| C++ | `std::count`, invalid padding and out-of-range byte | Direct through a compiled C export |
+| Zig | `std.hash.Crc32`, mismatched checksum and out-of-range byte | Direct through a compiled C export |
+| Go | `net/url.QueryUnescape`, malformed escapes and invalid UTF-8 | Bundled Go worker |
+| Python | `json.loads`, malformed JSON and wrong element type | Bundled Python |
+| npm | `semver` 7.8.5, invalid and incompatible versions | Bundled Node worker |
+| Rust | `semver` 1.0.26, invalid version | Bundled Rust worker via a local crate |
+| .NET | `Regex.IsMatch`, malformed pattern | Bundled .NET runtime |
+| Java | Commons Codec 1.18.0 `Hex.decodeHex`, invalid hex | Python binding, JPype and bundled JRE |
+
+The [catalog resolver](../experiments/node-interop/resolve.bee) passes a query value through Go,
+Python and npm. Its malformed UTF-8 case must stop at Go before JSON can substitute a replacement
+character. Hosted programs use packaged Python. Arbitrary C++ or Zig source imports, JVM bytecode
+in the Bee engine and general package compatibility are outside these checks.
+
 ### Native providers from the Bee CLI
 
 On a supported Linux build machine with Go and a C compiler:
@@ -83,8 +106,8 @@ extracting either application. The comparison still checks exact contract bytes.
 
 Before promoting a trusted native build, run
 `bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json`.
-Both exact artifacts must match every approved UTF-8 `stdin`/`stdout` case
-and exit cleanly. The command checks up to eight cases without replacing
+Both exact artifacts must match every [approved case](bpack.md#build-and-run),
+including expected Bee errors. The command checks up to eight cases without replacing
 either artifact. On Linux and macOS, a timeout also stops ordinary child processes
 in the case's process group. It executes the programs with your permissions,
 not in a sandbox.
@@ -197,7 +220,7 @@ B reads a Go package with Go's own type checker (`go/types`), and a Rust crate's
 | `(T, error)` | `Result<T, E>` | `T`, which stops the program on an error, or `Option[T]` with `on error` |
 
 - **Go:** standard library packages by import path, and local modules (a directory with `go.mod`) by a path relative to the program. Hosts are built offline (`GOPROXY=off`). In the preview a local provider can use explicit local-directory `replace` directives in its own go.mod, including version-specific ones. Changes to Go sources or files selected by `go:embed` invalidate the cached host. The live host and 0.39 preview map top-level fixed arrays such as SHA-256’s `[32]byte` to `List[Int]`, checking the exact length for array arguments. Preview maps pointers to supported scalar values, such as `*int64` and `*string`, to `Option[T]`. A nil pointer becomes `none`; pointer identity and mutations are not shared across the host boundary. Top-level standard-library `time.Time` arguments and results cross as RFC 3339 text with nanoseconds and a minute-precision UTC offset. Unrepresentable offsets fail instead of shifting the instant; Go location names and monotonic readings are not transported.
-  In Preview, Go `net/url.Values` uses `Dict[Text, List[Text]]`. Repeated keys keep value order; invalid UTF-8 is rejected.
+  In Preview, Go `net/url.Values`, `net/textproto.MIMEHeader`, and `net/http.Header` use `Dict[Text, List[Text]]`. Value order is preserved and invalid UTF-8 is rejected. MIME and HTTP headers with nil maps or value lists are rejected rather than changed to empty values.
   Unix Preview Hive builds omit local checkout paths from generated Go host metadata; other bundled files can still vary between builds.
 - **Rust:** local crates only, written as a path. The first build fetches `serde_json` from crates.io. Methods, structs, traits and modules other than `lib.rs` are not read yet.
 - **C#:** `use cs:"./Tax" as tax` builds a local project (a directory with one `.csproj`) and reads the public static methods of its public static classes by .NET reflection, called as `tax.Vat.Rate("SE")`. In the live host and 0.39 preview, use a qualified class name such as `tax.Invoice.Vat.Rate("SE")` when short method names collide. Overloaded, generic and `out`/`ref` methods are left out. `int`/`long` map to `Int`, and the live host and Preview also map `BigInteger` to exact Bee `Int`; `double`/`decimal` to `Float`, `T[]` and `List<T>` to `List[T]`, `Dictionary<string, T>` to `Dict[Text, T]` and `T?` to `Option[T]`. The live host and 0.39 preview use numeric `List[Int]` values from 0 to 255 for `byte[]`, not base64. An exception stops the program, or gives none with `on error`. The live host and 0.39 preview can resolve managed dependencies and localized resources of the project. Pin NuGet versions and use locked restore for repeatable builds. The older `net:` binding to `System.Math` and `Regex` stays as it was.
@@ -366,6 +389,11 @@ Supply every required JAR explicitly. JAR code must be trusted.
 Add `--verify` to check the actual signatures against the copied JARs before
 creating a usable provider. This needs a local JVM; it checks signatures
 without invoking methods and does not prove library behavior.
+
+For a method that throws, `b qualify` records the fully qualified Java
+exception class. A different class blocks verification, even if the message
+stays the same. Requalify older locks that recorded only
+`java.lang.reflect.InvocationTargetException` against the approved JAR first.
 
 For Linux Hive builds, add `--jvm-runtime PATH` with a self-contained Linux
 JRE for your architecture. Hive contains the JARs and Java runtime; the

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
@@ -33,6 +34,13 @@ def test_five_ecosystem_package_runs_without_toolchains(tmp_path):
     package = tmp_path / "app.bpack"
     subprocess.run([sys.executable, "-m", "b_lang.cli", "build", "main.bee", "--target", "bpack", "-o", str(package)],
                    cwd=project, env={**os.environ, "BVM": str(bvm)}, check=True)
+    # The Python calendar shares a namespace with compiled host projects.
+    # Their build trees must stay on the sender.
+    with ZipFile(package) as archive:
+        manifest = json.loads(archive.read("bpack.json"))
+    paths = [f["path"] for f in manifest["targets"][0]["files"]]
+    for name in ("tariff", "geo", "Tax"):
+        assert not any(path.startswith(f"python/_internal/libs/{name}/") for path in paths)
     shutil.rmtree(project)
     sys.path.insert(0, str(TASK))
     import oracle

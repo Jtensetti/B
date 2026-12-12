@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -104,6 +105,16 @@ func readFile(path string) []byte {
 	}
 	return raw
 }
+
+// On Linux the installed name can already refer to the next release.
+// Read and re-execute the kernel's reference to this exact engine image.
+func runningEnginePath() (string, error) {
+	if runtime.GOOS == "linux" {
+		return "/proc/self/exe", nil
+	}
+	return os.Executable()
+}
+
 func run() (status int) {
 	defer func() {
 		if problem := recover(); problem != nil {
@@ -115,7 +126,7 @@ func run() (status int) {
 			status = 1
 		}
 	}()
-	path, err := os.Executable()
+	path, err := runningEnginePath()
 	if err != nil {
 		fail("E_IO: %v", err)
 	}
@@ -128,13 +139,13 @@ func run() (status int) {
 		execute(loadProgram(raw), os.Stdin, os.Stdout)
 		return 0
 	}
-	return dispatch(exe, path)
+	return dispatch(exe)
 }
 
-func dispatchFull(exe *os.File, path string) int {
+func dispatchFull(exe *os.File) int {
 	var err error
 	if embeddedNativeHive(exe) {
-		return runEmbeddedNativeHive(path, os.Args[1:])
+		return runEmbeddedNativeHive(exe, os.Args[1:])
 	}
 	args := os.Args[1:]
 	if len(args) > 0 && args[0] == nativeExampleCommand {
@@ -153,10 +164,9 @@ func dispatchFull(exe *os.File, path string) int {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "check-hive-stdio" {
-		if err := checkHiveStdio(args[1:]); err != nil {
+		if err := checkHiveStdio(args[1:], exe, os.Stdout); err != nil {
 			fail("E_HIVE_BEHAVIOR: %v", err)
 		}
-		fmt.Fprintln(os.Stdout, "Whole-program cases matched both Hive receipts.")
 		return 0
 	}
 	if len(args) > 0 && args[0] == "replace-hive-library" {
@@ -267,6 +277,13 @@ func dispatchFull(exe *os.File, path string) int {
 		}
 		return 0
 	}
+	if len(args) > 1 && (args[0] == "verify" || args[0] == "run") && args[1] == "--publication" {
+		code, err := usePublication(args, exe)
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return code
+	}
 	if len(args) > 0 && (args[0] == "inspect" || args[0] == "verify") {
 		verify := args[0] == "verify"
 		if len(args) < 2 {
@@ -327,7 +344,7 @@ func dispatchFull(exe *os.File, path string) int {
 		if !ok {
 			fail("E_USAGE: %s", pinnedHiveUsage)
 		}
-		code, err := runPinnedHive(args[3], digest, args[4:])
+		code, err := runPinnedHive(args[3], digest, args[4:], nil)
 		if err != nil {
 			fail("E_BPACK: %v", err)
 		}
@@ -387,6 +404,7 @@ func dispatchFull(exe *os.File, path string) int {
 		return 0
 	}
 	if len(args) == 3 && args[0] == "pack" {
+		installed := engineInstallPath(exe)
 		if src, err := os.Stat(args[1]); err == nil {
 			if dest, err := os.Stat(args[2]); err == nil && os.SameFile(src, dest) {
 				fail("E_IO: input and output must differ")
@@ -401,6 +419,7 @@ func dispatchFull(exe *os.File, path string) int {
 		} else {
 			raw = readFile(args[1])
 		}
+		protectEngineOutput(exe, installed, args[2])
 		if err = pack(exe, raw, args[2]); err != nil {
 			fail("E_IO: %v", err)
 		}
@@ -419,6 +438,7 @@ func dispatchFull(exe *os.File, path string) int {
 	fmt.Fprintln(os.Stderr, "       "+exportHiveFileUsage)
 	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)
 	fmt.Fprintln(os.Stderr, "       "+checkHiveStdioUsage)
+	fmt.Fprintln(os.Stderr, "       "+publicationUsage)
 	fmt.Fprintln(os.Stderr, "       "+inspectNativeContractUsage)
 	return 2
 }

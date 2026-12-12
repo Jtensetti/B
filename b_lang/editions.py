@@ -175,6 +175,25 @@ def _preview_comprehension_context(root):
         raise BError("E_EDITION", "Invalid comprehension context in the preview reader")
     path.write_bytes(source.replace(old, new, 1))
 
+    # Avoid Python's implicit iteration of Text and tuple unpacking of
+    # dictionary keys when the collection shape is only known at runtime.
+    package = root / "b_lang"
+    helper = "_preview_iteration.py"
+    (package / helper).write_bytes((HERE / helper).read_bytes())
+    runtime = package / "runtime.py"
+    runtime.write_bytes(runtime.read_bytes() + b"\nfrom ._preview_iteration import preview_iter\n")
+    lowering = package / "lowering.py"
+    source = lowering.read_bytes()
+    marker = b'        if e.data["source"] == "Dict" and len(names) == 2:'
+    alias = b'            ast.alias(name="index", asname="_b_index"),'
+    if source.count(marker) != 1 or source.count(alias) != 1:
+        raise BError("E_EDITION", "Invalid dynamic comprehension hook in the preview reader")
+    source = source.replace(marker, b'''        if e.data["source"] == "Any":
+            iterable = ast.Call(func=_load("_b_iter"), args=[iterable, ast.Constant(len(names) == 2)], keywords=[])
+        elif e.data["source"] == "Dict" and len(names) == 2:''', 1)
+    lowering.write_bytes(source.replace(alias, alias +
+        b'\n            ast.alias(name="preview_iter", asname="_b_iter"),', 1))
+
 
 @contextmanager
 def host_reader(edition):
@@ -182,6 +201,7 @@ def host_reader(edition):
     with reader(edition) as root:
         if edition == "0.39-preview":
             _preview_option_scope(root)
+            _preview_module_units(root)
             _preview_enum_guard(root)
             _preview_optional_list_context(root)
             _preview_comprehension_context(root)
@@ -227,9 +247,194 @@ def host_reader(edition):
             _preview_text_boundaries(root)
             _preview_exact_js_integer_division(root)
             _preview_exact_js_integer_arithmetic(root)
-            _preview_round_away(root)
+            _preview_integer_rounding(root)
+            _preview_colors(root)
+            _preview_web_guard(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
+
+
+def _preview_colors(root):
+    """Keep Preview's browser and Node color functions aligned with the reader."""
+    from .web_types import _linearize
+
+    # An 8-bit channel has a finite domain. Avoid engine-specific pow rounding.
+    table = json.dumps([_linearize(i) for i in range(256)], separators=(",", ":")).encode()
+    patches = (
+        (b"const s = String(raw).trim().toLowerCase();",
+         b"""if (typeof raw !== 'string') throw new Error('E_COLOR: expected Text');
+  const s = (raw.charCodeAt(raw.length - 1) === 10 ? raw.slice(0, -1) : raw).toLowerCase();"""),
+        (b"const h = (n) => Math.max(0, Math.min(255, Math.trunc(n))).toString(16).padStart(2, '0');",
+         b"""const h = (n) => {
+    if ((typeof n !== 'bigint' && !Number.isInteger(n)) || n < 0 || n > 255)
+      throw new Error('E_COLOR: expected an integer in 0..255');
+    return n.toString(16).padStart(2, '0');
+  };"""),
+        (b"function _b_lum(hexStr) {",
+         b"const _b_linear_rgb = " + table + b";\nfunction _b_lum(hexStr) {"),
+        (b"const s = v / 255;\n    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);",
+         b"return _b_linear_rgb[v];"),
+    )
+    # Older Python exports still import guard. Only Preview redirects the
+    # generated import and its isolated reader to the checked version.
+    changes = {
+        "lowering_js.py": patches + (
+            (b"if (name === 'Any' || name === 'Color' ||",
+             b"if (name === 'Color') return _b_b_hex(value);\n  if (name === 'Any' ||"),
+        ),
+        "lowering_web.py": patches,
+        "runtime.py": (
+            (b'    if typ.name in ("Color", "Style",',
+             b'    if typ.name == "Color":\n        return b_hex(value)\n    if typ.name in ("Style",'),
+            (b"def b_rgb(", b"preview_guard = guard\n\n\ndef b_rgb("),
+        ),
+        "lowering.py": (
+            (b'ast.alias(name="guard", asname="_b_guard")',
+             b'ast.alias(name="preview_guard", asname="_b_guard")'),
+        ),
+    }
+    for filename, replacements in changes.items():
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        for old, new in replacements:
+            if source.count(old) != 1:
+                raise BError("E_EDITION", f"Invalid color hook in {filename}")
+            source = source.replace(old, new)
+        path.write_bytes(source)
+
+
+def _preview_web_guard(root):
+    # The archived browser reader used a pass-through stub. Share the
+    # staged JS guard and variant descriptors, including nested JSON checks.
+    package = root / "b_lang"
+    js = (package / "lowering_js.py").read_bytes()
+    path = package / "lowering_web.py"
+    source = path.read_bytes()
+    start, end = b"function _b_guard(value, type) {", b"function _b_record_with("
+    stub = b"function _b_guard(val, _t) { return val; }"
+    variants = b"        variants = [[enum.name,"
+    until = b"        display_types = {}"
+    records = b'        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS, f"const _b_records = new Map({json.dumps(records)});"]\n'
+    if (any(js.count(x) != 1 for x in (start, end, variants, until))
+            or source.count(stub) != 1 or source.count(records) != 1):
+        raise BError("E_EDITION", "Invalid Preview web boundary hook")
+    guard = js[js.index(start):js.index(end)]
+    init = js[js.index(variants):js.index(until)].replace(b"lines.append(", b"js_lines.append(")
+    path.write_bytes(source.replace(stub, guard).replace(records, records + init))
+
+
+def _preview_module_units(root):
+    # Unit erasure happens before BIR generation. Retain the checked dimensions
+    # of each module's own functions for the caller's dimension pass.
+    compiler = root / "b_lang/compiler.py"
+    source = compiler.read_text(encoding="utf-8")
+    imports = '''        for statement in parsed:
+            if statement.kind == "import_b":
+                self._import_b_module(statement.parts[0], statement.parts[1])
+'''
+    check = '''        parsed = check_units(to_checks(parsed))
+        for unit, provenance in sorted(BORROWED.items()):
+            self.assumptions.append(f"unit {unit} from {provenance}: definition borrowed, not checked by B")
+'''
+    replacements = (
+        # Unit erasure inserts decimal operations, not source calls. Resolving
+        # these through the vocabulary would reject retired spellings or let
+        # a user-defined function capture the compiler-generated operation.
+        ("        kind, p = ex.kind, ex.parts\n", '''        kind, p = ex.kind, ex.parts
+        if kind == "unit_money":
+            return self._infer_builtin(p[0], p[1], symbols, expected_type, canonical=True)
+'''),
+        (check + imports, '        self.dimensions, self.scales = {}, {}\n' + imports + check.replace(
+            "check_units(to_checks(parsed))", "check_units(to_checks(parsed), self.dimensions, self.scales)")),
+        ("        sub_compiled = sub.compile(sub_source)\n", '''        sub_compiled = sub.compile(sub_source)
+        for name, spec in sub.scales.items():
+            if name in self.scales and self.scales[name] != spec:
+                raise BError("E_UNIT", f"Conflicting imported scales for {name}")
+            self.scales[name] = spec
+        for name, (params, result) in sub.dimensions.items():
+            if "." not in name and (any(params) or result):
+                self.dimensions[f"{alias}.{name}"] = (params, result)
+'''),
+        ("            if base not in self.units:\n",
+         "            from .units import UNITS\n            if base not in self.units and base not in UNITS:\n"),
+        ("            root_dim, base_scale = self.units[base]\n            scale = factor * base_scale\n            from .units import UNITS\n",
+         "            from fractions import Fraction\n"
+         "            root_dim, base_scale = self.units.get(base, (base, 1))\n"
+         "            scale = Fraction(str(factor)) * Fraction(base_scale)\n"),
+        # Preserve decimal tag ratios through chains of declarations and
+        # imported scales. Round once at the runtime Float boundary.
+        ("            factor = src_scale / dst_scale\n",
+         "            from fractions import Fraction\n"
+         "            factor = float(Fraction(src_scale) / Fraction(dst_scale))\n"),
+        ("units_ir = tuple((n, b, s) for n, (b, s) in sorted(self.units.items()))",
+         "units_ir = tuple((n, b, float(s)) for n, (b, s) in sorted(self.units.items()))"),
+    )
+    for old, new in replacements:
+        if source.count(old) != 1:
+            raise BError("E_EDITION", "Invalid Preview module dimension hook")
+        source = source.replace(old, new, 1)
+    compiler.write_bytes(source.encode("utf-8"))
+
+    units = root / "b_lang/units.py"
+    source = units.read_text(encoding="utf-8")
+    replacements = (
+        ('return Expr("invoke", (Expr("name", (f"money_{kind}",)), (a, b)))',
+         'return Expr("unit_money", (f"money_{kind}", (a, b)))'),
+        ('    found = borrowed(name)\n', '''    local = _scales.get()
+    if name in local:
+        return local[name]
+    found = borrowed(name)
+'''),
+        ('''            if isinstance(target, Expr) and target.kind == "name" and target.parts[0] in self.signatures:
+                name = target.parts[0]
+''', '''            name = _dotted(target)
+            if name in self.signatures:
+'''),
+        ('''            return node.kind in ("quantity", "convert") or any(visit(p) for p in node.parts)
+''', '''            if node.kind == "let_expr" and type_dimension(node.parts[1]) is not None:
+                return True
+            if node.kind == "locals" and any(type_dimension(t) is not None for _, t, _ in node.parts[0]):
+                return True
+            return node.kind in ("quantity", "convert") or any(visit(p) for p in node.parts)
+'''),
+        ('''def check(statements: list[Stmt]) -> list[Stmt]:
+''', '''from contextvars import ContextVar
+from math import isfinite
+
+_scales = ContextVar("module_scales", default={})
+
+
+def check(statements, signatures=None, scales=None):
+    # Extend only the current file's physical vocabulary. Semantic tags
+    # without a physical base continue to use ordinary type checking.
+    if scales is None:
+        scales = {}
+    for statement in statements:
+        if statement.kind == "unit_scale":
+            name, factor, base = statement.parts
+            if factor <= 0 or not isfinite(factor):
+                raise BError("E_UNIT", f"Unit scale factor for {name} must be finite and positive")
+            parent = scales.get(base, UNITS.get(base))
+            if parent and name not in UNITS:
+                multiplier, dimension, offset = parent
+                scales[name] = (F(str(factor)) * multiplier, dimension, offset)
+    token = _scales.set(scales)
+    try:
+        return _check(statements, {} if signatures is None else signatures)
+    finally:
+        _scales.reset(token)
+
+
+def _check(statements, signatures):
+'''),
+        ("    if not _uses_units(statements):\n        return statements\n    signatures = {}\n",
+         "    if not signatures and not _uses_units(statements):\n        return statements\n"),
+    )
+    for old, new in replacements:
+        if source.count(old) != 1:
+            raise BError("E_EDITION", "Invalid Preview physical scale hook")
+        source = source.replace(old, new, 1)
+    units.write_bytes(source.encode("utf-8"))
 
 
 def _preview_async_python(root):
@@ -298,47 +503,18 @@ def _preview_fallback(root):
 
 
 def _preview_signed_zero_json(root):
-    # JSON.stringify preserves JS's existing compact encoding but erases -0.
-    # Escape only tagged string values, then restore them by JSON token, not
-    # substring. Object keys and literal strings must never become numbers.
+    # Use the same recursive renderer for dynamic and typed JSON. Compact
+    # output must retain negative zero and the order of numeric text keys.
     original = b"function _b_b_json_encode(x) { return JSON.stringify(x); }\n"
-    preview = rb"""
-function _b_b_json_encode(x) {
-  const marker = '\u0000bee:-zero';
-  const tagged = JSON.stringify(marker);
-  const prefix = tagged.slice(0, -1);
-  let changed = false;
-  const encoded = JSON.stringify(x, (_key, value) => {
-    if (Object.is(value, -0)) {
-      changed = true;
-      return marker;
-    }
-    if (typeof value === 'string' && value.startsWith(marker)) {
-      changed = true;
-      return marker + value;
-    }
-    return value;
-  });
-  return changed ? encoded.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, (token, offset) => {
-    if (encoded[offset + token.length] === ':') return token;
-    if (token === tagged) return '-0.0';
-    if (token.startsWith(prefix)) return '"' + token.slice(prefix.length);
-    return token;
-  }) : encoded;
-}
-""".lstrip()
+    preview = b"function _b_b_json_encode(x) { return _b_render(x, null, 'compact'); }\n"
     for filename in ("lowering_js.py", "lowering_web.py"):
         path = root / "b_lang" / filename
         source = path.read_bytes()
         if source.count(original) != 1:
             raise BError("E_EDITION", "Invalid preview JSON encoding hook")
-        path.write_bytes(source.replace(original, preview.replace(b"\\", b"\\\\"), 1))
-    path = root / "b_lang/lowering_js.py"
-    source = path.read_bytes()
-    old = b'return f"JSON.stringify({args[0]})"'
-    if source.count(old) != 1:
-        raise BError("E_EDITION", "Invalid typed JSON lowering hook")
-    path.write_bytes(source.replace(old, b'return f"_b_b_json_encode({args[0]})"', 1))
+        from ._preview_output import render_source
+        source = source.replace(original, preview.replace(b"\\", b"\\\\"), 1)
+        path.write_bytes(render_source(source, filename == "lowering_web.py", BError))
 
 
 def _preview_read_bytes(root):
@@ -359,10 +535,40 @@ def _preview_read_bytes(root):
         ),
         "lowering_js.py": (
             b'function _b_b_stdin_text() { return fs.readFileSync(0, \'utf8\'); }\n',
-            b'function _b_b_stdin_bytes() { return Array.from(fs.readFileSync(0)); }\n'
-            rb'''function _b_b_stdin_text_preview() {
+            rb'''let _b_pending = Buffer.alloc(0);
+function _b_take_input() {
+  const rest = fs.readFileSync(0);
+  if (!_b_pending.length) return rest;
+  const bytes = Buffer.concat([_b_pending, rest]);
+  _b_pending = Buffer.alloc(0);
+  return bytes;
+}
+function _b_next_line() {
+  const parts = [];
+  for (;;) {
+    if (!_b_pending.length) {
+      const buf = Buffer.allocUnsafe(8192);
+      const n = fs.readSync(0, buf, 0, buf.length, null);
+      if (!n) break;
+      _b_pending = buf.subarray(0, n);
+    }
+    const lf = _b_pending.indexOf(10);
+    if (lf < 0) {
+      parts.push(_b_pending);
+      _b_pending = Buffer.alloc(0);
+    } else {
+      parts.push(_b_pending.subarray(0, lf));
+      _b_pending = _b_pending.subarray(lf + 1);
+      break;
+    }
+  }
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
-  return decoder.decode(fs.readFileSync(0)).replace(/\\r\\n?/g, '\\n');
+  return decoder.decode(Buffer.concat(parts)).replace(/\\r+$/, '');
+}
+function _b_b_stdin_bytes() { return Array.from(_b_take_input()); }
+function _b_b_stdin_text_preview() {
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  return decoder.decode(_b_take_input()).replace(/\\r\\n?/g, '\\n');
 }
 '''
         ),
@@ -377,6 +583,21 @@ def _preview_read_bytes(root):
         if source.count(original) != 1:
             raise BError("E_EDITION", f"Invalid binary input preview hook in {filename}")
         path.write_bytes(source.replace(original, added + original, 1))
+    path = root / "b_lang/lowering_js.py"
+    source = path.read_bytes()
+    marker = b'            if data == "to_json":\n'
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid Preview input line hook")
+    path.write_bytes(source.replace(marker, b'            if data == "read_line" and not self._web_target:\n'
+                                            b'                return "_b_next_line()"\n' + marker, 1))
+    for filename, cls, is_web in (("lowering_js.py", "JavaScriptLowerer", False),
+                                  ("lowering_web.py", "WebLowerer(JavaScriptLowerer)", True)):
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        marker = f"class {cls}:\n".encode()
+        if source.count(marker) != 1:
+            raise BError("E_EDITION", "Invalid Preview input target hook")
+        path.write_bytes(source.replace(marker, marker + f"    _web_target = {is_web}\n".encode(), 1))
     (root / "b_lang/_preview_stdin.py").write_bytes((HERE / "_preview_stdin.py").read_bytes())
     compiler = root / "b_lang/compiler.py"
     source = compiler.read_bytes()
@@ -418,10 +639,10 @@ def _preview_decimal_text(root):
     (directory / "_preview_decimal_text.py").write_bytes(
         helper.replace(marker, b"_FROZEN_ZEROES = " + repr(zeroes).encode("ascii"), 1)
     )
-    from ._preview_decimal_text import JS_FIXED_FORMAT, js_decimal_text
+    from ._preview_decimal_text import JS_FIXED_FORMAT, JS_ROUNDING, js_decimal_text
 
     js_fixed = b"function _b_b_to_fixed(x, d) { return Number(x).toFixed(d); }\n"
-    preview_fixed = JS_FIXED_FORMAT.lstrip().encode("ascii")
+    preview_fixed = (JS_FIXED_FORMAT + JS_ROUNDING).lstrip().encode("ascii")
     patches = {
         "lowering_js.py": (js_fixed, preview_fixed),
         "lowering_web.py": (js_fixed, preview_fixed),
@@ -436,7 +657,7 @@ def _preview_decimal_text(root):
         ),
         "runtime.py": (
             b"def b_to_float(value: Any) -> float:",
-            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int, b_round_away_preview\n\n\ndef b_to_float(value: Any) -> float:",
+            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int, b_round_away_preview, b_round_even_preview\n\n\ndef b_to_float(value: Any) -> float:",
         ),
         "lowering.py": (
             b'name="b_preview_stdin_text" if bname in ("stdin_text", "stdin_text_preview") else f"b_{bname}"',
@@ -450,6 +671,20 @@ def _preview_decimal_text(root):
             raise BError("E_EDITION", "Invalid decimal text preview hook")
         source = source.replace(before, after, 1)
         if filename == "lowering_js.py":
+            # Check final Int results before exporting them as Numbers. Float
+            # rounding must operate on the original IEEE value, without first
+            # multiplying it by an inexact power of ten.
+            old = b'return f"_b_round_int_places({args[0]}, {args[1]})"'
+            new = b'return f"_b_checked_int(Number(_b_exact_round_int(BigInt({args[0]}), BigInt({args[1]}))))"'
+            old_float = b'return f"(((_x, _d) => {{ const _p = Math.pow(10, _d); return _b_b_round_even(_x * _p) / _p; }})({args[0]}, {args[1]}))"'
+            new_float = b'return f"_b_exact_round_float({args[0]}, BigInt({args[1]}))"'
+            if source.count(old) != 1 or source.count(old_float) != 1:
+                raise BError("E_EDITION", "Invalid Preview decimal rounding hook")
+            source = source.replace(old, new, 1).replace(old_float, new_float, 1)
+            start, end = b"function _b_round_int_places(", b"function _b_b_round_away("
+            if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
+                raise BError("E_EDITION", "Invalid Preview integer rounding hook")
+            source = source[:source.index(start)] + source[source.index(end):]
             # The Web compiler imports the same JS text-conversion helpers.
             js_float = (
                 b"function _b_parse_float(text) {\n"
@@ -642,6 +877,14 @@ function _b_int_arithmetic(op, left, right) {
         if source.count(hook) != 1:
             raise BError("E_EDITION", f"Invalid integer arithmetic runtime hook in {name}")
         source = source.replace(hook, runtime + hook, 1)
+        # Float % must adjust only opposite signs. Adding the divisor
+        # unconditionally loses small residues when magnitudes differ.
+        original = b"return ((a % b) + b) % b;"
+        if source.count(original) != 1:
+            raise BError("E_EDITION", f"Invalid Float remainder hook in {name}")
+        source = source.replace(original, b"""const r = a % b;
+  if (r === 0) return b < 0 ? -0 : 0;
+  return (r < 0) !== (b < 0) ? r + b : r;""", 1)
         if name == "lowering_js.py":
             lower = b'        if op == "add":\n'
             extra = (
@@ -659,11 +902,24 @@ function _b_int_arithmetic(op, left, right) {
             if source.count(total) != 1:
                 raise BError("E_EDITION", "Invalid integer total lowering hook")
             source = source.replace(total, total + typed_total, 1)
+            # An Int summary can cross the safe range and then return to
+            # it after a reversal. Apply the range check at finalization.
+            reducer = b'            if reducer in ("count", "sum"):\n'
+            exact = b"""            if reducer == "sum" and e.operands[val_idx].typ == INT:
+                lines.append(f"let {acc} = 0n;")
+                term = self.expr(e.operands[val_idx])
+                upd = f"{acc} += BigInt(_b_checked_int({term}));"
+                result_entries.append(f"{json.dumps(label)}: _b_checked_int(Number({acc}))")
+            elif reducer in ("count", "sum"):
+"""
+            if source.count(reducer) != 1:
+                raise BError("E_EDITION", "Invalid integer summary lowering hook")
+            source = source.replace(reducer, exact, 1)
             # These paths create Int from Float without using a binary Int
             # operator. Keep the same exact-range boundary as arithmetic.
             old = b'            return f"_b_b_{data}({args})"\n        if op == "core":'
             new = (
-                b'            if e.typ.name == "Int" and data in ("to_int", "round_even", "round_away_preview"):\n'
+                b'            if e.typ.name == "Int" and data in ("to_int", "round_even_preview", "round_away_preview"):\n'
                 b'                return f"_b_checked_int(_b_b_{data}({args}))"\n'
                 + old
             )
@@ -678,32 +934,34 @@ function _b_int_arithmetic(op, left, right) {
         path.write_bytes(source)
 
 
-def _preview_round_away(root):
+def _preview_integer_rounding(root):
     # A new instruction protects already built artifacts from a semantic
     # change while removing double rounding for new Preview programs.
     patches = {
         "compiler.py": (
             b'            return self.val(INT, "builtin", v.node, data=name)\n'
             b'        if name in ("div_euclid", "rem_euclid", "rem_trunc"):',
-            b'            op = "round_away_preview" if name == "round_away" else name\n'
+            b'            op = name + "_preview"\n'
             b'            return self.val(INT, "builtin", v.node, data=op)\n'
             b'        if name in ("div_euclid", "rem_euclid", "rem_trunc"):',
         ),
         "lowering.py": (
             b'    "round_away": "_b_b_round_away",\n',
             b'    "round_away": "_b_b_round_away",\n'
-            b'    "round_away_preview": "_b_b_round_away_preview",\n',
+            b'    "round_away_preview": "_b_b_round_away_preview",\n'
+            b'    "round_even_preview": "_b_b_round_even_preview",\n',
         ),
         "preservation.py": (
             b'    "scalar", "abs", "min", "max", "round_even", "round_away",\n',
-            b'    "scalar", "abs", "min", "max", "round_even", "round_away", "round_away_preview",\n',
+            b'    "scalar", "abs", "min", "max", "round_even", "round_away", "round_away_preview", "round_even_preview",\n',
         ),
     }
     for name in ("lowering_js.py", "lowering_web.py"):
         hook = b"function _b_b_div_euclid(a, b) {"
         patches[name] = (
             hook,
-            b"""function _b_b_round_away_preview(x) {
+            b"""function _b_b_round_even_preview(x) { return _b_b_round_even(x); }
+function _b_b_round_away_preview(x) {
   if (!Number.isFinite(x)) throw new Error('Non-finite Float');
   const whole = Math.trunc(x);
   return Math.abs(x - whole) >= 0.5 ? whole + (x >= 0 ? 1 : -1) : whole;
@@ -841,7 +1099,41 @@ def _preview_json_scalars(root):
         "optimizer.py": ((before, after),),
         "lowering.py": ((before, after), (b'name="b_from_json"', b'name="b_preview_from_json"')),
         "runtime.py": ((b"def b_from_json(", b"from ._preview_json_scalars import b_preview_from_json\n\n\ndef b_from_json("),),
-        "lowering_js.py": ((before, after), (original_js, JS_JSON_SCALARS)),
+        "lowering_js.py": (
+            (before, after), (original_js, JS_JSON_SCALARS),
+            (b'return _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)',
+             b'guarded = _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)\n'
+             b'            return f"_b_json_unwrap({guarded})"'),
+            (b"function _b_guard(value, type) {",
+             b'''function _b_guard(value, type) {
+  const checked = _b_validate(value, type);
+  // A second guard can copy a collection after JSON unwrapping. Preserve
+  // only dynamic fields. A concrete guard may have widened an Int to Float.
+  const shape = _b_shapes.get(value);
+  if (!shape || checked === value) return checked;
+  const [name, ...args] = type;
+  function dynamic(t) {
+    while (t[0] === 'Option') t = t[1];
+    return t[0] === 'Any';
+  }
+  if (name === 'List' || name === 'Dict') {
+    if (dynamic(args[args.length - 1])) _b_shapes.set(checked, shape);
+  } else {
+    const fields = name === 'Record' ? args : _b_records.get(name);
+    if (fields) {
+      const retained = new Map();
+      for (const [k, t] of fields)
+        if (dynamic(t) && shape.has(k)) retained.set(k, shape.get(k));
+      if (retained.size) _b_shapes.set(checked, retained);
+    }
+  }
+  return checked;
+}
+function _b_validate(value, type) {'''),
+            (b"  if ((name === 'Int' && Number.isSafeInteger(value)) ||",
+             b"  if (name === 'Float' && value instanceof _b_json_float) return value.value;\n"
+             b"  if ((name === 'Int' && Number.isSafeInteger(value)) ||"),
+        ),
         "lowering_web.py": ((original_js, JS_JSON_SCALARS),),
     }
     for filename, replacements in patches.items():
@@ -889,7 +1181,24 @@ def _preview_enum_guard(root):
     helper = "_preview_enum_guard.py"
     (directory / helper).write_bytes((HERE / helper).read_bytes())
     patches = {
+        "lowering_js.py": (
+            (b"if (Object.hasOwn(value, '__tag') && Object.hasOwn(value, '__args')) return value;",
+             b"""if (_b_enum_types.has(name)) {
+      const fields = _b_enum_types.get(name).get(value.__tag);
+      if (!fields || !Array.isArray(value.__args) || value.__args.length !== fields.length)
+        throw new TypeError('Invalid variant at B boundary');
+      return {__tag: value.__tag, __args: fields.map((t, i) => _b_guard(value.__args[i], t))};
+    }"""),
+            (b"        for s in program.statements:",
+             b"""        variants = [[enum.name, [[v.name, [_descriptor(t) for _, t in v.fields]]
+                                 for v in enum.variants]] for enum in program.enums]
+        lines.append("const _b_enum_types = new Map(" + json.dumps(variants)
+                     + ".map(([k, v]) => [k, new Map(v)]));")
+        for s in program.statements:"""),
+        ),
         "runtime.py": (
+            (b'    if type(value) is dict and "__tag" in value and "__args" in value:',
+             b'    if typ not in _EXACT_SCALARS and type(value) is dict and "__tag" in value and "__args" in value:'),
             (b"def _guard_type(value:",
              b"from ._preview_enum_guard import guard_enum\n\n\ndef _guard_type(value:"),
             (b"    if records and typ.name in records:\n        if type(value) is not dict:",

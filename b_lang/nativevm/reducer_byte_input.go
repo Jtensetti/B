@@ -37,7 +37,7 @@ func planBytePredicate(e *expr, binder string, depth int) bytePredicate {
 		return nil
 	}
 	value, limit := e.Operands[0], e.Operands[1]
-	if !isByteBinder(value, binder) || limit == nil || limit.Op != "literal" || limit.Type != "Int" {
+	if !isIntBinder(value, binder) || limit == nil || limit.Op != "literal" || limit.Type != "Int" {
 		return nil
 	}
 	number, ok := limit.Value.(json.Number)
@@ -59,10 +59,6 @@ func planBytePredicate(e *expr, binder string, depth int) bytePredicate {
 		}
 		return test(order)
 	}
-}
-
-func isByteBinder(e *expr, binder string) bool {
-	return e != nil && e.Op == "name" && e.Value == binder && e.Type == "Int" && len(e.Operands) == 0
 }
 
 func (m *machine) summarizeInputOctets(e *expr) *object {
@@ -101,7 +97,7 @@ func (m *machine) summarizeInputOctets(e *expr) *object {
 			}
 			r.weight = 1
 		case "sum":
-			if f[2] == nil || !isByteBinder(e.Operands[numericIndex(f[2])], binder) {
+			if f[2] == nil || !isIntBinder(e.Operands[numericIndex(f[2])], binder) {
 				return nil
 			}
 		default:

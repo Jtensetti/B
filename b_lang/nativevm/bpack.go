@@ -54,6 +54,8 @@ type bundle struct {
 	members   map[string]*zip.File
 	manifest  bundleManifest
 	key       string
+
+	storedSplit int64 // largest stored member size to hash inline during staging
 }
 
 func validHash(h string) bool {
@@ -220,11 +222,15 @@ func (b *bundle) validateFiles(t *bundleTarget) (map[string]bundleFile, error) {
 // One scratch buffer per active inflater. A Zstandard block can produce up
 // to 128 KiB at once. Keep the buffers private to this archive.
 func (b *bundle) takeBuffer() []byte {
+	return b.takeBufferOfSize(128 << 10)
+}
+
+func (b *bundle) takeBufferOfSize(size int) []byte {
 	buf := <-b.inflaters
-	if buf == nil {
-		return make([]byte, 128<<10)
+	if cap(buf) < size {
+		return make([]byte, size)
 	}
-	return buf
+	return buf[:size]
 }
 
 func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
@@ -254,19 +260,35 @@ func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
 			}
 		}
 	}
-	buf := b.takeBuffer()
+	_, staging := dest.(*os.File)
+	split := staging && member.Method == zip.Store && spec.Size >= 1<<20 &&
+		spec.Size > b.storedSplit && runtime.GOMAXPROCS(0) > 1
+	// Amortize channel handoffs for large stored files. The two alternating
+	// buffers together use at most 1 MiB per active copy, independent of size.
+	block := 128 << 10
+	if split && spec.Size >= 16<<20 {
+		block = 512 << 10
+	}
+	buf := b.takeBufferOfSize(block)
 	defer func() { b.inflaters <- buf }()
 	f, err := member.Open()
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	hash := sha256.New()
-	n, err := io.CopyBuffer(io.MultiWriter(dest, hash), f, buf)
+	var n int64
+	var sum []byte
+	if split {
+		n, sum, err = streamStored(dest, f, buf)
+	} else {
+		hash := sha256.New()
+		n, err = io.CopyBuffer(io.MultiWriter(dest, hash), f, buf)
+		sum = hash.Sum(nil)
+	}
 	if err != nil {
 		return err
 	}
-	if n != spec.Size || hex.EncodeToString(hash.Sum(nil)) != spec.SHA256 {
+	if n != spec.Size || hex.EncodeToString(sum) != spec.SHA256 {
 		return fmt.Errorf("checksum mismatch: %s", spec.Path)
 	}
 	return nil
@@ -395,7 +417,12 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 	}
 	sort.Slice(work, func(i, j int) bool { return work[i][0].Size > work[j][0].Size })
 	b.timing.mark("cache_plan")
-	workers := min(runtime.GOMAXPROCS(0), len(work), 8)
+	cpus := min(runtime.GOMAXPROCS(0), 8)
+	workers := min(cpus, len(work))
+	// A target may be staged concurrently for different consumers. Keep the
+	// work estimate local, sharing immutable archive data and the buffer pool.
+	stageBundle := *b
+	stageBundle.storedSplit = independentShare(work, cpus)
 	queue := make(chan []bundleFile, len(work))
 	for _, set := range work {
 		queue <- set
@@ -405,7 +432,7 @@ func (b *bundle) prepare(stage, objects string, files []bundleFile) (validationR
 	for i := 0; i < workers; i++ {
 		go func() {
 			for set := range queue {
-				if err := b.placeFiles(stage, objects, set); err != nil {
+				if err := stageBundle.placeFiles(stage, objects, set); err != nil {
 					results <- err
 					return
 				}

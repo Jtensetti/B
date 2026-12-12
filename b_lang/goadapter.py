@@ -31,6 +31,9 @@ _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go
 _TIME_WIRE = "@time.Time"
 _DURATION_WIRE = "@time.Duration"
 _QUERY_WIRE = "@net/url.Values"
+_MIME_WIRE = "@net/textproto.MIMEHeader"
+_HTTP_WIRE = "@net/http.Header"
+_TEXT_MULTIMAPS = (_QUERY_WIRE, _MIME_WIRE, _HTTP_WIRE)
 _FIXED_ARRAY = re.compile(r"\[([0-9]+)\](.+)")
 _INTS = {"byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
 
@@ -88,7 +91,7 @@ def _describe_tool() -> Path:
 def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
     if go in _INTS or go == _DURATION_WIRE:
         return "Int"
-    if go == _QUERY_WIRE:
+    if go in _TEXT_MULTIMAPS:
         return "Dict[Text, List[Text]]"
     if go in ("float64", "float32"):
         return "Float"
@@ -261,6 +264,27 @@ func wireByteLists(v reflect.Value) any {
 """
 
 
+def _result_text_checks(t: Type, value="value", depth=0) -> list[str]:
+    """Visit only Text leaves. Go JSON silently replaces invalid UTF-8, even in keys."""
+    indent = "\t" * (depth + 2)
+    if t.name == "Text" or (t.name == "Option" and t.args[0].name == "Text"):
+        condition = (f"!beeUTF8.ValidString({value})" if t.name == "Text" else
+                     f"{value} != nil && !beeUTF8.ValidString(*{value})")
+        return [indent + 'if ' + condition + ' { return nil, fmt.Errorf("Go result contains invalid UTF-8") }']
+    if t.name not in ("List", "Dict"):
+        return []
+    key, item = f"key{depth}", f"item{depth}"
+    contents = _result_text_checks(t.args[-1], item, depth + 1)
+    if t.name == "Dict":
+        binding = f"{key}, {item}" if contents else key
+        contents = _result_text_checks(t.args[0], key, depth + 1) + contents
+    elif contents:
+        binding = f"_, {item}"
+    else:
+        return []
+    return [indent + f"for {binding} := range {value} {{", *contents, indent + "}"]
+
+
 def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     cases = []
     needs_byte_lists = False
@@ -269,7 +293,7 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     for f in functions.values():
         lines = [f'\tcase "{f.name}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
         for i, t in enumerate(f.params):
-            if t == _QUERY_WIRE:
+            if t in _TEXT_MULTIMAPS:
                 t = "map[string][]string"
             if t == _DURATION_WIRE:
                 # encoding/json enforces Duration's signed int64 limit.
@@ -309,30 +333,41 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
                 '\t\tif _, offset := value.Zone(); offset%60 != 0 { return nil, fmt.Errorf("time.Time offset is not a whole minute") }',
                 "\t\ttext, err := value.MarshalText()", "\t\treturn string(text), err",
             ]
-        elif f.result == _QUERY_WIRE:
-            # URL escaping accepts arbitrary octets; JSON would otherwise
-            # silently substitute U+FFFD for bytes that are not Bee Text.
+        elif f.result in _TEXT_MULTIMAPS:
+            # Go strings can contain arbitrary octets. JSON would silently
+            # replace malformed UTF-8 rather than preserve Bee Text.
             needs_query_utf8 = True
+            is_query = f.result == _QUERY_WIRE
+            map_label = f.result[1:]
             if f.fails:
                 lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
             else:
                 lines.append(f"\t\tvalue := {invocation}")
+            if not is_query:
+                lines += [f'\t\tif value == nil {{ return nil, fmt.Errorf("{map_label} cannot be nil") }}']
+            lines += ['\t\tfor key, items := range value {']
+            if not is_query:
+                lines += [f'\t\t\tif items == nil {{ return nil, fmt.Errorf("{map_label} value list cannot be nil") }}']
             lines += [
-                '\t\tfor key, items := range value {',
-                '\t\t\tif !beeUTF8.ValidString(key) { return nil, fmt.Errorf("net/url.Values contains invalid UTF-8") }',
+                f'\t\t\tif !beeUTF8.ValidString(key) {{ return nil, fmt.Errorf("{map_label} contains invalid UTF-8") }}',
                 '\t\t\tfor _, item := range items {',
-                '\t\t\t\tif !beeUTF8.ValidString(item) { return nil, fmt.Errorf("net/url.Values contains invalid UTF-8") }',
+                f'\t\t\t\tif !beeUTF8.ValidString(item) {{ return nil, fmt.Errorf("{map_label} contains invalid UTF-8") }}',
                 '\t\t\t}',
                 '\t\t}',
                 '\t\treturn value, nil',
             ]
-        elif f.result.endswith(("[]byte", "[]uint8")):
-            needs_byte_lists = True
+        elif (checks := _result_text_checks(f.signature.result)) or f.result.endswith(("[]byte", "[]uint8")):
+            needs_query_utf8 |= bool(checks)
             if f.fails:
                 lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
             else:
                 lines.append(f"\t\tvalue := {invocation}")
-            lines.append("\t\treturn wireByteLists(reflect.ValueOf(value)), nil")
+            lines.extend(checks)
+            if f.result.endswith(("[]byte", "[]uint8")):
+                needs_byte_lists = True
+                lines.append("\t\treturn wireByteLists(reflect.ValueOf(value)), nil")
+            else:
+                lines.append("\t\treturn value, nil")
         else:
             lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
         cases.append("\n".join(lines))

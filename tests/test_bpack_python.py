@@ -55,3 +55,43 @@ def test_python_distribution_metadata_and_transitive_resources_survive_provider_
     assert not any("unrelated/private.txt" in path for path in paths)
     shutil.rmtree(project)
     assert subprocess.check_output([native.engine(), "run", pack], text=True) == "1.0\n12\n"
+
+
+def test_local_namespace_includes_only_reached_resource_packages(tmp_path):
+    """Sibling directories can contain unrelated sources and build outputs."""
+    import shutil
+    import subprocess
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller")
+    project = tmp_path / "source"
+    packages = project / "providers"
+    delivery = packages / "delivery"
+    data = packages / "tables"
+    delivery.mkdir(parents=True)
+    data.mkdir()
+    client = project / "app.bee"
+    client.write_text("use py:providers.delivery.price as rates\nprint rates.fee()\n")
+    (delivery / "price.py").write_text(
+        "from pathlib import Path\nfrom providers.tables import base\n"
+        "def fee() -> int: return base() + int(Path(__file__).with_name('extra.txt').read_text())\n"
+    )
+    (delivery / "extra.txt").write_text("5")
+    # Python resolves price.py before the namespace directory of the same name.
+    (delivery / "price").mkdir()
+    (delivery / "price" / "note.txt").write_text("resource")
+    (data / "__init__.py").write_text(
+        "from importlib.resources import files\n"
+        "def base(): return int(files(__package__).joinpath('base.txt').read_text())\n"
+    )
+    (data / "base.txt").write_text("8")
+    other = packages / "tariff"
+    other.mkdir()
+    (other / "tariff.go").write_text("package tariff\n")
+    (other / "internal.txt").write_text("unrelated build data")
+    pack = tmp_path / "prices.hive"
+    manifest = build(client, pack)
+    paths = [file["path"] for file in manifest["targets"][0]["files"]]
+    assert not any("providers/tariff/" in path for path in paths), paths
+    shutil.rmtree(project)
+    assert subprocess.check_output([native.engine(), "run", pack], text=True).strip() == "13"

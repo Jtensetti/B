@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 from functools import lru_cache
 from .host_sources import host_directory
-from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_round_away_preview
+from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int, b_round_away_preview, b_round_even_preview
+from ._preview_iteration import preview_iter
 from ._preview_json_scalars import b_preview_from_json
 from ._preview_enum_guard import guard_enum
 from ._preview_stdin import b_preview_stdin_text, b_stdin_bytes, preview_read_line
@@ -119,7 +120,8 @@ def _type_mismatch(value: Any, typ: Type) -> BBoundaryError:
     return BBoundaryError(f"Expected {typ} at boundary, got {type(value).__name__}: {value!r}")
 
 
-def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str], ...]] | None = None) -> Any:
+def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str], ...]] | None = None,
+                *, preview=False) -> Any:
     if typ == ANY:
         return value
     if typ == NONE:
@@ -141,7 +143,7 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
             raise _type_mismatch(value, typ)
         return value
     if typ.name == "Option":
-        return None if value is None else _guard_type(value, typ.args[0], records)
+        return None if value is None else _guard_type(value, typ.args[0], records, preview=preview)
     if typ.name == "Opaque":
         return value  # another language's object, used only through declared methods
     if typ.name == "List":
@@ -159,11 +161,11 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
                 if type(item) is not expected:
                     raise _type_mismatch(item, element_type)
             return snapshot
-        return [_guard_type(item, element_type, records) for item in value]
+        return [_guard_type(item, element_type, records, preview=preview) for item in value]
     if typ.name == "Dict":
         if type(value) is not dict:
             raise _type_mismatch(value, typ)
-        return {_guard_type(key, typ.args[0], records): _guard_type(item, typ.args[1], records)
+        return {_guard_type(key, typ.args[0], records, preview=preview): _guard_type(item, typ.args[1], records, preview=preview)
                 for key, item in value.items()}
     if typ.name == "Record" and typ.args:
         if type(value) is not dict:
@@ -176,13 +178,13 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
                     out[fname] = None
                     continue
                 raise BBoundaryError(f"Missing required field {fname!r} for record")
-            out[fname] = _guard_type(value[fname], ftype, records)
+            out[fname] = _guard_type(value[fname], ftype, records, preview=preview)
         return out
     if records and typ.name in records:
         shape = records[typ.name]
         if type(shape) is dict:
             return guard_enum(value, shape,
-                              lambda item, desc: _guard_type(item, _descriptor(desc), records),
+                              lambda item, desc: _guard_type(item, _descriptor(desc), records, preview=preview),
                               lambda: _type_mismatch(value, typ))
         if type(value) is not dict:
             raise _type_mismatch(value, typ)
@@ -194,11 +196,13 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
                     out[field_name] = None
                     continue
                 raise BBoundaryError(f"Missing field {field_name} for record {typ.name}")
-            out[field_name] = _guard_type(value[field_name], _descriptor(field_type), records)
+            out[field_name] = _guard_type(value[field_name], _descriptor(field_type), records, preview=preview)
         return out
+    if preview and typ.name == "Color":
+        return b_hex(value)
     if typ.name in ("Color", "Style", "View", "SvgNode", "Action"):
         return value
-    if type(value) is dict and "__tag" in value and "__args" in value:
+    if typ not in _EXACT_SCALARS and type(value) is dict and "__tag" in value and "__args" in value:
         return value
     expected = _EXACT_SCALARS.get(typ)
     if expected is None:
@@ -213,6 +217,13 @@ def guard(value: Any, btype: str, records: dict[str, tuple[tuple[str, str], ...]
     if records is None and type(value) is _EXACT_BY_DESCRIPTOR.get(btype):
         return value
     return _guard_type(value, _descriptor(btype), records)
+
+
+def preview_guard(value: Any, btype: str, records=None) -> Any:
+    """Preview exports use checked visual scalars, including inside containers."""
+    if records is None and type(value) is _EXACT_BY_DESCRIPTOR.get(btype):
+        return value
+    return _guard_type(value, _descriptor(btype), records, preview=True)
 
 
 # --- B's own semantic built-in primitives (backend-independent specification) ---
