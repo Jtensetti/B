@@ -230,6 +230,7 @@ def host_reader(edition):
             _preview_exact_js_integer_arithmetic(root)
             _preview_integer_rounding(root)
             _preview_colors(root)
+            _preview_web_guard(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
 
@@ -262,10 +263,7 @@ def _preview_colors(root):
             (b"if (name === 'Any' || name === 'Color' ||",
              b"if (name === 'Color') return _b_b_hex(value);\n  if (name === 'Any' ||"),
         ),
-        "lowering_web.py": patches + (
-            (b"function _b_guard(val, _t) { return val; }",
-             b"function _b_guard(val, t) { return t[0] === 'Color' ? _b_b_hex(val) : val; }"),
-        ),
+        "lowering_web.py": patches,
         "runtime.py": (
             (b'    if typ.name in ("Color", "Style",',
              b'    if typ.name == "Color":\n        return b_hex(value)\n    if typ.name in ("Style",'),
@@ -284,6 +282,26 @@ def _preview_colors(root):
                 raise BError("E_EDITION", f"Invalid color hook in {filename}")
             source = source.replace(old, new)
         path.write_bytes(source)
+
+
+def _preview_web_guard(root):
+    # The archived browser reader used a pass-through stub. Share the
+    # staged JS guard and variant descriptors, including nested JSON checks.
+    package = root / "b_lang"
+    js = (package / "lowering_js.py").read_bytes()
+    path = package / "lowering_web.py"
+    source = path.read_bytes()
+    start, end = b"function _b_guard(value, type) {", b"function _b_record_with("
+    stub = b"function _b_guard(val, _t) { return val; }"
+    variants = b"        variants = [[enum.name,"
+    until = b"        display_types = {}"
+    records = b'        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS, f"const _b_records = new Map({json.dumps(records)});"]\n'
+    if (any(js.count(x) != 1 for x in (start, end, variants, until))
+            or source.count(stub) != 1 or source.count(records) != 1):
+        raise BError("E_EDITION", "Invalid Preview web boundary hook")
+    guard = js[js.index(start):js.index(end)]
+    init = js[js.index(variants):js.index(until)].replace(b"lines.append(", b"js_lines.append(")
+    path.write_bytes(source.replace(stub, guard).replace(records, records + init))
 
 
 def _preview_module_units(root):
@@ -1062,7 +1080,23 @@ def _preview_json_scalars(root):
         "optimizer.py": ((before, after),),
         "lowering.py": ((before, after), (b'name="b_from_json"', b'name="b_preview_from_json"')),
         "runtime.py": ((b"def b_from_json(", b"from ._preview_json_scalars import b_preview_from_json\n\n\ndef b_from_json("),),
-        "lowering_js.py": ((before, after), (original_js, JS_JSON_SCALARS)),
+        "lowering_js.py": (
+            (before, after), (original_js, JS_JSON_SCALARS),
+            (b'return _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)',
+             b'guarded = _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)\n'
+             b'            return f"_b_json_unwrap({guarded})"'),
+            (b"function _b_guard(value, type) {",
+             b'''function _b_guard(value, type) {
+  const checked = _b_validate(value, type);
+  // A second guard can copy a collection of Any after JSON unwrapping.
+  if (checked !== value && _b_shapes.has(value)) _b_shapes.set(checked, _b_shapes.get(value));
+  return checked;
+}
+function _b_validate(value, type) {'''),
+            (b"  if ((name === 'Int' && Number.isSafeInteger(value)) ||",
+             b"  if (name === 'Float' && value instanceof _b_json_float) return value.value;\n"
+             b"  if ((name === 'Int' && Number.isSafeInteger(value)) ||"),
+        ),
         "lowering_web.py": ((original_js, JS_JSON_SCALARS),),
     }
     for filename, replacements in patches.items():
