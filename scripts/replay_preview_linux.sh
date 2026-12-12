@@ -74,16 +74,30 @@ rm -rf -- "$scratch/cargo"
 record ledger python experiments/ledger-workflow/compare.py --out "$out/ledger.json"
 record rollback python -I tests/check_hive_offline.py --platform linux-amd64 --engine "$BVM" \
     --control "$scratch/control" --out "$out/rollback.json"
-record release bash scripts/verify_release_linux.sh
+# Only parallelize functional checks after every timed comparison.
+# Each child propagates its own failures. All report files are distinct.
+(
+    failed=0
+    record release bash scripts/verify_release_linux.sh
+    exit "$failed"
+) &
+release_pid=$!
+(
+    failed=0
+    record exact python -m scripts.replay_preview_exports --target js-exact --artifacts isolated
+    exit "$failed"
+) &
+exact_pid=$!
 record sources python -m scripts.replay_native_source_cases
 record export-history python -m scripts.replay_native_history --export "$scratch/history.json"
 record history python -I scripts/replay_native_history.py --replay "$scratch/history.json" --engine "$BVM" --summary "$out/history.json"
-record exact python -m scripts.replay_preview_exports --target js-exact --artifacts isolated
 record js python -m scripts.replay_preview_exports --target js
 record web python -m scripts.replay_preview_web
 record browser-tests python -m pytest -q -rs tests/test_web_language.py
 record upgrades python experiments/library-upgrades/replay.py --out "$out/upgrades.json"
 record receipt-checks python -m pytest -q tests/test_blind_preflight.py tests/test_release_score.py experiments/blind-library-upgrades/test_analysis.py
+wait "$release_pid" || failed=1
+wait "$exact_pid" || failed=1
 git diff --quiet HEAD -- && [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || {
     echo "Checkout changed during verification" >&2
     exit 2
