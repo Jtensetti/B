@@ -411,21 +411,49 @@ func (c *checker) annotatedValue(e *expr, t string) *expr {
 	// A contextual JSON decoder already applies the same type to its
 	// own values. Do not copy a checked Float collection a second time.
 	if c.parser.edition == "0.39-preview" && e.Type == t &&
-		e.Op != "guard" && e.Op != "builtin_from_json" && e.Op != "builtin_from_json_preview" && carriesPlainFloat(t) {
+		e.Op != "guard" && e.Op != "builtin_from_json" && e.Op != "builtin_from_json_preview" && c.carriesPlainFloat(t) {
 		return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
 	}
 	return guardAs(e, t)
 }
 
-func carriesPlainFloat(t string) bool {
-	base, args := descriptor(t)
-	switch base {
-	case "Float":
-		return len(args) == 0
-	case "Option", "List", "Dict":
-		return len(args) != 0 && carriesPlainFloat(args[len(args)-1])
+// A type can contain a selected Int even when the outer declaration is
+// nominal. Walk the resolved fields, visiting recursive variants only once
+// per annotation. A decoder or a previous guard already did this conversion.
+func (c *checker) carriesPlainFloat(t string) bool {
+	seen := make(map[string]bool)
+	var visit func(string) bool
+	fieldsCarry := func(fields []field) bool {
+		for _, f := range fields {
+			if visit(f.Type) {
+				return true
+			}
+		}
+		return false
 	}
-	return false
+	visit = func(t string) bool {
+		base, args := descriptor(t)
+		switch base {
+		case "Float":
+			return len(args) == 0
+		case "Option", "List", "Dict":
+			return len(args) != 0 && visit(args[len(args)-1])
+		}
+		if seen[base] {
+			return false
+		}
+		seen[base] = true
+		if fieldsCarry(c.records[base]) {
+			return true
+		}
+		for _, variant := range c.enums[base].Variants {
+			if fieldsCarry(variant.Fields) {
+				return true
+			}
+		}
+		return false
+	}
+	return visit(t)
 }
 
 // Numeric joins changed across releases. Preserve the value representation
