@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"math/big"
-	"math/bits"
+	"slices"
 	"strconv"
 )
 
@@ -104,41 +104,56 @@ func (xs *packedInts) ordered() *packedInts {
 	if len(xs.data) < 2 {
 		return xs
 	}
-	var varying uint64
-	ordered := true
-	prev := xs.data[0]
-	for _, v := range xs.data[1:] {
-		varying |= uint64(prev ^ v)
-		ordered = ordered && prev <= v
-		prev = v
-	}
-	if ordered {
+	if slices.IsSorted(xs.data) {
 		return xs
 	}
-	const width = 11
-	const mask = 1<<width - 1
-	a, b := make([]int64, len(xs.data)), make([]int64, len(xs.data))
+	if len(xs.data) < 256 {
+		copy := slices.Clone(xs.data)
+		slices.Sort(copy)
+		return &packedInts{data: copy, maxMagnitude: xs.maxMagnitude}
+	}
+	// The frequency of every byte is invariant under permutation.
+	// Collect all eight histograms once in 8 KiB. Smaller scatter
+	// fanout also reduces pressure on the L1 cache and TLB.
+	var histogram [8][256]uint32
+	for _, v := range xs.data {
+		histogram[0][byte(v>>0)]++
+		histogram[1][byte(v>>8)]++
+		histogram[2][byte(v>>16)]++
+		histogram[3][byte(v>>24)]++
+		histogram[4][byte(v>>32)]++
+		histogram[5][byte(v>>40)]++
+		histogram[6][byte(v>>48)]++
+		histogram[7][byte(v>>56)^128]++
+	}
 	src := xs.data
-	for shift := 0; shift < bits.Len64(varying); shift += width {
-		if varying>>shift&mask == 0 {
-			continue
+	var buffers [2][]int64
+	next := 0
+	for digit := range histogram {
+		off := &histogram[digit]
+		shift := 8 * digit
+		var sign byte
+		if digit == 7 {
+			sign = 128
 		}
-		var off [mask + 1]uint32
-		const sign = uint64(1) << 63
-		for _, v := range src {
-			off[((uint64(v)^sign)>>shift)&mask]++
+		if off[byte(src[0]>>shift)^sign] == uint32(len(src)) {
+			continue
 		}
 		var base uint32
 		for i, n := range off {
 			off[i] = base
 			base += n
 		}
+		if buffers[next] == nil {
+			buffers[next] = make([]int64, len(src))
+		}
+		dst := buffers[next]
 		for _, v := range src {
-			k := ((uint64(v) ^ sign) >> shift) & mask
-			a[off[k]] = v
+			k := byte(v>>shift) ^ sign
+			dst[off[k]] = v
 			off[k]++
 		}
-		src, a, b = a, b, a
+		src, next = dst, next^1
 	}
 	return &packedInts{data: src, maxMagnitude: xs.maxMagnitude}
 }

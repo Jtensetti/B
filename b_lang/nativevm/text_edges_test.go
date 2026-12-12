@@ -35,3 +35,17 @@ func TestTextEdgesMatchScalar(t *testing.T) {
 		}
 	}
 }
+
+func TestTextEdgesShortLiterals(t *testing.T) {
+	for n := 1; n <= 18; n++ {
+		a := strings.Repeat("x", n)
+		rules := []textSegmentCount{{kind: countTextPrefix, text: a}, {kind: countTextSuffix, text: a}}
+		for j := range a {
+			row := a[:j] + "y" + a[j+1:]
+			text := strings.Repeat(a+"|"+a[1:]+"|"+row+"|"+row+a+"|"+a+row+"|", 1024)
+			if !slices.Equal(countTextSegments(text, "|", rules), scalarTextCounts(text, "|", rules)) {
+				t.Fatal(n, j)
+			}
+		}
+	}
+}

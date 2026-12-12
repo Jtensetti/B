@@ -13,7 +13,7 @@ import (
 
 func TestPackedOrderAndDecode(t *testing.T) {
 	rng := rand.New(rand.NewSource(5282))
-	for _, size := range []int{257, 1027, 5171, 65536} {
+	for _, size := range []int{256, 257, 1027, 5171, 65536} {
 		for _, span := range []int{2, 11, 45, 63, 64} {
 			data := make([]int64, size)
 			for i := range data {
