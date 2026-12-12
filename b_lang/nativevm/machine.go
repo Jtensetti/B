@@ -85,7 +85,13 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 		}
 		m.enums[ed.Name] = vm
 	}
-	for i := range p.Statements {
+	for i := 0; i < len(p.Statements); i++ {
+		if m.preview && m.work == nil && len(p.Modules) == 0 && len(p.Links) == 0 {
+			if consumed := m.tryFusedJSONFold(p.Statements, i); consumed != 0 {
+				i += consumed - 1
+				continue
+			}
+		}
 		s := &p.Statements[i]
 		switch s.Op {
 		case "fn":
@@ -547,25 +553,51 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	} else {
 		source = m.eval(sourceExpr, s)
 	}
+	var predicate rowPredicate
+	var field rowField
+	if rows, list := source.([]any); list && len(rows) > 0 && m.work == nil && key == nil && len(names) == 1 {
+		binder := names[0].(string)
+		predicate = buildRowPredicate(condition, binder, 4)
+		field = planRowField(value, binder)
+	}
 	local := s.child()
 	visit := func(k, v any) {
-		local.values[names[0].(string)] = k
-		if len(names) == 2 {
-			local.values[names[1].(string)] = v
-		}
-		if condition != nil && !m.eval(condition, local).(bool) {
-			return
-		}
-		if key != nil {
-			k := m.eval(key, local).(string)
-			o.set(k, m.eval(value, local))
-		} else if countOnly {
-			if !identity {
-				m.eval(value, local)
+		// Only a successful pure guard can skip evaluation. A mismatched
+		// row takes the ordinary path, with the original scope and order.
+		checked := condition == nil
+		if predicate != nil {
+			if pass, ok := predicate(k); ok {
+				if !pass {
+					return
+				}
+				checked = true
 			}
+		}
+		var item any
+		projected := false
+		if checked && field.valid {
+			item, projected = field.read(k)
+		}
+		if !projected {
+			local.values[names[0].(string)] = k
+			if len(names) == 2 {
+				local.values[names[1].(string)] = v
+			}
+			if !checked && !m.eval(condition, local).(bool) {
+				return
+			}
+			if key != nil {
+				k := m.eval(key, local).(string)
+				o.set(k, m.eval(value, local))
+				return
+			}
+			if !identity {
+				item = m.eval(value, local)
+			}
+		}
+		if countOnly {
 			count++
 		} else if sumOnly {
-			item := m.eval(value, local)
 			if i, ok := item.(*big.Int); ok && tail == nil {
 				sum.Add(sum, i)
 			} else {
@@ -575,7 +607,7 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 				tail = append(tail, item)
 			}
 		} else {
-			xs = append(xs, m.eval(value, local))
+			xs = append(xs, item)
 		}
 	}
 	if streamedRange {
@@ -695,6 +727,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		empty        any
 		count        int64
 		predicate    rowPredicate
+		field        rowField
 		directInt    bool
 		intSum       *big.Int
 	}
@@ -710,8 +743,10 @@ func (m *machine) summarize(e *expr, s *scope) any {
 			r.value = numericIndex(f[2])
 			// A bare bound name evaluates to the row itself. Keep metered
 			// evaluation and avoid looking up a skipped operand prematurely.
-			r.directInt = m.work == nil && r.value >= 0 && r.value < len(e.Operands) &&
-				isIntBinder(e.Operands[r.value], binder)
+			if m.work == nil && r.value >= 0 && r.value < len(e.Operands) {
+				r.directInt = isIntBinder(e.Operands[r.value], binder)
+				r.field = planRowField(e.Operands[r.value], binder)
+			}
 		}
 		if f[3] != nil {
 			r.guard = numericIndex(f[3])
@@ -738,7 +773,9 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		rows[i] = r
 	}
 	for _, x := range xs {
-		local.values[binder] = x
+		// A completely planned row never needs a lexical binding. Install
+		// it once at the first fallback, before any interpreted expression.
+		bound := false
 		for i := range rows {
 			r := &rows[i]
 			if r.guard >= 0 {
@@ -747,6 +784,10 @@ func (m *machine) summarize(e *expr, s *scope) any {
 					pass, planned = r.predicate(x)
 				}
 				if !planned {
+					if !bound {
+						local.values[binder] = x
+						bound = true
+					}
 					pass = m.eval(e.Operands[r.guard], local).(bool)
 				}
 				if !pass {
@@ -764,7 +805,17 @@ func (m *machine) summarize(e *expr, s *scope) any {
 			}
 			v := x
 			if !r.directInt {
-				v = m.eval(e.Operands[r.value], local)
+				var projected bool
+				if r.field.valid {
+					v, projected = r.field.read(x)
+				}
+				if !projected {
+					if !bound {
+						local.values[binder] = x
+						bound = true
+					}
+					v = m.eval(e.Operands[r.value], local)
+				}
 			}
 			switch r.op {
 			case "sum":

@@ -10,6 +10,32 @@ import (
 // result is false when the original evaluator must handle the row instead.
 type rowPredicate func(row any) (bool, bool)
 
+// A projection only skips the interpreter for a single field of the
+// current binder. Missing fields (including optional ones) and different
+// row shapes stay with eval, which owns the edition's error behavior.
+type rowField struct {
+	key   string
+	valid bool
+}
+
+func planRowField(field *expr, binder string) rowField {
+	if field == nil || (field.Op != "record_field" && field.Op != "field") ||
+		len(field.Operands) != 1 || field.Operands[0] == nil || field.Operands[0].Op != "name" ||
+		len(field.Operands[0].Operands) != 0 || field.Operands[0].Value != binder {
+		return rowField{}
+	}
+	key, ok := field.Value.(string)
+	return rowField{key, ok}
+}
+
+func (f rowField) read(row any) (any, bool) {
+	record, ok := row.(*object)
+	if !ok || record == nil {
+		return nil, false
+	}
+	return record.lookup(f.key)
+}
+
 func planRowPredicate(e *expr, binder string) rowPredicate {
 	if direct := buildRowPredicate(e, binder, 4); direct != nil {
 		return direct
@@ -60,13 +86,8 @@ func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
 	if isIntBinder(literal, binder) {
 		return intLiteralPredicate(field, op, true)
 	}
-	if field == nil || literal == nil || (field.Op != "record_field" && field.Op != "field") ||
-		len(field.Operands) != 1 || field.Operands[0] == nil || field.Operands[0].Op != "name" ||
-		field.Operands[0].Value != binder {
-		return nil
-	}
-	key, ok := field.Value.(string)
-	if !ok {
+	projection := planRowField(field, binder)
+	if literal == nil || !projection.valid {
 		return nil
 	}
 	var check rowPredicate
@@ -90,11 +111,7 @@ func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
 		return nil
 	}
 	return func(row any) (bool, bool) {
-		record, ok := row.(*object)
-		if !ok || record == nil {
-			return false, false
-		}
-		value, ok := record.lookup(key)
+		value, ok := projection.read(row)
 		if !ok {
 			return false, false
 		}
