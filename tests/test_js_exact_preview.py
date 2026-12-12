@@ -200,3 +200,49 @@ def test_preview_invalid_color_literals(tmp_path, frontends):
         for cli in frontends:
             result = invoke(cli, path, "check")
             assert result.returncode and "E_" in result.stderr, result
+
+
+def test_exact_js_selected_values_keep_their_numeric_kind(tmp_path, frontends, node):
+    src, output = build(frontends, tmp_path, """let x = keep_between(as_integer(next_line()), -10, 10.0)
+let values = [x, x]
+let none_left: List[Float] = []
+let report = summarize value in values {
+    n: count
+    amount: sum value
+}
+print write_typed_json(report)
+print total(values)
+print total(none_left)
+print total([x, 0.5])
+print x + x
+print x - x
+print x * x
+print x % 2
+print x / x
+print round_number(x, -1)
+print magnitude(x)
+print round_down(x)
+print round_to_even(x)
+print round_from_zero(x)
+print as_integer(x)
+print next_line()
+""")
+    for value, selected in ((-12, -10), (3, 3), (12, 10.0)):
+        expected = ['{"n": 2, "amount": ' + str(2.0 * selected) + '}', 2 * selected, 0,
+                    selected + 0.5, 2 * selected, selected - selected, selected**2,
+                    selected % 2, 1.0, round(selected, -1), abs(selected), *([int(selected)] * 4), "end"]
+        assert compare(frontends, node, src, output, f"{value}\nend\n").splitlines() == list(map(str, expected))
+
+
+def test_exact_js_selected_wide_int_is_not_converted_to_double(tmp_path, frontends, node):
+    src, output = build(frontends, tmp_path, """let x = keep_between(as_integer(read_input()), -1.0, 1000000000000000000000)
+print x + 1
+print x * 2
+print x % 7
+print round_to_even(x)
+print round_number(x, -1)
+print total([x, x])
+""")
+    x = 2**64 + 317
+    assert compare(frontends, node, src, output, str(x)).splitlines() == list(map(str, (
+        x + 1, x * 2, x % 7, x, round(x, -1), x * 2)))

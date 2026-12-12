@@ -73,12 +73,37 @@ def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch
     assert before == output.read_bytes() and cases.read_bytes() == before_cases
     assert not list(tmp_path.glob(".bee-workflow-*"))
 
+    # An owner with the three approvals can publish the checked bytes after
+    # the source tree, provider and build tools have all gone away.
+    go_file.write_text(stable.replace('return "invoice:" + s',
+                                      'return strings.Join([]string{"invoice:", s}, "")'), encoding="utf-8")
+    good = tmp_path / "refactored.hive"
+    assert main([*args, "-o", str(good)]) == 0
+    assert good.read_bytes() != before
     engine = native.engine()
     shutil.rmtree(root)
     env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "replay-cache")}
     replay = subprocess.run([engine, "run", output], input=b"  123  \n", env=env, cwd=tmp_path,
                             capture_output=True, timeout=30)
     assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"invoice:123\n", b""), replay
+
+    def pinned(path):
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest() + "=" + str(path)
+
+    published = tmp_path / "release.hive"
+    for candidate in (tmp_path / "unqualified-pipeline.hive", good):
+        data = subprocess.run([engine, "check-hive-stdio", pinned(output), pinned(candidate), pinned(cases),
+                               "--publish", published], cwd=tmp_path, env=env, capture_output=True, timeout=40)
+        if candidate != good:
+            assert data.returncode == 1 and b"candidate stdout differs" in data.stderr, data
+            assert not data.stdout and not published.exists()
+        else:
+            assert data.returncode == 0 and not data.stderr, data
+            receipt = json.loads(data.stdout)
+            assert receipt["hive_sha256"] == hashlib.sha256(good.read_bytes()).hexdigest()
+            assert published.read_bytes() == good.read_bytes()
+    assert output.read_bytes() == before and cases.read_bytes() == before_cases
 
 
 def test_workflow_bounded_runner_stops_output_and_timeout(tmp_path, monkeypatch):

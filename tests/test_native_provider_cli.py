@@ -939,10 +939,11 @@ int64_t adjustment(int64_t exp) {
     isolated = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "ambient-cache"),
                 "BEE_HIVE_TIMING": "1"}
 
-    def compare(candidate, receipt=None, cases_receipt=None):
+    def compare(candidate, receipt=None, cases_receipt=None, publish=None):
         return subprocess.run(
             [engine, "check-hive-stdio", f"{originals[old]}={old}",
-             f"{receipt or originals[candidate]}={candidate}", f"{cases_receipt or originals[cases]}={cases}"],
+             f"{receipt or originals[candidate]}={candidate}", f"{cases_receipt or originals[cases]}={cases}",
+             *(["--publish", publish] if publish else [])],
             cwd=tmp_path, env=isolated, capture_output=True, timeout=35,
         )
 
@@ -958,6 +959,15 @@ int64_t adjustment(int64_t exp) {
     assert rejected.returncode and not rejected.stdout and b"candidate: Hive SHA-256 mismatch" in rejected.stderr
     rejected = compare(equivalent, cases_receipt="0" * 64)
     assert rejected.returncode and not rejected.stdout and b"cases SHA-256 mismatch" in rejected.stderr
+    release = tmp_path / "published"
+    for candidate in (drift, portable):
+        rejected = compare(candidate, publish=release)
+        assert rejected.returncode == 1 and not rejected.stdout and not release.exists(), rejected
+    accepted = compare(equivalent, publish=release)
+    assert accepted.returncode == 0 and not accepted.stderr, accepted
+    record = json.loads(accepted.stdout)
+    assert record["standalone"] is True and record["hive_sha256"] == digest(release) == originals[equivalent]
+    assert os.access(release, os.X_OK)
     assert {p: digest(p) for p in originals} == originals
     assert not (tmp_path / "ambient-cache").exists()
 

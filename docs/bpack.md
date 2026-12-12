@@ -58,6 +58,24 @@ the old Hive unchanged and writes no new Hive.
 Bee checks signatures and runs those examples before writing a separate Hive.
 This tests the supplied cases, not every possible behavior.
 
+To publish a prebuilt replacement without its source or build tools, use
+three trusted SHA-256 values for the old delivery, candidate and exact cases
+file. Use the same case format as `--verify-stdio`.
+
+```sh
+bvm check-hive-stdio "$OLD_SHA=old.hive" "$NEW_SHA=candidate.hive" \
+  "$CASES_SHA=cases.json" --publish release.hive > receipt.json
+```
+
+This verifies both payloads and replays the cases with an empty tool PATH and
+a fresh cache. Both deliveries must declare one matching target, edition,
+entry command and set of external requirements. Use two archives, or two
+self-contained Linux native Hives with an executable output name. The output
+must be new and its filesystem must support hard links. The unsigned receipt
+records the engine, baseline, published bytes and cases file by hash. Keep the
+baseline and original engine. Run only trusted programs. Cases cover the
+supplied inputs, and the programs still have the user's network permissions.
+
 For a B client with foreign imports, install the builder in the Python environment containing the intended library versions and install the toolchains needed by the selected providers. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
 
 ```sh

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 	"time"
 )
 
-const checkHiveStdioUsage = "bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json"
+const checkHiveStdioUsage = "bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json [--publish NEW]"
 
 type hiveStdioInput struct {
 	label      string
@@ -20,11 +21,19 @@ type hiveStdioInput struct {
 	digest     string
 	private    *os.File
 	standalone bool
+	cleanEnv   bool
 }
 
 // An owner's validation step, not a sandbox: execute only both trusted,
 // receipt-pinned Hive artifacts. Compare exactly and disclose no case output.
-func checkHiveStdio(args []string) error {
+func checkHiveStdio(args []string, engine *os.File, result io.Writer) error {
+	output := ""
+	if len(args) == 5 && args[3] == "--publish" && args[4] != "" {
+		output, args = args[4], args[:3]
+		if _, err := os.Lstat(output); !os.IsNotExist(err) {
+			return errors.New("publication requires a new output path")
+		}
+	}
 	if len(args) != 3 {
 		return errors.New(checkHiveStdioUsage)
 	}
@@ -49,6 +58,7 @@ func checkHiveStdio(args []string) error {
 	// Authenticate the cases and both artifacts before either program starts.
 	for i := range jobs {
 		job := &jobs[i]
+		job.cleanEnv = output != ""
 		file, err := stagePinnedHive(job.source, job.digest)
 		if err != nil {
 			return fmt.Errorf("%s: %w", job.label, err)
@@ -75,7 +85,14 @@ func checkHiveStdio(args []string) error {
 			return fmt.Errorf("%s: expected a .hive or self-contained native Hive", job.label)
 		}
 	}
-	return runHiveStdioCases(jobs, cases)
+	if output != "" {
+		return publishHiveRelease(jobs, cases, digest[2], output, engine, result)
+	}
+	if err := runHiveStdioCases(jobs, cases); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(result, "Whole-program cases matched both Hive receipts.")
+	return err
 }
 
 func runHiveStdioCases(jobs []hiveStdioInput, cases []replacementCase) error {
@@ -118,7 +135,16 @@ func runHiveStdioCase(ctx context.Context, stage, vm string, job hiveStdioInput,
 	configureHiveCaseCancellation(cmd)
 	cmd.Dir = space
 	// No inherited Hive cwd/cache or receipt-dependent stdout diagnostics.
-	cmd.Env = append(os.Environ(),
+	env := os.Environ()
+	if job.cleanEnv {
+		// A release may not rely on the operator's PATH, user
+		// profile, installed SDK settings or pre-populated caches.
+		env = []string{"PATH=", "HOME=" + space, "TMPDIR=" + space}
+		if runtime.GOOS == "windows" {
+			env = append(env, "SystemRoot="+os.Getenv("SystemRoot"), "USERPROFILE="+space, "TEMP="+space, "TMP="+space)
+		}
+	}
+	cmd.Env = append(env,
 		"B_PROGRAM_DIR="+space, "BPACK_ROOT=", "BPACK_CACHE="+filepath.Join(space, "cache"), "BEE_HIVE_TIMING=")
 	cmd.Stdin = strings.NewReader(*test.Input)
 	out := &expectedOutput{remaining: *test.Output}

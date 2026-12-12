@@ -396,3 +396,83 @@ def test_hive_replacement_preserves_approved_errors(tmp_path, requires, monkeypa
                 record[phase] = (time.perf_counter_ns() - start) / 1e6
                 assert (proc.returncode, proc.stdout, proc.stderr) == (0, b"ledger\n259\n", b""), proc
             print("\n" + json.dumps(record, sort_keys=True))
+
+
+def test_publish_prebuilt_hive_replays_before_atomic_receipt(tmp_path):
+    """No sources, builder or library project remain when the release is approved."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    engine = Path(native.engine()).resolve()
+    source = tmp_path / "ledger.bee"
+    expr = "fn rate(n: Int) -> Int pure requires n >= 0 = n * 2\n"
+    driver = "let n: Int = read_json(next_line())\nprint rate(n)\n"
+    for name, operation, flags in (
+        ("old", expr, []),
+        ("same", expr.replace("n * 2", "n + n"), []),
+        ("different", expr.replace("n * 2", "n * 3"), []),
+        ("silent", expr.replace(" requires n >= 0", ""), []),
+        ("external", expr, ["--requires", "remote ledger"]),
+    ):
+        source.write_text(operation + driver, encoding="utf-8")
+        subprocess.run([engine, "build", source, "--edition", "0.39-preview", "--target", "hive",
+                        *flags, "-o", name + ".hive"], cwd=tmp_path, check=True, timeout=30)
+    source.unlink()
+    # Publishing both targets would implicitly approve one we never executed.
+    with ZipFile(tmp_path / "external.hive") as archive, ZipFile(tmp_path / "multi.hive", "w") as multi:
+        metadata = json.loads(archive.read("bpack.json"))
+        metadata["external_requirements"] = []
+        metadata["targets"].append({**metadata["targets"][0], "os": "linux", "arch": "arm64"})
+        multi.writestr("bpack.json", json.dumps(metadata))
+        for name in archive.namelist():
+            if name != "bpack.json":
+                multi.writestr(name, archive.read(name))
+    cases = tmp_path / "checks.json"
+    cases.write_text(json.dumps([{"stdin": "41\n", "stdout": "82\n"},
+                                 {"stdin": "-1\n", "stdout": "",
+                                  "stderr": "E_CONTRACT: Precondition of rate failed\n"}]), encoding="utf-8")
+    inputs = {path.name: path.read_bytes() for path in tmp_path.iterdir() if path.is_file()}
+    receipts = {name: hashlib.sha256(data).hexdigest() for name, data in inputs.items()}
+    release = tmp_path / "published.hive"
+    env = {"PATH": "", "HOME": str(tmp_path), "TMPDIR": str(tmp_path)}
+    if os.name == "nt":
+        env.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path), TMP=str(tmp_path), TEMP=str(tmp_path))
+
+    def publish(name, bad=None, dest=release):
+        artifacts = ("old.hive", name + ".hive", cases.name)
+        args = [("0" * 64 if index == bad else receipts[item]) + "=" + item for index, item in enumerate(artifacts)]
+        return subprocess.run([engine, "check-hive-stdio", *args, "--publish", dest], cwd=tmp_path,
+                              env=env, capture_output=True, timeout=30)
+
+    for name, bad, error in (
+        ("same", 0, b"baseline: Hive SHA-256 mismatch"),
+        ("same", 1, b"candidate: Hive SHA-256 mismatch"),
+        ("same", 2, b"cases SHA-256 mismatch"),
+        ("different", None, b"case 1: candidate stdout differs"),
+        ("silent", None, b"case 2: candidate"),
+        ("external", None, b"same edition, requirements"),
+        ("multi", None, b"single target"),
+    ):
+        rejected = publish(name, bad)
+        assert rejected.returncode == 1 and not rejected.stdout and error in rejected.stderr, rejected
+        assert not release.exists() and not list(tmp_path.glob(".bee-pinned-*"))
+    assert publish("same", dest="old.hive").returncode == 1
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(publish, ["same", "same"]))
+    assert sorted(result.returncode for result in results) == [0, 1], results
+    accepted, = [result for result in results if result.returncode == 0]
+    assert not accepted.stderr and not next(r.stdout for r in results if r.returncode)
+    assert json.loads(accepted.stdout) == {
+        "format": "bee-hive-publication-v1", "engine_sha256": hashlib.sha256(engine.read_bytes()).hexdigest(),
+        "baseline_sha256": receipts["old.hive"], "hive_sha256": receipts["same.hive"],
+        "cases_file_sha256": receipts[cases.name], "case_count": 2, "edition": "0.39-preview",
+        "target": "any/any", "standalone": False,
+    }
+    assert {name: (tmp_path / name).read_bytes() for name in inputs} == inputs
+    assert release.read_bytes() == inputs["same.hive"] != inputs["old.hive"]
+    (tmp_path / "same.hive").write_bytes(b"discarded staging copy")
+    assert release.read_bytes() == inputs["same.hive"] and not list(tmp_path.glob(".bee-pinned-*"))
+    if os.environ.get("BEE_CLEAN_RECIPIENT") == "1":
+        from scripts.offline_recipient import run
+        for path, key in [(release, "same.hive"), (tmp_path / "old.hive", "old.hive")]:
+            replay = run(engine, path, "--expect-sha256", receipts[key], stdin=b"23\n")
+            assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"46\n", b""), replay

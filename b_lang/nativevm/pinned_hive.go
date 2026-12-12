@@ -30,16 +30,16 @@ func stagePinnedPath(name, digest string, anonymous bool) (*os.File, error) {
 		return nil, err
 	}
 	defer source.Close()
-	return stagePinnedCopy(source, digest, anonymous)
+	return stagePinnedCopy(source, digest, anonymous, "")
 }
 
 // Stage and authenticate the opened input, so operators consume the receipt's
 // bytes from the same private copy even if the original file later changes.
 func stagePinnedFile(source *os.File, digest string) (*os.File, error) {
-	return stagePinnedCopy(source, digest, false)
+	return stagePinnedCopy(source, digest, false, "")
 }
 
-func stagePinnedCopy(source *os.File, digest string, anonymous bool) (*os.File, error) {
+func stagePinnedCopy(source *os.File, digest string, anonymous bool, dir string) (*os.File, error) {
 	info, err := source.Stat()
 	if err != nil {
 		return nil, err
@@ -47,7 +47,7 @@ func stagePinnedCopy(source *os.File, digest string, anonymous bool) (*os.File, 
 	if !info.Mode().IsRegular() {
 		return nil, errors.New("expected a regular Hive archive")
 	}
-	stage, err := os.CreateTemp("", ".bee-pinned-*.hive")
+	stage, err := os.CreateTemp(dir, ".bee-pinned-*.hive")
 	if err != nil {
 		return nil, err
 	}
@@ -65,14 +65,22 @@ func stagePinnedCopy(source *os.File, digest string, anonymous bool) (*os.File, 
 			return nil, err
 		}
 	}
-	hash := sha256.New()
-	// Reduce syscalls for large receipts while hashing the exact staged
-	// bytes in the same pass. Small archives keep the standard buffer.
-	var scratch []byte
-	if info.Size() >= 32<<20 {
-		scratch = make([]byte, 1<<20)
+	section := io.NewSectionReader(source, 0, info.Size())
+	var n int64
+	var sum []byte
+	if info.Size() >= 1<<20 && runtime.GOMAXPROCS(0) > 1 {
+		// Copy exactly the authenticated bytes. The two alternating blocks
+		// together fit in the largest buffer used by the serial path.
+		n, sum, err = streamStored(stage, section, make([]byte, 512<<10))
+	} else {
+		hash := sha256.New()
+		var scratch []byte
+		if info.Size() >= 32<<20 {
+			scratch = make([]byte, 1<<20)
+		}
+		n, err = io.CopyBuffer(io.MultiWriter(stage, hash), section, scratch)
+		sum = hash.Sum(nil)
 	}
-	n, err := io.CopyBuffer(io.MultiWriter(stage, hash), io.NewSectionReader(source, 0, info.Size()), scratch)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +91,7 @@ func stagePinnedCopy(source *os.File, digest string, anonymous bool) (*os.File, 
 	if n != info.Size() || n != after.Size() {
 		return nil, errors.New("Hive size changed during verification")
 	}
-	if got := fmt.Sprintf("%x", hash.Sum(nil)); got != digest {
+	if got := fmt.Sprintf("%x", sum); got != digest {
 		return nil, fmt.Errorf("Hive SHA-256 mismatch: expected %s, got %s", digest, got)
 	}
 	verified = true

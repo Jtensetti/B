@@ -126,3 +126,11 @@ def b_round_away_preview(value) -> int:
     if abs(f - whole) >= 0.5:
         return whole + (1 if f >= 0 else -1)
     return whole
+
+
+def b_round_even_preview(value) -> int:
+    if type(value) is int:
+        return value
+    from .runtime import b_round_even
+
+    return b_round_even(value)

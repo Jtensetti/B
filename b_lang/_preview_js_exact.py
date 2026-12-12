@@ -84,6 +84,7 @@ function _b_exact_quotient(a, b) {
   return negative ? -result : result;
 }
 function _b_exact_round_float(x, d) {
+  if (typeof x === 'bigint') return _b_round_int_places(x, d);
   if (!Number.isFinite(x)) throw new RangeError('Non-finite Float');
   if (x === 0 || d > 350n) return x;
   if (d < -350n) return x < 0 ? -0 : 0;
@@ -107,7 +108,7 @@ function _b_round_int_places(x, d) {
   return (x < 0n ? -q : q) * scale;
 }
 """)
-    js = _between(js, "function _b_div_operands(", "function _b_b_round_away_preview(", "")
+    js = _between(js, "function _b_div_operands(", "function _b_b_round_even_preview(", "")
     js = _between(js, "function _b_b_div_euclid(", "function _b_b_scalar(", """
 function _b_b_div_euclid(a, b) {
   const q = a / b;
@@ -130,6 +131,35 @@ function _b_int_arithmetic(op, a, b) {
   if (op === 'mul') return a * b;
   const r = a % b;
   return r !== 0n && (r < 0n) !== (b < 0n) ? r + b : r;
+}
+// A mixed clamp or dynamic field can have static Float type and still
+// return an Int. Dispatch on the actual operands before narrowing anything.
+function _b_number_arithmetic(op, a, b) {
+  if (typeof a === 'bigint' && typeof b === 'bigint') {
+    return op === 'div' ? _b_exact_quotient(a, b) : _b_int_arithmetic(op, a, b);
+  }
+  const x = _b_b_to_float(a), y = _b_b_to_float(b);
+  if (op === 'div') return _b_div(x, y);
+  if (op === 'mod') return _b_mod(x, y);
+  return op === 'add' ? x + y : op === 'sub' ? x - y : x * y;
+}
+function _b_integer_result(x, conversion) {
+  return typeof x === 'bigint' ? x : _b_checked_int(conversion(x));
+}
+// total starts with Int zero, unlike a declared Float summary. Retain
+// the exact prefix up to the first Float, then compensate cancellation.
+function _b_numeric_total(xs) {
+  let hi = 0n, lo = 0;
+  for (const value of xs) {
+    if (typeof hi === 'bigint') {
+      if (typeof value === 'bigint') { hi += value; continue; }
+      hi = _b_b_to_float(hi);
+    }
+    const x = _b_b_to_float(value), next = hi + x;
+    lo += Math.abs(hi) >= Math.abs(x) ? (hi - next) + x : (x - next) + hi;
+    hi = next;
+  }
+  return lo && Number.isFinite(lo) ? hi + lo : hi;
 }
 function _b_exact_steps(start, stop) {
   if (stop === undefined) { stop = start; start = 0n; }
@@ -174,26 +204,26 @@ class ExactJS(JavaScriptLowerer):
                 return f"BigInt({super().expr(e)})"
             if name == "stdin_bytes":
                 return f"{super().expr(e)}.map(x => BigInt(x))"
-            if name == "abs" and e.typ.name == "Int":
-                return f"((x => x < 0n ? -x : x)({self.expr(ch[0])}))"
+            if name == "abs":
+                return f"((x => typeof x === 'bigint' ? (x < 0n ? -x : x) : Math.abs(x))({self.expr(ch[0])}))"
+            if name == "sum" and e.typ.name == "Float":
+                return f"_b_numeric_total({self.expr(ch[0])})"
             if name == "to_fixed":
                 return f"_b_b_to_fixed({self.expr(ch[0])}, Number({self.expr(ch[1])}))"
             if name == "round" and len(ch) == 2 and e.typ.name == "Float":
                 return f"_b_exact_round_float({self.expr(ch[0])}, {self.expr(ch[1])})"
-            if name in {"ceil", "floor", "round_even", "round_away_preview", "to_int"} or (
-                    name == "round" and len(ch) == 1):
-                if ch[0].typ.name == "Int":
-                    return self.expr(ch[0])
+            if len(ch) == 1 and ch[0].typ.name in {"Float", "Int"}:
+                conversion = {
+                    "ceil": "Math.ceil", "floor": "Math.floor", "to_int": "Math.trunc",
+                    "round": "_b_b_round_even", "round_even_preview": "_b_b_round_even",
+                    "round_away_preview": "_b_b_round_away_preview",
+                }.get(name)
+                if conversion:
+                    if ch[0].typ.name == "Int":
+                        return self.expr(ch[0])
+                    return f"_b_integer_result({self.expr(ch[0])}, {conversion})"
         if op in {"add", "sub", "mul", "div", "mod"} and e.typ.name == "Float":
-            if op == "div" and all(c.typ.name == "Int" for c in ch):
-                return f"_b_exact_quotient({self.expr(ch[0])}, {self.expr(ch[1])})"
-            left, right = (f"_b_b_to_float({self.expr(c)})" for c in ch)
-            if op == "div":
-                return f"_b_div({left}, {right})"
-            if op == "mod":
-                return f"_b_mod({left}, {right})"
-            sign = {"add": "+", "sub": "-", "mul": "*"}[op]
-            return f"({left} {sign} {right})"
+            return f"_b_number_arithmetic({json.dumps(op)}, {self.expr(ch[0])}, {self.expr(ch[1])})"
         return super().expr(e)
 
     def _summarize(self, e):
@@ -207,6 +237,8 @@ class ExactJS(JavaScriptLowerer):
             if reducer in {"count", "sum"}:
                 zero = "0n" if val is None or e.operands[val].typ.name == "Int" else "0"
                 setup.append(f"let {acc} = {zero};")
+                if zero == "0":
+                    term = f"_b_b_to_float({term})"
                 step = f"{acc} += {term};"
                 result = acc
             elif reducer in {"min", "max"}:

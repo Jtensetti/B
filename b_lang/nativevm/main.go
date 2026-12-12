@@ -153,10 +153,9 @@ func dispatchFull(exe *os.File, path string) int {
 		return 0
 	}
 	if len(args) > 0 && args[0] == "check-hive-stdio" {
-		if err := checkHiveStdio(args[1:]); err != nil {
+		if err := checkHiveStdio(args[1:], exe, os.Stdout); err != nil {
 			fail("E_HIVE_BEHAVIOR: %v", err)
 		}
-		fmt.Fprintln(os.Stdout, "Whole-program cases matched both Hive receipts.")
 		return 0
 	}
 	if len(args) > 0 && args[0] == "replace-hive-library" {

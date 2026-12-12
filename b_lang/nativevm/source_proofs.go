@@ -401,7 +401,7 @@ func (c *checker) checkKeeping() {
 					walk(e.Operands[1], next)
 					return
 				case "core":
-					if !slices.Contains([]string{"scalar", "abs", "min", "max", "round_even", "round_away", "round_away_preview", "to_float", "to_float_preview", "to_int", "div_euclid", "rem_euclid", "rem_trunc", "str_contains", "str_starts", "str_ends", "str_lower", "str_upper", "str_trim"}, e.Value.(string)) {
+					if !slices.Contains([]string{"scalar", "abs", "min", "max", "round_even", "round_even_preview", "round_away", "round_away_preview", "to_float", "to_float_preview", "to_int", "div_euclid", "rem_euclid", "rem_trunc", "str_contains", "str_starts", "str_ends", "str_lower", "str_upper", "str_trim"}, e.Value.(string)) {
 						fail("E_KEEPING: unsupported operation %s", e.Value)
 					}
 				case "call":

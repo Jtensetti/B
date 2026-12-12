@@ -228,7 +228,7 @@ def host_reader(edition):
             _preview_text_boundaries(root)
             _preview_exact_js_integer_division(root)
             _preview_exact_js_integer_arithmetic(root)
-            _preview_round_away(root)
+            _preview_integer_rounding(root)
             _preview_colors(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
@@ -604,7 +604,7 @@ def _preview_decimal_text(root):
         ),
         "runtime.py": (
             b"def b_to_float(value: Any) -> float:",
-            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int, b_round_away_preview\n\n\ndef b_to_float(value: Any) -> float:",
+            b"from ._preview_decimal_text import b_preview_to_fixed, b_preview_to_float, b_preview_to_int, b_round_away_preview, b_round_even_preview\n\n\ndef b_to_float(value: Any) -> float:",
         ),
         "lowering.py": (
             b'name="b_preview_stdin_text" if bname in ("stdin_text", "stdin_text_preview") else f"b_{bname}"',
@@ -839,7 +839,7 @@ function _b_int_arithmetic(op, left, right) {
             # operator. Keep the same exact-range boundary as arithmetic.
             old = b'            return f"_b_b_{data}({args})"\n        if op == "core":'
             new = (
-                b'            if e.typ.name == "Int" and data in ("to_int", "round_even", "round_away_preview"):\n'
+                b'            if e.typ.name == "Int" and data in ("to_int", "round_even_preview", "round_away_preview"):\n'
                 b'                return f"_b_checked_int(_b_b_{data}({args}))"\n'
                 + old
             )
@@ -854,32 +854,34 @@ function _b_int_arithmetic(op, left, right) {
         path.write_bytes(source)
 
 
-def _preview_round_away(root):
+def _preview_integer_rounding(root):
     # A new instruction protects already built artifacts from a semantic
     # change while removing double rounding for new Preview programs.
     patches = {
         "compiler.py": (
             b'            return self.val(INT, "builtin", v.node, data=name)\n'
             b'        if name in ("div_euclid", "rem_euclid", "rem_trunc"):',
-            b'            op = "round_away_preview" if name == "round_away" else name\n'
+            b'            op = name + "_preview"\n'
             b'            return self.val(INT, "builtin", v.node, data=op)\n'
             b'        if name in ("div_euclid", "rem_euclid", "rem_trunc"):',
         ),
         "lowering.py": (
             b'    "round_away": "_b_b_round_away",\n',
             b'    "round_away": "_b_b_round_away",\n'
-            b'    "round_away_preview": "_b_b_round_away_preview",\n',
+            b'    "round_away_preview": "_b_b_round_away_preview",\n'
+            b'    "round_even_preview": "_b_b_round_even_preview",\n',
         ),
         "preservation.py": (
             b'    "scalar", "abs", "min", "max", "round_even", "round_away",\n',
-            b'    "scalar", "abs", "min", "max", "round_even", "round_away", "round_away_preview",\n',
+            b'    "scalar", "abs", "min", "max", "round_even", "round_away", "round_away_preview", "round_even_preview",\n',
         ),
     }
     for name in ("lowering_js.py", "lowering_web.py"):
         hook = b"function _b_b_div_euclid(a, b) {"
         patches[name] = (
             hook,
-            b"""function _b_b_round_away_preview(x) {
+            b"""function _b_b_round_even_preview(x) { return _b_b_round_even(x); }
+function _b_b_round_away_preview(x) {
   if (!Number.isFinite(x)) throw new Error('Non-finite Float');
   const whole = Math.trunc(x);
   return Math.abs(x - whole) >= 0.5 ? whole + (x >= 0 ? 1 : -1) : whole;
