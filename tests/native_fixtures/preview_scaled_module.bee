@@ -1,0 +1,4 @@
+unit parcel = 2 kg
+unit pair = 2 parcel
+fn mass(count: Int) -> Mass = count * 1 pair
+fn fee(weight: Mass) -> Int = if weight > 5 kg then 8 else 4

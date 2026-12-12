@@ -94,6 +94,7 @@ func sourceUnits() (map[string]sourceUnit, map[string]string, map[string]bool) {
 }
 func (p *sourceParser) declareUnit(kind string) {
 	n := p.id()
+	delete(p.moduleUnits, n)
 	p.tagged[n] = true
 	if p.accept("=") {
 		factor := rat(p.pop())
@@ -101,6 +102,9 @@ func (p *sourceParser) declareUnit(kind string) {
 		u, ok := p.units[base]
 		if !ok {
 			p.problem("unknown unit %s", base)
+		}
+		if p.edition == "0.39-preview" && factor.Sign() <= 0 {
+			fail("E_UNIT: scale factor for %s must be positive", n)
 		}
 		f := new(big.Rat).Mul(factor, u.factor)
 		if old, exists := p.units[n]; exists && !legacyUnits(p.edition) && (old.factor.Cmp(f) != 0 || dimName(old.dim) != dimName(u.dim)) {
@@ -117,6 +121,7 @@ func (p *sourceParser) declareUnit(kind string) {
 			break
 		}
 		n = p.id()
+		delete(p.moduleUnits, n)
 		p.tagged[n] = true
 	}
 }

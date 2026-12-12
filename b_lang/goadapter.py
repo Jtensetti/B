@@ -261,6 +261,27 @@ func wireByteLists(v reflect.Value) any {
 """
 
 
+def _result_text_checks(t: Type, value="value", depth=0) -> list[str]:
+    """Visit only Text leaves. Go JSON silently replaces invalid UTF-8, even in keys."""
+    indent = "\t" * (depth + 2)
+    if t.name == "Text" or (t.name == "Option" and t.args[0].name == "Text"):
+        condition = (f"!beeUTF8.ValidString({value})" if t.name == "Text" else
+                     f"{value} != nil && !beeUTF8.ValidString(*{value})")
+        return [indent + 'if ' + condition + ' { return nil, fmt.Errorf("Go result contains invalid UTF-8") }']
+    if t.name not in ("List", "Dict"):
+        return []
+    key, item = f"key{depth}", f"item{depth}"
+    contents = _result_text_checks(t.args[-1], item, depth + 1)
+    if t.name == "Dict":
+        binding = f"{key}, {item}" if contents else key
+        contents = _result_text_checks(t.args[0], key, depth + 1) + contents
+    elif contents:
+        binding = f"_, {item}"
+    else:
+        return []
+    return [indent + f"for {binding} := range {value} {{", *contents, indent + "}"]
+
+
 def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
     cases = []
     needs_byte_lists = False
@@ -326,13 +347,18 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
                 '\t\t}',
                 '\t\treturn value, nil',
             ]
-        elif f.result.endswith(("[]byte", "[]uint8")):
-            needs_byte_lists = True
+        elif (checks := _result_text_checks(f.signature.result)) or f.result.endswith(("[]byte", "[]uint8")):
+            needs_query_utf8 |= bool(checks)
             if f.fails:
                 lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
             else:
                 lines.append(f"\t\tvalue := {invocation}")
-            lines.append("\t\treturn wireByteLists(reflect.ValueOf(value)), nil")
+            lines.extend(checks)
+            if f.result.endswith(("[]byte", "[]uint8")):
+                needs_byte_lists = True
+                lines.append("\t\treturn wireByteLists(reflect.ValueOf(value)), nil")
+            else:
+                lines.append("\t\treturn value, nil")
         else:
             lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
         cases.append("\n".join(lines))

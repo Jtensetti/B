@@ -22,6 +22,8 @@ def _stage_abi(root: Path, managed: bool):
     target.mkdir(parents=True)
     (root / loader[1:]).parent.mkdir(exist_ok=True)
     shutil.copy(loader, root / loader[1:])
+    # A provider loaded in a fresh linker namespace also needs the loader's SONAME.
+    os.link(root / loader[1:], target / Path(loader).name)
     for name in BASE + (MANAGED if managed else ()):
         paths = list(source.glob(name))
         if not paths:
@@ -41,6 +43,18 @@ def run(bvm: Path, hive: Path, *flags: str, stdin: bytes = b"",
         _stage_abi(root, managed)
         shutil.copy(bvm, root / "bvm")
         shutil.copyfile(hive, root / "app.hive")
+        # Hosted CI supplies an empty local image when user namespaces are restricted.
+        image = os.environ.get("BEE_EMPTY_IMAGE")
+        if image:
+            argv = ["docker", "run", "--rm", "-i", "--network=none", "--read-only",
+                    "--tmpfs", "/cache:exec", "--tmpfs", "/tmp:exec", "--tmpfs", "/home",
+                    "-e", "HOME=/home", "-e", "PATH=", "-e", "BPACK_CACHE=/cache",
+                    "-e", "LANG=C.UTF-8"]
+            for name in ("bvm", "app.hive", "lib", "lib64"):
+                if (root / name).exists():
+                    argv.extend(["-v", f"{root / name}:/{name}:ro"])
+            return subprocess.run([*argv, image, "/bvm", "run", *flags, "/app.hive"],
+                                  input=stdin, capture_output=True, timeout=120)
         return subprocess.run(
             ["unshare", "--user", "--map-root-user", "--net", "--mount", "--pid",
              "--fork", "--kill-child", "--mount-proc", sys.executable, "-IS",

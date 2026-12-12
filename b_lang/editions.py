@@ -182,6 +182,7 @@ def host_reader(edition):
     with reader(edition) as root:
         if edition == "0.39-preview":
             _preview_option_scope(root)
+            _preview_module_units(root)
             _preview_enum_guard(root)
             _preview_optional_list_context(root)
             _preview_comprehension_context(root)
@@ -230,6 +231,95 @@ def host_reader(edition):
             _preview_round_away(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
+
+
+def _preview_module_units(root):
+    # Unit erasure happens before BIR generation. Retain the checked dimensions
+    # of each module's own functions for the caller's dimension pass.
+    compiler = root / "b_lang/compiler.py"
+    source = compiler.read_text(encoding="utf-8")
+    imports = '''        for statement in parsed:
+            if statement.kind == "import_b":
+                self._import_b_module(statement.parts[0], statement.parts[1])
+'''
+    check = '''        parsed = check_units(to_checks(parsed))
+        for unit, provenance in sorted(BORROWED.items()):
+            self.assumptions.append(f"unit {unit} from {provenance}: definition borrowed, not checked by B")
+'''
+    replacements = (
+        (check + imports, '        self.dimensions, self.scales = {}, {}\n' + imports + check.replace(
+            "check_units(to_checks(parsed))", "check_units(to_checks(parsed), self.dimensions, self.scales)")),
+        ("        sub_compiled = sub.compile(sub_source)\n", '''        sub_compiled = sub.compile(sub_source)
+        for name, spec in sub.scales.items():
+            if name in self.scales and self.scales[name] != spec:
+                raise BError("E_UNIT", f"Conflicting imported scales for {name}")
+            self.scales[name] = spec
+        for name, (params, result) in sub.dimensions.items():
+            if "." not in name and (any(params) or result):
+                self.dimensions[f"{alias}.{name}"] = (params, result)
+'''),
+        ("            if base not in self.units:\n",
+         "            from .units import UNITS\n            if base not in self.units and base not in UNITS:\n"),
+        ("            root_dim, base_scale = self.units[base]\n            scale = factor * base_scale\n            from .units import UNITS\n",
+         "            root_dim, base_scale = self.units.get(base, (base, 1.0))\n            scale = factor * base_scale\n"),
+    )
+    for old, new in replacements:
+        if source.count(old) != 1:
+            raise BError("E_EDITION", "Invalid Preview module dimension hook")
+        source = source.replace(old, new, 1)
+    compiler.write_text(source, encoding="utf-8")
+
+    units = root / "b_lang/units.py"
+    source = units.read_text(encoding="utf-8")
+    replacements = (
+        ('    found = borrowed(name)\n', '''    local = _scales.get()
+    if name in local:
+        return local[name]
+    found = borrowed(name)
+'''),
+        ('''            if isinstance(target, Expr) and target.kind == "name" and target.parts[0] in self.signatures:
+                name = target.parts[0]
+''', '''            name = _dotted(target)
+            if name in self.signatures:
+'''),
+        ('''def check(statements: list[Stmt]) -> list[Stmt]:
+''', '''from contextvars import ContextVar
+from math import isfinite
+
+_scales = ContextVar("module_scales", default={})
+
+
+def check(statements, signatures=None, scales=None):
+    # Extend only the current file's physical vocabulary. Semantic tags
+    # without a physical base continue to use ordinary type checking.
+    if scales is None:
+        scales = {}
+    for statement in statements:
+        if statement.kind == "unit_scale":
+            name, factor, base = statement.parts
+            if factor <= 0 or not isfinite(factor):
+                raise BError("E_UNIT", f"Unit scale factor for {name} must be finite and positive")
+            parent = scales.get(base, UNITS.get(base))
+            if parent and name not in UNITS:
+                multiplier, dimension, offset = parent
+                scales[name] = (F(str(factor)) * multiplier, dimension, offset)
+    token = _scales.set(scales)
+    try:
+        return _check(statements, {} if signatures is None else signatures)
+    finally:
+        _scales.reset(token)
+
+
+def _check(statements, signatures):
+'''),
+        ("    if not _uses_units(statements):\n        return statements\n    signatures = {}\n",
+         "    if not signatures and not _uses_units(statements):\n        return statements\n"),
+    )
+    for old, new in replacements:
+        if source.count(old) != 1:
+            raise BError("E_EDITION", "Invalid Preview physical scale hook")
+        source = source.replace(old, new, 1)
+    units.write_text(source, encoding="utf-8")
 
 
 def _preview_async_python(root):
