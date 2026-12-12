@@ -135,3 +135,38 @@ def test_preview_same_scale_in_independent_imports(tmp_path, frontends):
     for cli in frontends:
         result = invoke(cli, source, "run")
         assert (result.returncode, result.stdout, result.stderr) == (0, "8.0\n", ""), result
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    ("Mass", "Length"), ("Mass", "Float"), ("Float", "Mass"),
+    ("Money[SEK]", "Money[EUR]"), ("Dict[Text, Mass]", "Text"),
+])
+def test_preview_quantity_fields_have_a_single_dimension_per_module(tmp_path, frontends, first, second):
+    source = tmp_path / "fields.bee"
+    source.write_text(f"record A {{ amount: {first} }}\nrecord B {{ amount: {second} }}\n",
+                      encoding="utf-8")
+    reject_unit(frontends, source, "E_UNIT:")
+
+
+@pytest.mark.parametrize(("annotation", "expression"), [
+    ("Mass", "0"), ("Mass", "0.0"), ("Any", "1 kg"), ("Dict[Text, Mass]", "{}"),
+])
+def test_preview_explicit_bindings_cannot_erase_or_introduce_a_dimension(tmp_path, frontends, annotation, expression):
+    source = tmp_path / "bindings.bee"
+    for context in ("let x: {} = {}", "fn f() -> Int = let x: {} = {} in 1"):
+        source.write_text(context.format(annotation, expression) + "\n", encoding="utf-8")
+        reject_unit(frontends, source, "E_UNIT:")
+
+
+def test_preview_record_field_aliases_and_independent_modules(tmp_path, frontends):
+    for alias, dimensions in (("mass", ("Mass", "Massa")), ("length", ("Length", "Längd"))):
+        (tmp_path / f"{alias}.bee").write_text(
+            f"record A {{ size: {dimensions[0]} }}\nrecord B {{ size: {dimensions[1]} }}\n",
+            encoding="utf-8")
+    source = tmp_path / "report.bee"
+    source.write_text('import "./mass.bee" as mass\nimport "./length.bee" as length\n'
+                      'fn baseline() -> Mass = 0\nlet x: Mass = 0 kg\nprint (baseline() + x) as kg\n',
+                      encoding="utf-8")
+    for cli in frontends:
+        run = invoke(cli, source, "run")
+        assert (run.returncode, run.stdout, run.stderr) == (0, "0.0\n", ""), run

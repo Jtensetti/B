@@ -762,7 +762,7 @@ func (p *sourceParser) read() *program {
 				}
 				p.nl()
 			}
-			pr.Records = append(pr.Records, record{Name: name, Fields: fields})
+			pr.Records = append(pr.Records, record{sourceFile: p.file, Name: name, Fields: fields})
 			s.Op = "record"
 			s.Name = name
 		case "enum":

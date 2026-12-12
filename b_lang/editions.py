@@ -344,6 +344,13 @@ def _preview_module_units(root):
 ''', '''            name = _dotted(target)
             if name in self.signatures:
 '''),
+        ('''            return node.kind in ("quantity", "convert") or any(visit(p) for p in node.parts)
+''', '''            if node.kind == "let_expr" and type_dimension(node.parts[1]) is not None:
+                return True
+            if node.kind == "locals" and any(type_dimension(t) is not None for _, t, _ in node.parts[0]):
+                return True
+            return node.kind in ("quantity", "convert") or any(visit(p) for p in node.parts)
+'''),
         ('''def check(statements: list[Stmt]) -> list[Stmt]:
 ''', '''from contextvars import ContextVar
 from math import isfinite

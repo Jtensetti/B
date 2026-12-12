@@ -37,10 +37,11 @@ type stmt struct {
 	Ensures    *expr    `json:"ensures,omitempty"`
 }
 type record struct {
-	APIName string  `json:"api_name,omitempty"`
-	API     []field `json:"api_fields,omitempty"`
-	Name    string  `json:"name"`
-	Fields  []field `json:"fields"`
+	sourceFile string  // source-only record scope, excluded from BIR and Comb
+	APIName    string  `json:"api_name,omitempty"`
+	API        []field `json:"api_fields,omitempty"`
+	Name       string  `json:"name"`
+	Fields     []field `json:"fields"`
 }
 type enumVariant struct {
 	Name   string  `json:"name"`

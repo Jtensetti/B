@@ -79,16 +79,31 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 		guard, hasGuard := row[3].(int)
 		valueScope := local
 		if previewFlow && hasGuard {
-			k[guard] = child.check(k[guard], local, "Bool")
-			expectType("Bool", k[guard].Type)
+			k[guard] = guardAs(child.check(k[guard], local, "Bool"), "Bool")
 			// A reducer only evaluates its own value after its filter passes.
 			valueScope = child.narrowed(local, k[guard], true)
 		}
 		if i, ok := row[2].(int); ok {
 			k[i] = child.check(k[i], valueScope, "")
+			if previewFlow && k[i].Type == "Any" {
+				// Check dynamic payloads only after this reducer's own filter passes.
+				k[i] = guardAs(k[i], "Int")
+			}
 			t = k[i].Type
 			if !isNumericType(t) && t != "Any" {
 				fail("E_TYPE: numeric reduction expects a number")
+			}
+			if fallback, ok := row[4].(json.Number); previewFlow && ok {
+				// A min/max default has the same numeric type as a selected
+				// value, including when a filter leaves no matching rows.
+				base, _ := descriptor(t)
+				floatDefault := strings.ContainsAny(string(fallback), ".eE")
+				if base == "Int" && floatDefault {
+					fail("E_TYPE: summarize %s default: expected Int, got Float", key)
+				}
+				if base == "Float" && !floatDefault {
+					row[4] = json.Number(floatText(num(number(fallback))))
+				}
 			}
 		}
 		if !previewFlow && hasGuard {

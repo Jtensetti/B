@@ -333,7 +333,11 @@ func (c *checker) resolve(t string) string {
 		}
 	case "Dict":
 		if len(args) == 2 && args[0] == "Text" {
-			return "Dict[Text, " + c.resolve(args[1]) + "]"
+			item := c.resolve(args[1])
+			if c.parser.edition == "0.39-preview" && strings.Contains(item, "^") {
+				fail("E_UNIT: quantities inside Dict need a scalar representation")
+			}
+			return "Dict[Text, " + item + "]"
 		}
 	}
 	if c.parser.tagged[t] && sourceProfiles()[c.parser.edition]["bare_unit_tag"] {
@@ -376,6 +380,16 @@ func guardArgument(e *expr, t string, site *callSite, argument int) *expr {
 		return e
 	}
 	return &expr{Op: "guard", Type: t, Operands: []*expr{e}}
+}
+
+// An explicit binding must carry its declared dimension even when its
+// value is zero. Function returns and arguments keep their zero exception.
+func (c *checker) annotatedBinding(e *expr, t string) *expr {
+	if c.parser.edition == "0.39-preview" && e.Type != t &&
+		(strings.Contains(e.Type, "^") || strings.Contains(t, "^")) {
+		fail("E_UNIT: binding expects %s, found %s", t, e.Type)
+	}
+	return c.annotatedValue(e, t)
 }
 
 // A Preview expression can infer Float from a structural join without
@@ -1102,7 +1116,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if !resolveFirst {
 				bindHint = c.resolve(bindHint)
 			}
-			v = c.annotatedValue(v, bindHint)
+			v = c.annotatedBinding(v, bindHint)
 		}
 		name := e.Value.(string)
 		local[name] = v.Type
@@ -1777,6 +1791,11 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 		}
 		c.enums[pr.Enums[i].Name] = pr.Enums[i]
 	}
+	// Unit erasure in the reference reader tracks a field's physical
+	// dimension by name inside each module. Keep modules independent after
+	// flattening and compare resolved dimensions so type aliases agree.
+	type fieldScope struct{ file, name string }
+	fieldDimensions := map[fieldScope]string{}
 	for _, r := range pr.Records {
 		seen := map[string]bool{}
 		for i, f := range r.Fields {
@@ -1785,6 +1804,17 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 			seen[f.Name] = true
 			r.Fields[i].Type = c.resolve(f.Type)
+			if edition == "0.39-preview" {
+				key := fieldScope{r.sourceFile, f.Name}
+				dimension := r.Fields[i].Type
+				if !strings.Contains(dimension, "^") {
+					dimension = ""
+				}
+				if previous, ok := fieldDimensions[key]; ok && previous != dimension {
+					fail("E_UNIT: field %s must have one dimension within a module", f.Name)
+				}
+				fieldDimensions[key] = dimension
+			}
 		}
 	}
 	c.checkRecordCycles()
@@ -1872,7 +1902,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			}
 			s.Expression = c.check(s.Expression, env, s.Type)
 			if s.Type != "" {
-				s.Expression = c.annotatedValue(s.Expression, s.Type)
+				s.Expression = c.annotatedBinding(s.Expression, s.Type)
 			}
 			s.Type = s.Expression.Type
 			env[s.Name] = s.Type
