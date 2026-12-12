@@ -247,6 +247,13 @@ def _preview_module_units(root):
             self.assumptions.append(f"unit {unit} from {provenance}: definition borrowed, not checked by B")
 '''
     replacements = (
+        # Unit erasure inserts decimal operations, not source calls. Resolving
+        # these through the vocabulary would reject retired spellings or let
+        # a user-defined function capture the compiler-generated operation.
+        ("        kind, p = ex.kind, ex.parts\n", '''        kind, p = ex.kind, ex.parts
+        if kind == "unit_money":
+            return self._infer_builtin(p[0], p[1], symbols, expected_type, canonical=True)
+'''),
         (check + imports, '        self.dimensions, self.scales = {}, {}\n' + imports + check.replace(
             "check_units(to_checks(parsed))", "check_units(to_checks(parsed), self.dimensions, self.scales)")),
         ("        sub_compiled = sub.compile(sub_source)\n", '''        sub_compiled = sub.compile(sub_source)
@@ -272,6 +279,8 @@ def _preview_module_units(root):
     units = root / "b_lang/units.py"
     source = units.read_text(encoding="utf-8")
     replacements = (
+        ('return Expr("invoke", (Expr("name", (f"money_{kind}",)), (a, b)))',
+         'return Expr("unit_money", (f"money_{kind}", (a, b)))'),
         ('    found = borrowed(name)\n', '''    local = _scales.get()
     if name in local:
         return local[name]
@@ -422,13 +431,9 @@ function _b_b_json_encode(x) {
         source = path.read_bytes()
         if source.count(original) != 1:
             raise BError("E_EDITION", "Invalid preview JSON encoding hook")
-        path.write_bytes(source.replace(original, preview.replace(b"\\", b"\\\\"), 1))
-    path = root / "b_lang/lowering_js.py"
-    source = path.read_bytes()
-    old = b'return f"JSON.stringify({args[0]})"'
-    if source.count(old) != 1:
-        raise BError("E_EDITION", "Invalid typed JSON lowering hook")
-    path.write_bytes(source.replace(old, b'return f"_b_b_json_encode({args[0]})"', 1))
+        from ._preview_output import render_source
+        source = source.replace(original, preview.replace(b"\\", b"\\\\"), 1)
+        path.write_bytes(render_source(source, filename == "lowering_web.py", BError))
 
 
 def _preview_read_bytes(root):
@@ -449,10 +454,40 @@ def _preview_read_bytes(root):
         ),
         "lowering_js.py": (
             b'function _b_b_stdin_text() { return fs.readFileSync(0, \'utf8\'); }\n',
-            b'function _b_b_stdin_bytes() { return Array.from(fs.readFileSync(0)); }\n'
-            rb'''function _b_b_stdin_text_preview() {
+            rb'''let _b_pending = Buffer.alloc(0);
+function _b_take_input() {
+  const rest = fs.readFileSync(0);
+  if (!_b_pending.length) return rest;
+  const bytes = Buffer.concat([_b_pending, rest]);
+  _b_pending = Buffer.alloc(0);
+  return bytes;
+}
+function _b_next_line() {
+  const parts = [];
+  for (;;) {
+    if (!_b_pending.length) {
+      const buf = Buffer.allocUnsafe(8192);
+      const n = fs.readSync(0, buf, 0, buf.length, null);
+      if (!n) break;
+      _b_pending = buf.subarray(0, n);
+    }
+    const lf = _b_pending.indexOf(10);
+    if (lf < 0) {
+      parts.push(_b_pending);
+      _b_pending = Buffer.alloc(0);
+    } else {
+      parts.push(_b_pending.subarray(0, lf));
+      _b_pending = _b_pending.subarray(lf + 1);
+      break;
+    }
+  }
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
-  return decoder.decode(fs.readFileSync(0)).replace(/\\r\\n?/g, '\\n');
+  return decoder.decode(Buffer.concat(parts)).replace(/\\r+$/, '');
+}
+function _b_b_stdin_bytes() { return Array.from(_b_take_input()); }
+function _b_b_stdin_text_preview() {
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  return decoder.decode(_b_take_input()).replace(/\\r\\n?/g, '\\n');
 }
 '''
         ),
@@ -467,6 +502,21 @@ def _preview_read_bytes(root):
         if source.count(original) != 1:
             raise BError("E_EDITION", f"Invalid binary input preview hook in {filename}")
         path.write_bytes(source.replace(original, added + original, 1))
+    path = root / "b_lang/lowering_js.py"
+    source = path.read_bytes()
+    marker = b'            if data == "to_json":\n'
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid Preview input line hook")
+    path.write_bytes(source.replace(marker, b'            if data == "read_line" and not self._web_target:\n'
+                                            b'                return "_b_next_line()"\n' + marker, 1))
+    for filename, cls, is_web in (("lowering_js.py", "JavaScriptLowerer", False),
+                                  ("lowering_web.py", "WebLowerer(JavaScriptLowerer)", True)):
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        marker = f"class {cls}:\n".encode()
+        if source.count(marker) != 1:
+            raise BError("E_EDITION", "Invalid Preview input target hook")
+        path.write_bytes(source.replace(marker, marker + f"    _web_target = {is_web}\n".encode(), 1))
     (root / "b_lang/_preview_stdin.py").write_bytes((HERE / "_preview_stdin.py").read_bytes())
     compiler = root / "b_lang/compiler.py"
     source = compiler.read_bytes()
@@ -540,39 +590,6 @@ def _preview_decimal_text(root):
             raise BError("E_EDITION", "Invalid decimal text preview hook")
         source = source.replace(before, after, 1)
         if filename == "lowering_js.py":
-            # A JavaScript Number loses the Int/Float distinction. Retain the
-            # checked type at direct scalar output. A joined type alone is
-            # insufficient (e.g. mixed clamp can still select an Int).
-            printer = b"function _b_print(x) {"
-            call = b'                lines.append(f"_b_print({self.expr(s.expr)});")'
-            loop = b"        for s in program.statements:\n"
-            if any(source.count(hook) != 1 for hook in (printer, call, loop)):
-                raise BError("E_EDITION", "Invalid Preview JS print hook")
-            source = source.replace(printer, b"""function _b_print(x, floating) {
-  if (floating && Number.isFinite(x)) {
-    if (Object.is(x, -0)) return console.log('-0.0');
-    const magnitude = Math.abs(x);
-    if (magnitude >= 1e16 || (magnitude !== 0 && magnitude < 1e-4)) {
-      return console.log(x.toExponential().replace(/e-([0-9])$/, 'e-0$1'));
-    }
-    if (Number.isInteger(x)) return console.log(String(x) + '.0');
-  }""", 1)
-            source = source.replace(loop, b"""        float_names = set()
-        for s in program.statements:
-            if s.op in ("let", "print"):
-                e = s.expr
-                floating = e.typ == FLOAT and (
-                    e.op in ("guard", "literal", "div", "call") or
-                    (e.op == "neg" and e.operands[0].op == "literal") or
-                    (e.op == "builtin" and e.data in ("to_float", "to_float_preview")) or
-                    (e.op == "name" and e.data in float_names)
-                )
-                if s.op == "let" and floating:
-                    float_names.add(s.name)
-""", 1)
-            source = source.replace(call,
-                b'                flag = ", true" if floating else ""\n'
-                b'                lines.append(f"_b_print({self.expr(s.expr)}{flag});")', 1)
             # The Web compiler imports the same JS text-conversion helpers.
             js_float = (
                 b"function _b_parse_float(text) {\n"
