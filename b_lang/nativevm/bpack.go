@@ -222,11 +222,15 @@ func (b *bundle) validateFiles(t *bundleTarget) (map[string]bundleFile, error) {
 // One scratch buffer per active inflater. A Zstandard block can produce up
 // to 128 KiB at once. Keep the buffers private to this archive.
 func (b *bundle) takeBuffer() []byte {
+	return b.takeBufferOfSize(128 << 10)
+}
+
+func (b *bundle) takeBufferOfSize(size int) []byte {
 	buf := <-b.inflaters
-	if buf == nil {
-		return make([]byte, 128<<10)
+	if cap(buf) < size {
+		return make([]byte, size)
 	}
-	return buf
+	return buf[:size]
 }
 
 func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
@@ -256,7 +260,16 @@ func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
 			}
 		}
 	}
-	buf := b.takeBuffer()
+	_, staging := dest.(*os.File)
+	split := staging && member.Method == zip.Store && spec.Size >= 1<<20 &&
+		spec.Size > b.storedSplit && runtime.GOMAXPROCS(0) > 1
+	// Amortize channel handoffs for large stored files. The two alternating
+	// buffers together use at most 1 MiB per active copy, independent of size.
+	block := 128 << 10
+	if split && spec.Size >= 16<<20 {
+		block = 512 << 10
+	}
+	buf := b.takeBufferOfSize(block)
 	defer func() { b.inflaters <- buf }()
 	f, err := member.Open()
 	if err != nil {
@@ -265,7 +278,7 @@ func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
 	defer f.Close()
 	var n int64
 	var sum []byte
-	if _, file := dest.(*os.File); file && member.Method == zip.Store && spec.Size >= 1<<20 && spec.Size > b.storedSplit && runtime.GOMAXPROCS(0) > 1 {
+	if split {
 		n, sum, err = streamStored(dest, f, buf)
 	} else {
 		hash := sha256.New()

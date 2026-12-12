@@ -115,3 +115,75 @@ func TestStoredTargetVerification(t *testing.T) {
 		}
 	}
 }
+
+func TestLargeStoredCopyPreservesZipChecks(t *testing.T) {
+	old := runtime.GOMAXPROCS(2)
+	defer runtime.GOMAXPROCS(old)
+	dir := t.TempDir()
+	raw, err := os.Create(filepath.Join(dir, "stored.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	z := zip.NewWriter(raw)
+	body, err := z.CreateHeader(&zip.FileHeader{Name: "payload", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	block := make([]byte, 512<<10)
+	for i := 0; i <= 32; i++ {
+		block[0] = byte(i)
+		if i == 32 {
+			block = block[:17]
+		}
+		if _, err := body.Write(block); err != nil {
+			t.Fatal(err)
+		}
+		h.Write(block)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := raw.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := zip.NewReader(raw, info.Size())
+	if err != nil {
+		t.Fatal(err)
+	}
+	member := reader.File[0]
+	spec := bundleFile{Path: "test", SHA256: fmt.Sprintf("%x", h.Sum(nil)), Size: 16<<20 + 17}
+	b := bundle{members: map[string]*zip.File{"blobs/" + spec.SHA256: member}, inflaters: make(chan []byte, 1)}
+	b.inflaters <- make([]byte, 128<<10)
+	dst, err := os.Create(filepath.Join(dir, "copy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dst.Close()
+	if err := b.writeBlob(dst, spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyFileDigest(dst, spec.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	scratch := b.takeBuffer()
+	if len(scratch) != 128<<10 || cap(scratch) != 512<<10 {
+		t.Fatalf("unexpected pooled buffer len=%d cap=%d", len(scratch), cap(scratch))
+	}
+	b.inflaters <- scratch
+	offset, err := member.DataOffset()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.WriteAt([]byte{0xff}, offset+spec.Size-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.writeBlob(dst, spec); err != zip.ErrChecksum {
+		t.Fatalf("damaged ZIP tail: %v", err)
+	}
+}
