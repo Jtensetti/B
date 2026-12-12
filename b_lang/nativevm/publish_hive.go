@@ -14,7 +14,7 @@ import (
 
 // A check on this host cannot approve an unexecuted target. Require one
 // verified target and the same launch contract before running either release.
-func checkedReleaseManifest(job hiveStdioInput) (*bundleManifest, error) {
+func checkedReleaseManifest(job hiveStdioInput, candidate bool) (*bundleManifest, error) {
 	if job.standalone {
 		// Linux closes the writable descriptor before executing this ELF.
 		f, err := os.Open(job.private.Name())
@@ -24,7 +24,7 @@ func checkedReleaseManifest(job hiveStdioInput) (*bundleManifest, error) {
 		defer f.Close()
 		return verifiedNativeSnapshot(f)
 	}
-	m, _, err := inspectOpenedHive(job.private, true, false)
+	m, _, err := inspectHivePrograms(job.private, true, false, candidate)
 	if err != nil {
 		return nil, err
 	}
@@ -40,11 +40,11 @@ func publishHiveRelease(jobs []hiveStdioInput, cases []replacementCase, casesSHA
 	if before.standalone != after.standalone || bundlePath(output) == after.standalone {
 		return errors.New("publication requires matching delivery kinds and output extension")
 	}
-	old, err := checkedReleaseManifest(before)
+	old, err := checkedReleaseManifest(before, false)
 	if err != nil {
 		return fmt.Errorf("baseline: %w", err)
 	}
-	next, err := checkedReleaseManifest(after)
+	next, err := checkedReleaseManifest(after, true)
 	if err != nil {
 		return fmt.Errorf("candidate: %w", err)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -118,6 +119,12 @@ func inspectHiveManifest(name string, verify, standalone bool, expectedSHA strin
 }
 
 func inspectOpenedHive(file *os.File, verify, standalone bool) (*bundleManifest, int, error) {
+	return inspectHivePrograms(file, verify, standalone, false)
+}
+
+// Only a candidate for publication must meet today's library policy. Preserve
+// the original inspection and launch behavior for existing deliveries.
+func inspectHivePrograms(file *os.File, verify, standalone, publishing bool) (*bundleManifest, int, error) {
 	if standalone {
 		native, err := hasNativeHiveTrailer(file)
 		if err != nil {
@@ -136,6 +143,9 @@ func inspectOpenedHive(file *os.File, verify, standalone bool) (*bundleManifest,
 			return nil, 0, err
 		}
 		if p != nil {
+			if publishing {
+				checkLinks(p, true)
+			}
 			return compactManifest(raw, p), 1, nil
 		}
 	}
@@ -150,8 +160,22 @@ func inspectOpenedHive(file *os.File, verify, standalone bool) (*bundleManifest,
 	var payloads []bundleFile
 	for i := range b.manifest.Targets {
 		target := &b.manifest.Targets[i]
-		if _, err := b.validateFiles(target); err != nil {
+		files, err := b.validateFiles(target)
+		if err != nil {
 			return nil, 0, err
+		}
+		if publishing && target.Entry == "@bir" && len(b.manifest.Targets) == 1 {
+			entry := files[target.Args[0]]
+			var buf bytes.Buffer
+			if err := b.writeBlob(&buf, entry); err != nil {
+				return nil, 0, err
+			}
+			p := loadProgram(buf.Bytes())
+			if p.Edition != "" && p.Edition != b.manifest.Edition {
+				return nil, 0, errors.New("Comb language edition does not match the Hive")
+			}
+			checkLinks(p, true)
+			seen[entry.SHA256] = true // writeBlob already verified this payload
 		}
 		if verify {
 			for _, file := range target.Files {

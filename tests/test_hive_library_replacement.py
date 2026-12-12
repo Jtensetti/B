@@ -574,4 +574,23 @@ def test_new_links_reject_both_console_encodings_but_replay_old_hive(tmp_path):
         assert not (tmp_path / "blocked.hive").exists()
         assert digest(baseline) == receipt
         assert run("run", "--expect-sha256", receipt, baseline, data=b"other") == b"3\nother\n"
+    # These empty-input cases pass for both programs. An existing Hive can
+    # serve as a baseline but publication must still inspect candidate links.
+    checks.write_text(json.dumps([{"stdin": "", "stdout": "3\n\n"}]), encoding="utf-8")
+    archived_zip = tmp_path / "historical-zip.hive"
+    with ZipFile(archived_zip, "w") as archive:
+        archive.writestr("bpack.json", run("inspect", historical))
+        archive.writestr("blobs/" + digest(old_comb), old_comb.read_bytes())
+
+    def pinned(path):
+        return digest(path) + "=" + path.name
+
+    for legacy in (historical, archived_zip):
+        comparison = ["check-hive-stdio", pinned(baseline), pinned(legacy), pinned(checks)]
+        run(*comparison)
+        run(*comparison, "--publish", "blocked.hive", expected=1)
+        assert not (tmp_path / "blocked.hive").exists()
+    run("check-hive-stdio", pinned(historical), pinned(baseline), pinned(checks),
+        "--publish", "restored.hive")
+    assert digest(tmp_path / "restored.hive") == receipt
     assert digest(historical) == original_receipt
