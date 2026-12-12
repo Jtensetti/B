@@ -194,3 +194,28 @@ def test_preview_tag_conversions_keep_physical_names_and_float_results(tmp_path,
     for cli in frontends:
         run = invoke(cli, source, "run")
         assert (run.returncode, run.stdout, run.stderr) == (0, "2.0\n100000.0\n1.0\n1000.0\n0.2\n", ""), run
+
+
+def test_js_untag_keeps_numeric_kind_after_conversion_and_selection(tmp_path, frontends):
+    from shutil import which
+    node = which("node")
+    if not node:
+        pytest.skip("install Node to run the two JS exports")
+    source = tmp_path / "scalars.bee"
+    source.write_text(
+        "unit base\nunit box = 2 base\n"
+        "let qty = 3 as box\nlet converted = untag(qty to base)\n"
+        "print untag(qty)\nprint converted\nprint untag((1 as box) to base)\n"
+        "let chosen = keep_between(3, 0, 10.0)\n"
+        "print untag(chosen)\nprint untag(keep_between(30, 0, 10.0))\n",
+        encoding="utf-8")
+    expected = "3\n6.0\n2.0\n3\n10.0\n"
+    for cli in frontends:
+        run = invoke(cli, source, "run")
+        assert (run.returncode, run.stdout, run.stderr) == (0, expected, ""), run
+    for target in ("js", "js-exact"):
+        dest = tmp_path / (target + ".cjs")
+        built = invoke(frontends[0], source, "build", PREVIEW, "--target", target, "-o", dest)
+        assert not built.returncode, built
+        run = subprocess.run([node, dest], capture_output=True, text=True, timeout=30)
+        assert (run.returncode, run.stdout, run.stderr) == (0, expected, ""), run

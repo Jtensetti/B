@@ -236,7 +236,7 @@ def render_source(source, web, error):
         return value.typ == FLOAT and (
             value.op in ("add", "sub", "mul", "mod", "neg") or
             (value.op == "core" and value.data in ("round", "sum")) or
-            (value.op == "builtin" and value.data == "clamp"))
+            (value.op == "builtin" and value.data in ("clamp", "scalar")))
 
     def _selected_let(self, e, paired):
         # Evaluate the initializer in the enclosing scope. Both the local
@@ -267,6 +267,10 @@ def render_source(source, web, error):
             return f"[{self.expr(value)}, {self._number_type(value)}]"
         if value.op == "let_expr":
             return self._selected_let(value, True)
+        if value.op == "builtin" and value.data == "scalar":
+            # Removing a unit is an identity on the underlying number.
+            # A conversion may have widened it, or a clamp selected an Int.
+            return self._selected_pair(value.operands[0])
         if value.op == "builtin_from_json_preview":
             return f"_b_json_pair({self.expr(value.operands[0])})"
         if value.op == "guard":
