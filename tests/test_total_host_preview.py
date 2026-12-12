@@ -1,9 +1,12 @@
 """Preview total must keep the same numeric meaning on all Python versions."""
+import os
+from pathlib import Path
 import subprocess
+import sys
 
 from b_lang._preview_total import preview_total
 from b_lang.editions import host_reader
-from test_rounding_preview import PREVIEW, frontends
+from test_rounding_preview import PREVIEW, frontends, invoke
 
 
 def test_total_keeps_integer_prefix_and_compensates_after_conversion():
@@ -22,9 +25,14 @@ def test_total_compensates_dynamic_input(tmp_path, frontends):
 print total([a, 10000000000000000.0, -10000000000000000.0])
 print total([10000000000000000.0, a, -10000000000000000.0])
 """)
-    for cli in frontends:
-        run = subprocess.run([*cli, "run", src, "--edition", PREVIEW],
-                             capture_output=True, input="1.25\n", text=True, timeout=30)
+    exported = tmp_path / "read.py"
+    build = invoke(frontends[0], src, "build", PREVIEW, "--target", "py", "-o", exported)
+    assert (build.returncode, build.stderr) == (0, ""), build
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    commands.append([sys.executable, exported])
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    for cmd in commands:
+        run = subprocess.run(cmd, capture_output=True, input="1.25\n", text=True, timeout=30, env=env)
         assert (run.returncode, run.stdout, run.stderr) == (0, "1.25\n1.25\n", ""), run
 
 
