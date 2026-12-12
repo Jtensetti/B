@@ -167,6 +167,62 @@ def restore(engine, work, delivery, other):
             "refusals": refusals, "replays": replays}
 
 
+def publish(engine, edition, deliveries, checks_sha, engine_sha):
+    # The original build directory has gone away. Publication needs to run
+    # both programs, so finish it before the recipient's Windows job limit.
+    old, new = deliveries["old"][0], deliveries["new"][0]
+    with tempfile.TemporaryDirectory() as stage:
+        root = Path(stage)
+        (root / "old.hive").write_bytes(old)
+        (root / "candidate.hive").write_bytes(new)
+        (root / "cases.json").write_bytes(json.dumps(CASES).encode())
+        result = subprocess.run([engine, "check-hive-stdio", digest(old) + "=old.hive",
+                                 digest(new) + "=candidate.hive", checks_sha + "=cases.json",
+                                 "--publish", "released.hive"], cwd=root, capture_output=True, timeout=60)
+        if (result.returncode or result.stderr or (root / "released.hive").read_bytes() != new
+                or (root / "old.hive").read_bytes() != old):
+            raise RuntimeError(f"source-free publication failed: {result}")
+    if json.loads(result.stdout) != {
+        "format": "bee-hive-publication-v1", "engine_sha256": engine_sha, "baseline_sha256": digest(old),
+        "hive_sha256": digest(new), "cases_file_sha256": checks_sha, "case_count": len(CASES),
+        "edition": edition, "target": "any/any", "standalone": False,
+    }:
+        raise RuntimeError("unexpected publication receipt")
+    return result.stdout
+
+
+def replay_publication(engine, work, deliveries, receipt):
+    # Keep one archive at a time. Neither checks.json nor a toolchain is
+    # needed to verify the receipt and run either choice from it.
+    shutil.copy2(engine, work / ENGINE)
+    proof, path = work / "receipt.json", work / "app.hive"
+    proof.write_bytes(receipt)
+    pin = digest(receipt) + "=receipt.json"
+    refusals = replays = 0
+    for version in ("old", "new", "old"):
+        archive = deliveries[version][0]
+        path.write_bytes(archive)
+        role = ["--baseline"] if version == "old" else []
+        other = [] if role else ["--baseline"]
+        for key, selection in ((pin, other), ("0" * 64 + "=receipt.json", role)):
+            denied = isolated(ENGINE, ["run", "--publication", key, *selection, path.name], work, "125\n")
+            if denied["status"] != 1 or denied["stdout"] or "SHA-256 mismatch" not in denied["stderr"]:
+                raise RuntimeError(f"wrong release or receipt was not rejected: {denied}")
+            refusals += 1
+        for case in CASES:
+            result = isolated(ENGINE, ["run", "--publication", pin, *role, path.name], work, case["stdin"])
+            expected = {"status": int("stderr" in case), "stdout": case["stdout"], "stderr": case.get("stderr", "")}
+            if result != expected:
+                raise RuntimeError(f"{version} publication: {result} differs from {expected}")
+            replays += 1
+        if proof.read_bytes() != receipt or path.read_bytes() != archive:
+            raise RuntimeError("publication receipt or Hive changed during replay")
+    for item in (path, proof, work / ENGINE):
+        item.unlink()
+    return {"receipt_sha256": digest(receipt), "receipt": json.loads(receipt),
+            "replays": replays, "refusals": refusals}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path, required=True)
@@ -191,6 +247,8 @@ def main():
         for edition in ("0.38", "0.39-preview"):
             with tempfile.TemporaryDirectory() as source:
                 archives[edition], report["inputs"][edition] = build(engine, Path(source), edition)
+        proofs = {edition: publish(engine, edition, pair, report["inputs"][edition]["checks.json"], report["engine"])
+                  for edition, pair in archives.items()}
         with tempfile.TemporaryDirectory() as recipient:
             work = Path(recipient).resolve()
             isolate(work, args.control, report)
@@ -198,6 +256,9 @@ def main():
                 for version, other in (("old", "new"), ("new", "old"), ("old", "new")):
                     record = restore(engine, work, deliveries[version], deliveries[other])
                     report["steps"].append({"edition": edition, "version": version, **record})
+            report["publications"] = {}
+            for edition, pair in archives.items():
+                report["publications"][edition] = replay_publication(engine, work, pair, proofs[edition])
         report["passed"] = True
     finally:
         args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
