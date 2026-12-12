@@ -153,3 +153,42 @@ print selected
         result = subprocess.run(command, input='{"paid":2,"raw":3.0}\n',
                                 capture_output=True, text=True, timeout=30)
         assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+
+def test_record_updates_copy_unmodified_kinds_and_replace_changed_ones(tmp_path, frontends, node):
+    src = tmp_path / "row.bee"
+    program = r'''record Row { value: Any, note: Text, rate: Float }
+let row: Row = read_json("{\"value\":2.0,\"note\":\"old\",\"rate\":4.0}")
+let renamed = row with {note: "new"}
+let integral = renamed with {value: 2}
+let restored = integral with {value: read_json("3.0"), rate: keep_between(3, 0, 10.0)}
+let output = write_typed_json([row, renamed, integral, restored])
+'''
+    src.write_text(program + "print output\n")
+    expected = json.dumps([
+        {"value": 2.0, "note": "old", "rate": 4.0},
+        {"value": 2.0, "note": "new", "rate": 4.0},
+        {"value": 2, "note": "new", "rate": 4.0},
+        {"value": 3.0, "note": "new", "rate": 3},
+    ]) + "\n"
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    for target in ("js", "js-exact"):
+        dest = tmp_path / (target + ".cjs")
+        build(frontends, src, dest, target)
+        commands.append([node, dest])
+    for command in commands:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+    src.write_text(program + "view app() = text(output)\n")
+    html, runner = tmp_path / "app.html", tmp_path / "app.cjs"
+    build(frontends, src, html, "web")
+    script = html.read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
+    runner.write_text("""global.document = {
+  readyState: 'complete',
+  getElementById() { return {replaceChildren(el) { console.log(el.textContent); }}; },
+  createElement() { return {}; },
+};
+""" + script, encoding="utf-8")
+    result = subprocess.run([node, runner], text=True, capture_output=True, timeout=30)
+    assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result

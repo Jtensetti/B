@@ -177,6 +177,19 @@ def render_source(source, web, error):
         source = source.replace(old, new, 1)
 
     edit(b'return a.concat(b);', b'return _b_concat(a, b);')
+    edit(b'function _b_record_with(rec, updates) { return Object.assign({}, rec, updates); }',
+         b"""function _b_record_with(rec, entries) {
+  // A record update preserves untouched field kinds. An assigned field
+  // replaces both its value and its descriptor, without mutating the source.
+  const shape = new Map(_b_shapes.get(rec));
+  const updates = Object.fromEntries(entries.map(([k, [v, type]]) => {
+    shape.set(k, type);
+    return [k, v];
+  }));
+  const result = {...rec, ...updates};
+  _b_shapes.set(result, shape);
+  return result;
+}""")
     start = b'function _b_b_json_encode(x) {'
     edit(start, FORMAT.replace(b"\\", b"\\\\") + start)
     # Replace the two archived comprehension paths with a single method
@@ -226,6 +239,10 @@ def render_source(source, web, error):
         edit(b'Object.fromEntries(Object.entries(value).map', b'_b_dict(_b_entries(value).map')
         edit(b'Object.keys({args[0]})', b'_b_keys({args[0]})')
         edit(b'Object.values({args[0]})', b'_b_values({args[0]})')
+        edit(b'            pairs = ", ".join(f"{json.dumps(f)}: {self.expr(c)}" for f, c in zip(data, ch[1:]))\n'
+             b'            return f"_b_record_with({self.expr(ch[0])}, {{{pairs}}})"',
+             b'            pairs = ", ".join(f"[{json.dumps(f)}, {self._selected_pair(c)}]" for f, c in zip(data, ch[1:]))\n'
+             b'            return f"_b_record_with({self.expr(ch[0])}, [{pairs}])"')
         edit(b'({args[0]}).slice().sort(_b_cmp)', b'_b_sorted({args[0]})')
         # The value-only path is used by comparisons and conversions.
         edit(b'({args[0]}).reduce((_a, _b) => _a + _b, 0)', b'_b_selected_total({args[0]})[0]')
