@@ -646,6 +646,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		empty        any
 		count        int64
 		predicate    rowPredicate
+		directInt    bool
 		intSum       *big.Int
 	}
 	rows := make([]reduction, len(fields))
@@ -658,6 +659,10 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		}
 		if f[2] != nil {
 			r.value = numericIndex(f[2])
+			// A bare bound name evaluates to the row itself. Keep metered
+			// evaluation and avoid looking up a skipped operand prematurely.
+			r.directInt = m.work == nil && r.value >= 0 && r.value < len(e.Operands) &&
+				isIntBinder(e.Operands[r.value], binder)
 		}
 		if f[3] != nil {
 			r.guard = numericIndex(f[3])
@@ -708,7 +713,10 @@ func (m *machine) summarize(e *expr, s *scope) any {
 				}
 				continue
 			}
-			v := m.eval(e.Operands[r.value], local)
+			v := x
+			if !r.directInt {
+				v = m.eval(e.Operands[r.value], local)
+			}
 			switch r.op {
 			case "sum":
 				if n, ok := v.(*big.Int); uniqueKeys && r.intSum != nil && ok && n != nil {
