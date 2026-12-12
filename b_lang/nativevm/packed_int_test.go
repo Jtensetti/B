@@ -163,3 +163,60 @@ func TestPackedVectorOrder(t *testing.T) {
 		t.Fatal("degenerate input")
 	}
 }
+
+func TestPackedSummaryPlansReuseOnlyShape(t *testing.T) {
+	e := temperatureSummary(nil)
+	e.Operands[0] = &expr{Op: "name", Value: "temperatures", Type: "List[Int]"}
+	row := e.Operands[1]
+	cmp := func(op string, limit *expr) *expr {
+		return &expr{Op: "cmp", Value: op, Type: "Bool", Operands: []*expr{row, limit}}
+	}
+	limit := &expr{Op: "literal", Type: "Int", Value: json.Number("18")}
+	e.Operands = append(e.Operands, cmp("==", limit), cmp(">=", e.Operands[2].Operands[1]), cmp("!=", limit))
+	fields := e.Value.(map[string]any)["fields"].([]any)
+	fields[2] = []any{"normal", "count", nil, json.Number("3"), nil}
+	fields[3] = []any{"above", "sum", json.Number("1"), json.Number("4"), nil}
+	fields = append(fields, []any{"unusual", "sum", json.Number("1"), json.Number("5"), nil})
+	e.Value.(map[string]any)["fields"] = fields
+	before, err := json.Marshal(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	validateEdition(e, true)
+	if e.selection == nil || len(e.selection.tests) != 2 {
+		t.Fatal("complements should share scans")
+	}
+	after, err := json.Marshal(e)
+	if err != nil || string(after) != string(before) {
+		t.Fatal("plan changed the wire program")
+	}
+	for _, values := range [][]int32{{-33, -32, 1, 18, 18}, {1, 2, 3}, {18, 19, -99, -42}, {-32}} {
+		xs := &packedInts{small: values, maxMagnitude: 99}
+		s := (&scope{}).child()
+		s.values["temperatures"] = xs
+		got := (&machine{preview: true}).summarize(e, s)
+		if xs.boxed != nil {
+			t.Fatal("unexpected fallback")
+		}
+		budget := 1000
+		want := (&machine{preview: true, work: &budget}).summarize(e, s)
+		if !equal(got, want) || render(got, "print") != render(want, "print") {
+			t.Fatal(values, got, want)
+		}
+	}
+	fields[1] = fields[0]
+	validateEdition(e, true)
+	if e.selection != nil {
+		t.Fatal("duplicate key should fall back")
+	}
+}
+
+func TestPackedSummaryRefusesComputedGuards(t *testing.T) {
+	e := temperatureSummary(nil)
+	d := e.Value.(map[string]any)
+	d["fields"] = d["fields"].([]any)[:2]
+	e.Operands[2].Operands[1] = &expr{Op: "core", Value: "read_line"}
+	if planPackedSummary(e) != nil {
+		t.Fatal("cannot move an effectful predicate")
+	}
+}

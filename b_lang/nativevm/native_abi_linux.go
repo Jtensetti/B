@@ -71,16 +71,17 @@ static int64_t bee_i64_i64_i64(void *fn, int64_t a, int64_t b) {
     return ((int64_t (*)(int64_t, int64_t))fn)(a, b);
 }
 // Preserve the full sequence of foreign calls, even for stateful
-// providers. A bounded block of uint64_t or int64_t results fits exactly
-// in a signed 128-bit accumulator on both supported Linux architectures.
+// providers. The entire range fits a signed 128-bit accumulator: at most
+// INT64_MAX calls, each with magnitude no greater than UINT64_MAX.
 enum bee_repeat_kind {
     BEE_I32_1, BEE_I32_2, BEE_I64_0, BEE_I64_1, BEE_I64_2, BEE_U64_0, BEE_U64_TEXT
 };
 typedef struct { uint64_t hi, lo; int negative; } bee_wide_int;
 static bee_wide_int bee_sum_calls(void *fn, enum bee_repeat_kind kind,
         int64_t a, int64_t b, unsigned long seed, const unsigned char *text, size_t size,
-        unsigned int count) {
-    __int128 total = 0;
+        unsigned int count, bee_wide_int previous) {
+    __int128 total = ((__int128)previous.hi << 64) | previous.lo;
+    if (previous.negative) total = -total;
     for (unsigned int i = 0; i < count; ++i) {
         switch (kind) {
         case BEE_I32_1: total += bee_i32_i32(fn, a); break;
@@ -366,22 +367,21 @@ func (m *machine) repeatedIntegerSum(value *expr, s *scope, binder string, count
 		return nil
 	}
 	fn := site.address()
-	var total, block, low big.Int
+	// Keep crossings bounded, carrying the exact sum across blocks. Only
+	// the final value needs a Bee Int. Both supported targets use 64-bit words.
+	var sum C.bee_wide_int
 	for count > 0 {
 		n := min(count, 256)
-		part := C.bee_sum_calls(fn, kind, a, b, seed, (*C.uchar)(unsafe.Pointer(unsafe.StringData(text))), C.size_t(len(text)), C.uint(n))
-		block.SetUint64(uint64(part.hi))
-		block.Lsh(&block, 64)
-		block.Add(&block, low.SetUint64(uint64(part.lo)))
-		if part.negative != 0 {
-			total.Sub(&total, &block)
-		} else {
-			total.Add(&total, &block)
-		}
+		sum = C.bee_sum_calls(fn, kind, a, b, seed, (*C.uchar)(unsafe.Pointer(unsafe.StringData(text))),
+			C.size_t(len(text)), C.uint(n), sum)
 		count -= n
 	}
 	runtime.KeepAlive(text)
-	return &total
+	total := new(big.Int).SetBits([]big.Word{big.Word(sum.lo), big.Word(sum.hi)})
+	if sum.negative != 0 {
+		total.Neg(total)
+	}
+	return total
 }
 
 func (cache *nativePlanCache) invoke(e *expr, args []any) any {

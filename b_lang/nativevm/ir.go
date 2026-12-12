@@ -10,15 +10,16 @@ import (
 )
 
 type expr struct {
-	record   *recordLayout    // private ordered layout for a small named record
-	delete   *asciiDeletePlan // private execution plan, never serialized
-	site     *callSite        // source-only; never serialized in Comb
-	exact    *big.Rat         // compile-time value of a folded physical quantity
-	Op       string           `json:"op"`
-	Type     string           `json:"type,omitempty"`
-	Value    any              `json:"value,omitempty"`
-	Operands []*expr          `json:"operands,omitempty"`
-	Foreign  string           `json:"foreign,omitempty"`
+	selection *packedSummaryPlan // Preview-only shape, no input values or results
+	record    *recordLayout      // private ordered layout for a small named record
+	delete    *asciiDeletePlan   // private execution plan, never serialized
+	site      *callSite          // source-only; never serialized in Comb
+	exact     *big.Rat           // compile-time value of a folded physical quantity
+	Op        string             `json:"op"`
+	Type      string             `json:"type,omitempty"`
+	Value     any                `json:"value,omitempty"`
+	Operands  []*expr            `json:"operands,omitempty"`
+	Foreign   string             `json:"foreign,omitempty"`
 }
 type field struct {
 	Name string `json:"name"`
@@ -159,4 +160,7 @@ func validateEdition(e *expr, preview bool) {
 	}
 	e.delete = planASCIIDeletes(e)
 	e.record = planRecordLayout(e)
+	if preview && e.Op == "summarize" {
+		e.selection = planPackedSummary(e)
+	}
 }

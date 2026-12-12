@@ -345,88 +345,120 @@ func (xs *packedInts) fitsSum() bool {
 	return xs.size() > 0 && xs.maxMagnitude <= math.MaxInt64/uint64(xs.size())
 }
 
-func (xs *packedInts) summary(e *expr) *object {
-	// Every partial sum, subset and complement must fit. Otherwise use the
-	// ordinary arbitrary-precision interpreter for the entire expression.
-	if !xs.fitsSum() {
+// A checked program can share its reduction layout across executions.
+// Distinct comparisons each get one scan, even if several fields request
+// a sum, a count or the complement of the same selection.
+type packedSummaryPlan struct {
+	keys   []string
+	fields []packedField
+	tests  []intSelection
+}
+
+type packedField struct {
+	test        int // -1 includes every value
+	sum, invert bool
+}
+
+func planPackedSummary(e *expr) *packedSummaryPlan {
+	if len(e.Operands) == 0 {
 		return nil
 	}
-	d := e.Value.(map[string]any)
-	binder := d["binder"].(string)
-	fields := d["fields"].([]any)
-	if len(fields) == 0 || len(fields) > 32 {
+	d, _ := e.Value.(map[string]any)
+	binder, ok := d["binder"].(string)
+	fields, _ := d["fields"].([]any)
+	if !ok || len(fields) == 0 || len(fields) > 32 {
 		return nil
 	}
-	type column struct {
-		key                   string
-		sum, filtered, invert bool
-	}
-	var cols [32]column
-	var selection intSelection
-	selected := false
-	for i, field := range fields {
-		f := field.([]any)
-		c := column{key: f[0].(string), sum: f[1] == "sum", filtered: f[3] != nil}
-		for _, prior := range cols[:i] {
-			if prior.key == c.key {
-				return nil
-			}
-		}
-		if f[4] != nil {
+	operand := func(index any) *expr {
+		n, ok := index.(json.Number)
+		if !ok {
 			return nil
 		}
-		if c.sum {
-			if f[2] == nil {
-				return nil
-			}
-			j := numericIndex(f[2])
-			if j < 0 || j >= len(e.Operands) || !isIntBinder(e.Operands[j], binder) {
+		i, err := n.Int64()
+		if err != nil || i <= 0 || i >= int64(len(e.Operands)) {
+			return nil
+		}
+		return e.Operands[i]
+	}
+	plan := &packedSummaryPlan{keys: make([]string, len(fields)), fields: make([]packedField, len(fields))}
+	for i, raw := range fields {
+		f, _ := raw.([]any)
+		if len(f) != 5 || f[4] != nil {
+			return nil
+		}
+		key, ok := f[0].(string)
+		if !ok || slices.Contains(plan.keys[:i], key) {
+			return nil
+		}
+		plan.keys[i] = key
+		field := packedField{sum: f[1] == "sum", test: -1}
+		if field.sum {
+			if !isIntBinder(operand(f[2]), binder) {
 				return nil
 			}
 		} else if f[1] != "count" || f[2] != nil {
 			return nil
 		}
-		if c.filtered {
-			j := numericIndex(f[3])
-			if j < 0 || j >= len(e.Operands) {
-				return nil
-			}
-			q, ok := selectInts(e.Operands[j], binder)
+		if f[3] != nil {
+			q, ok := selectInts(operand(f[3]), binder)
 			if !ok {
 				return nil
 			}
-			c.invert = q.invert
+			field.invert = q.invert
 			q.invert = false
-			if selected && q != selection {
-				return nil
+			field.test = slices.Index(plan.tests, q)
+			if field.test < 0 {
+				field.test = len(plan.tests)
+				plan.tests = append(plan.tests, q)
 			}
-			selection = q
-			selected = true
 		}
-		cols[i] = c
+		plan.fields[i] = field
 	}
-	var stats intStats
-	if selected && xs.small != nil {
-		stats = reduceSmall(xs.small, selection.bound, selection.equal, xs.maxMagnitude)
-	} else if selected {
-		stats = reduceInts(xs.data, selection.bound, selection.equal)
-	} else {
-		stats.total = xs.total()
+	return plan
+}
+
+func (xs *packedInts) summary(e *expr) *object {
+	// All partial sums, including complements, have to fit for this input.
+	if !xs.fitsSum() {
+		return nil
 	}
-	out := newObject()
-	for _, c := range cols[:len(fields)] {
-		all, match := int64(xs.size()), stats.count
-		if c.sum {
-			all, match = stats.total, stats.sum
+	plan := e.selection
+	if plan == nil {
+		// Source execution may not have passed through a serialized BIR.
+		plan = planPackedSummary(e)
+		if plan == nil {
+			return nil
 		}
-		if c.filtered {
-			if c.invert {
-				all -= match
+	}
+	var stats [32]intStats
+	for i, q := range plan.tests {
+		if xs.small != nil {
+			stats[i] = reduceSmall(xs.small, q.bound, q.equal, xs.maxMagnitude)
+		} else {
+			stats[i] = reduceInts(xs.data, q.bound, q.equal)
+		}
+	}
+	if len(plan.tests) == 0 {
+		stats[0].total = xs.total()
+	}
+	out := newTypedObject(plan.keys)
+	for i, col := range plan.fields {
+		result := int64(xs.size())
+		if col.sum {
+			result = stats[0].total
+		}
+		if col.test >= 0 {
+			selected := stats[col.test].count
+			if col.sum {
+				selected = stats[col.test].sum
+			}
+			if col.invert {
+				result -= selected
 			} else {
-				all = match
+				result = selected
 			}
 		}
-		out.set(c.key, big.NewInt(all))
+		out.setTyped(i, big.NewInt(result))
 	}
 	return out
 }
