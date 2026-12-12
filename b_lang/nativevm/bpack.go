@@ -261,12 +261,19 @@ func (b *bundle) writeBlob(dest io.Writer, spec bundleFile) error {
 		return err
 	}
 	defer f.Close()
-	hash := sha256.New()
-	n, err := io.CopyBuffer(io.MultiWriter(dest, hash), f, buf)
+	var n int64
+	var sum []byte
+	if _, file := dest.(*os.File); file && member.Method == zip.Store && spec.Size >= 1<<20 && runtime.GOMAXPROCS(0) > 1 {
+		n, sum, err = streamStored(dest, f, buf)
+	} else {
+		hash := sha256.New()
+		n, err = io.CopyBuffer(io.MultiWriter(dest, hash), f, buf)
+		sum = hash.Sum(nil)
+	}
 	if err != nil {
 		return err
 	}
-	if n != spec.Size || hex.EncodeToString(hash.Sum(nil)) != spec.SHA256 {
+	if n != spec.Size || hex.EncodeToString(sum) != spec.SHA256 {
 		return fmt.Errorf("checksum mismatch: %s", spec.Path)
 	}
 	return nil
