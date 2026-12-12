@@ -10,21 +10,11 @@ package main
 typedef struct { int64_t rows, starts, ends; } bee_edges;
 static int bee_has_byte_vectors(void) { return __builtin_cpu_supports("avx2"); }
 
-// Read exactly the requested span. Overlapping fixed-size comparisons
-// avoid a library call for short literals without padding or overreads.
-static inline int bee_edge_equal(const char *a, const char *b, size_t n) {
-    if (n >= 8 && n <= 16)
-        return (memcmp(a,b,8)==0) & (memcmp(a+n-8,b+n-8,8)==0);
-    if (n >= 4 && n < 8)
-        return (memcmp(a,b,4)==0) & (memcmp(a+n-4,b+n-4,4)==0);
-    return memcmp(a,b,n)==0;
-}
-
 static inline void bee_count_edges(bee_edges *r,
         const char *row, size_t width, const char *prefix, size_t np, const char *suffix, size_t ns) {
     r->rows++;
-    if (np && width >= np) r->starts += bee_edge_equal(row, prefix, np);
-    if (ns && width >= ns) r->ends += bee_edge_equal(row + (width - ns), suffix, ns);
+    if (np && width >= np) r->starts += memcmp(row, prefix, np) == 0;
+    if (ns && width >= ns) r->ends += memcmp(row + (width - ns), suffix, ns) == 0;
 }
 
 __attribute__((target("avx2")))

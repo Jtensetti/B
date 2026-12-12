@@ -128,3 +128,38 @@ func TestPackedBindingIsLazyAndFallsBackExactly(t *testing.T) {
 		t.Fatal("work accounting")
 	}
 }
+
+func TestPackedVectorOrder(t *testing.T) {
+	if orderWords == nil {
+		t.Skip("no native vector ordering on this CPU")
+	}
+	rng := rand.New(rand.NewSource(340))
+	for n := 1; n <= 512; n++ {
+		data := make([]int64, n)
+		for i := range data {
+			data[i] = int64(rng.Uint64())
+		}
+		data[0] = math.MaxInt64
+		data[n-1] = math.MinInt64
+		before := slices.Clone(data)
+		got := orderWords(data)
+		if !slices.Equal(data, before) {
+			t.Fatal("input modified", n)
+		}
+		slices.Sort(before)
+		if !slices.Equal(got, before) {
+			t.Fatal("vector ordering", n)
+		}
+	}
+	// Repeated pivots must return to the portable path without losing data.
+	values := make([]int64, 4096)
+	values[1] = 7
+	if orderWords(values) != nil {
+		t.Fatal("expected degenerate partition")
+	}
+	xs := &packedInts{data: values, maxMagnitude: 7}
+	got := xs.ordered()
+	if !slices.IsSorted(got.data) || got.data[len(values)-1] != 7 || values[1] != 7 {
+		t.Fatal("degenerate input")
+	}
+}

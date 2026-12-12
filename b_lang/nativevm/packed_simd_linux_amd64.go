@@ -44,6 +44,7 @@ import "unsafe"
 func init() {
 	if C.bee_vector_support() != 0 {
 		reduceInts = vectorStats
+		orderWords = vectorOrder
 	}
 }
 

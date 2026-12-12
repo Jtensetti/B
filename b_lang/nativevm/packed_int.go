@@ -98,8 +98,10 @@ func packJSONInts(input string) *packedInts {
 	return nil
 }
 
-// LSD radix ordering. Exclude constant high bits and retain the original
+// Optional full vector ordering. Retain the original
 // list for subsequent expressions. Equal Ints are indistinguishable.
+var orderWords func([]int64) []int64
+
 func (xs *packedInts) ordered() *packedInts {
 	if len(xs.data) < 2 {
 		return xs
@@ -108,9 +110,14 @@ func (xs *packedInts) ordered() *packedInts {
 		return xs
 	}
 	if len(xs.data) < 256 {
-		copy := slices.Clone(xs.data)
-		slices.Sort(copy)
-		return &packedInts{data: copy, maxMagnitude: xs.maxMagnitude}
+		clone := slices.Clone(xs.data)
+		slices.Sort(clone)
+		return &packedInts{data: clone, maxMagnitude: xs.maxMagnitude}
+	}
+	if orderWords != nil && len(xs.data) >= 1024 {
+		if sorted := orderWords(xs.data); sorted != nil {
+			return &packedInts{data: sorted, maxMagnitude: xs.maxMagnitude}
+		}
 	}
 	// The frequency of every byte is invariant under permutation.
 	// Collect all eight histograms once in 8 KiB. Smaller scatter
