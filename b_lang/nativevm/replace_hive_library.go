@@ -127,7 +127,7 @@ func replaceHiveLibrary(args []string, receipt io.Writer) error {
 		}
 		p.Modules[alias] = next
 	}
-	checkLinks(p)
+	checkLinks(p, true)
 	for _, cases := range p.ConsumerExamples {
 		checkProviderCases(cases, p.Modules)
 	}

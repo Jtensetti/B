@@ -89,12 +89,18 @@ func loadProgram(raw []byte) *program {
 }
 
 func checkProgram(p *program) {
+	checkProgramLinks(p, false)
+}
+
+// Loading an existing Comb preserves its original link checks. Publication
+// also checks the reference compiler's input operations in nested modules.
+func checkProgramLinks(p *program, publishing bool) {
 	require(p.Schema == "bir" && (p.Version == 1 || p.Version == 2 || p.Version == 3), "unsupported BIR format")
 	require(len(p.ConsumerExamples) == 0 || p.Version == 3, "consumer examples require linked BIR")
 	require(!p.LegacyParameters || p.Version == 3, "legacy parameter rules require linked BIR")
 	if p.Version == 3 || len(p.Modules) != 0 || len(p.Links) != 0 {
 		require(p.Version == 3, "linked modules require BIR 3")
-		checkLinks(p)
+		checkLinks(p, publishing)
 	}
 	// 0 is the historical wire default; 1 freezes the modern value rules;
 	// 2 preserves the original validating-only Float guard of B 0.1.

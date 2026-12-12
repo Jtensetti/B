@@ -1889,7 +1889,7 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			c.verifyContracts(s)
 			c.checkAddedContracts(s)
 			c.activePure = false
-			c.effects[s.Name] = hasIO(s.Expression, c.effects)
+			c.effects[s.Name] = hasIO(s.Expression, c.effects, true)
 			for _, param := range s.Parameters {
 				restoreSourceType(local, env, param.Name)
 			}
@@ -1983,18 +1983,19 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 	pr.Statements = append(imported, pr.Statements...)
 	return pr, links
 }
-func hasIO(e *expr, effects map[string]bool) bool {
+func hasIO(e *expr, effects map[string]bool, includeBuiltins bool) bool {
 	if e == nil {
 		return false
 	}
-	if e.Op == "core" && (e.Value == "stdin_text" || e.Value == "stdin_text_preview" || e.Value == "stdin_bytes" || e.Value == "read_line") {
+	if (e.Op == "core" || includeBuiltins && e.Op == "builtin") &&
+		(e.Value == "stdin_text" || e.Value == "stdin_text_preview" || e.Value == "stdin_bytes" || e.Value == "read_line") {
 		return true
 	}
 	if e.Op == "call" && len(e.Operands) > 0 && effects[e.Operands[0].Value.(string)] {
 		return true
 	}
 	for _, v := range e.Operands {
-		if hasIO(v, effects) {
+		if hasIO(v, effects, includeBuiltins) {
 			return true
 		}
 	}

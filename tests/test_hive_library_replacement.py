@@ -514,3 +514,64 @@ def test_publish_prebuilt_hive_replays_before_atomic_receipt(tmp_path):
             assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"46\n", b""), replay
             rejected = run(engine, path, *args, stdin=b"23\n", publication=accepted.stdout + b"\n")
             assert rejected.returncode == 1 and not rejected.stdout and b"receipt SHA-256 mismatch" in rejected.stderr
+
+
+def test_new_links_reject_both_console_encodings_but_replay_old_hive(tmp_path):
+    import sys
+
+    vm = native.engine()
+    edition = "0.39-preview"
+
+    def run(*args, expected=0, data=b""):
+        result = subprocess.run([vm, *args], cwd=tmp_path, input=data, capture_output=True, timeout=30)
+        assert result.returncode == expected, result
+        if expected:
+            assert b"E_LIBRARY:" in result.stderr and b"reads application input" in result.stderr, result
+        return result.stdout
+
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    # The uncompressed Comb was emitted by ac44a5a before publication checks
+    # treated the reference compiler's input words like the standalone ones.
+    old_comb = Path(__file__).with_name("native_fixtures") / "preview-input-library-v3.bir"
+    stream = zlib.compress(old_comb.read_bytes(), wbits=-15)
+    historical = tmp_path / "historical.hive"
+    historical.write_bytes(b"B2" + zlib.crc32(stream).to_bytes(4, "little") + stream)
+    original_receipt = digest(historical)
+    assert run("run", "--expect-sha256", original_receipt, historical, data=b"other") == b"5\n\n"
+
+    run("build", old_comb, "--target", "hive", "-o", "blocked.hive", expected=1)
+    assert not (tmp_path / "blocked.hive").exists()
+
+    provider = tmp_path / "provider.bee"
+    provider.write_text("fn echo(n: Int) -> Int = n\n", encoding="utf-8")
+    run("build", provider, "--edition", edition, "--target", "comb", "-o", "clean.comb")
+    client = tmp_path / "app.bee"
+    client.write_text("print rates.echo(3)\nprint read_input()\n", encoding="utf-8")
+    checks = tmp_path / "cases.json"
+    checks.write_text('{"rates.echo":[{"args":[3],"output":3}]}', encoding="utf-8")
+    baseline = tmp_path / "approved.hive"
+    build = ["build", client, "--edition", edition, "--target", "hive", "--examples", checks]
+    run(*build, "--library", "rates=clean.comb", "-o", baseline)
+    receipt = digest(baseline)
+    # A wrapper library must not obscure input reads from a nested module.
+    wrapper = json.loads(old_comb.read_bytes())
+    wrapper["statements"] = wrapper["statements"][:1]
+    (tmp_path / "wrapper.comb").write_text(json.dumps(wrapper), encoding="utf-8")
+    run(*build, "--library", "rates=clean.comb", "--library", "extra=wrapper.comb",
+        "-o", "blocked.hive", expected=1)
+    assert not (tmp_path / "blocked.hive").exists()
+
+    provider.write_text('fn echo(n: Int) -> Int = if read_input() == "other" then 5 else n\n', encoding="utf-8")
+    candidate = tmp_path / "candidate.comb"
+    for compiler in ([vm], [sys.executable, "-m", "b_lang.cli"]):
+        subprocess.run([*compiler, "build", provider, "--edition", edition, "--target", "comb", "-o", candidate],
+                       check=True, capture_output=True, timeout=30)
+        run(*build, "--library", "rates=candidate.comb", "-o", "blocked.hive", expected=1)
+        run("replace-hive-library", "--expect-sha256", receipt, baseline, "--library", "rates=candidate.comb",
+            "--expect-library-sha256", "rates=" + digest(candidate), "-o", "blocked.hive", expected=1)
+        assert not (tmp_path / "blocked.hive").exists()
+        assert digest(baseline) == receipt
+        assert run("run", "--expect-sha256", receipt, baseline, data=b"other") == b"3\nother\n"
+    assert digest(historical) == original_receipt
