@@ -69,6 +69,8 @@ function _b_field_shape(object, name, fallback) {
   return _b_shapes.get(object)?.get(name) ?? fallback;
 }
 function _b_selected_number(op, [x, left], [y, right]) {
+  if (op === 'min' || op === 'max')
+    return (op === 'min' ? x <= y : x >= y) ? [x, left] : [y, right];
   const ints = left[0] === 'Int' && right[0] === 'Int';
   if (op === 'round') {
     const n = ints ? _b_checked_int(Number(_b_exact_round_int(BigInt(x), BigInt(y))))
@@ -100,6 +102,16 @@ function _b_selected_total(xs) {
 function _b_selected_lookup(xs, key, type) {
   if (Array.isArray(xs) && key < 0) key += xs.length;
   return Object.hasOwn(xs, key) ? [xs[key], _b_field_shape(xs, key, type)] : [null, type];
+}
+function _b_selected_extreme(xs, high) {
+  // Retain the first position on ties. Equal Int and Float values have
+  // distinct renderings, so searching for the value afterwards is lossy.
+  let best = 0;
+  for (let i = 1; i < xs.length; ++i) {
+    const order = _b_cmp(xs[i], xs[best]);
+    if (high ? order > 0 : order < 0) best = i;
+  }
+  return _b_selected_lookup(xs, best, ['Float']);
 }
 function _b_selected_text([x, type], core) {
   if (x === null && !core) return 'none';
@@ -251,12 +263,15 @@ def render_source(source, web, error):
                 self._name_tag(value) is not None or
                 value.op in ("let_expr", "lookup", "index", "record_field", "coalesce", "conditional")):
             return True
+        if (value.op == "core" and value.data in ("min_of", "max_of") and
+                self._base_type(value.typ) == FLOAT):
+            return True
         if value.typ.name == "Any" and value.op in ("builtin_from_json_preview", "guard"):
             return True
         return value.typ == FLOAT and (
             value.op in ("add", "sub", "mul", "mod", "neg") or
-            (value.op == "core" and value.data in ("round", "sum")) or
-            (value.op == "builtin" and value.data in ("clamp", "scalar")))
+            (value.op == "core" and value.data in ("round", "sum", "min", "max", "abs")) or
+            (value.op == "builtin" and value.data in ("clamp", "abs", "scalar")))
 
     def _selected_let(self, e, paired):
         # Evaluate the initializer in the enclosing scope. Both the local
@@ -309,8 +324,11 @@ def render_source(source, web, error):
             first = self._selected_pair(earlier)
             tag = self._fresh("optional")
             return f"(({tag}) => {tag}[0] == null ? {self._selected_pair(later)} : {tag})({first})"
-        if value.op == "neg":
-            return f"((p) => [-p[0], p[1]])({self._selected_pair(value.operands[0])})"
+        if value.op == "neg" or (value.op in ("core", "builtin") and value.data == "abs"):
+            result = "-p[0]" if value.op == "neg" else "_b_b_abs(p[0])"
+            return f"((p) => [{result}, p[1]])({self._selected_pair(value.operands[0])})"
+        if value.op == "core" and value.data in ("min_of", "max_of"):
+            return f"_b_selected_extreme({self.expr(value.operands[0])}, {json.dumps(value.data == 'max_of')})"
         if value.op == "core" and value.data == "sum":
             return f"_b_selected_total({self.expr(value.operands[0])})"
         args = ", ".join(self._selected_pair(c) for c in value.operands)

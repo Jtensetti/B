@@ -139,7 +139,8 @@ def test_web_mixed_prefix_and_concatenation(tmp_path, frontends, node):
     src, html, runner = [tmp_path / name for name in ("app.bee", "app.html", "app.cjs")]
     src.write_text("""let xs = [keep_between(i, -9007199254740990.0, 9007199254740991) for i in [9007199254740991, 2, -9007199254740991]]
 let a = [keep_between(3, 0, 10.0)]
-view app() = text(spell(total(xs)) + "/" + spell(total(a+a)) + "/" + write_json(a + [2.0] + a))
+let report = spell(total(xs)) + "/" + spell(total(a+a)) + "/" + write_json(a + [2.0] + a)
+view app() = text(report + "/" + spell(pick_low(a)) + "/" + spell(magnitude(-4.0)))
 """)
     build(frontends, src, html, "web")
     script = html.read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
@@ -150,4 +151,37 @@ view app() = text(spell(total(xs)) + "/" + spell(total(a+a)) + "/" + write_json(
 };
 """ + script, encoding="utf-8")
     result = subprocess.run([node, runner], text=True, capture_output=True, timeout=30)
-    assert (result.returncode, result.stdout, result.stderr) == (0, '2.0/6/[3,2.0,3]\n', ""), result
+    assert (result.returncode, result.stdout, result.stderr) == (0, '2.0/6/[3,2.0,3]/3/4.0\n', ""), result
+
+
+def test_mixed_extrema_keep_first_value_on_ties_and_magnitude_keeps_kind(tmp_path, frontends, node):
+    src = tmp_path / "extrema.bee"
+    src.write_text("""let x = keep_between(as_integer(next_line()), 0, 10.0)
+let y = keep_between(4, 0, 10.0)
+let empty: List[Float] = []
+print pick_low(x, y)
+print pick_high(x, y)
+print pick_low(x, 3.0)
+print pick_high(3.0, x)
+print pick_low([x, 3.0])
+print pick_high([3.0, x])
+print [pick_low([x]) ?? as_decimal(next_line())]
+print pick_low(empty) ?? 1.0
+print pick_high(empty)
+print magnitude(-4.0)
+print magnitude(-x) + 1
+print write_json(magnitude(-x))
+print next_line()
+""")
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    for target in ("js", "js-exact"):
+        dest = tmp_path / (target + ".cjs")
+        build(frontends, src, dest, target)
+        commands.append([node, dest])
+    for raw, x in ((3, 3), (12, 10.0)):
+        expected = [min(x, 4), max(x, 4), min(x, 3.0), max(3.0, x), min(x, 3.0), max(3.0, x),
+                    [x], 1.0, None, 4.0, abs(-x) + 1, abs(-x), "end"]
+        for command in commands:
+            result = subprocess.run(command, input=f"{raw}\nend\n", capture_output=True,
+                                    text=True, timeout=30)
+            assert not result.returncode and not result.stderr and result.stdout.splitlines() == list(map(str, expected)), result
