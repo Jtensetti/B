@@ -251,6 +251,53 @@ def render_source(source, web, error):
         edit(b'return f"({{{items}}})"', b'return f"_b_dict([{items}])"')
         edit(b'            return f"({{{pairs}}})"\n        if op == "field":',
              b'            return f"_b_shaped(({{{pairs}}}), {json.dumps(_descriptor(e.typ))})"\n        if op == "field":')
+        # A summary snapshots its source. Use the same position in the
+        # original list for the binder's numeric descriptor, even after a
+        # filter skipped rows or an equal-valued Float followed an Int.
+        edit(b"""        lines = [f"const {src} = ({self.expr(e.operands[0])}).slice();"]
+        loop_lines = []
+        result_entries = []
+""", b"""        source = e.operands[0]
+        original, index = self._fresh("source"), self._fresh("index")
+        lines = [f"const {original} = {self.expr(source)}; const {src} = {original}.slice();"]
+        loop = f"for (const {binder} of {src})"
+        if self._base_type(source.typ.args[0]) != FLOAT:
+            return self._summary_fields(e, src, lines, loop)
+        name = e.data["binder"]
+        locals_ = getattr(self, "_locals", set())
+        tags = getattr(self, "_local_tags", {})
+        self._locals = locals_ | {name}
+        self._local_tags = {**tags, name: f"_b_field_shape({original}, {index}, ['Float'])"}
+        try:
+            loop = f"for (const [{index}, {binder}] of {src}.entries())"
+            return self._summary_fields(e, src, lines, loop)
+        finally:
+            self._locals, self._local_tags = locals_, tags
+
+    def _summary_fields(self, e, src, lines, loop):
+        loop_lines = []
+        result_entries = []
+        selected = []
+""")
+        extrema = b'            elif reducer in ("min", "max"):\n'
+        edit(extrema, b"""            elif (reducer in ("min", "max") and e.operands[val_idx].typ == FLOAT and
+                  self._selected_result(e.operands[val_idx])):
+                lines.append(f"let {acc} = null;")
+                cand = self._fresh("candidate")
+                cmp_op = "<" if reducer == "min" else ">"
+                term = self._selected_pair(e.operands[val_idx])
+                upd = (f"const {cand} = {term}; "
+                       f"if ({acc} === null || {cand}[0] {cmp_op} {acc}[0]) {acc} = {cand};")
+                result_entries.append(f"{json.dumps(label)}: ({acc} === null ? {json.dumps(default)} : {acc}[0])")
+                selected.append(f"[{json.dumps(label)}, {acc} === null ? ['Float'] : {acc}[1]]")
+""" + extrema)
+        edit(b'lines.append(f"for (const {binder} of {src}) {{ " + " ".join(loop_lines) + " }")',
+             b'lines.append(f"{loop} {{ " + " ".join(loop_lines) + " }")')
+        edit(b'        lines.append("return {" + ", ".join(result_entries) + "};")',
+             b"""        record = "{" + ", ".join(result_entries) + "}"
+        if selected:
+            record = "_b_shaped(" + record + ", ['Record', " + ", ".join(selected) + "])"
+        lines.append("return " + record + ";")""")
         # WebLowerer inherits this expression method. Number alone loses
         # integral Float spellings and the sign of zero. A mixed clamp
         # returns the selected operand unchanged, including its type.
