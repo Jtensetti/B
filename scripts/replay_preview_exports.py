@@ -21,7 +21,41 @@ def run(*args):
     return result.returncode, result.stdout, result.stderr
 
 
-def replay(reader, engine, target):
+ARTIFACTS = ("bir", "comb", "hive", "native")
+
+
+def artifact_results(engine, source, isolated):
+    # A non-zero exit with empty stdout may be a legitimate language error.
+    # Require the entire native diagnostic too, including on sealed replays.
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        staged = root / "source.bee"
+        staged.write_bytes(source.read_bytes())
+        outputs = {}
+        for target in ARTIFACTS:
+            out = root / ("program." + target)
+            status, _, error = run(engine, "build", staged, "--edition", EDITION, "--target", target, "-o", out)
+            if status or not out.is_file():
+                yield target, "build", (status, b"", error)
+            else:
+                outputs[target] = out
+        staged.unlink()
+        for target, out in outputs.items():
+            if target == "hive":
+                pin = hashlib.sha256(out.read_bytes()).hexdigest()
+                if isolated:
+                    r = isolated(Path(engine), out, "--expect-sha256", pin)
+                    result = r.returncode, r.stdout, r.stderr
+                else:
+                    result = run(engine, "run", "--expect-sha256", pin, out)
+            elif target == "native":
+                result = run(out)
+            else:
+                result = run(engine, out)
+            yield target, "run", result
+
+
+def replay(reader, engine, target, delivery):
     # The same frozen reader, word selection and lowering as edition_worker.
     sys.path.insert(0, reader)
     from b_lang import compiler
@@ -34,6 +68,11 @@ def replay(reader, engine, target):
 
     cases = json.load(sys.stdin)
     counts = dict(total=len(cases), web=0, accepted=0, success=0, python_matches=0, matched_success=0)
+    isolated = None
+    if delivery == "isolated":
+        isolated = runpy.run_path(str(ROOT / "scripts/offline_recipient.py"))["run"]
+    if delivery != "skip":
+        counts["artifacts"] = dict.fromkeys(ARTIFACTS, 0)
     differences = []
     with tempfile.TemporaryDirectory() as tmp:
         bee, py, js = [Path(tmp) / ("sample." + ext) for ext in ("bee", "py", "cjs")]
@@ -71,7 +110,14 @@ def replay(reader, engine, target):
             else:
                 counts["python_matches"] += 1
             counts["success"] += int(expected[0] == 0)
-            native = run(engine, "run", bee, "--edition", EDITION)[:2]
+            direct = run(engine, "run", bee, "--edition", EDITION)
+            native = direct[:2]
+            if delivery != "skip":
+                for kind, step, result in artifact_results(engine, bee, isolated):
+                    if step != "run" or result != direct:
+                        differences.append([location, kind, step, repr(direct)[:300], repr(result)[:300]])
+                    else:
+                        counts["artifacts"][kind] += 1
             if native != expected:
                 differences.append([location, "engine", repr(expected)[:200], repr(native)[:200]])
             try:
@@ -81,6 +127,8 @@ def replay(reader, engine, target):
                 continue
             status, out, err = run("node", js)
             actual = status, out
+            if status and (b"ReferenceError:" in err or b"Cannot find module" in err):
+                differences.append([location, "Node runtime", err.decode(errors="replace")[:300]])
             if actual != expected:
                 differences.append([location, "Node", repr(expected)[:200], repr(actual)[:200],
                                     err.decode(errors="replace")[:300]])
@@ -97,14 +145,16 @@ def main():
     from scripts.replay_native_source_cases import cases
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=("js", "js-exact"), required=True)
+    parser.add_argument("--artifacts", choices=("skip", "local", "isolated"), default="skip",
+                        help="Also compare BIR, Comb, Hive and executables. Isolated runs Hive in a fresh Linux root.")
     args = parser.parse_args()
     with editions.host_reader(EDITION) as root:
         worker = [sys.executable, "-I", Path(__file__).resolve(), "--reader", root,
-                  Path(native.engine()).resolve(), args.target]
+                  Path(native.engine()).resolve(), args.target, args.artifacts]
         return subprocess.run(worker, input=json.dumps(cases()).encode()).returncode
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 5 and sys.argv[1] == "--reader":
+    if len(sys.argv) == 6 and sys.argv[1] == "--reader":
         raise SystemExit(replay(*sys.argv[2:]))
     raise SystemExit(main())

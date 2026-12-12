@@ -109,6 +109,7 @@ func init() {
 		reduceInts = vectorStats
 		reduceSmall = vectorSmall
 		orderWords = vectorOrder
+		sortOwnedWords = vectorOrderOwned
 	}
 }
 

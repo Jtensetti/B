@@ -835,6 +835,14 @@ function _b_int_arithmetic(op, left, right) {
         if source.count(hook) != 1:
             raise BError("E_EDITION", f"Invalid integer arithmetic runtime hook in {name}")
         source = source.replace(hook, runtime + hook, 1)
+        # Float % must adjust only opposite signs. Adding the divisor
+        # unconditionally loses small residues when magnitudes differ.
+        original = b"return ((a % b) + b) % b;"
+        if source.count(original) != 1:
+            raise BError("E_EDITION", f"Invalid Float remainder hook in {name}")
+        source = source.replace(original, b"""const r = a % b;
+  if (r === 0) return b < 0 ? -0 : 0;
+  return (r < 0) !== (b < 0) ? r + b : r;""", 1)
         if name == "lowering_js.py":
             lower = b'        if op == "add":\n'
             extra = (
