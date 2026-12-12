@@ -66,3 +66,72 @@ def test_preview_derived_scales_reject_zero_and_conflicting_imports(tmp_path, fr
         for cli in frontends:
             rejected = invoke(cli, source, "check")
             assert rejected.returncode and "E_UNIT" in rejected.stderr, rejected
+
+
+def reject_unit(frontends, source, code):
+    output = source.with_suffix(".hive")
+    output.write_bytes(b"approved")
+    for cli in frontends:
+        result = invoke(cli, source, "build", PREVIEW, "--target", "hive", "-o", output)
+        assert result.returncode == 1 and code in result.stderr, result
+        assert output.read_bytes() == b"approved"
+
+
+@pytest.mark.parametrize("first", ["unit", "currency"])
+@pytest.mark.parametrize("second", ["unit", "currency"])
+def test_preview_rejects_repeated_tags(tmp_path, frontends, first, second):
+    source = tmp_path / "duplicate.bee"
+    source.write_text(f"{first} Ticket\n{second} Ticket\n", encoding="utf-8")
+    reject_unit(frontends, source, "E_UNIT:" if second == "unit" else "E_CURRENCY:")
+
+
+@pytest.mark.parametrize(("declaration", "code"), [
+    ("parcel, parcel", "E_UNIT:"),
+    ("parcel = 2 kg\nunit parcel = 2 kg", "E_UNIT:"),
+    ("degC = 1 K", "E_UNIT:"),
+    ("codepoints", "E_UNIT:"),
+    ("Tick\nrecord Tick { n: Int }", "E_NAME:"),
+    ("Tick\nenum Tick { Tock }", "E_NAME:"),
+    ("parcel\nprint 1 parcel as parcel", "E_UNIT:"),
+    ("parcel\nprint 1 m per parcel as m per parcel", "E_UNIT:"),
+])
+def test_preview_rejects_conflicting_declarations(tmp_path, frontends, declaration, code):
+    source = tmp_path / "units.bee"
+    source.write_text(f"unit {declaration}\n", encoding="utf-8")
+    reject_unit(frontends, source, code)
+
+
+@pytest.mark.parametrize(("declaration", "code"), [
+    ("Token = 2 kg", "E_SYNTAX:"),
+    ("Token\nunit small = 0.1 Token", "E_CURRENCY:"),
+])
+def test_preview_disallows_fixed_scales_on_currency_tags(tmp_path, frontends, declaration, code):
+    source = tmp_path / "money.bee"
+    source.write_text(f"currency {declaration}\n", encoding="utf-8")
+    reject_unit(frontends, source, code)
+
+
+@pytest.mark.parametrize("sibling", [False, True])
+def test_preview_module_cannot_capture_an_ambient_scale(tmp_path, frontends, sibling):
+    source = tmp_path / "app.bee"
+    scale = SCALE.read_text(encoding="utf-8")
+    if sibling:
+        (tmp_path / "earlier.bee").write_text(scale, encoding="utf-8")
+        scale = 'import "./earlier.bee" as earlier\n'
+    model = tmp_path / "model.bee"
+    model.write_text("fn weigh() -> Mass = 2 pair\n", encoding="utf-8")
+    source.write_text(scale + 'import "./model.bee" as model\nprint model.weigh() as kg\n', encoding="utf-8")
+    for cli in frontends:
+        rejected = invoke(cli, source, "check")
+        assert rejected.returncode == 1 and "pair" in rejected.stderr, rejected
+
+
+def test_preview_same_scale_in_independent_imports(tmp_path, frontends):
+    source = tmp_path / "app.bee"
+    for alias in ("a", "b"):
+        (tmp_path / f"{alias}.bee").write_bytes(SCALE.read_bytes())
+    source.write_text('import "./a.bee" as a\nimport "./b.bee" as b\n'
+                      'print (a.mass(1) + b.mass(1)) as kg\n', encoding="utf-8")
+    for cli in frontends:
+        result = invoke(cli, source, "run")
+        assert (result.returncode, result.stdout, result.stderr) == (0, "8.0\n", ""), result

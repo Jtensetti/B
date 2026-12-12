@@ -219,6 +219,10 @@ func countTextReader(input *bufio.Reader, separator string, rules []textSegmentC
 			pending = append(pending, part...)
 			continue
 		}
+		if err == errInputUTF8 {
+			// A direct split must report the same value error as read_input.
+			fail("E_VALUE: %v", err)
+		}
 		if err != nil && err != io.EOF {
 			fail("E_IO: %v", err)
 		}

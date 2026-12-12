@@ -179,3 +179,28 @@ func BenchmarkSegmentCounts(b *testing.B) {
 		})
 	}
 }
+
+func TestPreviewSplitReportsSameInvalidTextAsOrdinaryInput(t *testing.T) {
+	summary := textSegmentSummary("", "\n")
+	read := &expr{Op: "core", Type: "Text", Value: "stdin_text_preview"}
+	split := summary.Operands[0]
+	split.Operands[0] = read
+	rows := &expr{Op: "list_comp", Type: "List[Text]", Value: "row",
+		Operands: []*expr{split, {Op: "name", Value: "row", Type: "Text"}}}
+	tally := &expr{Op: "core", Type: "Int", Value: "len", Operands: []*expr{rows}}
+	for _, data := range []string{"a\xffb", strings.Repeat("x\n", previewTextBlockSize) + "\xf0\x9f\x90"} {
+		for _, expression := range []*expr{read, summary, tally} {
+			for _, metered := range []bool{false, true} {
+				m := machine{preview: true, in: bufio.NewReader(strings.NewReader(data))}
+				if metered {
+					work := 100
+					m.work = &work
+				}
+				_, err := jsonObservation(func() any { return m.eval(expression, &scope{}) })
+				if err != "E_VALUE: invalid UTF-8 in read_input" {
+					t.Fatalf("%s, metered %v: got %q", expression.Op, metered, err)
+				}
+			}
+		}
+	}
+}

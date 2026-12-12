@@ -1732,6 +1732,9 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			p.tagged[name] = true
 		}
 	}
+	if edition == "0.39-preview" {
+		p.initPreviewUnits(&unitVocabulary{units, p.tagged})
+	}
 	p.domains = map[string][]any{}
 	p.groups = map[string]sourceGroup{}
 	p.facts = map[string][]sourceFact{}

@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -61,7 +62,8 @@ type sourceParser struct {
 	additions     map[string][][]*expr
 	pending       []sourcePending
 	tagged        map[string]bool
-	moduleUnits   map[string]bool
+	builtins      *unitVocabulary
+	declaredUnits map[string]unitDeclaration
 	importing     map[string]bool
 	imports       map[string]string
 	readImport    func(string) ([]byte, error)
@@ -367,6 +369,9 @@ func (p *sourceParser) primary(noIn bool) *expr {
 		if _, ok := p.units[p.peek()]; ok {
 			p.feature("quantity")
 			u := p.pop()
+			if p.declaredUnits[u].tagOnly {
+				fail("E_UNIT: %s is a scalar tag, not a physical unit", u)
+			}
 			if p.accept("per") {
 				u += " per " + p.id()
 			}
@@ -742,6 +747,9 @@ func (p *sourceParser) read() *program {
 			s.Op = "permit"
 		case "record":
 			name := p.bindingName()
+			if p.declaredDimension(name) {
+				fail("E_NAME: redefinition of %s", name)
+			}
 			p.need("{")
 			p.nl()
 			var fields []field
@@ -759,6 +767,9 @@ func (p *sourceParser) read() *program {
 			s.Name = name
 		case "enum":
 			name := p.bindingName()
+			if p.declaredDimension(name) {
+				fail("E_NAME: redefinition of %s", name)
+			}
 			p.need("{")
 			p.nl()
 			var variants []enumVariant
@@ -848,26 +859,22 @@ func (p *sourceParser) read() *program {
 			child := sourceParser{
 				tokens: lex(string(rawBytes), absPath, p.edition),
 				file:   absPath, edition: p.edition,
-				units: map[string]sourceUnit{}, currencies: map[string]bool{},
-				pure: map[string]bool{}, domains: map[string][]any{},
+				currencies: maps.Clone(p.currencies),
+				pure:       map[string]bool{}, domains: map[string][]any{},
 				groups: map[string]sourceGroup{}, facts: map[string][]sourceFact{},
 				acquired: map[string]bool{}, additions: map[string][][]*expr{},
 				keeping: map[string][]string{}, guarded: map[string][][]*expr{},
-				tagged: map[string]bool{}, importing: p.importing, imports: map[string]string{},
+				importing: p.importing, imports: map[string]string{},
 				readImport: p.readImport,
 			}
-			for k, v := range p.units {
-				if !p.moduleUnits[k] {
-					child.units[k] = v
-				}
-			}
-			for k, v := range p.currencies {
-				child.currencies[k] = v
-			}
-			for k, v := range p.tagged {
-				if !p.moduleUnits[k] {
-					child.tagged[k] = v
-				}
+			// Preview imports start from the physical vocabulary, just like
+			// the reference compiler. Neither client declarations nor generated
+			// aliases from an earlier sibling become ambient unit definitions.
+			if p.builtins != nil {
+				child.initPreviewUnits(p.builtins)
+			} else {
+				child.units = maps.Clone(p.units)
+				child.tagged = maps.Clone(p.tagged)
 			}
 			part := child.read()
 			delete(p.importing, absPath)
@@ -1069,35 +1076,17 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 			s.Name = prefix + s.Name
 		}
 	}
-	// Module-generated unit aliases are usable inside the module's own
-	// graph but are not ambient unit declarations of subsequent siblings.
-	// Inheriting them re-prefixes the previous imports on every import.
-	previewUnits := parent.edition == "0.39-preview"
-	if previewUnits && parent.moduleUnits == nil {
-		parent.moduleUnits = map[string]bool{}
-	}
+	parent.importUnitDeclarations(child)
 	for k, v := range child.units {
 		if _, exists := parent.units[k]; !exists {
 			parent.units[k] = v
-			if previewUnits && child.moduleUnits[k] {
-				parent.moduleUnits[k] = true
-			}
 		}
 		parent.units[prefix+k] = v
-		if previewUnits {
-			parent.moduleUnits[prefix+k] = true
-		}
 	}
 	for k, v := range child.tagged {
 		if v {
-			if previewUnits && child.moduleUnits[k] && !parent.tagged[k] {
-				parent.moduleUnits[k] = true
-			}
 			parent.tagged[k] = true
 			parent.tagged[prefix+k] = true
-			if previewUnits {
-				parent.moduleUnits[prefix+k] = true
-			}
 		}
 	}
 	for i := range part.Records {
