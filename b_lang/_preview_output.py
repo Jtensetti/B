@@ -10,13 +10,19 @@ FORMAT = rb"""
 // Keep the original descriptor off the object so JSON and equality see only data.
 const _b_shapes = new WeakMap();
 function _b_shaped(value, type) {
-  _b_shapes.set(value, type);
+  _b_shapes.set(value, new Map(type.slice(1)));
+  return value;
+}
+function _b_selected_collection(entries, list) {
+  // Retain descriptors off the value, including the last occurrence of
+  // a duplicate dictionary key. No user key becomes a prototype setter.
+  const value = list ? entries.map(([, p]) => p[0])
+                     : Object.fromEntries(entries.map(([k, p]) => [k, p[0]]));
+  _b_shapes.set(value, new Map(entries.map(([k, p]) => [k, p[1]])));
   return value;
 }
 function _b_field_shape(object, name, fallback) {
-  const shape = _b_shapes.get(object);
-  const field = shape && shape.slice(1).find(pair => pair[0] === name);
-  return field ? field[1] : fallback;
+  return _b_shapes.get(object)?.get(name) ?? fallback;
 }
 function _b_quoted(text) {
   const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
@@ -41,6 +47,7 @@ function _b_render(x, type, json) {
   if (typeof x === 'boolean') return json ? String(x) : x ? 'True' : 'False';
   if (typeof x === 'string') return json ? JSON.stringify(x) : _b_quoted(x);
   if (typeof x === 'number') {
+    if (json === 'compact' && !Number.isFinite(x)) throw new Error('Non-finite Float');
     if (Object.is(x, -0) && kind !== 'Int') return '-0.0';
     if (Number.isFinite(x) && (kind === 'Float' || !Number.isInteger(x))) {
       const magnitude = Math.abs(x);
@@ -50,16 +57,19 @@ function _b_render(x, type, json) {
     }
     return JSON.stringify(x);
   }
+  const comma = json === 'compact' ? ',' : ', ';
+  const colon = json === 'compact' ? ':' : ': ';
+  const shape = _b_shapes.get(x);
   if (Array.isArray(x)) {
     const element = kind === 'List' ? type[1] : null;
-    return '[' + x.map(v => _b_render(v, element, json)).join(', ') + ']';
+    return '[' + x.map((v, i) => _b_render(v, shape?.get(i) ?? element, json)).join(comma) + ']';
   }
   const fields = kind === 'Record' ? type.slice(1) : _b_records.get(kind);
   const byName = fields && new Map(fields);
   return '{' + Object.entries(x).map(([k, v]) => {
     const t = kind === 'Dict' ? type[2] : byName && byName.get(k);
-    return (json ? JSON.stringify(k) : _b_quoted(k)) + ': ' + _b_render(v, t, json);
-  }).join(', ') + '}';
+    return (json ? JSON.stringify(k) : _b_quoted(k)) + colon + _b_render(v, shape?.get(k) ?? t, json);
+  }).join(comma) + '}';
 }
 """
 
@@ -78,25 +88,33 @@ def render_source(source, web, error):
         edit(b"        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS]", b"""        from .lowering_js import _descriptor
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
         js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS, f"const _b_records = new Map({json.dumps(records)});"]""")
+        # Web must use the same local selection path as JavaScript.
+        edit(b"""        if op == "let_expr":
+            b = _js_name(data)
+            val_js = self.expr(ch[0])
+            prev = set(self._locals)
+            self._locals.add(data)
+            body_js = self.expr(ch[1])
+            self._locals = prev
+            return f"((({b}) => ({body_js}))({val_js}))"
+""", b"")
         # Web emits functions before values. Reserve each lexical tag
         # first, then assign it alongside the value at every recomputation.
         edit(b'        css = _emit_style_css(program.styles)', b"""        self._selected = {}
         for s in program.statements:
             if s.op != "let":
                 continue
-            if self._mixed_clamp(s.expr):
+            if self._selected_result(s.expr):
                 self._selected[s.name] = self._fresh("selected")
-            elif s.expr.op == "name" and s.expr.data in self._selected:
-                self._selected[s.name] = self._selected[s.expr.data]
         css = _emit_style_css(program.styles)""")
-        edit(b'            js_lines.append(f"const {_js_name(s.name)} = {self.expr(s.expr)};")', b"""            if self._mixed_clamp(s.expr):
+        edit(b'            js_lines.append(f"const {_js_name(s.name)} = {self.expr(s.expr)};")', b"""            if self._selected_result(s.expr):
                 js_lines.append(f"const [{_js_name(s.name)}, {self._selected[s.name]}] = {self._selected_pair(s.expr)};")
             else:
                 js_lines.append(f"const {_js_name(s.name)} = {self.expr(s.expr)};")""")
         edit(b'            js_lines.append(f"let {_js_name(s.name)};")', b"""            js_lines.append(f"let {_js_name(s.name)};")
-            if self._mixed_clamp(s.expr):
+            if self._selected_result(s.expr):
                 js_lines.append(f"let {self._selected[s.name]};")""")
-        edit(b'            recomp_lines.append(f"  {_js_name(s.name)} = {self.expr(s.expr)};")', b"""            if self._mixed_clamp(s.expr):
+        edit(b'            recomp_lines.append(f"  {_js_name(s.name)} = {self.expr(s.expr)};")', b"""            if self._selected_result(s.expr):
                 recomp_lines.append(f"  [{_js_name(s.name)}, {self._selected[s.name]}] = {self._selected_pair(s.expr)};")
             else:
                 recomp_lines.append(f"  {_js_name(s.name)} = {self.expr(s.expr)};")""")
@@ -106,42 +124,91 @@ def render_source(source, web, error):
         # WebLowerer inherits this expression method. Number alone loses
         # integral Float spellings and the sign of zero. A mixed clamp
         # returns the selected operand unchanged, including its type.
-        edit(b'    def expr(self, e: ExprIR) -> str:', b"""    def _number_type(self, value):
-        if (value.op == "name" and value.data in getattr(self, "_selected", {})
-                and value.data not in getattr(self, "_locals", ())):
-            return self._selected[value.data]
+        edit(b'    def expr(self, e: ExprIR) -> str:', b"""    def _name_tag(self, value):
+        if value.op != "name":
+            return None
+        if value.data in getattr(self, "_locals", ()):
+            return getattr(self, "_local_tags", {}).get(value.data)
+        return getattr(self, "_selected", {}).get(value.data)
+
+    def _number_type(self, value):
+        tag = self._name_tag(value)
+        if tag is not None:
+            return tag
         if self._web_target:
             return json.dumps(_descriptor(value.typ))
         return _output_descriptor(value)
 
-    @staticmethod
-    def _mixed_clamp(value):
-        return value.op == "builtin" and value.data == "clamp" and value.typ == FLOAT
+    def _selected_result(self, value):
+        return value.typ == FLOAT and (
+            value.op in ("let_expr", "record_field") or self._name_tag(value) is not None or
+            (value.op == "builtin" and value.data == "clamp"))
+
+    def _selected_let(self, e, paired):
+        # Evaluate the initializer in the enclosing scope. Both the local
+        # and its descriptor must stop being visible at the end of the body.
+        value, result = e.operands
+        name = _js_name(e.data)
+        locals_ = getattr(self, "_locals", set())
+        tags = getattr(self, "_local_tags", {})
+        if self._selected_result(value):
+            tag = self._fresh("selected")
+            arg = self._selected_pair(value)
+            name = f"[{name}, {tag}]"
+        else:
+            tag = None
+            arg = self.expr(value)
+        self._locals = locals_ | {e.data}
+        self._local_tags = {**tags, e.data: tag}
+        try:
+            body = self._selected_pair(result) if paired else self.expr(result)
+        finally:
+            self._locals, self._local_tags = locals_, tags
+        return f"((({name}) => ({body}))({arg}))"
 
     def _selected_pair(self, value):
         # Keep each operand and descriptor together all the way through
         # nested selections. Evaluate each expression once in source order.
-        if not self._mixed_clamp(value):
+        if value.op == "name" or not self._selected_result(value):
             return f"[{self.expr(value)}, {self._number_type(value)}]"
+        if value.op == "let_expr":
+            return self._selected_let(value, True)
+        if value.op == "record_field":
+            key = json.dumps(value.data)
+            owner = self.expr(value.operands[0])
+            return f'((o) => [o[{key}], _b_field_shape(o, {key}, ["Float"])])({owner})'
         args = ", ".join(self._selected_pair(c) for c in value.operands)
         return f"((x,l,h) => x[0] < l[0] ? l : x[0] > h[0] ? h : x)({args})"
 
     def expr(self, e: ExprIR) -> str:
-        if ((e.op == "builtin" and e.data == "to_text") or
+        if e.op == "let_expr":
+            return self._selected_let(e, False)
+        if e.op in ("list", "dict", "record"):
+            values = e.operands[1::2] if e.op == "dict" else e.operands
+            if any(self._selected_result(v) for v in values):
+                if e.op == "dict":
+                    keys = map(self.expr, e.operands[::2])
+                else:
+                    keys = map(json.dumps, e.data if e.op == "record" else range(len(values)))
+                items = ", ".join(f"[{k}, {self._selected_pair(v)}]" for k, v in zip(keys, values))
+                return f"_b_selected_collection([{items}], {json.dumps(e.op == 'list')})"
+        # Dynamic Any retains its own JSON encoder. Concrete numeric
+        # operands share their selected type across all three renderings.
+        if (e.op == "builtin" and e.data == "json_encode" and
+                e.operands[0].typ.name in ("Float", "List", "Dict", "Record")):
+            mode = "'compact'"
+        elif e.op == "core" and e.data == "to_json" and e.operands[0].typ == FLOAT:
+            mode = "true"
+        elif ((e.op == "builtin" and e.data == "to_text") or
                 (e.op == "core" and e.data == "text")) and e.operands[0].typ == FLOAT:
+            mode = "false"
+        else:
+            mode = None
+        if mode is not None:
             value = e.operands[0]
-            if self._mixed_clamp(value):
-                return f"((p) => _b_render(p[0],p[1],false))({self._selected_pair(value)})"
-            return f"_b_render({self.expr(value)}, {self._number_type(value)}, false)"
-        if e.op == "let_expr" and e.data in getattr(self, "_selected", {}):
-            # A local binding can shadow a top-level result.
-            arg = self.expr(e.operands[0])
-            old = self._selected.pop(e.data)
-            try:
-                body = self.expr(e.operands[1])
-            finally:
-                self._selected[e.data] = old
-            return f"((({_js_name(e.data)}) => ({body}))({arg}))"
+            if self._selected_result(value):
+                return f"((p) => _b_render(p[0],p[1],{mode}))({self._selected_pair(value)})"
+            return f"_b_render({self.expr(value)}, {self._number_type(value)}, {mode})"
 """)
         edit(b'class JavaScriptLowerer:', b"""def _output_descriptor(e):
     default = json.dumps(_descriptor(e.typ))
@@ -185,7 +252,7 @@ class JavaScriptLowerer:""")
                     (e.op == "coalesce" and e.operands[0].op == "guard")
                 ):
                     descriptor = "null"
-                if self._mixed_clamp(e):
+                if self._selected_result(e):
                     pair = self._selected_pair(e)
                     if s.op == "print":
                         lines.append(f"((p) => _b_print(p[0],p[1]))({pair});")
@@ -195,8 +262,6 @@ class JavaScriptLowerer:""")
                         self._selected[s.name] = display_types[s.name] = tag
                     continue
                 if s.op == "let":
-                    if e.op == "name" and e.data in self._selected:
-                        self._selected[s.name] = self._selected[e.data]
                     display_types[s.name] = descriptor
 """)
         edit(b'                lines.append(f"_b_print({self.expr(s.expr)});")',

@@ -149,7 +149,8 @@ state { n: Int = 3 }
 action raise_value() { n = n + 4 }
 let bounded = keep_between(n, 1, 10.0)
 let selected = bounded
-view app() = page(title: "Reading", [metric("Value", spell(v) + "/" + spell_value(selected))])
+let local_label = let selected = keep_between(n, 1, 10.0) in write_typed_json(selected)
+view app() = page(title: "Reading", [metric("Value", spell(v) + "/" + spell_value(selected) + "/" + local_label)])
 """, encoding="utf-8")
     built = invoke(frontends[0], src, "build", PREVIEW, "--target", "web", "-o", html)
     assert not built.returncode, built
@@ -162,4 +163,51 @@ view app() = page(title: "Reading", [metric("Value", spell(v) + "/" + spell_valu
         + content + "\nfor(let i=0;i<3;i++){console.log(root.children[0].children[0].children[1].textContent);"
         "_act_raise_value();}\n", encoding="utf-8")
     r = subprocess.run([node, script], capture_output=True, timeout=30)
-    assert (r.returncode, r.stdout, r.stderr) == (0, b"3/3\n3/7\n3/10.0\n", b""), r
+    assert (r.returncode, r.stdout, r.stderr) == (0, b"3/3/3\n3/7/7\n3/10.0/10.0\n", b""), r
+
+
+def test_local_selection_survives_aliases_and_typed_json(tmp_path, frontends):
+    import sys
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("install Node to run the generated JavaScript")
+    src = tmp_path / "local.bee"
+    src.write_text("""let n = as_integer(next_line())
+let v = keep_between(n, 1, 10.0)
+let nested = let v = v in let alias = v in alias
+print write_typed_json(v)
+print write_typed_json(keep_between(n, 1, 10.0))
+print let v = keep_between(n, 1, 10.0) in spell_value(v)
+print let v = nested in write_typed_json(v)
+print spell(let local = v in local)
+print let v: Float = v in spell(v)
+print write_json(v)
+print write_json([{selected = nested}, {selected = 2.0}])
+let row = {selected = nested}
+let from_field = row.selected
+print spell(from_field)
+print write_typed_json(row)
+print write_typed_json([v, 3.0])
+print write_typed_json({next_line(): keep_between(as_integer(next_line()), 1, 10.0)})
+print next_line()
+""", encoding="utf-8")
+    commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+    for target, runtime in (("py", sys.executable), ("js-exact", node), ("js", node)):
+        artifact = tmp_path / (target + (".py" if target == "py" else ".cjs"))
+        result = invoke(frontends[0], src, "build", PREVIEW, "--target", target, "-o", artifact)
+        assert not result.returncode, result
+        commands.append([runtime, artifact])
+    for n, value in ((3, "3"), (20, "10.0")):
+        data = f"{n}\nselected\n{n}\nlast\n"
+        obj = '{"selected": ' + value + '}'
+        compact = '[{"selected":' + value + '},{"selected":2.0}]'
+        expected = (f"{value}\n" * 5 + f"{float(value)}\n{value}\n{compact}\n"
+                    f"{value}\n{obj}\n[{value}, 3.0]\n{obj}\nlast\n")
+        for cmd in commands:
+            r = subprocess.run(cmd, input=data, text=True, capture_output=True, timeout=30)
+            assert (r.returncode, r.stdout, r.stderr) == (0, expected, ""), r
+    # Selecting a value must not circumvent ordinary JS's checked Int boundary.
+    r = subprocess.run([node, tmp_path / "js.cjs"], input=f"{2**53 + 1}\n", text=True,
+                       capture_output=True, timeout=30)
+    assert r.returncode and not r.stdout and "exact range" in r.stderr, r
