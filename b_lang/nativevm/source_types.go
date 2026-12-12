@@ -677,6 +677,21 @@ func (c *checker) shape(fields []field) string {
 	c.records[name] = fields
 	return name
 }
+
+// Module-qualified types are resolved separately. Only value expressions
+// can see a let or match binding that hides an import in the current scope.
+func (c *checker) valueImport(alias string, env types, op string) (string, bool) {
+	prefix, found := c.parser.imports[alias]
+	if found && c.parser.edition == "0.39-preview" && env[alias] != "" {
+		// Qualified calls must not fall through to a linked library.
+		if op == "invoke" {
+			fail("E_TYPE: cannot call module member on %s", env[alias])
+		}
+		return "", false
+	}
+	return prefix, found
+}
+
 func (c *checker) check(e *expr, env types, hint string) *expr {
 	if e == nil {
 		return nil
@@ -730,7 +745,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if k[0].Op == "name" {
 			head := k[0].Value.(string)
 			member := e.Value.(string)
-			if prefix, isMod := c.parser.imports[head]; isMod {
+			if prefix, isMod := c.valueImport(head, env, op); isMod {
 				return c.check(&expr{Op: "name", Value: prefix + member}, env, hint)
 			}
 			if ed, isEnum := c.enums[head]; isEnum {
@@ -746,7 +761,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 		} else if k[0].Op == "attribute" && k[0].Operands[0].Op == "name" {
 			alias := k[0].Operands[0].Value.(string)
-			if prefix, isMod := c.parser.imports[alias]; isMod {
+			if prefix, isMod := c.valueImport(alias, env, op); isMod {
 				ename := prefix + k[0].Value.(string)
 				member := e.Value.(string)
 				if ed, isEnum := c.enums[ename]; isEnum {
@@ -894,7 +909,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 				}
 			} else if target.Operands[0].Op == "attribute" && target.Operands[0].Operands[0].Op == "name" {
 				alias := target.Operands[0].Operands[0].Value.(string)
-				if prefix, isMod := c.parser.imports[alias]; isMod {
+				if prefix, isMod := c.valueImport(alias, env, op); isMod {
 					cand := prefix + target.Operands[0].Value.(string)
 					if _, ok := c.enums[cand]; ok {
 						ename = cand
@@ -922,7 +937,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		name, _ := target.Value.(string)
 		if target.Op == "attribute" && target.Operands[0].Op == "name" {
 			head := target.Operands[0].Value.(string)
-			if prefix, isMod := c.parser.imports[head]; isMod {
+			if prefix, isMod := c.valueImport(head, env, op); isMod {
 				name = prefix + name
 			} else {
 				name = qualifiedName(head, name)
@@ -1900,6 +1915,14 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 	}
 	c.checkKeeping()
 	c.checkFacts()
+	if p.preloaded > 0 {
+		// The reference reader checks an imported module's top-level
+		// commands without running them as part of the client.
+		kept := slices.DeleteFunc(pr.Statements[:p.preloaded], func(s stmt) bool {
+			return s.Op == "print" || s.Op == "assert" || s.Op == "probe"
+		})
+		pr.Statements = append(kept, pr.Statements[p.preloaded:]...)
+	}
 	pr.Statements = append(imported, pr.Statements...)
 	return pr, links
 }

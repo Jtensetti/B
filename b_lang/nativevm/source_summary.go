@@ -6,7 +6,7 @@ import (
 )
 
 func (p *sourceParser) summary() *expr {
-	binder := p.id()
+	binder := p.bindingName()
 	p.need("in")
 	source := p.parse(0)
 	p.need("{")

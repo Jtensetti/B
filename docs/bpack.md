@@ -48,8 +48,13 @@ A single-Comb ZIP Hive keeps its declared external requirements; hosted Hives ar
 Every replaced operation the program calls must have sealed consumer examples.
 Add `--verify-stdio HEX=CASES.json` to run both releases before publishing.
 The SHA-256-pinned file contains 1–8 objects with exact UTF-8 `stdin` and
-`stdout` strings. All replacements must have approved library receipts.
-Disagreement or failure leaves the old Hive unchanged and writes no new Hive.
+`stdout` strings. An optional `stderr` string pins a Bee error, for example
+`{"stdin":"-1\n","stdout":"","stderr":"E_CONTRACT: Precondition of valid failed\n"}`.
+This requires exit 1 and one exact diagnostic with code `E_CONTRACT`, `E_ASSERT`,
+`E_DIV_ZERO`, `E_TYPE` or `E_VALUE`. Otherwise the case requires exit 0 and
+empty stderr. Both paths check all stdout, including output before an error.
+All replacements must have approved library receipts. A mismatch leaves
+the old Hive unchanged and writes no new Hive.
 Bee checks signatures and runs those examples before writing a separate Hive.
 This tests the supplied cases, not every possible behavior.
 
@@ -71,6 +76,20 @@ Add `--print-workflow-receipt` to write an unsigned JSON record to stdout only
 after publication. It records the Hive hash, a canonical hash of the checks,
 and how many passed, without including their inputs or outputs. Keep it with
 trusted release records; it is not a signature or proof of origin.
+
+For a replacement, supply the original trusted receipt and the same approved
+cases. Bee replays both sealed Hives before creating a new output. It refuses
+an existing destination. An optional `stderr` in a case requires exit 1 plus
+one exact Bee diagnostic, with the same five codes as `--verify-stdio`.
+Node-only builds still require successful cases.
+
+```sh
+b build app.bee --edition 0.39-preview --target hive --workflow-cases cases.json \
+  --print-workflow-receipt -o old.hive > old.json
+# After updating the dependency, keep the old delivery and receipt.
+b build app.bee --edition 0.39-preview --target hive --workflow-cases cases.json \
+  --workflow-baseline old.hive old.json --print-workflow-receipt -o new.hive > new.json
+```
 
 Use `bvm inspect --expect-sha256 HEX app.hive` to print the manifest only from
 the archive matching a saved receipt, without starting it. Add `--standalone`

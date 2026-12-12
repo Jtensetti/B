@@ -320,7 +320,9 @@ func sortedValues(values []any) []any {
 			}
 		}
 		if all {
-			slices.SortFunc(out, func(a, b any) int { return a.(*big.Int).Cmp(b.(*big.Int)) })
+			if !orderInt64(values, out) {
+				slices.SortFunc(out, func(a, b any) int { return a.(*big.Int).Cmp(b.(*big.Int)) })
+			}
 			return out
 		}
 	case float64:

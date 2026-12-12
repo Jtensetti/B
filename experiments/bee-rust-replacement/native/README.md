@@ -23,3 +23,24 @@ Locked before timing on the 97d51d2 baseline. This supplementary suite leaves th
   must be at most its paired Rust time. Publish every pair, including losses.
   A missing or incorrect answer, missing trial or mismatched process fails.
   No aggregate can rescue a failed case.
+
+From a clean checkout on Debian/Ubuntu Linux amd64 or arm64, choose an
+available CPU and a new filename. Requires Go, cc, libseccomp, zlib1g, Python
+and a separate rustc for the comparator. The driver builds the vendored
+Bee engine with cgo, denies network calls and checks the Hive inventory.
+Each recipient has an empty PATH. Build and delivery bytes include embedded
+libraries for Bee. Rust links to the same shared objects, with their copy
+excluded from compile time and included in delivery size.
+
+```sh
+python -m unittest discover -s experiments/bee-rust-replacement/native
+python experiments/bee-rust-replacement/native/compare_native.py --cpu 0 --output native.json
+```
+
+A timing loss exits 1 with all observations in JSON. Clean and edited
+launches are scored separately. A failure in either fails the whole series.
+
+Both kernels call the same C clock through their own foreign-call boundaries.
+The locked rank case measures sorting and reading the cutoff in both arms.
+Rust also reads the first and last values before the second clock call. Bee
+reads those two values while formatting the answer. No correction is applied.

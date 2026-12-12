@@ -42,6 +42,8 @@ func (p *sourceParser) invokeAt(at token, target *expr, args ...*expr) *expr {
 }
 
 type sourceParser struct {
+	bindings      []string
+	preloaded     int
 	currencies    map[string]bool
 	precedents    []precedent
 	tokens        []token
@@ -185,6 +187,17 @@ func (p *sourceParser) id() string {
 		p.problem("expected a name, found %q", p.peek())
 	}
 	return p.pop()
+}
+
+// The reference reader registers all file imports before checking declarations.
+// Record only bindings that may not hide an alias. A let expression and a
+// match arm, unlike a parameter or a collection binder, may introduce a local.
+func (p *sourceParser) bindingName() string {
+	n := p.id()
+	if p.edition == "0.39-preview" {
+		p.bindings = append(p.bindings, n)
+	}
+	return n
 }
 func expression(op string, value any, kids ...*expr) *expr {
 	return &expr{Op: op, Value: value, Operands: kids}
@@ -480,10 +493,10 @@ func (p *sourceParser) primary(noIn bool) *expr {
 	case t == "count" && (p.peek() == "adjacent" || p.peek() == "earlier"):
 		p.feature("history_count")
 		mode := p.pop()
-		before := p.id()
+		before := p.bindingName()
 		p.need(",")
 		p.nl()
-		now := p.id()
+		now := p.bindingName()
 		p.need("in")
 		p.nl()
 		source := p.parse(0)
@@ -576,9 +589,9 @@ func (p *sourceParser) comprehension(shape string, k, v *expr, end string) *expr
 	} else {
 		p.feature("list_each", "list_comp")
 	}
-	names := []string{p.id()}
+	names := []string{p.bindingName()}
 	if p.accept(",") {
-		names = append(names, p.id())
+		names = append(names, p.bindingName())
 	}
 	p.need("in")
 	source := p.parse(0)
@@ -597,12 +610,12 @@ func (p *sourceParser) comprehension(shape string, k, v *expr, end string) *expr
 }
 
 func (p *sourceParser) function() *stmt {
-	f := stmt{Op: "fn", Name: p.id()}
+	f := stmt{Op: "fn", Name: p.bindingName()}
 	p.need("(")
 	p.nl()
 	if !p.accept(")") {
 		for {
-			k := p.id()
+			k := p.bindingName()
 			p.need(":")
 			f.Parameters = append(f.Parameters, field{k, p.typ()})
 			p.nl()
@@ -670,6 +683,7 @@ func (p *sourceParser) function() *stmt {
 	return &f
 }
 func (p *sourceParser) read() *program {
+	var modules []stmt
 	pr := &program{Schema: "bir", Version: 2, Rules: 1, Edition: p.edition, Statements: []stmt{}}
 	if p.edition == "0.1" {
 		pr.Rules = 2
@@ -694,7 +708,7 @@ func (p *sourceParser) read() *program {
 			s = *p.function()
 		case "let":
 			s.Op = "let"
-			s.Name = p.id()
+			s.Name = p.bindingName()
 			s.Type = p.annotation()
 			p.need("=")
 			p.nl()
@@ -726,7 +740,7 @@ func (p *sourceParser) read() *program {
 			}
 			s.Op = "permit"
 		case "record":
-			name := p.id()
+			name := p.bindingName()
 			p.need("{")
 			p.nl()
 			var fields []field
@@ -743,7 +757,7 @@ func (p *sourceParser) read() *program {
 			s.Op = "record"
 			s.Name = name
 		case "enum":
-			name := p.id()
+			name := p.bindingName()
 			p.need("{")
 			p.nl()
 			var variants []enumVariant
@@ -800,6 +814,14 @@ func (p *sourceParser) read() *program {
 			if _, dup := p.imports[alias]; dup {
 				fail("E_NAME: duplicate import alias %s", alias)
 			}
+			if p.edition == "0.39-preview" {
+				// Like Path.with_suffix on a suffix-less import. Resolve before
+				// the cycle check and before recording native source receipts.
+				base := filepath.Base(relPath)
+				if ext := filepath.Ext(base); ext == "" || ext == "." || ext == base {
+					relPath += ".bee"
+				}
+			}
 			baseDir := filepath.Dir(p.file)
 			absPath, err := filepath.Abs(filepath.Join(baseDir, relPath))
 			if err != nil {
@@ -849,7 +871,13 @@ func (p *sourceParser) read() *program {
 			prefixModule(part, prefix, &child, p)
 			pr.Records = append(pr.Records, part.Records...)
 			pr.Enums = append(pr.Enums, part.Enums...)
-			pr.Statements = append(pr.Statements, part.Statements...)
+			if p.edition == "0.39-preview" {
+				// Check imported declarations first, so that a module cannot
+				// capture values or functions declared earlier by its client.
+				modules = append(modules, part.Statements...)
+			} else {
+				pr.Statements = append(pr.Statements, part.Statements...)
+			}
 			s.Op = "permit"
 		case "unit", "currency":
 			p.declareUnit(tok)
@@ -962,6 +990,15 @@ func (p *sourceParser) read() *program {
 		pr.Statements = append(pr.Statements, s)
 		if p.peek() != "<eof>" && p.peek() != "\n" {
 			p.problem("unexpected %q after %s", p.peek(), tok)
+		}
+	}
+	if len(modules) != 0 {
+		p.preloaded = len(modules)
+		pr.Statements = append(modules, pr.Statements...)
+	}
+	for _, name := range p.bindings {
+		if p.imports[name] != "" {
+			fail("E_NAME: binding hides module %s", name)
 		}
 	}
 	return pr
@@ -1146,7 +1183,7 @@ func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 		}
 		rewriteExpr(s.Requires, loc)
 		rewriteExpr(s.Expression, loc)
-		if len(aliases) != 0 && s.Op == "fn" {
+		if (len(aliases) != 0 || parent.edition == "0.39-preview") && s.Op == "fn" {
 			loc["result"] = true
 		}
 		rewriteExpr(s.Ensures, loc)

@@ -13,7 +13,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_qualification_replays_pinned_java_and_exits(tmp_path):
+@pytest.fixture
+def java_provider(tmp_path):
     pytest.importorskip("jpype")
     javac = shutil.which("javac")
     if not javac:
@@ -41,10 +42,10 @@ def test_qualification_replays_pinned_java_and_exits(tmp_path):
             cwd=tmp_path, env=env, capture_output=True, text=True, timeout=30,
         )
 
-    def bind(result):
+    def bind(result, guard=""):
         src.write_text(
             "package sample; public class Logic { "
-            f"public static boolean truth(boolean value) {{ return {result}; }} }}",
+            f"public static boolean truth(boolean value) {{ {guard} return {result}; }} }}",
             encoding="utf-8",
         )
         subprocess.run([javac, "-d", artifacts, src], check=True, timeout=30)
@@ -55,6 +56,11 @@ def test_qualification_replays_pinned_java_and_exits(tmp_path):
         bound = cli("bind-jvm", "--verify", manifest, "-o", provider)
         assert bound.returncode == 0, bound
 
+    return bind, cli, client, inputs
+
+
+def test_qualification_replays_pinned_java_and_exits(java_provider):
+    bind, cli, client, inputs = java_provider
     bind("value")
     recorded = cli("qualify", client, "--edition", "0.38", "--cases", inputs)
     assert recorded.returncode == 0, recorded
@@ -69,3 +75,28 @@ def test_qualification_replays_pinned_java_and_exits(tmp_path):
     rejected = cli("verify-api", client, "--edition", "0.38")
     assert rejected.returncode == 1 and "E_API_BEHAVIOR" in rejected.stderr, rejected
     assert lock.read_bytes() == original
+
+
+def test_changed_java_exception_blocks_verification_and_publication(java_provider, tmp_path):
+    bind, cli, client, inputs = java_provider
+    flags = (client, "--edition", "0.39-preview")
+    bind("value", 'if (!value) throw new IllegalArgumentException("bad value");')
+    recorded = cli("qualify", *flags, "--cases", inputs)
+    assert recorded.returncode == 0, recorded
+    lock = client.with_suffix(".bee.api-lock.json")
+    original = lock.read_bytes()
+
+    # Changing a message alone is permitted by the kind-based contract.
+    bind("value", 'if (!value) throw new IllegalArgumentException("reworded");')
+    accepted = cli("verify-api", *flags)
+    assert accepted.returncode == 0, accepted
+
+    bind("value", 'if (!value) throw new IllegalStateException("bad value");')
+    approved = tmp_path / "approved.hive"
+    approved.write_bytes(b"previous delivery")
+    for result in (cli("verify-api", *flags), cli("build", *flags, "--target", "hive", "-o", approved)):
+        assert result.returncode == 1 and "E_API_BEHAVIOR" in result.stderr, result
+        assert "java.lang.IllegalArgumentException" in result.stderr
+        assert "java.lang.IllegalStateException" in result.stderr
+    assert lock.read_bytes() == original
+    assert approved.read_bytes() == b"previous delivery"

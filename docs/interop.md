@@ -83,8 +83,8 @@ extracting either application. The comparison still checks exact contract bytes.
 
 Before promoting a trusted native build, run
 `bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json`.
-Both exact artifacts must match every approved UTF-8 `stdin`/`stdout` case
-and exit cleanly. The command checks up to eight cases without replacing
+Both exact artifacts must match every [approved case](bpack.md#build-and-run),
+including expected Bee errors. The command checks up to eight cases without replacing
 either artifact. On Linux and macOS, a timeout also stops ordinary child processes
 in the case's process group. It executes the programs with your permissions,
 not in a sandbox.
@@ -366,6 +366,11 @@ Supply every required JAR explicitly. JAR code must be trusted.
 Add `--verify` to check the actual signatures against the copied JARs before
 creating a usable provider. This needs a local JVM; it checks signatures
 without invoking methods and does not prove library behavior.
+
+For a method that throws, `b qualify` records the fully qualified Java
+exception class. A different class blocks verification, even if the message
+stays the same. Requalify older locks that recorded only
+`java.lang.reflect.InvocationTargetException` against the approved JAR first.
 
 For Linux Hive builds, add `--jvm-runtime PATH` with a self-contained Linux
 JRE for your architecture. Hive contains the JARs and Java runtime; the

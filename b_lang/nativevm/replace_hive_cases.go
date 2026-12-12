@@ -2,24 +2,64 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
 const maxReplacementCasesFile = 1 << 20
 
 type replacementCase struct {
-	Input  *string `json:"stdin"`
-	Output *string `json:"stdout"`
+	Input, Output, Stderr *string
+}
+
+// A signed-off check must have a single interpretation. The default Go
+// struct decoder silently accepts duplicate and case-insensitive keys.
+func (c *replacementCase) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if start, err := dec.Token(); err != nil || start != json.Delim('{') {
+		return errors.New("expected a case object")
+	}
+	for dec.More() {
+		key, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		var text *string
+		if err := dec.Decode(&text); err != nil || text == nil {
+			return errors.New("expected text in case field")
+		}
+		switch {
+		case key == "stdin" && c.Input == nil:
+			c.Input = text
+		case key == "stdout" && c.Output == nil:
+			c.Output = text
+		case key == "stderr" && c.Stderr == nil:
+			c.Stderr = text
+		default:
+			return errors.New("unknown or duplicate case field")
+		}
+	}
+	return nil
+}
+
+// An archive, receipt or launcher failure must never satisfy an error case.
+func approvedRuntimeError(diagnostic string) bool {
+	code, message, found := strings.Cut(diagnostic, ": ")
+	if !found || len(message) < 2 || !strings.HasSuffix(message, "\n") ||
+		strings.ContainsAny(message[:len(message)-1], "\r\n") {
+		return false
+	}
+	switch code {
+	case "E_ASSERT", "E_CONTRACT", "E_DIV_ZERO", "E_TYPE", "E_VALUE":
+		return true
+	}
+	return false
 }
 
 func readReplacementCases(name, digest string) ([]replacementCase, error) {
@@ -48,14 +88,16 @@ func readReplacementCases(name, digest string) ([]replacementCase, error) {
 	}
 	var cases []replacementCase
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cases); err != nil || decoder.Decode(new(any)) != io.EOF ||
 		len(cases) == 0 || len(cases) > 8 {
-		return nil, errors.New("expected 1–8 whole-program cases with stdin and stdout text")
+		return nil, errors.New("1–8 whole-program cases require stdin and stdout text and optional stderr")
 	}
 	for _, c := range cases {
 		if c.Input == nil || c.Output == nil {
 			return nil, errors.New("whole-program cases require stdin and stdout text")
+		}
+		if c.Stderr != nil && !approvedRuntimeError(*c.Stderr) {
+			return nil, errors.New("stderr must be one complete Bee runtime diagnostic")
 		}
 	}
 	return cases, nil
@@ -74,36 +116,4 @@ func (w *expectedOutput) Write(b []byte) (int, error) {
 	}
 	w.remaining = w.remaining[len(b):]
 	return len(b), nil
-}
-
-func compareReplacementCases(baseline, baselineSHA, candidate, candidateSHA string, cases []replacementCase) error {
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	for i, c := range cases {
-		for _, job := range []struct{ label, path, digest string }{
-			{"baseline", baseline, baselineSHA}, {"replacement", candidate, candidateSHA},
-		} {
-			out := &expectedOutput{remaining: *c.Output}
-			cmd := exec.CommandContext(ctx, executable, "run", "--expect-sha256", job.digest, job.path)
-			cmd.WaitDelay = time.Second
-			cmd.Stdin = strings.NewReader(*c.Input)
-			cmd.Stdout = out
-			cmd.Stderr = io.Discard
-			err = cmd.Run()
-			if ctx.Err() != nil {
-				return fmt.Errorf("whole-program case %d: %s exceeded the time limit", i+1, job.label)
-			}
-			if out.different || err == nil && out.remaining != "" {
-				return fmt.Errorf("whole-program case %d: %s stdout differs from the approved result", i+1, job.label)
-			}
-			if err != nil {
-				return fmt.Errorf("whole-program case %d: %s did not run successfully", i+1, job.label)
-			}
-		}
-	}
-	return nil
 }
