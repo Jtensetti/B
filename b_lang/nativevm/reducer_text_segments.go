@@ -126,7 +126,58 @@ func (m *machine) countSplitSegments(source *expr, s *scope, rules []textSegment
 	return countTextSegments(value.(string), separator, rules)
 }
 
+// Single-byte delimiters allow a vector scan without splitting UTF-8.
+// The scalar implementation remains the authority for other predicates.
+var countTextEdges func(string, byte, string, string) (int64, int64, int64)
+
 func countTextSegments(rest, separator string, rules []textSegmentCount) []int64 {
+	if countTextEdges != nil && len(rest) >= 4096 && len(separator) == 1 {
+		if counts := countEdgeRules(rest, separator[0], rules); counts != nil {
+			return counts
+		}
+	}
+	return scalarTextCounts(rest, separator, rules)
+}
+
+func countEdgeRules(text string, sep byte, rules []textSegmentCount) []int64 {
+	var prefix, suffix string
+	for _, r := range rules {
+		switch r.kind {
+		case countAllText:
+		case countTextPrefix:
+			if r.text != "" {
+				if prefix != "" && r.text != prefix {
+					return nil
+				}
+				prefix = r.text
+			}
+		case countTextSuffix:
+			if r.text != "" {
+				if suffix != "" && r.text != suffix {
+					return nil
+				}
+				suffix = r.text
+			}
+		default:
+			return nil
+		}
+	}
+	total, before, after := countTextEdges(text, sep, prefix, suffix)
+	counts := make([]int64, len(rules))
+	for i, r := range rules {
+		switch {
+		case r.kind == countAllText || r.text == "":
+			counts[i] = total
+		case r.kind == countTextPrefix:
+			counts[i] = before
+		default:
+			counts[i] = after
+		}
+	}
+	return counts
+}
+
+func scalarTextCounts(rest, separator string, rules []textSegmentCount) []int64 {
 	counts := make([]int64, len(rules))
 	for {
 		part, next, found := strings.Cut(rest, separator)

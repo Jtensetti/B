@@ -29,7 +29,7 @@ printf '%s  %s\n' ba005f304cef92a3dede24a38ad5ac9b8afccf0d8f75839d6c1338634cf7f6
 sha256sum "$BVM" "$BVM-native"
 python -m pytest -q -s -rs -o tmp_path_retention_policy=failed tests/test_offline_recipient.py tests/test_release_interop.py tests/test_release_managed.py \
     tests/test_hive_library_replacement.py tests/test_hosted_hive_workflow.py \
-    tests/test_preview_source_import_scope.py tests/test_module_binding_preview.py tests/test_module_units_preview.py \
+    tests/test_preview_source_import_scope.py tests/test_module_binding_preview.py tests/test_module_units_preview.py tests/test_packed_int_preview.py \
     tests/test_js_print_float_preview.py tests/test_js_collection_output_preview.py tests/test_currency_preview.py \
     tests/test_go.py::test_go_result_text_is_lossless_before_json_encoding \
     tests/test_go.py::test_query_unescape_rejects_bad_utf8_only_in_preview \
