@@ -77,6 +77,16 @@ func (m *machine) binding(e *expr, s *scope) any {
 	if e.Op == "guard" && len(e.Operands) == 1 && e.Operands[0].Type == e.Type {
 		inner = e.Operands[0]
 	}
+	if (inner.Op == "core" || inner.Op == "builtin") && inner.Value == "stdin_bytes" && len(inner.Operands) == 0 {
+		raw, err := readProgramInput(m.in, m.inputFile)
+		if err != nil {
+			fail("E_IO: %v", err)
+		}
+		return &storedOctets{raw: raw}
+	}
+	if xs := m.storedByteName(inner, s); xs != nil {
+		return xs
+	}
 	if len(inner.Operands) == 1 && inner.Value == "List[Int]" && (inner.Op == "builtin_from_json_preview" || inner.Op == "builtin_from_json") {
 		input := m.eval(inner.Operands[0], s).(string)
 		if inner.Op == "builtin_from_json_preview" && !jsonScalarEscapes(input) {

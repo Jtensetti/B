@@ -59,24 +59,31 @@ type inlineNativeOctets []byte
 // Recognize the same direct or one-hop, contract-free C ABI as call's
 // read-only list path. Match the builtin AST, never a user function name.
 func (m *machine) inlineNativeByteLeaf(f *stmt, operands []*expr) (*machine, *stmt) {
-	if m.work != nil || !m.guardParameters || !nativeByteSignature(f) || len(operands) != len(f.Parameters)+1 {
+	if len(operands) < 2 {
 		return nil, nil
 	}
 	input := operands[len(operands)-1]
-	if input == nil || input.Op != "core" || input.Type != "List[Int]" ||
+	if input == nil || (input.Op != "core" && !(m.preview && input.Op == "builtin")) || input.Type != "List[Int]" ||
 		input.Value != "stdin_bytes" || len(input.Operands) != 0 {
 		return nil, nil
 	}
-	if target, linked := m.links[f.Name]; linked {
-		if _, forwarded := target.owner.links[target.function.Name]; !forwarded &&
-			target.owner.work == nil && target.owner.guardParameters && isNativeByteLeaf(target.function) &&
-			len(f.Parameters) == len(target.function.Parameters) {
-			return target.owner, target.function
-		}
+	return m.readOnlyByteLeaf(f, len(operands))
+}
+
+func (m *machine) readOnlyByteLeaf(f *stmt, operands int) (*machine, *stmt) {
+	if m.work != nil || !m.guardParameters || !nativeByteSignature(f) || operands != len(f.Parameters)+1 {
 		return nil, nil
 	}
-	if isNativeByteLeaf(f) {
-		return m, f
+	owner, leaf := m, f
+	if target, linked := m.links[f.Name]; linked {
+		owner, leaf = target.owner, target.function
+		if _, forwarded := owner.links[leaf.Name]; forwarded || owner.work != nil || !owner.guardParameters {
+			return nil, nil
+		}
 	}
-	return nil, nil
+	if !isNativeByteLeaf(leaf) || len(f.Parameters) != len(leaf.Parameters) ||
+		(m.preview && len(leaf.Parameters) == 2 && leaf.Parameters[0].Name == leaf.Parameters[1].Name) {
+		return nil, nil
+	}
+	return owner, leaf
 }

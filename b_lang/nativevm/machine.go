@@ -19,19 +19,28 @@ type scope struct {
 func (s *scope) child() *scope { return &scope{s, map[string]any{}} }
 func (s *scope) get(name string) any {
 	v := s.raw(name)
-	if xs, ok := v.(*packedInts); ok {
+	switch xs := v.(type) {
+	case *packedInts:
+		return xs.materialize()
+	case *storedOctets:
 		return xs.materialize()
 	}
 	return v
 }
 func (s *scope) raw(name string) any {
+	v, ok := s.lookup(name)
+	if !ok {
+		fail("E_NAME: undefined %s", name)
+	}
+	return v
+}
+func (s *scope) lookup(name string) (any, bool) {
 	for ; s != nil; s = s.parent {
 		if v, ok := s.values[name]; ok {
-			return v
+			return v, true
 		}
 	}
-	fail("E_NAME: undefined %s", name)
-	return nil
+	return nil, false
 }
 
 type machine struct {
@@ -219,6 +228,20 @@ func (m *machine) numericLiteral(n json.Number) any {
 	return v
 }
 
+func listIndex(n *big.Int, size int) int {
+	if !n.IsInt64() {
+		return -1
+	}
+	i := n.Int64()
+	if i < 0 {
+		i += int64(size)
+	}
+	if i < 0 || i >= int64(size) {
+		return -1
+	}
+	return int(i)
+}
+
 func (m *machine) eval(e *expr, s *scope) any {
 	if m.work != nil {
 		*m.work--
@@ -304,6 +327,18 @@ func (m *machine) eval(e *expr, s *scope) any {
 				m.guard(passed[i], p.Type)
 			}
 			return owner.native.invoke(body, passed[:len(f.Parameters)])
+		}
+		if xs := m.storedByteName(a[len(a)-1], s); xs != nil {
+			if owner, leaf := m.readOnlyByteLeaf(f, len(a)); owner != nil {
+				// The seed may itself need the boxed snapshot. Retain the
+				// immutable buffer across its evaluation for this call.
+				raw := inlineNativeOctets(xs.raw)
+				if len(a) == 2 {
+					return owner.native.invoke(leaf.Expression, []any{raw})
+				}
+				seed := owner.guard(arg(1), "Int")
+				return owner.native.invoke(leaf.Expression, []any{seed, raw})
+			}
 		}
 		if owner, leaf := m.inlineNativeByteLeaf(f, a); owner != nil {
 			// Evaluate the seed first, then consume input, then validate the
@@ -396,32 +431,23 @@ func (m *machine) eval(e *expr, s *scope) any {
 		fail("E_MATCH: unhandled enum variant %s", tag)
 	case "index":
 		if xs := m.packedName(a[0], s); xs != nil {
-			n := arg(1).(*big.Int)
-			if !n.IsInt64() {
-				return nil
+			if i := listIndex(arg(1).(*big.Int), xs.size()); i >= 0 {
+				return big.NewInt(xs.at(i))
 			}
-			i := n.Int64()
-			if i < 0 {
-				i += int64(xs.size())
+			return nil
+		}
+		if xs := m.storedByteName(a[0], s); xs != nil {
+			raw := xs.raw
+			if i := listIndex(arg(1).(*big.Int), len(raw)); i >= 0 {
+				return integer(int(raw[i]))
 			}
-			if i < 0 || i >= int64(xs.size()) {
-				return nil
-			}
-			return big.NewInt(xs.at(int(i)))
+			return nil
 		}
 		xs := arg(0).([]any)
-		n := arg(1).(*big.Int)
-		if !n.IsInt64() {
-			return nil
+		if i := listIndex(arg(1).(*big.Int), len(xs)); i >= 0 {
+			return xs[i]
 		}
-		i := n.Int64()
-		if i < 0 {
-			i += int64(len(xs))
-		}
-		if i < 0 || i >= int64(len(xs)) {
-			return nil
-		}
-		return xs[i]
+		return nil
 	case "dict_key_contains_preview":
 		needle, hay := arg(0), arg(1)
 		key, ok := needle.(string)
@@ -451,6 +477,9 @@ func (m *machine) eval(e *expr, s *scope) any {
 			line := a[0]
 			if xs := m.packedName(line, s); xs != nil {
 				return integer(xs.size())
+			}
+			if xs := m.storedByteName(line, s); xs != nil {
+				return integer(len(xs.raw))
 			}
 			if (line.Op == "core" || line.Op == "builtin") && line.Value == "read_line" && len(line.Operands) == 0 {
 				return integer(countLineRunes(m.in))
