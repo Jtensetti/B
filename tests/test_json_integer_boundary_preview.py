@@ -55,3 +55,13 @@ global.document = {
 
     legacy = run('{"id":9007199254740993}', "0.38")
     assert legacy.returncode == 0 and json.loads(legacy.stdout) == {"id": 9007199254740992}
+
+    # Binary64 stores these integers exactly, but the shortest equivalent
+    # Number spelling can change the digits or turn the token into a Float.
+    wide = 1000000000000000128
+    values = [wide, -wide, 10**21, -(10**21), 2**100, 1e21, -1e21]
+    rendered = run(json.dumps({"numbers": values}), PREVIEW)
+    assert rendered.returncode == 0, rendered.stderr
+    output = json.loads(rendered.stdout)["numbers"]
+    assert output == values
+    assert list(map(type, output)) == list(map(type, values))

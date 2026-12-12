@@ -168,6 +168,9 @@ function _b_render(x, type, json) {
         return x.toExponential().replace(/e-([0-9])$/, 'e-0$1');
       if (Number.isInteger(x)) return String(x) + '.0';
     }
+    // The Any reader permits exactly representable wide integer tokens.
+    // The shortest Number spelling can change their decimal digits or kind.
+    if (Number.isInteger(x) && !Number.isSafeInteger(x)) return BigInt(x).toString();
     return JSON.stringify(x);
   }
   const comma = json === 'compact' ? ',' : ', ';
