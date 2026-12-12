@@ -1,0 +1,15 @@
+use go:"net/url" as url
+foreign url.QueryUnescape(Text) -> Option[Text] on error
+use py:json as data
+foreign data.loads(Text) -> Option[List[Text]] on JSONDecodeError
+use js:semver as releases
+
+let raw = url.QueryUnescape(read_input())
+let available: Option[List[Text]] = if raw == none then none else data.loads(raw)
+let catalog: List[Text] = available ?? []
+let invalid = [v for v in catalog where releases.valid(v) == none]
+let chosen = if tally(invalid) == 0 then releases.maxSatisfying(catalog, "^2.1.0") else none
+print if raw == none then "bad query"
+      else if available == none then "bad JSON"
+      else if tally(invalid) > 0 then "bad version"
+      else chosen ?? "no compatible version"

@@ -171,7 +171,7 @@ def _platform():
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
           strict=False, delta=None, storage="fast-start", jvm_runtime=None, self_contained=False,
-          workflow_cases=None, include_workflow_receipt=False):
+          workflow_cases=None, include_workflow_receipt=False, workflow_baseline=None):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
@@ -205,14 +205,22 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
             raise BError("E_WORKFLOW_CASES", "Ordinary workflow checks require Preview Hive on Linux without --with")
         if output.suffix.lower() != ".hive":
             raise BError("E_WORKFLOW_CASES", "Workflow checks need a .hive output")
-        from .bpack_workflow import load_workflow, verify_archive
+        from .bpack_workflow import approved_digest, load_workflow, verify_archive
 
         workflow_cases = Path(workflow_cases).resolve(strict=True)
         inputs.append(workflow_cases)
-        cases = load_workflow(workflow_cases)
+        cases = load_workflow(workflow_cases, allow_errors=True)
+    if workflow_baseline is not None:
+        if cases is None:
+            raise BError("E_WORKFLOW_CASES", "A workflow baseline requires workflow cases")
+        previous, proof = (Path(p).resolve(strict=True) for p in workflow_baseline)
+        inputs.extend((previous, proof))
+        pin = approved_digest(proof, cases)
     if include_workflow_receipt and cases is None:
         raise BError("E_WORKFLOW_CASES", "A workflow receipt requires workflow cases")
     _check_outputs(output, None, inputs)
+    if workflow_baseline is not None and output.exists():
+        raise BError("E_OUTPUT", f"Destination already exists: {output}")
 
     def publish(write):
         if cases is None:
@@ -221,10 +229,18 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         _check_outputs(output, None, [engine])
         with tempfile.TemporaryDirectory(prefix=".bee-workflow-", dir=output.parent) as tmp:
             work = Path(tmp).resolve()
+            if workflow_baseline is not None:
+                baseline_work = work / "baseline"
+                baseline_work.mkdir()
+                verify_archive(engine, previous, cases, baseline_work, expected=pin)
             candidate = work / "candidate.hive"
             manifest = write(candidate)
             receipt = verify_archive(engine, candidate, cases, work)
-            os.replace(candidate, output)
+            if workflow_baseline is None:
+                os.replace(candidate, output)
+            else:
+                # The candidate is on the same filesystem. Never clobber a competing release.
+                os.link(candidate, output)
             return {**manifest, "workflow_receipt": receipt} if include_workflow_receipt else manifest
     if lock.is_file():
         qualification.for_edition(source, json.loads(lock.read_bytes()), edition, verify=True)

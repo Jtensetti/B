@@ -22,13 +22,6 @@ type hiveStdioInput struct {
 	standalone bool
 }
 
-type stdioRejection struct{ any bool }
-
-func (w *stdioRejection) Write(data []byte) (int, error) {
-	w.any = w.any || len(data) != 0
-	return len(data), nil
-}
-
 // An owner's validation step, not a sandbox: execute only both trusted,
 // receipt-pinned Hive artifacts. Compare exactly and disclose no case output.
 func checkHiveStdio(args []string) error {
@@ -82,6 +75,10 @@ func checkHiveStdio(args []string) error {
 			return fmt.Errorf("%s: expected a .hive or self-contained native Hive", job.label)
 		}
 	}
+	return runHiveStdioCases(jobs, cases)
+}
+
+func runHiveStdioCases(jobs []hiveStdioInput, cases []replacementCase) error {
 	vm, err := os.Executable()
 	if err != nil {
 		return err
@@ -109,7 +106,10 @@ func runHiveStdioCase(ctx context.Context, stage, vm string, job hiveStdioInput,
 		return err
 	}
 	defer os.RemoveAll(space)
-	path := job.private.Name()
+	path, err := filepath.Abs(job.private.Name())
+	if err != nil {
+		return err
+	}
 	argv := []string{vm, "run", "--expect-sha256", job.digest, path}
 	if job.standalone {
 		argv = []string{path}
@@ -122,18 +122,29 @@ func runHiveStdioCase(ctx context.Context, stage, vm string, job hiveStdioInput,
 		"B_PROGRAM_DIR="+space, "BPACK_ROOT=", "BPACK_CACHE="+filepath.Join(space, "cache"), "BEE_HIVE_TIMING=")
 	cmd.Stdin = strings.NewReader(*test.Input)
 	out := &expectedOutput{remaining: *test.Output}
-	stderr := &stdioRejection{}
+	stderr := &expectedOutput{}
+	if test.Stderr != nil {
+		stderr.remaining = *test.Stderr
+	}
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = out, stderr, time.Second
 	err = cmd.Run()
 	switch {
 	case ctx.Err() != nil:
 		return errors.New("exceeded the time limit")
-	case out.different || err == nil && out.remaining != "":
+	case out.different || out.remaining != "":
 		return errors.New("stdout differs from the approved result")
+	case test.Stderr != nil:
+		if stderr.different || stderr.remaining != "" {
+			return errors.New("stderr differs from the approved result")
+		}
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return errors.New("did not exit with the approved error status")
+		}
+	case stderr.different:
+		return errors.New("wrote unexpected stderr")
 	case err != nil:
 		return errors.New("did not run successfully")
-	case stderr.any:
-		return errors.New("wrote unexpected stderr")
 	}
 	return nil
 }

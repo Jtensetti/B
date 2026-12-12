@@ -1,0 +1,8 @@
+let times: List[Int] = read_json(read_input())
+let started = meter.stamp()
+let ranked = line_up(times)
+let cutoff = ranked[22499] ?? 0
+let elapsed = meter.stamp() - started
+print write_typed_json([cutoff, ranked[0] ?? 0, ranked[24999] ?? 0])
+print elapsed
+print meter.pid()

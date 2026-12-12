@@ -157,6 +157,8 @@ def _dispatch(argv: list[str]) -> int:
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
             p.add_argument("--workflow-cases", type=Path, metavar="CASES.json",
                            help="Check complete Preview output before publishing a Hive")
+            p.add_argument("--workflow-baseline", type=Path, nargs=2, metavar=("OLD.hive", "RECEIPT.json"),
+                           help="Check both the approved release and its replacement before creating a new Hive")
             p.add_argument("--print-workflow-receipt", action="store_true",
                            help="Print an unsigned JSON receipt after a regular Hive passes the sealed workflow check")
             p.add_argument("--self-contained", action="store_true", help="Produce one native executable from a Hive build without a hosted runtime")
@@ -282,6 +284,8 @@ def _dispatch(argv: list[str]) -> int:
     jobs = getattr(args, "native_example_jobs", None)
     if jobs is not None and not (args.native_provider and (args.native_examples is not None or baseline is not None)):
         parser.error("--native-example-jobs requires --native-examples or --native-baseline with a native provider")
+    if args.command == "build" and args.workflow_baseline and (args.workflow_cases is None or args.node_only):
+        parser.error("--workflow-baseline requires --workflow-cases on a regular Hive")
     if args.command == "build" and args.print_workflow_receipt and (args.workflow_cases is None or args.node_only):
         parser.error("--print-workflow-receipt requires --workflow-cases on a regular Hive")
     if args.command == "build" and args.workflow_cases is not None and not args.node_only:
@@ -447,6 +451,7 @@ def _dispatch(argv: list[str]) -> int:
                     external_requirements=args.requires, jvm_runtime=args.jvm_runtime,
                     storage=args.storage or "fast-start", self_contained=args.self_contained,
                     workflow_cases=args.workflow_cases, include_workflow_receipt=args.print_workflow_receipt,
+                    workflow_baseline=args.workflow_baseline,
                 )
                 if args.print_workflow_receipt:
                     print(json.dumps(result["workflow_receipt"], sort_keys=True))

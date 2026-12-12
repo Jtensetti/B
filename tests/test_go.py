@@ -65,6 +65,51 @@ def test_the_standard_library_is_typed_from_go_metadata():
                'let n: Int = s.Count("cheese", "e")\nprint n\n') == ["ababab", '["a", "b"]', "3"]
 
 
+def test_go_result_text_is_lossless_before_json_encoding(tmp_path, monkeypatch):
+    """Invalid byte strings must not turn into U+FFFD or collide as JSON keys."""
+    library = tmp_path / "octets"
+    library.mkdir()
+    (library / "go.mod").write_text("module b.test/octets\n\ngo 1.22\n", encoding="utf-8")
+    (library / "octets.go").write_text(r'''package octets
+
+func Nested() [1]map[string][]string {
+    return [1]map[string][]string{{"x": {"good", "\xff"}}}
+}
+func Keys(valid bool) map[string][]byte {
+    if valid { return map[string][]byte{"\ufffd": {255}} }
+    return map[string][]byte{"\ufffd": {1}, "\xff": {2}}
+}
+func Optional(has bool) *string {
+    s := "\xff"
+    if has { return &s }
+    return nil
+}
+func Fail() (string, error) { return "\xff", nil }
+''', encoding="utf-8")
+    monkeypatch.setenv("B_PROGRAM_DIR", str(tmp_path))
+    imports = 'use go:"./octets" as octets\n'
+    for call in ("Nested()", "Keys(false)", "Optional(true)", "Fail()"):
+        with pytest.raises(ForeignError, match="contains invalid UTF-8"):
+            run(imports + f"print octets.{call}\n")
+    assert run(imports + 'print octets.Optional(false) ?? "nil"\nprint to_json(octets.Keys(true))\n') == [
+        "nil", '{"\ufffd": [255]}']
+
+
+def test_query_unescape_rejects_bad_utf8_only_in_preview(tmp_path):
+    import subprocess
+    import sys
+
+    source = tmp_path / "query.bee"
+    source.write_text('use go:"net/url" as url\n'
+                      'foreign url.QueryUnescape(Text) -> Option[Text] on error\n'
+                      'print url.QueryUnescape("%FF") ?? "invalid"\n'
+                      'print url.QueryUnescape("%EF%BF%BD") ?? "invalid"\n', encoding="utf-8")
+    for edition, expected in (("0.38", "\ufffd\n\ufffd\n"), ("0.39-preview", "invalid\n\ufffd\n")):
+        result = subprocess.run([sys.executable, "-m", "b_lang.cli", "run", source, "--strict", "--edition", edition],
+                                capture_output=True, timeout=120)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected.encode(), b""), result
+
+
 def test_a_local_module_with_lists_maps_and_units(geo):
     assert run('use go:"./geo" as geo\n'
                'print to_json(geo.Scale([1.0, 2.5], 2.0))\n'

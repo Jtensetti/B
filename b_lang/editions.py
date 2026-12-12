@@ -182,6 +182,7 @@ def host_reader(edition):
     with reader(edition) as root:
         if edition == "0.39-preview":
             _preview_option_scope(root)
+            _preview_module_units(root)
             _preview_enum_guard(root)
             _preview_optional_list_context(root)
             _preview_comprehension_context(root)
@@ -230,6 +231,104 @@ def host_reader(edition):
             _preview_round_away(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
+
+
+def _preview_module_units(root):
+    # Unit erasure happens before BIR generation. Retain the checked dimensions
+    # of each module's own functions for the caller's dimension pass.
+    compiler = root / "b_lang/compiler.py"
+    source = compiler.read_text(encoding="utf-8")
+    imports = '''        for statement in parsed:
+            if statement.kind == "import_b":
+                self._import_b_module(statement.parts[0], statement.parts[1])
+'''
+    check = '''        parsed = check_units(to_checks(parsed))
+        for unit, provenance in sorted(BORROWED.items()):
+            self.assumptions.append(f"unit {unit} from {provenance}: definition borrowed, not checked by B")
+'''
+    replacements = (
+        # Unit erasure inserts decimal operations, not source calls. Resolving
+        # these through the vocabulary would reject retired spellings or let
+        # a user-defined function capture the compiler-generated operation.
+        ("        kind, p = ex.kind, ex.parts\n", '''        kind, p = ex.kind, ex.parts
+        if kind == "unit_money":
+            return self._infer_builtin(p[0], p[1], symbols, expected_type, canonical=True)
+'''),
+        (check + imports, '        self.dimensions, self.scales = {}, {}\n' + imports + check.replace(
+            "check_units(to_checks(parsed))", "check_units(to_checks(parsed), self.dimensions, self.scales)")),
+        ("        sub_compiled = sub.compile(sub_source)\n", '''        sub_compiled = sub.compile(sub_source)
+        for name, spec in sub.scales.items():
+            if name in self.scales and self.scales[name] != spec:
+                raise BError("E_UNIT", f"Conflicting imported scales for {name}")
+            self.scales[name] = spec
+        for name, (params, result) in sub.dimensions.items():
+            if "." not in name and (any(params) or result):
+                self.dimensions[f"{alias}.{name}"] = (params, result)
+'''),
+        ("            if base not in self.units:\n",
+         "            from .units import UNITS\n            if base not in self.units and base not in UNITS:\n"),
+        ("            root_dim, base_scale = self.units[base]\n            scale = factor * base_scale\n            from .units import UNITS\n",
+         "            root_dim, base_scale = self.units.get(base, (base, 1.0))\n            scale = factor * base_scale\n"),
+    )
+    for old, new in replacements:
+        if source.count(old) != 1:
+            raise BError("E_EDITION", "Invalid Preview module dimension hook")
+        source = source.replace(old, new, 1)
+    compiler.write_bytes(source.encode("utf-8"))
+
+    units = root / "b_lang/units.py"
+    source = units.read_text(encoding="utf-8")
+    replacements = (
+        ('return Expr("invoke", (Expr("name", (f"money_{kind}",)), (a, b)))',
+         'return Expr("unit_money", (f"money_{kind}", (a, b)))'),
+        ('    found = borrowed(name)\n', '''    local = _scales.get()
+    if name in local:
+        return local[name]
+    found = borrowed(name)
+'''),
+        ('''            if isinstance(target, Expr) and target.kind == "name" and target.parts[0] in self.signatures:
+                name = target.parts[0]
+''', '''            name = _dotted(target)
+            if name in self.signatures:
+'''),
+        ('''def check(statements: list[Stmt]) -> list[Stmt]:
+''', '''from contextvars import ContextVar
+from math import isfinite
+
+_scales = ContextVar("module_scales", default={})
+
+
+def check(statements, signatures=None, scales=None):
+    # Extend only the current file's physical vocabulary. Semantic tags
+    # without a physical base continue to use ordinary type checking.
+    if scales is None:
+        scales = {}
+    for statement in statements:
+        if statement.kind == "unit_scale":
+            name, factor, base = statement.parts
+            if factor <= 0 or not isfinite(factor):
+                raise BError("E_UNIT", f"Unit scale factor for {name} must be finite and positive")
+            parent = scales.get(base, UNITS.get(base))
+            if parent and name not in UNITS:
+                multiplier, dimension, offset = parent
+                scales[name] = (F(str(factor)) * multiplier, dimension, offset)
+    token = _scales.set(scales)
+    try:
+        return _check(statements, {} if signatures is None else signatures)
+    finally:
+        _scales.reset(token)
+
+
+def _check(statements, signatures):
+'''),
+        ("    if not _uses_units(statements):\n        return statements\n    signatures = {}\n",
+         "    if not signatures and not _uses_units(statements):\n        return statements\n"),
+    )
+    for old, new in replacements:
+        if source.count(old) != 1:
+            raise BError("E_EDITION", "Invalid Preview physical scale hook")
+        source = source.replace(old, new, 1)
+    units.write_bytes(source.encode("utf-8"))
 
 
 def _preview_async_python(root):
@@ -332,13 +431,9 @@ function _b_b_json_encode(x) {
         source = path.read_bytes()
         if source.count(original) != 1:
             raise BError("E_EDITION", "Invalid preview JSON encoding hook")
-        path.write_bytes(source.replace(original, preview.replace(b"\\", b"\\\\"), 1))
-    path = root / "b_lang/lowering_js.py"
-    source = path.read_bytes()
-    old = b'return f"JSON.stringify({args[0]})"'
-    if source.count(old) != 1:
-        raise BError("E_EDITION", "Invalid typed JSON lowering hook")
-    path.write_bytes(source.replace(old, b'return f"_b_b_json_encode({args[0]})"', 1))
+        from ._preview_output import render_source
+        source = source.replace(original, preview.replace(b"\\", b"\\\\"), 1)
+        path.write_bytes(render_source(source, filename == "lowering_web.py", BError))
 
 
 def _preview_read_bytes(root):
@@ -359,10 +454,40 @@ def _preview_read_bytes(root):
         ),
         "lowering_js.py": (
             b'function _b_b_stdin_text() { return fs.readFileSync(0, \'utf8\'); }\n',
-            b'function _b_b_stdin_bytes() { return Array.from(fs.readFileSync(0)); }\n'
-            rb'''function _b_b_stdin_text_preview() {
+            rb'''let _b_pending = Buffer.alloc(0);
+function _b_take_input() {
+  const rest = fs.readFileSync(0);
+  if (!_b_pending.length) return rest;
+  const bytes = Buffer.concat([_b_pending, rest]);
+  _b_pending = Buffer.alloc(0);
+  return bytes;
+}
+function _b_next_line() {
+  const parts = [];
+  for (;;) {
+    if (!_b_pending.length) {
+      const buf = Buffer.allocUnsafe(8192);
+      const n = fs.readSync(0, buf, 0, buf.length, null);
+      if (!n) break;
+      _b_pending = buf.subarray(0, n);
+    }
+    const lf = _b_pending.indexOf(10);
+    if (lf < 0) {
+      parts.push(_b_pending);
+      _b_pending = Buffer.alloc(0);
+    } else {
+      parts.push(_b_pending.subarray(0, lf));
+      _b_pending = _b_pending.subarray(lf + 1);
+      break;
+    }
+  }
   const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
-  return decoder.decode(fs.readFileSync(0)).replace(/\\r\\n?/g, '\\n');
+  return decoder.decode(Buffer.concat(parts)).replace(/\\r+$/, '');
+}
+function _b_b_stdin_bytes() { return Array.from(_b_take_input()); }
+function _b_b_stdin_text_preview() {
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  return decoder.decode(_b_take_input()).replace(/\\r\\n?/g, '\\n');
 }
 '''
         ),
@@ -377,6 +502,21 @@ def _preview_read_bytes(root):
         if source.count(original) != 1:
             raise BError("E_EDITION", f"Invalid binary input preview hook in {filename}")
         path.write_bytes(source.replace(original, added + original, 1))
+    path = root / "b_lang/lowering_js.py"
+    source = path.read_bytes()
+    marker = b'            if data == "to_json":\n'
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid Preview input line hook")
+    path.write_bytes(source.replace(marker, b'            if data == "read_line" and not self._web_target:\n'
+                                            b'                return "_b_next_line()"\n' + marker, 1))
+    for filename, cls, is_web in (("lowering_js.py", "JavaScriptLowerer", False),
+                                  ("lowering_web.py", "WebLowerer(JavaScriptLowerer)", True)):
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        marker = f"class {cls}:\n".encode()
+        if source.count(marker) != 1:
+            raise BError("E_EDITION", "Invalid Preview input target hook")
+        path.write_bytes(source.replace(marker, marker + f"    _web_target = {is_web}\n".encode(), 1))
     (root / "b_lang/_preview_stdin.py").write_bytes((HERE / "_preview_stdin.py").read_bytes())
     compiler = root / "b_lang/compiler.py"
     source = compiler.read_bytes()

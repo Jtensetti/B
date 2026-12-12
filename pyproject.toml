@@ -40,4 +40,5 @@ b_examples = ["*.pyi"]
 "b_lang.host_rs" = ["Cargo.toml", "Cargo.lock", "src/*.rs"]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]

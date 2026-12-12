@@ -14,6 +14,29 @@ B's value proposition is reuse of existing software. The linked libraries execut
 | Java libraries | [`b bind-jvm`](#java-libraries-jvm) builds typed providers; supported Linux Hives can ship the JRE. |
 | Not implemented | Direct shell-command and WebAssembly component adapters. Wrapping them does not make them statically verified. |
 
+### Linux release checks for 0.39 Preview
+
+Run [the Linux checks](../scripts/verify_release_linux.sh) on a glibc builder.
+These are the specific bindings exercised by the [transfer and catalog tests](../tests/test_release_interop.py)
+and [release record test](../tests/test_release_managed.py). A passing row covers its named calls only.
+
+| Ecosystem | Library and checked failure | Execution inside Hive |
+| --- | --- | --- |
+| C | zlib `crc32_z`, out-of-range byte | Direct C ABI in the Bee engine |
+| C++ | `std::count`, invalid padding and out-of-range byte | Direct through a compiled C export |
+| Zig | `std.hash.Crc32`, mismatched checksum and out-of-range byte | Direct through a compiled C export |
+| Go | `net/url.QueryUnescape`, malformed escapes and invalid UTF-8 | Bundled Go worker |
+| Python | `json.loads`, malformed JSON and wrong element type | Bundled Python |
+| npm | `semver` 7.8.5, invalid and incompatible versions | Bundled Node worker |
+| Rust | `semver` 1.0.26, invalid version | Bundled Rust worker via a local crate |
+| .NET | `Regex.IsMatch`, malformed pattern | Bundled .NET runtime |
+| Java | Commons Codec 1.18.0 `Hex.decodeHex`, invalid hex | Python binding, JPype and bundled JRE |
+
+The [catalog resolver](../experiments/node-interop/resolve.bee) passes a query value through Go,
+Python and npm. Its malformed UTF-8 case must stop at Go before JSON can substitute a replacement
+character. Hosted programs use packaged Python. Arbitrary C++ or Zig source imports, JVM bytecode
+in the Bee engine and general package compatibility are outside these checks.
+
 ### Native providers from the Bee CLI
 
 On a supported Linux build machine with Go and a C compiler:
@@ -83,8 +106,8 @@ extracting either application. The comparison still checks exact contract bytes.
 
 Before promoting a trusted native build, run
 `bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json`.
-Both exact artifacts must match every approved UTF-8 `stdin`/`stdout` case
-and exit cleanly. The command checks up to eight cases without replacing
+Both exact artifacts must match every [approved case](bpack.md#build-and-run),
+including expected Bee errors. The command checks up to eight cases without replacing
 either artifact. On Linux and macOS, a timeout also stops ordinary child processes
 in the case's process group. It executes the programs with your permissions,
 not in a sandbox.
@@ -366,6 +389,11 @@ Supply every required JAR explicitly. JAR code must be trusted.
 Add `--verify` to check the actual signatures against the copied JARs before
 creating a usable provider. This needs a local JVM; it checks signatures
 without invoking methods and does not prove library behavior.
+
+For a method that throws, `b qualify` records the fully qualified Java
+exception class. A different class blocks verification, even if the message
+stays the same. Requalify older locks that recorded only
+`java.lang.reflect.InvocationTargetException` against the approved JAR first.
 
 For Linux Hive builds, add `--jvm-runtime PATH` with a self-contained Linux
 JRE for your architecture. Hive contains the JARs and Java runtime; the

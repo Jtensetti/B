@@ -1,7 +1,10 @@
 """Replace a sealed pure-Bee library without original source files."""
 import hashlib
 import json
+import os
+from pathlib import Path
 import subprocess
+import time
 import zlib
 from zipfile import ZipFile
 
@@ -279,3 +282,117 @@ def test_hive_replacement_can_gate_on_approved_whole_program_outputs(tmp_path, p
         (tmp_path / library).unlink()
     for bundle in ("approved.hive", "verified.hive"):
         assert call("run", "--expect-sha256", sha(bundle), bundle, stdin=b"600\n") == b"1209\n"
+
+
+@pytest.mark.parametrize("requires", [[], ["--requires", "Ledger data on stdin"]], ids=["compact", "zip"])
+def test_hive_replacement_preserves_approved_errors(tmp_path, requires, monkeypatch):
+    engine = native.engine()
+
+    def call(*args, expected=0, diagnostic=b""):
+        result = subprocess.run([engine, *args], cwd=tmp_path, capture_output=True, timeout=30)
+        assert result.returncode == expected and diagnostic in result.stderr, result
+        if expected:
+            assert not result.stdout and b"Precondition" not in result.stderr, result
+        return result.stdout
+
+    def digest(file):
+        return hashlib.sha256((tmp_path / file).read_bytes()).hexdigest()
+
+    # Each candidate satisfies the sealed positive example. A renamed guard
+    # changes the diagnostic on negative input. Dropping it allows a bad value.
+    guard = "fn valid(n: Int) -> Int pure requires n >= 0 = n\n"
+    old = guard + "fn rate(n: Int) -> Int pure = valid(n) * 2\n"
+    for name, program in {
+        "original": old,
+        "same": old.replace(" * 2", " + n"),
+        "renamed": old.replace("valid", "nonnegative"),
+        "silent": "fn rate(n: Int) -> Int pure = n * 2\n",
+    }.items():
+        source = tmp_path / "provider.bee"
+        source.write_text(program, encoding="utf-8")
+        call("build", source, "--edition", "0.38", "--target", "comb", "-o", name + ".comb")
+        source.unlink()
+    source = tmp_path / "ledger.bee"
+    source.write_text('let n: Int = read_json(next_line())\nprint "ledger"\nprint rates.rate(n) + 9\n',
+                      encoding="utf-8")
+    examples = tmp_path / "examples.json"
+    examples.write_text('{"rates.rate":[{"args":[125],"output":250}]}', encoding="utf-8")
+    call("build", source, "--edition", "0.38", "--target", "hive", "--library", "rates=original.comb",
+         "--examples", examples, *requires, "-o", "old.hive")
+    source.unlink()
+    examples.unlink()
+    (tmp_path / "original.comb").unlink()
+    original = digest("old.hive")
+
+    def replace(name, **options):
+        return call("replace-hive-library", "--print-sha256", "--expect-sha256", original, "old.hive",
+                    "--library", f"rates={name}.comb", "--expect-library-sha256", f"rates={digest(name + '.comb')}",
+                    "--verify-stdio", f"{digest('checks.json')}=checks.json", "-o", "new.hive", **options)
+
+    cases = [{"stdin": "125\n", "stdout": "ledger\n259\n"},
+             {"stdin": "-1\n", "stdout": "ledger\n", "stderr": "E_CONTRACT: Precondition of valid failed\n"}]
+    checks = tmp_path / "checks.json"
+    checks.write_text(json.dumps(cases), encoding="utf-8")
+    monkeypatch.setenv("BEE_HIVE_TIMING", "1")
+    replace("renamed", expected=1, diagnostic=b"case 2: replacement stderr differs")
+    replace("silent", expected=1, diagnostic=b"case 2: replacement")
+    checks.write_text(json.dumps([{**cases[1], "stdout": "ledger\nextra"}]), encoding="utf-8")
+    replace("same", expected=1, diagnostic=b"case 1: baseline stdout differs")
+    assert not (tmp_path / "new.hive").exists() and digest("old.hive") == original
+
+    checks.write_text(json.dumps(cases), encoding="utf-8")
+    result = replace("same")
+    approved = digest("new.hive")
+    assert result == (approved + "\n").encode() and approved != original
+    call("check-hive-stdio", original + "=old.hive", approved + "=new.hive", digest("checks.json") + "=checks.json")
+    assert digest("old.hive") == original and not list(tmp_path.glob(".bee-replace-library-*"))
+    checks.unlink()
+    for library in tmp_path.glob("*.comb"):
+        library.unlink()
+    deliveries = [("old.hive", original), ("new.hive", approved)]
+    clean = os.environ.get("BEE_CLEAN_RECIPIENT") == "1"
+    if clean and not requires:
+        # Preserve the engine bytes too. A portable Hive by itself only pins
+        # the program, its edition and linked libraries.
+        for archive, receipt in deliveries.copy():
+            snapshot = "snapshot-" + archive
+            call("pack", "--expect-sha256", receipt, archive, "program")
+            binary = digest("program")
+            call("recover", "program", "-o", snapshot, "--executable-snapshot", "--expect-sha256", binary, "--new")
+            (tmp_path / "program").unlink()
+            pinned = digest(snapshot)
+            call("export-native", snapshot, "-o", "restored", "--expect-sha256", pinned, "--new")
+            assert digest("restored") == binary
+            (tmp_path / "restored").unlink()
+            deliveries.append((snapshot, pinned))
+    for archive, receipt in deliveries:
+        flags = ("--expect-sha256", receipt)
+        cache = tmp_path / (archive + ".cache")
+        env = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(cache)}
+        if os.name == "nt":
+            env.update(SystemRoot=os.environ["SystemRoot"], USERPROFILE=str(tmp_path),
+                       TMP=str(tmp_path), TEMP=str(tmp_path))
+        for row in cases:
+            if clean:
+                from scripts.offline_recipient import run
+                replay = run(Path(engine), tmp_path / archive, *flags, stdin=row["stdin"].encode())
+            else:
+                replay = subprocess.run([engine, "run", *flags, archive], cwd=tmp_path, env=env,
+                                        input=row["stdin"].encode(), capture_output=True, timeout=30)
+            assert (replay.returncode, replay.stdout, replay.stderr) == (
+                int("stderr" in row), row["stdout"].encode(), row.get("stderr", "").encode()), replay
+        if clean:
+            # One local process per observation, through exit. Keep namespace
+            # provisioning out of launch costs. The OS page cache is warm.
+            assert not cache.exists()
+            layout = "snapshot" if archive.startswith("snapshot-") else "zip" if requires else "compact"
+            record = {"hive": archive, "layout": layout, "sha256": receipt,
+                      "hive_bytes": (tmp_path / archive).stat().st_size, "engine_bytes": Path(engine).stat().st_size,
+                      "engine_sha256": digest(Path(engine).resolve())}
+            for phase in ("empty_cache_ms", "repeat_ms"):
+                start = time.perf_counter_ns()
+                proc = subprocess.run([engine, "run", *flags, archive], cwd=tmp_path, env=env,
+                                      input=b"125\n", capture_output=True, timeout=30)
+                record[phase] = (time.perf_counter_ns() - start) / 1e6
+                assert (proc.returncode, proc.stdout, proc.stderr) == (0, b"ledger\n259\n", b""), proc
+            print("\n" + json.dumps(record, sort_keys=True))
