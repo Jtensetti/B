@@ -31,6 +31,23 @@ with tempfile.TemporaryDirectory() as work:
     report = json.loads(proof)
     assert report["status"] == "accepted"
     assert {ob["status"] for ob in report["contract_analysis"]["obligations"]} == {"proved"}
+    # Exercise staging, execution and export from the installed bundle
+    # outside the repository. Neither call can import from the source tree.
+    numeric = tmp / "numeric.bee"
+    numeric.write_text(
+        "record Sample { value: Float }\n"
+        "let r = Sample(keep_between(3, 0, 10.0))\n"
+        "print r.value\n"
+        "print total([1.0, 10000000000000000.0, -10000000000000000.0])\n",
+        encoding="utf-8",
+    )
+    tool = bundle / ("b" + exe)
+    args = [numeric, "--edition", "0.39-preview"]
+    assert subprocess.check_output([tool, "run", *args], env=env, cwd=tmp, text=True).splitlines() == ["3", "1.0"]
+    for target in ("js", "js-exact"):
+        dest = tmp / (target + ".js")
+        subprocess.run([tool, "build", *args, "--target", target, "-o", dest], env=env, cwd=tmp, check=True)
+        assert dest.stat().st_size > 0
     # A downloaded CLI checks Preview subpaths without Node or npm installed.
     subpath_source = tmp / "npm_subpath.bee"
     subpath_source.write_text(
