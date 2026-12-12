@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"compress/flate"
 	"crypto/sha256"
@@ -26,6 +27,7 @@ type indexedInflater interface {
 
 type goIndexedInflater struct {
 	reader io.ReadCloser
+	source *bufio.Reader
 	buffer []byte
 }
 
@@ -35,16 +37,41 @@ func newGoIndexedInflater(buf []byte) *goIndexedInflater {
 
 func (d *goIndexedInflater) close() { d.reader.Close() }
 
-func (d *goIndexedInflater) inflate(input io.Reader, _ int64, output io.Writer, expected int64) error {
+func (d *goIndexedInflater) inflate(input io.Reader, compressed int64, output io.Writer, expected int64) error {
+	if expected <= 0 || expected > restartBlock || len(d.buffer) == 0 {
+		return errors.New("invalid DEFLATE block size")
+	}
+	// flate reads individual bytes through a 4 KiB reader by default.
+	// Amortize archive reads across each bounded section, reusing one
+	// buffer per active worker. Tiny inputs need no extra allocation.
+	if d.source == nil && compressed > 4<<10 {
+		d.source = bufio.NewReaderSize(nil, 128<<10)
+	}
+	if d.source != nil {
+		d.source.Reset(input)
+		input = d.source
+	}
 	if err := d.reader.(flate.Resetter).Reset(input, nil); err != nil {
 		return err
 	}
-	n, err := io.CopyBuffer(output, io.LimitReader(d.reader, expected), d.buffer)
-	if err != nil {
-		return err
+	// Combine the decoder's short dictionary flushes into full writes
+	// without ever consuming or writing beyond the declared block.
+	for left := expected; left > 0; {
+		chunk := d.buffer[:min(left, int64(len(d.buffer)))]
+		if _, err := io.ReadFull(d.reader, chunk); err != nil {
+			return err
+		}
+		n, err := output.Write(chunk)
+		if err != nil {
+			return err
+		}
+		if n != len(chunk) {
+			return io.ErrShortWrite
+		}
+		left -= int64(n)
 	}
 	var probe [1]byte
-	if remaining, err := io.ReadFull(d.reader, probe[:]); n != expected || remaining != 0 || err != io.EOF {
+	if remaining, err := io.ReadFull(d.reader, probe[:]); remaining != 0 || err != io.EOF {
 		return errors.New("incomplete or wrong-sized DEFLATE block")
 	}
 	return nil
