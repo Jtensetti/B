@@ -192,3 +192,54 @@ print if crc != received then "bad checksum" else if zeros != tally(packet.paddi
     denied = replay(bvm, hive, "0" * 64, b"{}")
     assert denied.returncode and not denied.stdout and b"SHA-256 mismatch" in denied.stderr, denied
     print("C/C++/Zig", hive.stat().st_size, receipt, "isolated", RELEASE)
+
+
+def test_integer_provider_preserves_calls_and_guards(tmp_path):
+    """Calls are observable even when a loop supplies identical arguments."""
+    require(sys.platform == "linux" and platform.machine() in ("x86_64", "aarch64")
+            and shutil.which("cc"), "Linux C ABI required")
+    compiler = os.getenv("BEE_TEST_PREBUILT_NATIVE_ENGINE") or shutil.which("bvm-native")
+    require(compiler, "build bvm-native with -tags bee_native_cabi")
+    project = tmp_path / "source"
+    project.mkdir()
+    (project / "serial.c").write_text("""
+#include <stdint.h>
+#include <stddef.h>
+static uint64_t counter;
+uint64_t ticket(uint64_t seed, const unsigned char *text, size_t len) {
+    return ++counter + seed + len;
+}
+uint64_t issued(void) { return counter; }
+int64_t subtract(int64_t a, int64_t b) { return a - b; }
+int32_t echo(int32_t value) { return value; }
+""")
+    subprocess.run(["cc", "-O2", "-shared", "-fPIC", "serial.c", "-o", "serial.so"],
+                   cwd=project, check=True, timeout=30)
+    shutil.copyfile(ROOT / "LICENSE", project / "LICENSE")
+    (project / "serial.json").write_text(json.dumps({
+        "library": "serial.so", "license": "LICENSE",
+        "functions": [dict(name=name, symbol=name, type=kind, arity=arity)
+                      for name, kind, arity in [("ticket", "u64_text", 2), ("issued", "u64", 0),
+                                                ("subtract", "i64", 2), ("echo", "i32", 1)]],
+    }))
+    source = project / "app.bee"
+    source.write_text("""let seeds: List[Int] = read_json(read_input())
+let ids = [serial.ticket(n, "Å") for n in seeds]
+print write_typed_json(ids)
+print serial.issued()
+print serial.subtract(-3, 5)
+print total([serial.echo(n) for n in seeds])
+""", encoding="utf-8")
+    hive = tmp_path / "app.hive"
+    built = invoke(source, "build", "--target", "hive", "-o", hive,
+                   "--native-provider", "serial=serial.json", native_engine=compiler)
+    assert not built.returncode, built
+    seal = digest(hive)
+    shutil.rmtree(project)
+    for data, expected in [(b"[]", b"[]\n0\n-8\n0\n"),
+                           (b"[0,0,9,0]", b"[3, 4, 14, 6]\n4\n-8\n9\n")]:
+        result = replay(Path(compiler), hive, seal, data)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected, b""), result
+    for data, expected in [(b"[1,-1]", b"u64"), (b"[2,2147483648]", b"i32")]:
+        result = replay(Path(compiler), hive, seal, data)
+        assert result.returncode and expected in result.stderr, result

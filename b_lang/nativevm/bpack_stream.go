@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"io"
+	"math"
 )
 
 // Overlap hashing with reading and writing large stored members. The zip
@@ -48,4 +49,19 @@ func streamStored(dst io.Writer, src io.Reader, scratch []byte) (int64, []byte, 
 	}
 	close(chunks)
 	return size, <-done, err
+}
+
+// independentShare estimates the per-worker load after grouping aliases.
+// Only a member larger than its share should occupy another CPU with a
+// separate hashing worker. Otherwise independent files already fill the
+// machine and switching between two goroutines per member adds overhead.
+func independentShare(work [][]bundleFile, cpus int) int64 {
+	var size int64
+	for _, group := range work {
+		if group[0].Size > math.MaxInt64-size {
+			return math.MaxInt64 // stick to inline verification on overflow
+		}
+		size += group[0].Size
+	}
+	return size / int64(cpus)
 }
