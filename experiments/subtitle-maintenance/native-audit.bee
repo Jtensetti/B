@@ -1,0 +1,8 @@
+import "./rev2.bee" as policy
+
+record Cue { start: Int, end: Int, spoken_until: Int, effect_until: Int, words: Int, effect: Bool }
+let cues: List[Cue] = read_json(read_input())
+assert tally(cues) <= 1000000
+assert tally([c for c in cues where c.words < 0]) == 0
+let issues = [policy.classify(c.start, c.end, c.spoken_until, c.effect_until, c.words, c.effect) for c in cues]
+print write_typed_json(issues)
