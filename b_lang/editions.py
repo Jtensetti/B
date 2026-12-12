@@ -175,6 +175,25 @@ def _preview_comprehension_context(root):
         raise BError("E_EDITION", "Invalid comprehension context in the preview reader")
     path.write_bytes(source.replace(old, new, 1))
 
+    # Avoid Python's implicit iteration of Text and tuple unpacking of
+    # dictionary keys when the collection shape is only known at runtime.
+    package = root / "b_lang"
+    helper = "_preview_iteration.py"
+    (package / helper).write_bytes((HERE / helper).read_bytes())
+    runtime = package / "runtime.py"
+    runtime.write_bytes(runtime.read_bytes() + b"\nfrom ._preview_iteration import preview_iter\n")
+    lowering = package / "lowering.py"
+    source = lowering.read_bytes()
+    marker = b'        if e.data["source"] == "Dict" and len(names) == 2:'
+    alias = b'            ast.alias(name="index", asname="_b_index"),'
+    if source.count(marker) != 1 or source.count(alias) != 1:
+        raise BError("E_EDITION", "Invalid dynamic comprehension hook in the preview reader")
+    source = source.replace(marker, b'''        if e.data["source"] == "Any":
+            iterable = ast.Call(func=_load("_b_iter"), args=[iterable, ast.Constant(len(names) == 2)], keywords=[])
+        elif e.data["source"] == "Dict" and len(names) == 2:''', 1)
+    lowering.write_bytes(source.replace(alias, alias +
+        b'\n            ast.alias(name="preview_iter", asname="_b_iter"),', 1))
+
 
 @contextmanager
 def host_reader(edition):

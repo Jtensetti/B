@@ -22,7 +22,7 @@ taskset -c 6 go test -tags bee_native_cabi -run '^$' -bench '^BenchmarkPackedSel
 ## Full local replay
 
 Use the Linux tools in [verify_release_linux.sh](../../../scripts/verify_release_linux.sh),
-NumPy 2.3.5, Bun, an optional qemu-aarch64 and a full checkout. Fetch the locked Cargo dependencies in
+NumPy 2.3.5, Bun, Chromium, Python Playwright, an optional qemu-aarch64 and a full checkout. Fetch the locked Cargo dependencies in
 `experiments/bee-rust-replacement/baseline` before going offline. Install
 the locked npm dependencies in both `experiments/node-interop` and
 `experiments/sibling/environment`. Run with an available logical CPU
@@ -34,7 +34,7 @@ bash scripts/replay_preview_linux.sh 8 /tmp/bee-replay
 ```
 
 The runner records each driver's exit code in `status.tsv` and keeps going
-after individual failures. Check both JavaScript reports. A restricted
+after individual failures. The browser check binds all accepted web literals to their original output or required error and fails for missing or unknown cases. Check both JavaScript reports. A restricted
 export refusal still appears as a difference. Supply the published hashes
 to the [independent scorer](../../blind-library-upgrades/README.md) only
 after custody, publication and label disclosure.

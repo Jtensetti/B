@@ -10,8 +10,9 @@ git diff --quiet HEAD -- && [[ -z $(git ls-files --others --exclude-standard) ]]
     echo 'Start in a clean checkout' >&2
     exit 2
 }
-for command in go cc python node bun rustc cargo javac jlink unshare; do command -v "$command" >/dev/null; done
-python -c 'import numpy, PyInstaller, jpype, ziglang, pytest, os, sys; assert int(sys.argv[1]) in os.sched_getaffinity(0)' "$1"
+for command in go cc python node bun rustc cargo javac jlink unshare dotnet; do command -v "$command" >/dev/null; done
+python -c 'import numpy, PyInstaller, jpype, ziglang, pytest, playwright, os, sys; assert int(sys.argv[1]) in os.sched_getaffinity(0)' "$1"
+command -v google-chrome >/dev/null || command -v chromium >/dev/null || command -v chromium-browser >/dev/null
 test -d experiments/node-interop/node_modules/semver
 test -d experiments/sibling/environment/node_modules/semver
 mkdir -- "$2"
@@ -28,7 +29,19 @@ if command -v qemu-aarch64 >/dev/null; then
     (cd b_lang/nativevm && GOARCH=arm64 CGO_ENABLED=0 go build -mod=vendor -trimpath -buildvcs=false -o "$scratch/arm" .)
     emulation=(--emulator "$(command -v qemu-aarch64)" --emulated-engine "$scratch/arm")
 fi
-sha256sum "$BVM" > "$out/engine.sha256"
+(cd "$scratch" && sha256sum bvm) > "$out/engine.sha256"
+{
+    uname -smr
+    python --version
+    go version
+    rustc --version
+    cargo --version
+    node -v
+    bun --version
+    javac -version
+    dotnet --version
+    cc --version
+} > "$out/toolchain.txt"
 failed=0
 record() {
     local name=$1 rc=0
@@ -43,6 +56,9 @@ record native python experiments/bee-rust-replacement/native/compare_native.py -
 for mode in fast-start compact; do
     record "$mode" python experiments/bpack/measure.py --storage "$mode" --engine "$BVM" \
         --out "$out/$mode.json" --workspace "$scratch/$mode" "${emulation[@]}"
+    # Each workspace holds installed providers, caches and copies of the archives.
+    # Retain the report outside the workspace before staging the next profile.
+    rm -rf -- "$scratch/$mode"
 done
 invoice() {
     local study=experiments/bee-rust-replacement
@@ -54,6 +70,7 @@ invoice() {
         --bee-summary "$scratch/summary" > "$out/invoice.json"
 }
 record invoice invoice
+rm -rf -- "$scratch/cargo"
 record ledger python experiments/ledger-workflow/compare.py --out "$out/ledger.json"
 record rollback python -I tests/check_hive_offline.py --platform linux-amd64 --engine "$BVM" \
     --control "$scratch/control" --out "$out/rollback.json"
@@ -63,6 +80,8 @@ record export-history python -m scripts.replay_native_history --export "$scratch
 record history python -I scripts/replay_native_history.py --replay "$scratch/history.json" --engine "$BVM" --summary "$out/history.json"
 record exact python -m scripts.replay_preview_exports --target js-exact --artifacts isolated
 record js python -m scripts.replay_preview_exports --target js
+record web python -m scripts.replay_preview_web
+record browser-tests python -m pytest -q -rs tests/test_web_language.py
 record upgrades python experiments/library-upgrades/replay.py --out "$out/upgrades.json"
 record receipt-checks python -m pytest -q tests/test_blind_preflight.py tests/test_release_score.py experiments/blind-library-upgrades/test_analysis.py
 git diff --quiet HEAD -- && [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || {

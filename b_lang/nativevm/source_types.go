@@ -1203,6 +1203,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			fail("E_NAME: duplicate binders")
 		}
 		for _, n := range names {
+			c.checkPreviewBinder("for", n, env)
 			if env[n] != "" || c.funcs[n] != nil {
 				fail("E_NAME: binder hides %s", n)
 			}
@@ -1218,6 +1219,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			if len(names) == 2 {
 				local[names[1]] = args[1]
 			}
+		} else if c.parser.edition == "0.39-preview" && base == "Any" {
+			// A dynamic collection is checked once at iteration time.
+			// The binder types remain unknown, including for mixed lists.
+			for _, name := range names {
+				local[name] = "Any"
+			}
+			d["source"] = "Any"
 		} else {
 			fail("E_TYPE: invalid iteration over %s", k[0].Type)
 		}
@@ -1226,8 +1234,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			last = 2
 		}
 		if len(k) > last+1 {
-			g := child.check(k[last+1], local, "Bool")
-			expectType("Bool", g.Type)
+			g := child.booleanOperand(child.check(k[last+1], local, "Bool"))
 			k[last+1] = g
 			local = c.narrowed(local, g, true)
 		}
@@ -1250,7 +1257,11 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		k[last] = child.check(k[last], local, valueHint)
 		if last == 2 {
-			expectType("Text", k[1].Type)
+			if c.parser.edition == "0.39-preview" {
+				k[1] = guardAs(k[1], "Text")
+			} else {
+				expectType("Text", k[1].Type)
+			}
 			e.Type = "Dict[Text, " + k[2].Type + "]"
 		} else {
 			e.Type = "List[" + k[1].Type + "]"

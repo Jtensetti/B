@@ -621,6 +621,9 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	} else {
 		switch v := source.(type) {
 		case []any:
+			if m.preview && len(names) != 1 {
+				fail("E_TYPE: a list gives one name per item")
+			}
 			for _, x := range v {
 				visit(x, nil)
 			}
