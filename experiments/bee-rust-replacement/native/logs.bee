@@ -1,0 +1,11 @@
+let logs = read_input()
+let started = meter.stamp()
+let counts = summarize entry in cut_text(logs, "\n") {
+    rows: count
+    alerts: count where begins_with(entry, "WARN ")
+    ingestion: count where finishes_with(entry, " service=ingest")
+}
+let elapsed = meter.stamp() - started
+print write_typed_json([counts.rows, counts.alerts, counts.ingestion])
+print elapsed
+print meter.pid()
