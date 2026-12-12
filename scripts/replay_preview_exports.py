@@ -33,7 +33,7 @@ def replay(reader, engine, target):
         from b_lang.lowering_js import JavaScriptLowerer as lowerer
 
     cases = json.load(sys.stdin)
-    counts = dict(total=len(cases), web=0, accepted=0, success=0, matched_success=0)
+    counts = dict(total=len(cases), web=0, accepted=0, success=0, python_matches=0, matched_success=0)
     differences = []
     with tempfile.TemporaryDirectory() as tmp:
         bee, py, js = [Path(tmp) / ("sample." + ext) for ext in ("bee", "py", "cjs")]
@@ -55,7 +55,21 @@ def replay(reader, engine, target):
                 continue
             counts["accepted"] += 1
             py.write_text(program.source, encoding="utf-8")
-            expected = run(sys.executable, py)[:2]
+            # Compare the installed export runtime separately. A broken import
+            # must not count as a matching failure on empty stdin.
+            program_runner = ("import sys,runpy; sys.path.insert(0,sys.argv[1]); "
+                              "runpy.run_path(sys.argv[2], run_name='__main__')")
+            reference = run(sys.executable, "-I", "-c", program_runner, reader, py)
+            expected = reference[:2]
+            exported = run(sys.executable, "-I", "-c", program_runner, ROOT, py)
+            for label, result in (("reader", reference), ("Python", exported)):
+                if result[0] and any(name in result[2] for name in
+                                     (b"ImportError:", b"ModuleNotFoundError:", b"NameError:", b"SyntaxError:")):
+                    differences.append([location, label, result[2].decode(errors="replace")[-300:]])
+            if exported[:2] != expected:
+                differences.append([location, "Python", repr(expected)[:200], repr(exported[:2])[:200]])
+            else:
+                counts["python_matches"] += 1
             counts["success"] += int(expected[0] == 0)
             native = run(engine, "run", bee, "--edition", EDITION)[:2]
             if native != expected:

@@ -117,7 +117,7 @@ class JavaScriptLowerer:""")
                     (e.op == "let_expr" and e.operands[0].op == "guard" and
                      e.operands[1].op == "name" and e.operands[1].data == e.data) or
                     (e.op == "neg" and e.operands[0].op == "literal") or
-                    (e.op == "builtin" and e.data in ("to_float", "to_float_preview")) or
+                    (e.op == "builtin" and e.data in ("to_float", "to_float_preview", "contrast_ratio")) or
                     (e.op == "core" and e.data in ("min", "max")) or
                     (e.op == "coalesce" and e.operands[0].op == "guard")
                 ):

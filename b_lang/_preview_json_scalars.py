@@ -25,7 +25,7 @@ def _paired_escapes(text: str) -> bool:
 
 
 def b_preview_from_json(text, btype, records=None):
-    from .runtime import BBoundaryError, guard
+    from .runtime import BBoundaryError, preview_guard
 
     if r"\u" in text and not _paired_escapes(text):
         raise BBoundaryError(_ERROR)
@@ -38,7 +38,7 @@ def b_preview_from_json(text, btype, records=None):
         parsed = json.loads(text, parse_constant=reject_constant)
     except json.JSONDecodeError as error:
         raise BBoundaryError(f"Invalid JSON input: {error.msg}") from error
-    return guard(parsed, btype, records)
+    return preview_guard(parsed, btype, records)
 
 
 # This string is inserted into the staged JS and Web readers. The bytes are

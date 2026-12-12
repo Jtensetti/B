@@ -538,6 +538,11 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 		sourceExpr.Value == "range" && len(sourceExpr.Operands) == 1 {
 		n := m.eval(sourceExpr.Operands[0], s).(*big.Int)
 		rangeEnd = rangeLength(n)
+		if rangeEnd > 1 && key == nil && condition == nil && len(names) == 1 {
+			if result := m.repeatedIntegerSum(value, s, names[0].(string), rangeEnd); result != nil {
+				return result
+			}
+		}
 		streamedRange = true
 	} else {
 		source = m.eval(sourceExpr, s)

@@ -6,6 +6,8 @@ import "os"
 
 type nativePlanCache struct{}
 
+func (*machine) repeatedIntegerSum(*expr, *scope, string, int) any { return nil }
+
 func (*nativePlanCache) invoke(*expr, []any) any {
 	fail("E_NATIVE_ABI: a Bee engine built with the native C ABI feature is required")
 	return nil

@@ -158,3 +158,28 @@ def test_fast_start_preserves_medium_images_and_keeps_data_compressed(tmp_path):
                 unpacked = item["path"] == "module" and profile == "fast-start"
                 assert z.getinfo(blob).compress_type == (ZIP_STORED if unpacked else ZIP_DEFLATED)
     assert manifests[0] == manifests[1]
+
+
+def test_fast_start_bounds_uncompressed_companions_even_with_host_aliases(tmp_path):
+    from zipfile import ZIP_DEFLATED, ZIP_STORED
+
+    stage = tmp_path / "runtime"
+    stage.mkdir()
+    host = bytearray(200_000)
+    host[:6] = b"\x7fELF\x02\x01"
+    host[16] = 3
+    for name in ("app", "alias"):
+        (stage / name).write_bytes(host)
+    target = {"os": "linux", "arch": "amd64", "entry": "app", "args": []}
+    for size in (10_000, 10_001):
+        data = b"z" * size
+        (stage / "data").write_bytes(data)
+        for profile in ("compact", "fast-start"):
+            path = tmp_path / (profile + ".hive")
+            bpack._archive(stage, path, "0.39-preview", target, [], profile)
+            with ZipFile(path) as z:
+                assert len(z.infolist()) == 3
+                key = "blobs/" + hashlib.sha256(data).hexdigest()
+                assert z.read(key) == data
+                stored = profile == "fast-start" and size == 10_000
+                assert z.getinfo(key).compress_type == (ZIP_STORED if stored else ZIP_DEFLATED)

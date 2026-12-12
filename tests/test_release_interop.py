@@ -243,3 +243,70 @@ print total([serial.echo(n) for n in seeds])
     for data, expected in [(b"[1,-1]", b"u64"), (b"[2,2147483648]", b"i32")]:
         result = replay(Path(compiler), hive, seal, data)
         assert result.returncode and expected in result.stderr, result
+
+
+def test_repeated_provider_calls_preserve_sequence_and_wide_sums(tmp_path):
+    require(sys.platform == "linux" and platform.machine() in ("x86_64", "aarch64")
+            and shutil.which("cc"), "Linux C ABI required")
+    compiler = os.getenv("BEE_TEST_PREBUILT_NATIVE_ENGINE") or shutil.which("bvm-native")
+    require(compiler, "build bvm-native with -tags bee_native_cabi")
+    project = tmp_path / "source"
+    project.mkdir()
+    (project / "batch.c").write_text("""
+#include <stdint.h>
+#include <stddef.h>
+static unsigned long count;
+unsigned long next_ticket(unsigned long seed, const unsigned char *p, size_t len) {
+    return ++count + seed + len;
+}
+unsigned long issued(void) { return count; }
+unsigned long wide(void) { return UINT64_MAX; }
+int64_t smallest(void) { return INT64_MIN; }
+int64_t negate(int64_t a) { return -a; }
+int64_t difference(int64_t a, int64_t b) { return a - b; }
+int32_t echo(int32_t a) { return a; }
+int32_t delta(int32_t a, int32_t b) { return a - b; }
+""")
+    subprocess.run(["cc", "-O2", "-shared", "-fPIC", "batch.c", "-o", "batch.so"],
+                   cwd=project, check=True, timeout=30)
+    shutil.copyfile(ROOT / "LICENSE", project / "LICENSE")
+    (project / "batch.json").write_text(json.dumps({
+        "library": "batch.so", "license": "LICENSE",
+        "functions": [dict(name=name, symbol=name, type=kind, arity=arity)
+                      for name, kind, arity in [("next_ticket", "u64_text", 2), ("issued", "u64", 0),
+                                                ("wide", "u64", 0), ("smallest", "i64", 0),
+                                                ("negate", "i64", 1), ("difference", "i64", 2),
+                                                ("echo", "i32", 1), ("delta", "i32", 2)]],
+    }))
+    source = project / "batch.bee"
+    source.write_text("""let n: Int = read_json(next_line())
+let seed: Int = read_json(next_line())
+let data = next_line()
+print total([batch.next_ticket(seed, data) for i in steps(n)])
+print batch.issued()
+print total([batch.wide() for i in steps(n)])
+print total([batch.smallest() for i in steps(n)])
+print total([batch.negate(4) for i in steps(n)])
+print total([batch.difference(3, 10) for i in steps(n)])
+print total([batch.echo(seed) for i in steps(n)])
+print total([batch.delta(2, 9) for i in steps(n)])
+print total([batch.echo(i) for i in steps(n)])
+print total([batch.echo(2) for i in steps(n) where i < 3])
+""", encoding="utf-8")
+    hive = tmp_path / "batch.hive"
+    built = invoke(source, "build", "--target", "hive", "-o", hive,
+                   "--native-provider", "batch=batch.json", native_engine=compiler)
+    assert not built.returncode, built
+    seal = digest(hive)
+    shutil.rmtree(project)
+    for n in (0, 1, 2, 255, 256, 257, 1025):
+        seed = 8 if n else -1
+        data = f"{n}\n{seed}\nÅ\n".encode()
+        result = replay(Path(compiler), hive, seal, data)
+        expected = [n*(n+1)//2 + n*(seed+2), n, n*(2**64-1), -n*2**63,
+                    -4*n, -7*n, seed*n, -7*n, n*(n-1)//2, min(n, 3)*2]
+        assert result.returncode == 0 and not result.stderr, result
+        assert list(map(int, result.stdout.splitlines())) == expected
+    for seed, error in [(-1, b"u64"), (2**31, b"i32")]:
+        result = replay(Path(compiler), hive, seal, f"20\n{seed}\nx\n".encode())
+        assert result.returncode and error in result.stderr, result

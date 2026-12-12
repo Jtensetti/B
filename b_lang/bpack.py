@@ -49,7 +49,7 @@ def _member(name, size):
 
 
 def _native_image(stream, size):
-    """Recognize large loadable images so data and relocatable object files stay compressed."""
+    """Recognize loadable images independently of the companion-file budget."""
     # One full extraction buffer. This also covers medium shared libraries
     # in applications with many independently loaded extensions.
     if size < 128 * 1024:
@@ -88,6 +88,24 @@ def _native_image(stream, size):
         stream.seek(0)
 
 
+def _store_fast_start_companions(stage):
+    """Bound the extra bytes of skipping compression on a runtime-heavy tree."""
+    # A size can represent several distinct images or many aliases of one blob.
+    # Count it once for a lower bound. Conversely count every non-image path
+    # against the budget, even if it is later deduplicated.
+    images = set()
+    other = 0
+    for path in _files(stage):
+        size = path.stat().st_size
+        if size >= 128 << 10:
+            with path.open("rb") as src:
+                if _native_image(src, size):
+                    images.add(size)
+                    continue
+        other += size
+    return bool(images) and other * 20 <= sum(images)
+
+
 def _small_window(sink, codec):
     # ZipFile owns framing, lengths and CRC. Its method-93 writer has no public
     # advanced-options argument. Require an adjustable standard encoder for this profile.
@@ -113,6 +131,7 @@ def _archive(stage, output, edition, target, requirements, storage="fast-start",
             from compression import zstd  # Verify the optional native codec is installed.
         except ImportError as exc:
             raise BError("E_BPACK", "Writing a Zstandard ZIP requires Python 3.14+ with its zstd module.") from exc
+    store_all = storage == "fast-start" and _store_fast_start_companions(stage)
     from .bpack_deflate import copy_blob
     restarts = {}
     records = []
@@ -132,7 +151,7 @@ def _archive(stage, output, edition, target, requirements, storage="fast-start",
                         if use_zstd:
                             info.compress_type = ZIP_ZSTANDARD
                             info.compress_level = 3
-                        elif storage == "fast-start" and _native_image(src, before.st_size):
+                        elif storage == "fast-start" and (store_all or _native_image(src, before.st_size)):
                             info.compress_type = ZIP_STORED
                         with archive.open(info, "w") as sink:
                             if storage == "zstd-small-window":

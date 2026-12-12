@@ -153,3 +153,50 @@ print write_typed_json(amount)
                 assert not run.returncode and json.loads(run.stdout) == data, run
             else:
                 assert run.returncode and not run.stdout, run
+
+
+def test_preview_colors_across_backends(tmp_path, frontends, node):
+    import sys
+
+    def exercise(program, examples):
+        src = tmp_path / "colors.bee"
+        src.write_text(program, encoding="utf-8")
+        commands = [[*cli, "run", src, "--edition", PREVIEW] for cli in frontends]
+        for target, runtime in (("js", node), ("js-exact", node), ("py", sys.executable)):
+            out = tmp_path / (target + (".py" if target == "py" else ".cjs"))
+            result = invoke(frontends[0], src, "build", PREVIEW, "--target", target, "-o", out)
+            assert not result.returncode, result
+            commands.append([runtime, out])
+        for command in commands:
+            for data, expected in examples:
+                run = subprocess.run(command, input=data, text=True, capture_output=True, timeout=30)
+                if expected is None:
+                    assert run.returncode and not run.stdout, run
+                else:
+                    assert (run.returncode, run.stdout, run.stderr) == (0, expected, ""), run
+
+    exercise("""fn paint(n: Int) -> Color = mix_rgb(n, 60, 170)
+print mix_rgb(255, 0, 0)
+print paint(9)
+print hex_color("#Def")
+print color_contrast(paint(3), hex_color("#F00"))
+print color_contrast(hex_color("#000"), hex_color("#fff"))
+""", [("", "#ff0000\n#093caa\n#ddeeff\n2.354448323162065\n21.0\n")])
+    exercise("print mix_rgb(0, as_integer(read_input()), 255)\n", [
+        ("0", "#0000ff\n"), ("255", "#00ffff\n"),
+        ("256", None), ("-1", None), (str(2**90), None)])
+    exercise("""let palette: List[Color] = read_json(read_input())
+print write_typed_json(palette)
+""", [('["#aBC", "#AB0909"]', '["#aabbcc", "#ab0909"]\n'),
+      ('["#fff "]', None), ('["#zzzzzz"]', None), ("[0]", None),
+      ('[{"__tag": "Color", "__args": []}]', None)])
+
+
+def test_preview_invalid_color_literals(tmp_path, frontends):
+    path = tmp_path / "wrong.bee"
+    for program in ('print mix_rgb(0, 256, 1)', 'print mix_rgb(0, true, 1)',
+                    'print hex_color("fff")', 'print color_contrast("#000", "#fff")'):
+        path.write_text(program + "\n", encoding="utf-8")
+        for cli in frontends:
+            result = invoke(cli, path, "check")
+            assert result.returncode and "E_" in result.stderr, result

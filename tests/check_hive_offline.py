@@ -145,7 +145,9 @@ def restore(engine, work, delivery, other):
         image = ENGINE
         if command[0] == "export-native":
             result = isolated(ENGINE, args, work)
-            if result["status"] or digest(output.read_bytes()) != checksum:
+            # A timeout may leave a fully published file and a status of None.
+            if (result != {"status": 0, "stdout": "", "stderr": ""}
+                    or digest(output.read_bytes()) != checksum):
                 raise RuntimeError(f"snapshot restoration failed: {result}")
             (work / ENGINE).unlink()
             image, args = PRODUCT, []
