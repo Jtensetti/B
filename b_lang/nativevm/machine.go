@@ -99,7 +99,7 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 		if m.preview && m.work == nil && m.takePackedOrder(p.Statements, i, &uses) {
 			continue
 		}
-		if m.preview && m.work == nil && len(p.Modules) == 0 && len(p.Links) == 0 {
+		if (m.preview || p.Edition == "0.38") && m.work == nil && len(p.Modules) == 0 && len(p.Links) == 0 {
 			if consumed := m.tryFusedJSONFold(p.Statements, i); consumed != 0 {
 				i += consumed - 1
 				continue

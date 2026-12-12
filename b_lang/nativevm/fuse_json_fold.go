@@ -3,9 +3,11 @@ package main
 import (
 	"encoding/json"
 	"math/big"
+	"reflect"
+	"slices"
 )
 
-// A conservative experiment for adjacent read, row-cap check and summary.
+// Stream adjacent typed input, a cardinality assertion and a summary.
 // An unproved plan is ignored. The source input is evaluated once.
 func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 	if len(stmts)-index < 3 {
@@ -27,13 +29,17 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 		}
 		input = input.Operands[0]
 	}
-	if input.Op != "builtin_from_json_preview" || len(input.Operands) != 1 ||
+	decode, stdin := "builtin_from_json", "stdin_text"
+	if m.preview {
+		decode, stdin = "builtin_from_json_preview", "stdin_text_preview"
+	}
+	if input.Op != decode || len(input.Operands) != 1 ||
 		limit.Op != "cmp" || limit.Value != "<=" || len(limit.Operands) != 2 ||
 		sum.Op != "summarize" || len(sum.Operands) == 0 || !foldReference(sum.Operands[0], load.Name) {
 		return 0
 	}
 	read := input.Operands[0]
-	if (read.Op != "core" && read.Op != "builtin") || read.Type != "Text" || read.Value != "stdin_text_preview" || len(read.Operands) != 0 {
+	if (read.Op != "core" && read.Op != "builtin") || read.Type != "Text" || read.Value != stdin || len(read.Operands) != 0 {
 		return 0
 	}
 	tally, ceiling := limit.Operands[0], limit.Operands[1]
@@ -77,16 +83,25 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 	if !ok || len(spec) == 0 || len(spec) > 32 {
 		return 0
 	}
-	type reduction struct {
-		key, field string
-		guard      rowPredicate
-		total      *big.Int
+	// Group only predicates proved pure by buildRowPredicate. Keep the
+	// output slots in declaration order even when their guards coincide.
+	type selection struct {
+		condition *expr
+		test      rowPredicate
+		matched   int64
+		sums      []int
 	}
+	type reduction struct {
+		key              string
+		field, selection int
+		total            big.Int
+	}
+	var groups []selection
 	rows := make([]reduction, 0, len(spec))
 	labels := map[string]bool{}
-	for _, item := range spec {
-		f, ok := item.([]any)
-		if !ok || len(f) != 5 {
+	for _, term := range spec {
+		f, ok := term.([]any)
+		if !ok || len(f) != 5 || f[4] != nil {
 			return 0
 		}
 		key, k := f[0].(string)
@@ -95,14 +110,15 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 			return 0
 		}
 		labels[key] = true
-		x := reduction{key: key, total: new(big.Int)}
+		x := reduction{key: key, field: -1}
+		var condition *expr
 		if f[3] != nil {
 			n := numericIndex(f[3])
 			if n <= 0 || n >= len(sum.Operands) {
 				return 0
 			}
-			x.guard = buildRowPredicate(sum.Operands[n], binder, 4)
-			if x.guard == nil {
+			condition = sum.Operands[n]
+			if condition == nil {
 				return 0
 			}
 		}
@@ -124,28 +140,48 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 				!foldReference(e.Operands[0], binder) {
 				return 0
 			}
-			field, ok := e.Value.(string)
-			if !ok || field == "" {
+			column, ok := e.Value.(string)
+			if !ok || column == "" {
 				return 0
 			}
-			x.field = field
+			x.field = slices.IndexFunc(m.records[item[0]], func(col field) bool {
+				return col.Name == column && col.Type == "Int"
+			})
+			if x.field < 0 {
+				return 0
+			}
 		default:
 			return 0
+		}
+		x.selection = slices.IndexFunc(groups, func(g selection) bool { return reflect.DeepEqual(g.condition, condition) })
+		if x.selection < 0 {
+			g := selection{condition: condition}
+			if condition != nil {
+				g.test = buildRowPredicate(condition, binder, 4)
+				if g.test == nil {
+					return 0
+				}
+			}
+			x.selection = len(groups)
+			groups = append(groups, g)
+		}
+		if x.field >= 0 {
+			g := &groups[x.selection]
+			g.sums = append(g.sums, len(rows))
 		}
 		rows = append(rows, x)
 	}
 	text := m.eval(read, m.global).(string)
-	if !jsonScalarEscapes(text) {
+	if m.preview && !jsonScalarEscapes(text) {
 		fail("E_VALUE: Invalid JSON input: unpaired Unicode surrogate")
 	}
 	count := int64(0)
-	one := big.NewInt(1)
 	_, _, complete := m.scanTypedJSONRecordsWith(text, typ, func(row *object) bool {
 		count++
-		for i := range rows {
-			r := &rows[i]
-			if r.guard != nil {
-				pass, planned := r.guard(row)
+		for i := range groups {
+			g := &groups[i]
+			if g.test != nil {
+				pass, planned := g.test(row)
 				if !planned {
 					return false
 				}
@@ -153,16 +189,16 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 					continue
 				}
 			}
-			if r.field == "" {
-				r.total.Add(r.total, one)
-				continue
+			// No row count can exceed the byte length of its input.
+			g.matched++
+			for _, slot := range g.sums {
+				r := &rows[slot]
+				value, ok := row.value(r.field).(*big.Int)
+				if !ok || value == nil {
+					return false
+				}
+				r.total.Add(&r.total, value)
 			}
-			value, found := row.lookup(r.field)
-			n, ok := value.(*big.Int)
-			if !found || !ok || n == nil {
-				return false
-			}
-			r.total.Add(r.total, n)
 		}
 		return true
 	})
@@ -180,8 +216,12 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 		fail("E_ASSERT: B assertion failed")
 	}
 	result := newObject()
-	for _, r := range rows {
-		result.set(r.key, r.total)
+	for i := range rows {
+		r := &rows[i]
+		if r.field < 0 {
+			r.total.SetInt64(groups[r.selection].matched)
+		}
+		result.set(r.key, &r.total)
 	}
 	m.global.values[fold.Name] = result
 	return 3
