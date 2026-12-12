@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"math/big"
-	"strconv"
 )
 
 // A narrow, pure predicate can examine the row directly instead of doing
@@ -54,20 +53,27 @@ func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
 		return nil
 	}
 	field, literal := e.Operands[0], e.Operands[1]
+	op, _ := e.Value.(string)
+	if isIntBinder(field, binder) {
+		return intLiteralPredicate(literal, op, false)
+	}
+	if isIntBinder(literal, binder) {
+		return intLiteralPredicate(field, op, true)
+	}
 	if field == nil || literal == nil || (field.Op != "record_field" && field.Op != "field") ||
 		len(field.Operands) != 1 || field.Operands[0] == nil || field.Operands[0].Op != "name" ||
-		field.Operands[0].Value != binder || literal.Op != "literal" {
+		field.Operands[0].Value != binder {
 		return nil
 	}
 	key, ok := field.Value.(string)
 	if !ok {
 		return nil
 	}
-	var check func(any) (bool, bool)
-	op, _ := e.Value.(string)
-	switch constant := literal.Value.(type) {
-	case string:
-		if field.Type != "Text" || (op != "==" && op != "!=") {
+	var check rowPredicate
+	switch field.Type {
+	case "Text":
+		constant, ok := literal.Value.(string)
+		if !ok || literal.Op != "literal" || (op != "==" && op != "!=") {
 			return nil
 		}
 		wantEqual := op == "=="
@@ -75,25 +81,10 @@ func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
 			text, ok := value.(string)
 			return (text == constant) == wantEqual, ok
 		}
-	case json.Number:
-		if field.Type != "Int" {
+	case "Int":
+		check = intLiteralPredicate(literal, op, false)
+		if check == nil {
 			return nil
-		}
-		n, err := strconv.ParseInt(string(constant), 10, 64)
-		if err != nil {
-			return nil
-		}
-		test := relation(op)
-		if test == nil {
-			return nil
-		}
-		limit := big.NewInt(n)
-		check = func(value any) (bool, bool) {
-			v, ok := value.(*big.Int)
-			if !ok || v == nil {
-				return false, false
-			}
-			return test(v.Cmp(limit)), true
 		}
 	default:
 		return nil
@@ -108,6 +99,47 @@ func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
 			return false, false
 		}
 		return check(value)
+	}
+}
+
+func isIntBinder(e *expr, binder string) bool {
+	return e != nil && e.Op == "name" && e.Value == binder && e.Type == "Int" && len(e.Operands) == 0
+}
+
+// Plan only a numeric literal or its syntactic negation. A guard, call or
+// computed bound must keep its evaluation order, including on an empty input.
+func intLiteralPredicate(e *expr, op string, reversed bool) rowPredicate {
+	negated := e != nil && e.Op == "neg" && len(e.Operands) == 1
+	if negated {
+		e = e.Operands[0]
+	}
+	if e == nil || e.Op != "literal" || len(e.Operands) != 0 {
+		return nil
+	}
+	raw, ok := e.Value.(json.Number)
+	test := relation(op)
+	// Bound speculative decimal parsing. Longer constants stay on the
+	// interpreter's exact path and are only parsed when actually needed.
+	if !ok || len(raw) > 256 || test == nil {
+		return nil
+	}
+	limit, ok := new(big.Int).SetString(string(raw), 10)
+	if !ok {
+		return nil
+	}
+	if negated {
+		limit.Neg(limit)
+	}
+	return func(value any) (bool, bool) {
+		v, ok := value.(*big.Int)
+		if !ok || v == nil {
+			return false, false
+		}
+		order := v.Cmp(limit)
+		if reversed {
+			order = -order
+		}
+		return test(order), true
 	}
 }
 
