@@ -1,0 +1,336 @@
+package main
+
+import (
+	"encoding/json"
+	"math"
+	"math/big"
+	"slices"
+	"strconv"
+)
+
+// Store exact signed words until a consumer actually requires boxed Bee Ints.
+// No expression (including a read) is deferred. This representation never
+// escapes scope.get into other interpreters, foreign calls or rendering.
+type packedInts struct {
+	data         []int64
+	boxed        []any
+	maxMagnitude uint64
+}
+
+func (xs *packedInts) materialize() []any {
+	if xs.boxed == nil {
+		var integers typedJSONIntBlocks
+		xs.boxed = make([]any, len(xs.data))
+		for i, v := range xs.data {
+			xs.boxed[i] = integers.next(v)
+		}
+	}
+	return xs.boxed
+}
+
+func (m *machine) packedName(e *expr, s *scope) *packedInts {
+	if m.work != nil || !m.preview || e.Op != "name" || e.Type != "List[Int]" {
+		return nil
+	}
+	name, _ := e.Value.(string)
+	xs, _ := s.raw(name).(*packedInts)
+	return xs
+}
+
+func (m *machine) binding(e *expr, s *scope) any {
+	if !m.preview || m.work != nil || e.Type != "List[Int]" {
+		return m.eval(e, s)
+	}
+	// A matching guard on a successful typed decode can only recheck its type.
+	inner := e
+	if e.Op == "guard" && len(e.Operands) == 1 && e.Operands[0].Type == e.Type {
+		inner = e.Operands[0]
+	}
+	if len(inner.Operands) == 1 && inner.Value == "List[Int]" && (inner.Op == "builtin_from_json_preview" || inner.Op == "builtin_from_json") {
+		input := m.eval(inner.Operands[0], s).(string)
+		if inner.Op == "builtin_from_json_preview" && !jsonScalarEscapes(input) {
+			fail("E_VALUE: Invalid JSON input: unpaired Unicode surrogate")
+		}
+		if xs := packJSONInts(input); xs != nil {
+			return xs
+		}
+		return m.decodeTypedJSON(input, "List[Int]")
+	}
+	if len(inner.Operands) == 1 && inner.Value == "sorted" && (inner.Op == "core" || inner.Op == "builtin") {
+		if xs := m.packedName(inner.Operands[0], s); xs != nil {
+			return xs.ordered()
+		}
+	}
+	return m.eval(e, s)
+}
+
+func packJSONInts(input string) *packedInts {
+	// Bound speculative work and storage on untrusted input.
+	if len(input) < 512 || len(input) > 32<<20 {
+		return nil
+	}
+	p := orderedJSONCursor{rest: input}
+	if !p.take('[') {
+		return nil
+	}
+	xs := &packedInts{data: make([]int64, 0, min(len(input)/6, 32768))}
+	for len(xs.data) < 1<<20 {
+		v, ok := p.int64()
+		if !ok {
+			return nil
+		}
+		xs.data = append(xs.data, v)
+		mag := uint64(v)
+		if v < 0 {
+			mag = 0 - mag
+		}
+		xs.maxMagnitude = max(xs.maxMagnitude, mag)
+		if p.take(']') {
+			if !p.atEnd() {
+				return nil
+			}
+			return xs
+		}
+		if !p.take(',') {
+			return nil
+		}
+	}
+	return nil
+}
+
+// Optional full vector ordering. Retain the original
+// list for subsequent expressions. Equal Ints are indistinguishable.
+var orderWords func([]int64) []int64
+
+func (xs *packedInts) ordered() *packedInts {
+	if len(xs.data) < 2 {
+		return xs
+	}
+	if slices.IsSorted(xs.data) {
+		return xs
+	}
+	if len(xs.data) < 256 {
+		clone := slices.Clone(xs.data)
+		slices.Sort(clone)
+		return &packedInts{data: clone, maxMagnitude: xs.maxMagnitude}
+	}
+	if orderWords != nil && len(xs.data) >= 1024 {
+		if sorted := orderWords(xs.data); sorted != nil {
+			return &packedInts{data: sorted, maxMagnitude: xs.maxMagnitude}
+		}
+	}
+	// The frequency of every byte is invariant under permutation.
+	// Collect all eight histograms once in 8 KiB. Smaller scatter
+	// fanout also reduces pressure on the L1 cache and TLB.
+	var histogram [8][256]uint32
+	for _, v := range xs.data {
+		histogram[0][byte(v>>0)]++
+		histogram[1][byte(v>>8)]++
+		histogram[2][byte(v>>16)]++
+		histogram[3][byte(v>>24)]++
+		histogram[4][byte(v>>32)]++
+		histogram[5][byte(v>>40)]++
+		histogram[6][byte(v>>48)]++
+		histogram[7][byte(v>>56)^128]++
+	}
+	src := xs.data
+	var buffers [2][]int64
+	next := 0
+	for digit := range histogram {
+		off := &histogram[digit]
+		shift := 8 * digit
+		var sign byte
+		if digit == 7 {
+			sign = 128
+		}
+		if off[byte(src[0]>>shift)^sign] == uint32(len(src)) {
+			continue
+		}
+		var base uint32
+		for i, n := range off {
+			off[i] = base
+			base += n
+		}
+		if buffers[next] == nil {
+			buffers[next] = make([]int64, len(src))
+		}
+		dst := buffers[next]
+		for _, v := range src {
+			k := byte(v>>shift) ^ sign
+			dst[off[k]] = v
+			off[k]++
+		}
+		src, next = dst, next^1
+	}
+	return &packedInts{data: src, maxMagnitude: xs.maxMagnitude}
+}
+
+// Normalize integer guards to a single signed less-than or equality
+// comparison. Complements are derived from exact counts and sums.
+type intSelection struct {
+	bound         int64
+	equal, invert bool
+}
+type intStats struct{ total, count, sum int64 }
+
+func selectInts(e *expr, binder string) (intSelection, bool) {
+	if e == nil || e.Op != "cmp" || len(e.Operands) != 2 {
+		return intSelection{}, false
+	}
+	row, literal := e.Operands[0], e.Operands[1]
+	op, _ := e.Value.(string)
+	if !isIntBinder(row, binder) {
+		row, literal = literal, row
+		if !isIntBinder(row, binder) {
+			return intSelection{}, false
+		}
+		switch op {
+		case "<":
+			op = ">"
+		case ">":
+			op = "<"
+		case "<=":
+			op = ">="
+		case ">=":
+			op = "<="
+		}
+	}
+	neg := literal != nil && literal.Op == "neg" && len(literal.Operands) == 1
+	if neg {
+		literal = literal.Operands[0]
+	}
+	if literal == nil || literal.Op != "literal" || literal.Type != "Int" || len(literal.Operands) != 0 {
+		return intSelection{}, false
+	}
+	raw, ok := literal.Value.(json.Number)
+	if !ok {
+		return intSelection{}, false
+	}
+	v, err := strconv.ParseInt(string(raw), 10, 64)
+	if err != nil || neg && v == math.MinInt64 {
+		return intSelection{}, false
+	}
+	if neg {
+		v = -v
+	}
+	q := intSelection{bound: v}
+	switch op {
+	case "==", "!=":
+		q.equal = true
+		q.invert = op == "!="
+	case "<", ">=":
+		q.invert = op == ">="
+	case "<=", ">":
+		if v == math.MaxInt64 {
+			return intSelection{}, false
+		}
+		q.bound++
+		q.invert = op == ">"
+	default:
+		return intSelection{}, false
+	}
+	return q, true
+}
+
+func (xs *packedInts) fitsSum() bool {
+	return len(xs.data) > 0 && xs.maxMagnitude <= math.MaxInt64/uint64(len(xs.data))
+}
+
+func (xs *packedInts) summary(e *expr) *object {
+	// Every partial sum, subset and complement must fit. Otherwise use the
+	// ordinary arbitrary-precision interpreter for the entire expression.
+	if !xs.fitsSum() {
+		return nil
+	}
+	d := e.Value.(map[string]any)
+	binder := d["binder"].(string)
+	fields := d["fields"].([]any)
+	if len(fields) == 0 || len(fields) > 32 {
+		return nil
+	}
+	type column struct {
+		key                   string
+		sum, filtered, invert bool
+	}
+	var cols [32]column
+	var selection intSelection
+	selected := false
+	for i, field := range fields {
+		f := field.([]any)
+		c := column{key: f[0].(string), sum: f[1] == "sum", filtered: f[3] != nil}
+		for _, prior := range cols[:i] {
+			if prior.key == c.key {
+				return nil
+			}
+		}
+		if f[4] != nil {
+			return nil
+		}
+		if c.sum {
+			if f[2] == nil {
+				return nil
+			}
+			j := numericIndex(f[2])
+			if j < 0 || j >= len(e.Operands) || !isIntBinder(e.Operands[j], binder) {
+				return nil
+			}
+		} else if f[1] != "count" || f[2] != nil {
+			return nil
+		}
+		if c.filtered {
+			j := numericIndex(f[3])
+			if j < 0 || j >= len(e.Operands) {
+				return nil
+			}
+			q, ok := selectInts(e.Operands[j], binder)
+			if !ok {
+				return nil
+			}
+			c.invert = q.invert
+			q.invert = false
+			if selected && q != selection {
+				return nil
+			}
+			selection = q
+			selected = true
+		}
+		cols[i] = c
+	}
+	var stats intStats
+	if selected {
+		stats = reduceInts(xs.data, selection.bound, selection.equal)
+	} else {
+		for _, v := range xs.data {
+			stats.total += v
+		}
+	}
+	out := newObject()
+	for _, c := range cols[:len(fields)] {
+		all, match := int64(len(xs.data)), stats.count
+		if c.sum {
+			all, match = stats.total, stats.sum
+		}
+		if c.filtered {
+			if c.invert {
+				all -= match
+			} else {
+				all = match
+			}
+		}
+		out.set(c.key, big.NewInt(all))
+	}
+	return out
+}
+
+func scalarStats(data []int64, bound int64, equal bool) (r intStats) {
+	for _, v := range data {
+		r.total += v
+		if (equal && v == bound) || (!equal && v < bound) {
+			r.count++
+			r.sum += v
+		}
+	}
+	return
+}
+
+var reduceInts = scalarStats
