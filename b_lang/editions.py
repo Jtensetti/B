@@ -1029,7 +1029,24 @@ def _preview_enum_guard(root):
     helper = "_preview_enum_guard.py"
     (directory / helper).write_bytes((HERE / helper).read_bytes())
     patches = {
+        "lowering_js.py": (
+            (b"if (Object.hasOwn(value, '__tag') && Object.hasOwn(value, '__args')) return value;",
+             b"""if (_b_enum_types.has(name)) {
+      const fields = _b_enum_types.get(name).get(value.__tag);
+      if (!fields || !Array.isArray(value.__args) || value.__args.length !== fields.length)
+        throw new TypeError('Invalid variant at B boundary');
+      return {__tag: value.__tag, __args: fields.map((t, i) => _b_guard(value.__args[i], t))};
+    }"""),
+            (b"        for s in program.statements:",
+             b"""        variants = [[enum.name, [[v.name, [_descriptor(t) for _, t in v.fields]]
+                                 for v in enum.variants]] for enum in program.enums]
+        lines.append("const _b_enum_types = new Map(" + json.dumps(variants)
+                     + ".map(([k, v]) => [k, new Map(v)]));")
+        for s in program.statements:"""),
+        ),
         "runtime.py": (
+            (b'    if type(value) is dict and "__tag" in value and "__args" in value:',
+             b'    if typ not in _EXACT_SCALARS and type(value) is dict and "__tag" in value and "__args" in value:'),
             (b"def _guard_type(value:",
              b"from ._preview_enum_guard import guard_enum\n\n\ndef _guard_type(value:"),
             (b"    if records and typ.name in records:\n        if type(value) is not dict:",

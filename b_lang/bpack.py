@@ -50,7 +50,9 @@ def _member(name, size):
 
 def _native_image(stream, size):
     """Recognize large loadable images so data and relocatable object files stay compressed."""
-    if size < 1024 * 1024:
+    # One full extraction buffer. This also covers medium shared libraries
+    # in applications with many independently loaded extensions.
+    if size < 128 * 1024:
         return False
 
     def header_at(offset):

@@ -198,7 +198,7 @@ def _guard_type(value: Any, typ: Type, records: dict[str, tuple[tuple[str, str],
         return out
     if typ.name in ("Color", "Style", "View", "SvgNode", "Action"):
         return value
-    if type(value) is dict and "__tag" in value and "__args" in value:
+    if typ not in _EXACT_SCALARS and type(value) is dict and "__tag" in value and "__args" in value:
         return value
     expected = _EXACT_SCALARS.get(typ)
     if expected is None:

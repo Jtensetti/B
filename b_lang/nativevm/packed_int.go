@@ -13,16 +13,47 @@ import (
 // escapes scope.get into other interpreters, foreign calls or rendering.
 type packedInts struct {
 	data         []int64
+	small        []int32
 	boxed        []any
 	maxMagnitude uint64
+}
+
+// A column has a single backing width. Widen losslessly when decoding
+// the first value that needs it, or when a 64-bit consumer requests it.
+func (xs *packedInts) size() int { return len(xs.small) + len(xs.data) }
+func (xs *packedInts) at(i int) int64 {
+	if xs.small != nil {
+		return int64(xs.small[i])
+	}
+	return xs.data[i]
+}
+func (xs *packedInts) widen() []int64 {
+	if xs.small != nil {
+		xs.data = make([]int64, len(xs.small), cap(xs.small))
+		for i, x := range xs.small {
+			xs.data[i] = int64(x)
+		}
+		xs.small = nil
+	}
+	return xs.data
+}
+func (xs *packedInts) total() int64 {
+	var sum int64
+	for _, v := range xs.small {
+		sum += int64(v)
+	}
+	for _, v := range xs.data {
+		sum += v
+	}
+	return sum
 }
 
 func (xs *packedInts) materialize() []any {
 	if xs.boxed == nil {
 		var integers typedJSONIntBlocks
-		xs.boxed = make([]any, len(xs.data))
-		for i, v := range xs.data {
-			xs.boxed[i] = integers.next(v)
+		xs.boxed = make([]any, xs.size())
+		for i := range xs.boxed {
+			xs.boxed[i] = integers.next(xs.at(i))
 		}
 	}
 	return xs.boxed
@@ -73,13 +104,17 @@ func packJSONInts(input string) *packedInts {
 	if !p.take('[') {
 		return nil
 	}
-	xs := &packedInts{data: make([]int64, 0, min(len(input)/6, 32768))}
-	for len(xs.data) < 1<<20 {
+	xs := &packedInts{small: make([]int32, 0, min(len(input)/6, 32768))}
+	for xs.size() < 1<<20 {
 		v, ok := p.int64()
 		if !ok {
 			return nil
 		}
-		xs.data = append(xs.data, v)
+		if xs.small != nil && int64(int32(v)) == v {
+			xs.small = append(xs.small, int32(v))
+		} else {
+			xs.data = append(xs.widen(), v)
+		}
 		mag := uint64(v)
 		if v < 0 {
 			mag = 0 - mag
@@ -103,6 +138,7 @@ func packJSONInts(input string) *packedInts {
 var orderWords func([]int64) []int64
 
 func (xs *packedInts) ordered() *packedInts {
+	xs.widen()
 	if len(xs.data) < 2 {
 		return xs
 	}
@@ -233,7 +269,7 @@ func selectInts(e *expr, binder string) (intSelection, bool) {
 }
 
 func (xs *packedInts) fitsSum() bool {
-	return len(xs.data) > 0 && xs.maxMagnitude <= math.MaxInt64/uint64(len(xs.data))
+	return xs.size() > 0 && xs.maxMagnitude <= math.MaxInt64/uint64(xs.size())
 }
 
 func (xs *packedInts) summary(e *expr) *object {
@@ -297,16 +333,16 @@ func (xs *packedInts) summary(e *expr) *object {
 		cols[i] = c
 	}
 	var stats intStats
-	if selected {
+	if selected && xs.small != nil {
+		stats = reduceSmall(xs.small, selection.bound, selection.equal, xs.maxMagnitude)
+	} else if selected {
 		stats = reduceInts(xs.data, selection.bound, selection.equal)
 	} else {
-		for _, v := range xs.data {
-			stats.total += v
-		}
+		stats.total = xs.total()
 	}
 	out := newObject()
 	for _, c := range cols[:len(fields)] {
-		all, match := int64(len(xs.data)), stats.count
+		all, match := int64(xs.size()), stats.count
 		if c.sum {
 			all, match = stats.total, stats.sum
 		}
@@ -334,3 +370,17 @@ func scalarStats(data []int64, bound int64, equal bool) (r intStats) {
 }
 
 var reduceInts = scalarStats
+
+var reduceSmall = scalarSmall
+
+func scalarSmall(data []int32, bound int64, equal bool, _ uint64) (r intStats) {
+	for _, v := range data {
+		n := int64(v)
+		r.total += n
+		if equal && n == bound || !equal && n < bound {
+			r.sum += n
+			r.count++
+		}
+	}
+	return r
+}

@@ -30,8 +30,10 @@ sha256sum "$BVM" "$BVM-native"
 python -m pytest -q -s -rs -o tmp_path_retention_policy=failed tests/test_offline_recipient.py tests/test_release_interop.py tests/test_release_managed.py \
     tests/test_hive_library_replacement.py tests/test_hosted_hive_workflow.py \
     tests/test_preview_source_import_scope.py tests/test_module_binding_preview.py tests/test_module_units_preview.py tests/test_packed_int_preview.py \
-    tests/test_js_print_float_preview.py tests/test_js_collection_output_preview.py tests/test_currency_preview.py \
+    tests/test_js_exact_preview.py tests/test_js_print_float_preview.py tests/test_js_collection_output_preview.py tests/test_currency_preview.py \
     tests/test_go.py::test_go_result_text_is_lossless_before_json_encoding \
     tests/test_go.py::test_query_unescape_rejects_bad_utf8_only_in_preview \
     tests/test_jvm_qualification.py tests/test_hive_pinned_launch.py \
     tests/test_bpack_compact.py::test_exact_platform_snapshot_keeps_the_older_engine_and_program
+
+python -m scripts.replay_preview_exports --target js-exact

@@ -191,7 +191,7 @@ Pure BIR runs on a B engine that implements its execution rules. A hosted packag
 
 The default storage profile deduplicates file contents and compresses the archive. For a hosted delivery, the first run creates a verified private cache. On filesystems with hard links, separate programs can share identical library files on disk. Set `BPACK_CACHE` to an absolute, user-controlled directory to choose its location. Its filesystem must permit execution. Removing this cache is safe after the applications have stopped. The next run recreates it offline from the package.
 
-The default `fast-start` storage profile stores large native libraries and executables uncompressed. It trades a larger download for less work during initial extraction. `--storage compact` deflates every file for the smallest archive and a slower first start. Measure either with the application and filesystem used in deployment.
+The default `fast-start` storage profile stores recognized native libraries and executables of 128 KiB or more uncompressed. It trades a larger download for less work during initial extraction. `--storage compact` deflates every file for the smallest archive and a slower first start. Measure either with the application and filesystem used in deployment.
 
 With Python 3.14 or newer, `--storage zstd` writes ZIP method 93. Each file
 is encoded as a single Zstandard frame. The recipient needs a B engine

@@ -24,7 +24,7 @@ func TestPackedOrderAndDecode(t *testing.T) {
 			}
 			body, _ := json.Marshal(data)
 			xs := packJSONInts(string(body))
-			if xs == nil || !slices.Equal(xs.data, data) {
+			if xs == nil || !slices.Equal(xs.widen(), data) {
 				t.Fatal("decode", span, size)
 			}
 			sorted := xs.ordered()
