@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"math"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
@@ -89,6 +90,104 @@ func TestPackedWordBoundaries(t *testing.T) {
 			y, accepted := fast.packedWord()
 			if ok != accepted || ok && (x != y || slow.rest != fast.rest) {
 				t.Fatalf("invalid packed word %q (%d %v versus %d %v)", input, x, ok, y, accepted)
+			}
+		}
+	}
+}
+
+func TestPackedOrderRetainsSignedColumns(t *testing.T) {
+	rng := rand.New(rand.NewSource(441))
+	for _, n := range []int{1, 255, 256, 257, 1023, 1024, 1025, 65537} {
+		for _, pattern := range []string{"mixed", "reverse", "ordered", "low", "equal"} {
+			raw := make([]int32, n)
+			for i := range raw {
+				switch pattern {
+				case "mixed":
+					raw[i] = int32(rng.Uint32())
+				case "reverse":
+					raw[i] = int32(n/2-i) / 2
+				case "ordered":
+					raw[i] = int32(i-n/2) / 2
+				case "low":
+					raw[i] = int32(rng.Intn(32) - 16)
+				}
+			}
+			if pattern == "mixed" && n > 1 {
+				raw[0], raw[1] = math.MaxInt32, math.MinInt32
+			}
+			before := slices.Clone(raw)
+			want := slices.Clone(raw)
+			slices.Sort(want)
+			if !slices.Equal(radixWords(raw), want) || !slices.Equal(raw, before) {
+				t.Fatal(n, pattern, "portable order or source changed")
+			}
+			xs := &packedInts{small: raw, maxMagnitude: 1 << 31}
+			got := xs.ordered()
+			if xs.small == nil || xs.data != nil || !slices.Equal(xs.small, before) ||
+				got.size() != n || got.maxMagnitude != xs.maxMagnitude || got.boxed != nil {
+				t.Fatal(n, pattern, "source widened, changed, or output lost metadata")
+			}
+			if (pattern == "reverse" || pattern == "ordered" || pattern == "equal" ||
+				n < 1024 || sortOwnedWords == nil) && got.small == nil {
+				t.Fatal(n, pattern, "unnecessary widening")
+			}
+			for i, v := range want {
+				if got.at(i) != int64(v) {
+					t.Fatal(n, pattern, i, "incorrect order")
+				}
+			}
+		}
+	}
+}
+
+func TestPackedGuardedOrderOwnership(t *testing.T) {
+	const list = "List[Int]"
+	name := &expr{Op: "name", Type: list, Value: "src"}
+	sort := &expr{Op: "core", Type: list, Value: "sorted", Operands: []*expr{name}}
+	guard := &expr{Op: "guard", Type: list, Operands: []*expr{sort}}
+	for _, kind := range []string{"narrow", "wide", "different guard", "boxed", "shared", "reverse"} {
+		xs := &packedInts{small: make([]int32, 4097), maxMagnitude: 4097}
+		for i := range xs.small {
+			xs.small[i] = int32((i % 13) - 6)
+			if kind == "reverse" {
+				xs.small[i] = int32(len(xs.small) - i)
+			}
+		}
+		if kind == "wide" {
+			xs.widen()
+			xs.data[0], xs.data[1], xs.maxMagnitude = math.MaxInt64, math.MinInt64, 1<<63
+		}
+		before := make([]int64, xs.size())
+		for i := range before {
+			before[i] = xs.at(i)
+		}
+		code := []stmt{{Op: "let", Name: "dst", Type: list, Expression: guard}}
+		guard.Type = list
+		switch kind {
+		case "different guard":
+			guard.Type = "List[Float]"
+		case "boxed":
+			xs.materialize()
+		case "shared":
+			code = append(code, stmt{Op: "print", Expression: name})
+		}
+		m := machine{preview: true, global: (&scope{}).child()}
+		m.global.values["src"] = xs
+		var uses packedReads
+		moved := m.takePackedOrder(code, 0, &uses)
+		wantMove := sortOwnedWords != nil && (kind == "narrow" || kind == "wide" || kind == "reverse")
+		if moved != wantMove {
+			t.Fatal(kind, "unexpected move decision", moved)
+		}
+		if moved {
+			if _, found := m.global.values["src"]; found || m.global.raw("dst") != xs || xs.boxed != nil {
+				t.Fatal(kind, "borrowed or boxed source")
+			}
+			slices.Sort(before)
+		}
+		for i, v := range before {
+			if xs.at(i) != v {
+				t.Fatal(kind, i, "bad permutation")
 			}
 		}
 	}

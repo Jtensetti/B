@@ -177,45 +177,79 @@ func packJSONInts(input string) *packedInts {
 var orderWords func([]int64) []int64
 
 func (xs *packedInts) ordered() *packedInts {
-	xs.widen()
-	if len(xs.data) < 2 {
+	if xs.isOrdered() {
 		return xs
 	}
-	if slices.IsSorted(xs.data) {
-		return xs
+	if xs.small != nil {
+		if descendingWords(xs.small) {
+			return &packedInts{small: reversedWords(xs.small), maxMagnitude: xs.maxMagnitude}
+		}
+		if sortOwnedWords != nil && len(xs.small) >= 1024 {
+			// Widen the copy only: the source remains usable by narrow reducers.
+			out := &packedInts{small: xs.small, maxMagnitude: xs.maxMagnitude}
+			out.widen()
+			out.orderPrivate()
+			return out
+		}
+		return &packedInts{small: radixWords(xs.small), maxMagnitude: xs.maxMagnitude}
 	}
-	if len(xs.data) < 256 {
-		clone := slices.Clone(xs.data)
-		slices.Sort(clone)
-		return &packedInts{data: clone, maxMagnitude: xs.maxMagnitude}
+	if descendingWords(xs.data) {
+		return &packedInts{data: reversedWords(xs.data), maxMagnitude: xs.maxMagnitude}
 	}
 	if orderWords != nil && len(xs.data) >= 1024 {
 		if sorted := orderWords(xs.data); sorted != nil {
 			return &packedInts{data: sorted, maxMagnitude: xs.maxMagnitude}
 		}
 	}
+	return &packedInts{data: radixWords(xs.data), maxMagnitude: xs.maxMagnitude}
+}
+
+func reversedWords[T int32 | int64](data []T) []T {
+	clone := slices.Clone(data)
+	slices.Reverse(clone)
+	return clone
+}
+
+// Preserve the signed width on portable engines. Each pass is stable, and
+// flipping the sign bit of the last byte gives exact signed ordering.
+func radixWords[T int32 | int64](data []T) []T {
+	if len(data) < 256 {
+		clone := slices.Clone(data)
+		slices.Sort(clone)
+		return clone
+	}
 	// The frequency of every byte is invariant under permutation.
 	// Collect all eight histograms once in 8 KiB. Smaller scatter
 	// fanout also reduces pressure on the L1 cache and TLB.
 	var histogram [8][256]uint32
-	for _, v := range xs.data {
+	var zero T
+	_, narrow := any(zero).(int32)
+	last := 7
+	if narrow {
+		last = 3
+	}
+	for _, v := range data {
 		histogram[0][byte(v>>0)]++
 		histogram[1][byte(v>>8)]++
 		histogram[2][byte(v>>16)]++
-		histogram[3][byte(v>>24)]++
-		histogram[4][byte(v>>32)]++
-		histogram[5][byte(v>>40)]++
-		histogram[6][byte(v>>48)]++
-		histogram[7][byte(v>>56)^128]++
+		if narrow {
+			histogram[3][byte(v>>24)^128]++
+		} else {
+			histogram[3][byte(v>>24)]++
+			histogram[4][byte(int64(v)>>32)]++
+			histogram[5][byte(int64(v)>>40)]++
+			histogram[6][byte(int64(v)>>48)]++
+			histogram[7][byte(int64(v)>>56)^128]++
+		}
 	}
-	src := xs.data
-	var buffers [2][]int64
+	src := data
+	var buffers [2][]T
 	next := 0
-	for digit := range histogram {
+	for digit := 0; digit <= last; digit++ {
 		off := &histogram[digit]
 		shift := 8 * digit
 		var sign byte
-		if digit == 7 {
+		if digit == last {
 			sign = 128
 		}
 		if off[byte(src[0]>>shift)^sign] == uint32(len(src)) {
@@ -227,7 +261,7 @@ func (xs *packedInts) ordered() *packedInts {
 			base += n
 		}
 		if buffers[next] == nil {
-			buffers[next] = make([]int64, len(src))
+			buffers[next] = make([]T, len(src))
 		}
 		dst := buffers[next]
 		for _, v := range src {
@@ -237,7 +271,7 @@ func (xs *packedInts) ordered() *packedInts {
 		}
 		src, next = dst, next^1
 	}
-	return &packedInts{data: src, maxMagnitude: xs.maxMagnitude}
+	return src
 }
 
 // Normalize integer guards to a single signed less-than or equality

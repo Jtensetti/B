@@ -34,6 +34,11 @@ func (m *machine) takePackedOrder(stmts []stmt, index int, uses *packedReads) bo
 	}
 	s := &stmts[index]
 	e := s.Expression
+	// A successful sorted(List[Int]) is already an exact List[Int].
+	// Leave all conversions and other guards to the ordinary binding path.
+	if e != nil && e.Op == "guard" && e.Type == "List[Int]" && len(e.Operands) == 1 {
+		e = e.Operands[0]
+	}
 	if e == nil || (e.Op != "core" && e.Op != "builtin") || e.Type != "List[Int]" || e.Value != "sorted" || len(e.Operands) != 1 {
 		return false
 	}
@@ -46,7 +51,7 @@ func (m *machine) takePackedOrder(stmts []stmt, index int, uses *packedReads) bo
 		return false
 	}
 	xs, ok := m.global.values[name].(*packedInts)
-	if !ok || xs.boxed != nil || len(xs.data) < 1024 {
+	if !ok || xs.boxed != nil || xs.size() < 1024 {
 		return false
 	}
 	if *uses == nil {
@@ -59,13 +64,48 @@ func (m *machine) takePackedOrder(stmts []stmt, index int, uses *packedReads) bo
 		}
 		*uses = reads
 	}
-	if (*uses)[name] != 1 || slices.IsSorted(xs.data) {
+	if (*uses)[name] != 1 || xs.isOrdered() {
 		return false
 	}
 	delete(m.global.values, name)
+	xs.orderPrivate()
+	m.global.values[s.Name] = xs
+	return true
+}
+
+// In a descending run all equal Ints are indistinguishable. Keep narrow
+// storage for that case, and avoid partitioning an already monotone input.
+func descendingWords[T int32 | int64](words []T) bool {
+	for i := 1; i < len(words); i++ {
+		if words[i-1] < words[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (xs *packedInts) isOrdered() bool {
+	if xs.small != nil {
+		return slices.IsSorted(xs.small)
+	}
+	return slices.IsSorted(xs.data)
+}
+
+// Called only with an exclusively owned column and the native sorter.
+// Widening a narrow column yields its own private vector buffer. Reuse
+// that buffer throughout the sort, also on the fallback path.
+func (xs *packedInts) orderPrivate() {
+	if xs.small != nil {
+		if descendingWords(xs.small) {
+			slices.Reverse(xs.small)
+			return
+		}
+		xs.widen()
+	} else if descendingWords(xs.data) {
+		slices.Reverse(xs.data)
+		return
+	}
 	if !sortOwnedWords(xs.data) {
 		slices.Sort(xs.data)
 	}
-	m.global.values[s.Name] = xs
-	return true
 }
