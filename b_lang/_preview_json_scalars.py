@@ -43,7 +43,19 @@ def b_preview_from_json(text, btype, records=None):
 
 # This string is inserted into the staged JS and Web readers. The bytes are
 # escaped for their Python runtime-string literal, not for generated JS.
-JS_JSON_SCALARS = br"""function _b_b_from_json(text) {
+JS_JSON_SCALARS = br"""// Prefix every object key before JSON.parse so even a numeric or escaped
+// key cannot be moved ahead of earlier keys. Only complete string tokens
+// followed by ':' are keys. JSON.parse still checks the original grammar.
+function _b_ordered_json(text, number) {
+  const keyed = text.replace(/"(?:[^"\\\\]|\\\\.)*"(\\s*:)?/g,
+    (token, colon) => colon ? '"_' + token.slice(1) : token);
+  return JSON.parse(keyed, (_key, value, context) => {
+    if (typeof value === 'number' && number) return number(value, context);
+    if (!value || Array.isArray(value) || typeof value !== 'object') return value;
+    return _b_dict(Object.entries(value).map(([k, v]) => [k.slice(1), v]));
+  });
+}
+function _b_b_from_json(text) {
   if (text.includes('\\\\u')) {
     let pending = -1;
     const invalid = () => { throw new Error('Invalid JSON input: unpaired Unicode surrogate'); };
@@ -60,7 +72,7 @@ JS_JSON_SCALARS = br"""function _b_b_from_json(text) {
     }
     if (pending !== -1) invalid();
   }
-  const decoded = JSON.parse(text);
+  const decoded = _b_ordered_json(text);
   // A dynamic Any value has no Int guard. Do not silently round an integer
   // token (including a nested one) before Bee sees it.
   if (/[0-9]{16}/.test(text)) {

@@ -48,23 +48,10 @@ function _b_b_to_text(x, core = false) {
     js = _between(js, "  const value = Number(s);\n  if (!Number.isSafeInteger(value))", "function _b_parse_float(", """  return BigInt(s);
 }
 """)
-    js = _between(js, "function _b_b_json_encode(", "function _b_b_from_json(", """
-function _b_b_json_encode(x) {
-  return JSON.stringify(x, (_, value) => {
-    if (typeof value === 'bigint') return JSON.rawJSON(String(value));
-    if (typeof value === 'number') {
-      if (!Number.isFinite(value)) throw new Error('Non-finite Float');
-      return JSON.rawJSON(_b_render(value, ['Float'], true));
-    }
-    return value;
-  });
-}
-""")
     # Keep the edition's Unicode surrogate validation. Reconstruct integer
     # tokens from their original digits, including those outside Number range.
-    js = _between(js, "  const decoded = JSON.parse(text);", "function _b_b_str_contains(", """
-  return JSON.parse(text, (_key, value, context) => {
-    if (typeof value !== 'number') return value;
+    js = _between(js, "  const decoded = _b_ordered_json(text);", "function _b_b_str_contains(", """
+  return _b_ordered_json(text, (value, context) => {
     if (!context || typeof context.source !== 'string')
       throw new Error('js-exact needs JSON.parse source access');
     if (!/[.eE]/.test(context.source)) return BigInt(context.source);

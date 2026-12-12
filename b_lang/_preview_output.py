@@ -6,6 +6,19 @@ for missing values, booleans and strings inside a collection.
 """
 
 FORMAT = rb"""
+// JS enumerates array-index property names first. Bee dictionaries retain
+// insertion order, including for "0", "1", etc. Keep ordinary data objects
+// at foreign boundaries and store their Bee order separately.
+const _b_order = new WeakMap();
+function _b_dict(entries) {
+  const values = new Map(entries);
+  const object = Object.fromEntries(values);
+  _b_order.set(object, Array.from(values.keys()));
+  return object;
+}
+function _b_keys(x) { return _b_order.get(x)?.slice() ?? Object.keys(x); }
+function _b_values(x) { return _b_keys(x).map(k => x[k]); }
+function _b_entries(x) { return _b_keys(x).map(k => [k, x[k]]); }
 // A dynamic key can select different numeric types under one joined type.
 // Keep the original descriptor off the object so JSON and equality see only data.
 const _b_shapes = new WeakMap();
@@ -17,7 +30,7 @@ function _b_selected_collection(entries, list) {
   // Retain descriptors off the value, including the last occurrence of
   // a duplicate dictionary key. No user key becomes a prototype setter.
   const value = list ? entries.map(([, p]) => p[0])
-                     : Object.fromEntries(entries.map(([k, p]) => [k, p[0]]));
+                     : _b_dict(entries.map(([k, p]) => [k, p[0]]));
   _b_shapes.set(value, new Map(entries.map(([k, p]) => [k, p[1]])));
   return value;
 }
@@ -66,7 +79,7 @@ function _b_render(x, type, json) {
   }
   const fields = kind === 'Record' ? type.slice(1) : _b_records.get(kind);
   const byName = fields && new Map(fields);
-  return '{' + Object.entries(x).map(([k, v]) => {
+  return '{' + _b_entries(x).map(([k, v]) => {
     const t = kind === 'Dict' ? type[2] : byName && byName.get(k);
     return (json ? JSON.stringify(k) : _b_quoted(k)) + colon + _b_render(v, shape?.get(k) ?? t, json);
   }).join(comma) + '}';
@@ -84,6 +97,18 @@ def render_source(source, web, error):
 
     start = b'function _b_b_json_encode(x) {'
     edit(start, FORMAT.replace(b"\\", b"\\\\") + start)
+    edit(b'Object.entries({src_v})', b'_b_entries({src_v})')
+    edit(b'Object.keys({src_v})', b'_b_keys({src_v})')
+    # A dictionary comprehension evaluates keys and values once in order.
+    # Array entries also avoid the inherited __proto__ setter on plain objects.
+    key = b"{key_js}" if web else b"{self.expr(key_expr)}"
+    value = b"{val_js}" if web else b"{self.expr(val_expr)}"
+    edit(b'step = f"{out_v}[' + key + b'] = ' + value + b';"\n                init = "{}"',
+         b'step = f"{out_v}.push([' + key + b', ' + value + b']);"\n                init = "[]"')
+    edit(b'            return f"(() => {{ const {src_v} = {src_js};',
+         b'            result = f"_b_dict({out_v})" if shape == "dict" else out_v\n'
+         b'            return f"(() => {{ const {src_v} = {src_js};')
+    edit(b'{step} }} return {out_v};', b'{step} }} return {result};')
     if web:
         edit(b"        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS]", b"""        from .lowering_js import _descriptor
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
@@ -119,6 +144,12 @@ def render_source(source, web, error):
             else:
                 recomp_lines.append(f"  {_js_name(s.name)} = {self.expr(s.expr)};")""")
     else:
+        edit(b'Object.fromEntries(Object.entries(value).map', b'_b_dict(_b_entries(value).map')
+        edit(b'Object.keys({args[0]})', b'_b_keys({args[0]})')
+        edit(b'Object.values({args[0]})', b'_b_values({args[0]})')
+        edit(b'f"[{self.expr(ch[i])}]: {self.expr(ch[i + 1])}"',
+             b'f"[{self.expr(ch[i])}, {self.expr(ch[i + 1])}]"')
+        edit(b'return f"({{{items}}})"', b'return f"_b_dict([{items}])"')
         edit(b'            return f"({{{pairs}}})"\n        if op == "field":',
              b'            return f"_b_shaped(({{{pairs}}}), {json.dumps(_descriptor(e.typ))})"\n        if op == "field":')
         # WebLowerer inherits this expression method. Number alone loses

@@ -450,35 +450,10 @@ def _preview_fallback(root):
 
 
 def _preview_signed_zero_json(root):
-    # JSON.stringify preserves JS's existing compact encoding but erases -0.
-    # Escape only tagged string values, then restore them by JSON token, not
-    # substring. Object keys and literal strings must never become numbers.
+    # Use the same recursive renderer for dynamic and typed JSON. Compact
+    # output must retain negative zero and the order of numeric text keys.
     original = b"function _b_b_json_encode(x) { return JSON.stringify(x); }\n"
-    preview = rb"""
-function _b_b_json_encode(x) {
-  const marker = '\u0000bee:-zero';
-  const tagged = JSON.stringify(marker);
-  const prefix = tagged.slice(0, -1);
-  let changed = false;
-  const encoded = JSON.stringify(x, (_key, value) => {
-    if (Object.is(value, -0)) {
-      changed = true;
-      return marker;
-    }
-    if (typeof value === 'string' && value.startsWith(marker)) {
-      changed = true;
-      return marker + value;
-    }
-    return value;
-  });
-  return changed ? encoded.replace(/"[^"\\]*(?:\\.[^"\\]*)*"/g, (token, offset) => {
-    if (encoded[offset + token.length] === ':') return token;
-    if (token === tagged) return '-0.0';
-    if (token.startsWith(prefix)) return '"' + token.slice(prefix.length);
-    return token;
-  }) : encoded;
-}
-""".lstrip()
+    preview = b"function _b_b_json_encode(x) { return _b_render(x, null, 'compact'); }\n"
     for filename in ("lowering_js.py", "lowering_web.py"):
         path = root / "b_lang" / filename
         source = path.read_bytes()
