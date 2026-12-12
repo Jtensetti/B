@@ -11,6 +11,7 @@ EDITION = "0.39-preview"
 # Same values and one required diagnostic as the original web tests.
 # Bind expectations to the full literal, independently of changing line numbers.
 EXPECTED = {
+    "1385ef984bc88878091c565e032adf9556122f8ec9b94fe05ecef3390a44097d": ["1.0/0"],
     "f575170d668fdf13daf06e2bf06f9828a97b6b5c4798624a1a466b01fb494acf": ["2.0/6/[3,2.0,3]/3/4.0"],
     "e9d39b9e97164421239d23cfc23ebb04bb264e88cdc6f0b6e4d29b7c4135635e": ["one"],
     "8131a2ad19e4a2ea55836677f45fa850df2a617a49f6e0de6b2eb39c3344e65e": ["12.50"],

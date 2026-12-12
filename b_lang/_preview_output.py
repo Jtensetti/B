@@ -195,6 +195,12 @@ def render_source(source, web, error):
             raise error("E_EDITION", "Invalid Preview output hook")
         source = source.replace(old, new, 1)
 
+    def edit_block(start, end, replacement, *, include_end=False):
+        if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
+            raise error("E_EDITION", "Invalid Preview output block")
+        stop = source.index(end) + (len(end) if include_end else 0)
+        edit(source[source.index(start):stop], replacement)
+
     edit(b'return a.concat(b);', b'return _b_concat(a, b);')
     edit(b'function _b_record_with(rec, updates) { return Object.assign({}, rec, updates); }',
          b"""function _b_record_with(rec, entries) {
@@ -221,16 +227,11 @@ def render_source(source, web, error):
     for op, following in blocks:
         start = f'        if op == "{op}":'.encode()
         end = f'        if op == "{following}":'.encode()
-        if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
-            raise error("E_EDITION", "Invalid Preview expression hook")
-        edit(source[source.index(start):source.index(end)], b"")
+        edit_block(start, end, b"")
     lines = b"js_lines" if web else b"lines"
     start = b'                params = ", ".join(_js_name(n) for n, _ in s.params)'
     end = b'                ' + lines + br'.append("\n".join(fn_lines))'
-    if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
-        raise error("E_EDITION", "Invalid Preview function hook")
-    edit(source[source.index(start):source.index(end) + len(end)],
-         b'                ' + lines + b'.append(self._function(s))')
+    edit_block(start, end, b'                ' + lines + b'.append(self._function(s))', include_end=True)
     if web:
         edit(b"        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS]", b"""        from .lowering_js import _descriptor
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
@@ -239,6 +240,11 @@ def render_source(source, web, error):
         # first, then assign it alongside the value at every recomputation.
         edit(b'        css = _emit_style_css(program.styles)', b"""        self._selected = {}
         self._dynamic = self._dynamic_functions(program)
+        self._dynamic.update(a.name for a in program.actions
+                             if any(self._base_type(t).name == "Any" for _, t in a.params))
+        self._state_kinds = {v.name: self._fresh("state_kind") for v in program.state_vars
+                             if self._base_type(v.typ).name == "Any"}
+        self._selected.update(self._state_kinds)
         for s in program.statements:
             if s.op != "let":
                 continue
@@ -256,6 +262,25 @@ def render_source(source, web, error):
                 recomp_lines.append(f"  [{_js_name(s.name)}, {self._selected[s.name]}] = {self._selected_pair(s.expr)};")
             else:
                 recomp_lines.append(f"  {_js_name(s.name)} = {self.expr(s.expr)};")""")
+        marker = b'        if op == "action_bind":\n'
+        edit(marker, marker + b"""            if data in self._dynamic:
+                pairs = ", ".join(map(self._selected_pair, ch))
+                return f"(() => _b_apply(_act_{_js_name(data)}, [{pairs}]))"
+""")
+        start, end = b"        state_init_entries = []", b"        # Reactive top-level lets"
+        edit_block(start, end, b"""        js_lines.append("const _state = Object.create(null);")
+        for sv in program.state_vars:
+            name = f"_state.{_js_name(sv.name)}"
+            if sv.name in self._state_kinds:
+                kind = self._state_kinds[sv.name]
+                js_lines.append(f"let {kind};")
+                js_lines.append(f"[{name}, {kind}] = {self._selected_pair(sv.init)};")
+            else:
+                js_lines.append(f"{name} = {self.expr(sv.init)};")
+
+""")
+        start, end = b"        for act in program.actions:", b"        # Mount & focus-preserving render loop"
+        edit_block(start, end, b"        js_lines.extend(self._web_handlers(program))\n\n")
     else:
         edit(b'Object.fromEntries(Object.entries(value).map', b'_b_dict(_b_entries(value).map')
         edit(b'Object.keys({args[0]})', b'_b_keys({args[0]})')

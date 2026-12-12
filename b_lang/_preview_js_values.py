@@ -71,7 +71,7 @@ class ValueFlow:
     def _dynamic_functions(self, program):
         # Only internal Bee calls with a scalar Any boundary need a second
         # channel. In particular a JS import must not see an extra argument.
-        return {s.name for s in program.statements if self._needs_kinds and s.op == "fn" and (
+        return {s.name for s in program.statements if self._needs_kinds and s.op in ("fn", "view") and (
             self._base_type(s.typ).name == "Any" or
             any(self._base_type(t).name == "Any" for _, t in s.params))}
 
@@ -87,25 +87,32 @@ class ValueFlow:
             return call + "[0]"
         return call
 
+    def _parameters(self, declaration):
+        from .lowering_js import _js_name
+
+        params = [_js_name(n) for n, _ in declaration.params]
+        dynamic = declaration.name in self._dynamic
+        if dynamic:
+            params.append("_b_arg_kinds = null")
+        bindings = {}
+        for i, (name, typ) in enumerate(declaration.params):
+            bindings[name] = (f"(_b_arg_kinds?.[{i}] ?? ['Any'])"
+                              if dynamic and self._base_type(typ).name == "Any" else None)
+        return ", ".join(params), bindings
+
     def _function(self, s):
         from .lowering_js import _js_guard, _js_name
 
-        params = [_js_name(n) for n, _ in s.params]
-        dynamic = s.name in self._dynamic
-        if dynamic:
-            params.append("_b_arg_kinds = null")
-        lines = [f"function {_js_name(s.name)}({', '.join(params)}) {{"]
-        bindings = {}
-        for i, (name, typ) in enumerate(s.params):
+        params, bindings = self._parameters(s)
+        lines = [f"function {_js_name(s.name)}({params}) {{"]
+        for name, typ in s.params:
             param = _js_name(name)
             lines.append(f"  {param} = {_js_guard(param, typ)};")
-            bindings[name] = (f"(_b_arg_kinds?.[{i}] ?? ['Any'])"
-                              if dynamic and self._base_type(typ).name == "Any" else None)
         with self._value_scope(bindings):
             if s.requires is not None:
                 message = json.dumps(f"Precondition of {s.name} failed")
                 lines.append(f"  _b_assert({self.expr(s.requires)}, {message});")
-            paired = dynamic and self._base_type(s.typ).name == "Any"
+            paired = s.name in self._dynamic and self._base_type(s.typ).name == "Any"
             if paired:
                 lines.append(f"  const [_b_result, _b_result_kind] = {self._selected_pair(s.expr)};")
             else:
@@ -119,3 +126,31 @@ class ValueFlow:
             lines.append("  if (_b_arg_kinds) return [_b_result, _b_result_kind];")
         lines.extend(["  return _b_result;", "}"])
         return "\n".join(lines)
+
+    def _web_handlers(self, program):
+        """Evaluate all right-hand sides before changing any state or kind."""
+        from .lowering_js import _js_name
+
+        for action in program.actions:
+            params, bindings = self._parameters(action)
+            yield f"function _act_{_js_name(action.name)}({params}) {{"
+            updates = []
+            with self._value_scope(bindings):
+                for name, rhs in action.updates:
+                    target = f"_state.{_js_name(name)}"
+                    temporary = self._fresh("next")
+                    if name in self._state_kinds:
+                        target = f"[{target}, {self._state_kinds[name]}]"
+                        value = self._selected_pair(rhs)
+                    else:
+                        value = self.expr(rhs)
+                    yield f"  const {temporary} = {value};"
+                    updates.append(f"  {target} = {temporary};")
+            yield from updates
+            yield "  _recompute();"
+            yield "  _render();"
+            yield "}"
+        for view in program.views:
+            params, bindings = self._parameters(view)
+            with self._value_scope(bindings):
+                yield f"function {_js_name(view.name)}({params}) {{ return {self.expr(view.body)}; }}"

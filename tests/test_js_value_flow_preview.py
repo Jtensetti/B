@@ -161,3 +161,27 @@ print next_line()
 """
     for command in commands(tmp_path, frontends, node, program, web=False):
         check(command, "[3.0,3]\nend\n", "3e0\n3\n0\nend\n")
+
+
+def test_web_dynamic_state_views_and_action_arguments(tmp_path, frontends, node):
+    src, html, runner = [tmp_path / name for name in ("app.bee", "app.html", "app.cjs")]
+    src.write_text("""state { current: Any = 1.0, previous: Any = 0, step: Int = 0 }
+action assign(value: Any) {
+    previous = current
+    current = value
+    step = step + 1
+}
+let shown = current
+view row(value: Any) = button(write_json(value) + "/" + write_json(previous), on_click: assign(keep_between(step, 0, 1.0)))
+view app() = row(shown)
+""")
+    build(frontends, src, html, "web")
+    script = html.read_text(encoding="utf-8").split("<script>", 1)[1].split("</script>", 1)[0]
+    runner.write_text("""let click;
+global.document = {
+  readyState: 'complete',
+  getElementById() { return {replaceChildren(el) { console.log(el.textContent); }}; },
+  createElement() { return {setAttribute() {}, addEventListener(event, fn) { if (event === 'click') click = fn; }}; },
+};
+""" + script + "\nclick(); click(); click();\n", encoding="utf-8")
+    check([node, runner], "1.0/0\n0/1.0\n1/0\n1.0/1\n")
