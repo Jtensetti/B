@@ -1,0 +1,8 @@
+let data = read_input()
+assert compression.crc(0, "123456789") == 3421780262
+let started = meter.stamp()
+let checksum = total([compression.crc(0, data) for i in steps(120)])
+let elapsed = meter.stamp() - started
+print write_typed_json([checksum])
+print elapsed
+print meter.pid()

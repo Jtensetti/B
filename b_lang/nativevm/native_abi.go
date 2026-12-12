@@ -22,6 +22,14 @@ var nativeSymbol = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const maxNativePrivate = 12
 
+// GNU ELF assigns value 10 to indirect functions. debug/elf only
+// introduced the STT_GNU_IFUNC name in Go 1.23. Keep Go 1.22 builds.
+func callableELFSymbol(info byte) bool {
+	const gnuIFunc elf.SymType = 10
+	kind := elf.ST_TYPE(info)
+	return kind == elf.STT_FUNC || kind == gnuIFunc
+}
+
 type nativeCallSpec struct {
 	hash, symbol, kind string
 	deps               []string
@@ -177,7 +185,7 @@ func readNativeELF(output, directory string, item nativeDependency) (nativeELF, 
 			continue
 		}
 		x.provides[s.Name] = true
-		if elf.ST_TYPE(s.Info) == elf.STT_FUNC || elf.ST_TYPE(s.Info) == elf.STT_GNU_IFUNC {
+		if callableELFSymbol(s.Info) {
 			x.exports[s.Name] = true
 		}
 	}
@@ -418,11 +426,12 @@ func embeddedNativeHive(exe *os.File) bool {
 }
 
 // A single-file delivery already contains its engine. Store Comb, not a second executable.
-func runEmbeddedNativeHive(path string, args []string) int {
+func runEmbeddedNativeHive(exe *os.File, args []string) int {
 	if len(args) != 0 {
 		fail("E_USAGE: this native Hive does not accept command-line arguments")
 	}
-	b, err := openBundle(path)
+	// The archive owns the same descriptor used for the trailer check.
+	b, err := openBundleFile(exe)
 	if err != nil {
 		fail("E_BPACK: %v", err)
 	}
@@ -667,6 +676,10 @@ func buildNativeHive(exe *os.File, args []string) int {
 	} else if examples == "" && baseline == "" {
 		fail("E_USAGE: --example-jobs requires native examples or a baseline")
 	}
+	var installed string
+	if !checkOnly {
+		installed = engineInstallPath(exe)
+	}
 	refuseForeignLock(source)
 	project, projectRoot := projectFor(source, true)
 	pinned := nativeSourceEdition(project.Language.Edition)
@@ -684,7 +697,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	protectInput(filepath.Join(projectRoot, "b.toml"), output)
 	protectInput(source, output)
-	protectInput(exe.Name(), output)
+	protectEngineOutput(exe, installed, output)
 	sourceBytes := readFile(source)
 	var contract nativeContract
 	label := examples
@@ -765,6 +778,8 @@ func buildNativeHive(exe *os.File, args []string) int {
 	if err != nil {
 		fail("E_BIR: %v", err)
 	}
+	// A new engine may have been installed while provider checks ran.
+	protectEngineOutput(exe, installed, output)
 	if selfContained {
 		files["app.comb"] = raw
 		writeNativeHive(output, edition, files, exe, baseline != "", storage == "compact")

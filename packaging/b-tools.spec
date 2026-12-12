@@ -10,9 +10,10 @@ data = (collect_data_files("lark") + collect_data_files("b_lang", includes=[
     "syntax.lark", "*.json", "*.cjs", "parser-table.xz", "editions/*.xz", "editions/catalog.json", "truths/*.bee", "nativevm/source-units.json"
 ]) + [(str(repo / "b_lang/edition_worker.py"), "b_lang"), (str(repo / "b_lang/linked_host.py"), "b_lang"), (str(repo / "b_lang/source_abi.py"), "b_lang")])
 data.extend((str(repo / "b_lang" / filename), "b_lang") for filename in ("qualification.py", "bpack_link.py", "bpack_host_build.py", "bpack_host_launch.py", "goadapter.py", "csadapter.py"))
-# Preview copies these raw helpers into its frozen edition tree.
-for filename in ("_preview_stdin.py", "_preview_decimal_text.py", "_preview_enum_guard.py", "_preview_json_scalars.py", "_preview_case.py"):
-    data.append((str(repo / "b_lang" / filename), "b_lang"))
+# Edition staging reads these modules as source, even if the same modules
+# are also imported as bytecode. Keep new Preview helpers in the distribution.
+for helper in sorted((repo / "b_lang").glob("_preview_*.py")):
+    data.append((str(helper), "b_lang"))
 for filename in ("decimal_zeroes.json", "unicode.json"):
     data.append((str(repo / "b_lang/nativevm" / filename), "b_lang/nativevm"))
 for host, (project, names) in _PROJECTS.items():

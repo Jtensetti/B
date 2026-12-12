@@ -1,5 +1,6 @@
 # PyInstaller evaluates this file in a subprocess when a hosted delivery is sealed.
 import json
+from importlib.machinery import all_suffixes
 from importlib.metadata import packages_distributions
 from pathlib import Path
 
@@ -10,7 +11,29 @@ build = Path(SPECPATH)
 config = json.loads((build / 'snapshot.json').read_text(encoding='utf-8'))
 project = Path(config['project'])
 names = config['modules']
-roots = {name.split('.')[0] for name in names}
+
+
+def resource_package(module):
+    # A local namespace can group several independent projects. Descend
+    # only along this import until a regular package owns its data, or
+    # until we reach the folder containing a standalone module.
+    parts = module.split('.')
+    folder = project / parts[0]
+    depth = 1
+    while depth < len(parts) and not (folder / '__init__.py').is_file():
+        child = folder / parts[depth]
+        if not child.is_dir():
+            break
+        # A file module wins over a same-name namespace directory.
+        if not (child / '__init__.py').is_file() and any(
+                child.with_suffix(ext).is_file() for ext in all_suffixes()):
+            break
+        folder = child
+        depth += 1
+    return '.'.join(parts[:depth])
+
+
+roots = {resource_package(name) for name in names}
 providers = packages_distributions()
 
 
@@ -18,7 +41,7 @@ def package_data(roots):
     entries = []
     for package in sorted(roots):
         entries.extend(collect_data_files(package))
-    distributions = {dist for package in roots for dist in providers.get(package, ())}
+    distributions = {dist for package in roots for dist in providers.get(package.split('.')[0], ())}
     for dist in sorted(distributions):
         entries.extend(copy_metadata(dist, recursive=True))
     return entries
@@ -63,8 +86,8 @@ for module, origin, kind in analysis.pure:
             jvm_providers[module] = str(marker)
     top = module.split('.')[0]
     folder = project / top
-    if origin and folder.is_dir() and Path(origin).resolve().is_relative_to(folder):
-        local.add(top)
+    if origin and origin != '-' and folder.is_dir() and Path(origin).resolve().is_relative_to(folder):
+        local.add(resource_package(module))
 (build / 'jvm-providers.json').write_text(json.dumps(jvm_providers), encoding='utf-8')
 extra = [(dst, src, 'DATA') for dst, src in sorted(format_binaries_and_datas(package_data(local - roots)))]
 

@@ -4,6 +4,6 @@ package main
 
 import "os"
 
-func dispatch(exe *os.File, path string) int {
-	return dispatchFull(exe, path)
+func dispatch(exe *os.File) int {
+	return dispatchFull(exe)
 }

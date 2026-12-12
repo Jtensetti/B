@@ -49,8 +49,10 @@ def _member(name, size):
 
 
 def _native_image(stream, size):
-    """Recognize large loadable images so data and relocatable object files stay compressed."""
-    if size < 1024 * 1024:
+    """Recognize loadable images independently of the companion-file budget."""
+    # One full extraction buffer. This also covers medium shared libraries
+    # in applications with many independently loaded extensions.
+    if size < 128 * 1024:
         return False
 
     def header_at(offset):
@@ -86,6 +88,24 @@ def _native_image(stream, size):
         stream.seek(0)
 
 
+def _store_fast_start_companions(stage):
+    """Bound the extra bytes of skipping compression on a runtime-heavy tree."""
+    # A size can represent several distinct images or many aliases of one blob.
+    # Count it once for a lower bound. Conversely count every non-image path
+    # against the budget, even if it is later deduplicated.
+    images = set()
+    other = 0
+    for path in _files(stage):
+        size = path.stat().st_size
+        if size >= 128 << 10:
+            with path.open("rb") as src:
+                if _native_image(src, size):
+                    images.add(size)
+                    continue
+        other += size
+    return bool(images) and other * 20 <= sum(images)
+
+
 def _small_window(sink, codec):
     # ZipFile owns framing, lengths and CRC. Its method-93 writer has no public
     # advanced-options argument. Require an adjustable standard encoder for this profile.
@@ -111,6 +131,7 @@ def _archive(stage, output, edition, target, requirements, storage="fast-start",
             from compression import zstd  # Verify the optional native codec is installed.
         except ImportError as exc:
             raise BError("E_BPACK", "Writing a Zstandard ZIP requires Python 3.14+ with its zstd module.") from exc
+    store_all = storage == "fast-start" and _store_fast_start_companions(stage)
     from .bpack_deflate import copy_blob
     restarts = {}
     records = []
@@ -130,7 +151,7 @@ def _archive(stage, output, edition, target, requirements, storage="fast-start",
                         if use_zstd:
                             info.compress_type = ZIP_ZSTANDARD
                             info.compress_level = 3
-                        elif storage == "fast-start" and _native_image(src, before.st_size):
+                        elif storage == "fast-start" and (store_all or _native_image(src, before.st_size)):
                             info.compress_type = ZIP_STORED
                         with archive.open(info, "w") as sink:
                             if storage == "zstd-small-window":
@@ -171,7 +192,7 @@ def _platform():
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
           strict=False, delta=None, storage="fast-start", jvm_runtime=None, self_contained=False,
-          workflow_cases=None, include_workflow_receipt=False):
+          workflow_cases=None, include_workflow_receipt=False, workflow_baseline=None):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
@@ -205,14 +226,22 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
             raise BError("E_WORKFLOW_CASES", "Ordinary workflow checks require Preview Hive on Linux without --with")
         if output.suffix.lower() != ".hive":
             raise BError("E_WORKFLOW_CASES", "Workflow checks need a .hive output")
-        from .bpack_workflow import load_workflow, verify_archive
+        from .bpack_workflow import approved_digest, load_workflow, verify_archive
 
         workflow_cases = Path(workflow_cases).resolve(strict=True)
         inputs.append(workflow_cases)
-        cases = load_workflow(workflow_cases)
+        cases = load_workflow(workflow_cases, allow_errors=True)
+    if workflow_baseline is not None:
+        if cases is None:
+            raise BError("E_WORKFLOW_CASES", "A workflow baseline requires workflow cases")
+        previous, proof = (Path(p).resolve(strict=True) for p in workflow_baseline)
+        inputs.extend((previous, proof))
+        pin = approved_digest(proof, cases)
     if include_workflow_receipt and cases is None:
         raise BError("E_WORKFLOW_CASES", "A workflow receipt requires workflow cases")
     _check_outputs(output, None, inputs)
+    if workflow_baseline is not None and output.exists():
+        raise BError("E_OUTPUT", f"Destination already exists: {output}")
 
     def publish(write):
         if cases is None:
@@ -221,10 +250,18 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         _check_outputs(output, None, [engine])
         with tempfile.TemporaryDirectory(prefix=".bee-workflow-", dir=output.parent) as tmp:
             work = Path(tmp).resolve()
+            if workflow_baseline is not None:
+                baseline_work = work / "baseline"
+                baseline_work.mkdir()
+                verify_archive(engine, previous, cases, baseline_work, expected=pin)
             candidate = work / "candidate.hive"
             manifest = write(candidate)
             receipt = verify_archive(engine, candidate, cases, work)
-            os.replace(candidate, output)
+            if workflow_baseline is None:
+                os.replace(candidate, output)
+            else:
+                # The candidate is on the same filesystem. Never clobber a competing release.
+                os.link(candidate, output)
             return {**manifest, "workflow_receipt": receipt} if include_workflow_receipt else manifest
     if lock.is_file():
         qualification.for_edition(source, json.loads(lock.read_bytes()), edition, verify=True)

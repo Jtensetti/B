@@ -112,3 +112,39 @@ def test_round_from_zero_preview_uses_the_original_float_once(tmp_path, frontend
                        capture_output=True, text=True, timeout=30),
     ):
         assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+
+
+def test_preview_round_to_even_preserves_wide_integers_and_replays_older_comb(tmp_path, frontends, node):
+    from pathlib import Path
+
+    source = tmp_path / "rounding.bee"
+    source.write_text("""fn identity(x: Int) -> Int = round_to_even(x)
+print identity(9007199254740993)
+print round_to_even(-9007199254740993)
+print round_to_even(2.5)
+print round_to_even(-3.5)
+""")
+    current = "9007199254740993\n-9007199254740993\n2\n-4\n"
+    old = "9007199254740992\n-9007199254740992\n2\n-4\n"
+    engine = frontends[1]
+    # The fixture was compiled with the preceding Preview round_even instruction.
+    previous = Path(__file__).with_name("native_fixtures") / "round_even_legacy_preview.comb"
+    assert subprocess.check_output([*engine, previous], text=True, timeout=30) == old
+    commands = []
+    for i, command in enumerate(frontends):
+        for edition, expected in (("0.38", old), (PREVIEW, current)):
+            result = invoke(command, source, "run", edition)
+            assert (result.returncode, result.stdout, result.stderr) == (0, expected, ""), result
+        archive = tmp_path / f"rounded-{i}.hive"
+        built = invoke(command, source, "build", PREVIEW, "--target", "hive", "-o", archive)
+        assert not built.returncode, built
+        commands.append([*engine, "run", archive])
+    for target, runtime in (("js-exact", node), ("py", frontends[0][0])):
+        path = tmp_path / f"rounded.{target}"
+        built = invoke(frontends[0], source, "build", PREVIEW, "--target", target, "-o", path)
+        assert not built.returncode, built
+        commands.append([runtime, path])
+    source.unlink()
+    for command in commands:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        assert (result.returncode, result.stdout, result.stderr) == (0, current, ""), result

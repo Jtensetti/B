@@ -6,7 +6,7 @@ import (
 )
 
 func (p *sourceParser) summary() *expr {
-	binder := p.id()
+	binder := p.bindingName()
 	p.need("in")
 	source := p.parse(0)
 	p.need("{")
@@ -79,16 +79,31 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 		guard, hasGuard := row[3].(int)
 		valueScope := local
 		if previewFlow && hasGuard {
-			k[guard] = child.check(k[guard], local, "Bool")
-			expectType("Bool", k[guard].Type)
+			k[guard] = guardAs(child.check(k[guard], local, "Bool"), "Bool")
 			// A reducer only evaluates its own value after its filter passes.
 			valueScope = child.narrowed(local, k[guard], true)
 		}
 		if i, ok := row[2].(int); ok {
 			k[i] = child.check(k[i], valueScope, "")
+			if previewFlow && k[i].Type == "Any" {
+				// Check dynamic payloads only after this reducer's own filter passes.
+				k[i] = guardAs(k[i], "Int")
+			}
 			t = k[i].Type
 			if !isNumericType(t) && t != "Any" {
 				fail("E_TYPE: numeric reduction expects a number")
+			}
+			if fallback, ok := row[4].(json.Number); previewFlow && ok {
+				// A min/max default has the same numeric type as a selected
+				// value, including when a filter leaves no matching rows.
+				base, _ := descriptor(t)
+				floatDefault := strings.ContainsAny(string(fallback), ".eE")
+				if base == "Int" && floatDefault {
+					fail("E_TYPE: summarize %s default: expected Int, got Float", key)
+				}
+				if base == "Float" && !floatDefault {
+					row[4] = json.Number(floatText(num(number(fallback))))
+				}
 			}
 		}
 		if !previewFlow && hasGuard {
@@ -96,6 +111,20 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 			expectType("Bool", k[guard].Type)
 		}
 		fields = append(fields, field{key, t})
+	}
+	if c.summaryFields != nil && len(fields) > 0 {
+		same := true
+		for _, f := range fields[1:] {
+			if f.Type != fields[0].Type {
+				same = false
+				break
+			}
+		}
+		if same {
+			e.Type = "Dict[Text, " + fields[0].Type + "]"
+			c.summaryFields[e] = fields
+			return e
+		}
 	}
 	e.Type = c.shape(fields)
 	if strings.HasPrefix(hint, "Dict[") {

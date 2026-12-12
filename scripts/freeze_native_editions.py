@@ -19,6 +19,7 @@ def available_words():
         "1": "abs ceil floor range round scalar text to_float to_int to_text to_json json_encode",
         "1.5": "round_away round_even",
         "1, 2": "min max div_euclid rem_euclid rem_trunc",
+        "0.1, 0.2": "money_add money_sub money_mul",
         '"x"': "len upper lower trim str_upper str_lower str_trim",
         '"xx", "x"': "str_contains str_starts str_ends str_split",
         '"xx", "x", "y"': "str_replace",

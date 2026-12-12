@@ -18,13 +18,29 @@ type scope struct {
 
 func (s *scope) child() *scope { return &scope{s, map[string]any{}} }
 func (s *scope) get(name string) any {
+	v := s.raw(name)
+	switch xs := v.(type) {
+	case *packedInts:
+		return xs.materialize()
+	case *storedOctets:
+		return xs.materialize()
+	}
+	return v
+}
+func (s *scope) raw(name string) any {
+	v, ok := s.lookup(name)
+	if !ok {
+		fail("E_NAME: undefined %s", name)
+	}
+	return v
+}
+func (s *scope) lookup(name string) (any, bool) {
 	for ; s != nil; s = s.parent {
 		if v, ok := s.values[name]; ok {
-			return v
+			return v, true
 		}
 	}
-	fail("E_NAME: undefined %s", name)
-	return nil
+	return nil, false
 }
 
 type machine struct {
@@ -78,13 +94,27 @@ func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output
 		}
 		m.enums[ed.Name] = vm
 	}
-	for i := range p.Statements {
+	var uses packedReads
+	var consumers projectionUses
+	for i := 0; i < len(p.Statements); i++ {
+		if m.preview && m.work == nil && m.takePackedOrder(p.Statements, i, &uses) {
+			continue
+		}
+		if (m.preview || p.Edition == "0.38") && m.work == nil && len(p.Modules) == 0 && len(p.Links) == 0 {
+			if consumed := m.tryFusedJSONFold(p.Statements, i); consumed != 0 {
+				i += consumed - 1
+				continue
+			}
+		}
 		s := &p.Statements[i]
 		switch s.Op {
 		case "fn":
 			m.global.values[s.Name] = s
 		case "let":
-			m.global.values[s.Name] = m.eval(s.Expression, m.global)
+			if m.work == nil && consumers.bind(p, s, m.global) {
+				continue
+			}
+			m.global.values[s.Name] = m.binding(s.Expression, m.global)
 		case "print":
 			if _, err := fmt.Fprintln(output, render(m.eval(s.Expression, m.global), "print")); err != nil {
 				fail("E_IO: %v", err)
@@ -202,6 +232,20 @@ func (m *machine) numericLiteral(n json.Number) any {
 	return v
 }
 
+func listIndex(n *big.Int, size int) int {
+	if !n.IsInt64() {
+		return -1
+	}
+	i := n.Int64()
+	if i < 0 {
+		i += int64(size)
+	}
+	if i < 0 || i >= int64(size) {
+		return -1
+	}
+	return int(i)
+}
+
 func (m *machine) eval(e *expr, s *scope) any {
 	if m.work != nil {
 		*m.work--
@@ -276,6 +320,30 @@ func (m *machine) eval(e *expr, s *scope) any {
 		return v
 	case "call":
 		f := arg(0).(*stmt)
+		if owner, body := m.integerLeaf(f, len(a)-1); owner != nil {
+			// Evaluate all arguments left-to-right before checking any, as
+			// the ordinary call does. Never reuse an earlier call's values.
+			var passed [2]any
+			for i := range f.Parameters {
+				passed[i] = arg(i + 1)
+			}
+			for i, p := range f.Parameters {
+				m.guard(passed[i], p.Type)
+			}
+			return owner.native.invoke(body, passed[:len(f.Parameters)])
+		}
+		if xs := m.storedByteName(a[len(a)-1], s); xs != nil {
+			if owner, leaf := m.readOnlyByteLeaf(f, len(a)); owner != nil {
+				// The seed may itself need the boxed snapshot. Retain the
+				// immutable buffer across its evaluation for this call.
+				raw := inlineNativeOctets(xs.raw)
+				if len(a) == 2 {
+					return owner.native.invoke(leaf.Expression, []any{raw})
+				}
+				seed := owner.guard(arg(1), "Int")
+				return owner.native.invoke(leaf.Expression, []any{seed, raw})
+			}
+		}
 		if owner, leaf := m.inlineNativeByteLeaf(f, a); owner != nil {
 			// Evaluate the seed first, then consume input, then validate the
 			// arguments, in the same order as the ordinary call.
@@ -366,19 +434,24 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		fail("E_MATCH: unhandled enum variant %s", tag)
 	case "index":
+		if xs := m.packedName(a[0], s); xs != nil {
+			if i := listIndex(arg(1).(*big.Int), xs.size()); i >= 0 {
+				return big.NewInt(xs.at(i))
+			}
+			return nil
+		}
+		if xs := m.storedByteName(a[0], s); xs != nil {
+			raw := xs.raw
+			if i := listIndex(arg(1).(*big.Int), len(raw)); i >= 0 {
+				return integer(int(raw[i]))
+			}
+			return nil
+		}
 		xs := arg(0).([]any)
-		n := arg(1).(*big.Int)
-		if !n.IsInt64() {
-			return nil
+		if i := listIndex(arg(1).(*big.Int), len(xs)); i >= 0 {
+			return xs[i]
 		}
-		i := n.Int64()
-		if i < 0 {
-			i += int64(len(xs))
-		}
-		if i < 0 || i >= int64(len(xs)) {
-			return nil
-		}
-		return xs[i]
+		return nil
 	case "dict_key_contains_preview":
 		needle, hay := arg(0), arg(1)
 		key, ok := needle.(string)
@@ -404,8 +477,29 @@ func (m *machine) eval(e *expr, s *scope) any {
 			return ok
 		}
 	case "core", "builtin":
+		if m.work == nil && len(a) == 1 && (name == "sum" || name == "len") {
+			if a[0].Op == "name" && a[0].Type == "List[Int]" {
+				key, _ := a[0].Value.(string)
+				if column, ok := s.raw(key).(*projectionTotals); ok {
+					if name == "len" {
+						return integer(column.count)
+					}
+					return &column.sum
+				}
+			} else if name == "sum" {
+				if column := projectIntegers(a[0], s); column != nil {
+					return &column.sum
+				}
+			}
+		}
 		if name == "len" && len(a) == 1 && m.work == nil {
 			line := a[0]
+			if xs := m.packedName(line, s); xs != nil {
+				return integer(xs.size())
+			}
+			if xs := m.storedByteName(line, s); xs != nil {
+				return integer(len(xs.raw))
+			}
 			if (line.Op == "core" || line.Op == "builtin") && line.Value == "read_line" && len(line.Operands) == 0 {
 				return integer(countLineRunes(m.in))
 			}
@@ -416,6 +510,9 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		if name == "sum" && m.preview && m.work == nil && len(a) == 1 && e.Type == "Int" && a[0].Type == "List[Int]" {
 			line := a[0]
+			if xs := m.packedName(line, s); xs != nil && xs.fitsSum() {
+				return big.NewInt(xs.total())
+			}
 			spec, _ := line.Value.(map[string]any)
 			if line.Op == "list_comp" || (line.Op == "each" && spec["shape"] == "list") {
 				return m.visitEach(line, s, false, true)
@@ -499,29 +596,60 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 		sourceExpr.Value == "range" && len(sourceExpr.Operands) == 1 {
 		n := m.eval(sourceExpr.Operands[0], s).(*big.Int)
 		rangeEnd = rangeLength(n)
+		if rangeEnd > 1 && key == nil && condition == nil && len(names) == 1 {
+			if result := m.repeatedIntegerSum(value, s, names[0].(string), rangeEnd); result != nil {
+				return result
+			}
+		}
 		streamedRange = true
 	} else {
 		source = m.eval(sourceExpr, s)
 	}
+	var predicate rowPredicate
+	var field rowField
+	if rows, list := source.([]any); list && len(rows) > 0 && m.work == nil && key == nil && len(names) == 1 {
+		binder := names[0].(string)
+		predicate = buildRowPredicate(condition, binder, 4)
+		field = planRowField(value, binder)
+	}
 	local := s.child()
 	visit := func(k, v any) {
-		local.values[names[0].(string)] = k
-		if len(names) == 2 {
-			local.values[names[1].(string)] = v
-		}
-		if condition != nil && !m.eval(condition, local).(bool) {
-			return
-		}
-		if key != nil {
-			k := m.eval(key, local).(string)
-			o.set(k, m.eval(value, local))
-		} else if countOnly {
-			if !identity {
-				m.eval(value, local)
+		// Only a successful pure guard can skip evaluation. A mismatched
+		// row takes the ordinary path, with the original scope and order.
+		checked := condition == nil
+		if predicate != nil {
+			if pass, ok := predicate(k); ok {
+				if !pass {
+					return
+				}
+				checked = true
 			}
+		}
+		var item any
+		projected := false
+		if checked && field.valid {
+			item, projected = field.read(k)
+		}
+		if !projected {
+			local.values[names[0].(string)] = k
+			if len(names) == 2 {
+				local.values[names[1].(string)] = v
+			}
+			if !checked && !m.eval(condition, local).(bool) {
+				return
+			}
+			if key != nil {
+				k := m.eval(key, local).(string)
+				o.set(k, m.eval(value, local))
+				return
+			}
+			if !identity {
+				item = m.eval(value, local)
+			}
+		}
+		if countOnly {
 			count++
 		} else if sumOnly {
-			item := m.eval(value, local)
 			if i, ok := item.(*big.Int); ok && tail == nil {
 				sum.Add(sum, i)
 			} else {
@@ -531,7 +659,7 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 				tail = append(tail, item)
 			}
 		} else {
-			xs = append(xs, m.eval(value, local))
+			xs = append(xs, item)
 		}
 	}
 	if streamedRange {
@@ -541,6 +669,9 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	} else {
 		switch v := source.(type) {
 		case []any:
+			if m.preview && len(names) != 1 {
+				fail("E_TYPE: a list gives one name per item")
+			}
 			for _, x := range v {
 				visit(x, nil)
 			}
@@ -624,6 +755,11 @@ func numericIndex(x any) int {
 }
 func (m *machine) summarize(e *expr, s *scope) any {
 	if m.work == nil {
+		if xs := m.packedName(e.Operands[0], s); xs != nil {
+			if reduced := xs.summary(e); reduced != nil {
+				return reduced
+			}
+		}
 		if result := m.summarizeTextSegments(e, s); result != nil {
 			return result
 		}
@@ -646,6 +782,8 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		empty        any
 		count        int64
 		predicate    rowPredicate
+		field        rowField
+		directInt    bool
 		intSum       *big.Int
 	}
 	rows := make([]reduction, len(fields))
@@ -658,6 +796,12 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		}
 		if f[2] != nil {
 			r.value = numericIndex(f[2])
+			// A bare bound name evaluates to the row itself. Keep metered
+			// evaluation and avoid looking up a skipped operand prematurely.
+			if m.work == nil && r.value >= 0 && r.value < len(e.Operands) {
+				r.directInt = isIntBinder(e.Operands[r.value], binder)
+				r.field = planRowField(e.Operands[r.value], binder)
+			}
 		}
 		if f[3] != nil {
 			r.guard = numericIndex(f[3])
@@ -684,7 +828,9 @@ func (m *machine) summarize(e *expr, s *scope) any {
 		rows[i] = r
 	}
 	for _, x := range xs {
-		local.values[binder] = x
+		// A completely planned row never needs a lexical binding. Install
+		// it once at the first fallback, before any interpreted expression.
+		bound := false
 		for i := range rows {
 			r := &rows[i]
 			if r.guard >= 0 {
@@ -693,6 +839,10 @@ func (m *machine) summarize(e *expr, s *scope) any {
 					pass, planned = r.predicate(x)
 				}
 				if !planned {
+					if !bound {
+						local.values[binder] = x
+						bound = true
+					}
 					pass = m.eval(e.Operands[r.guard], local).(bool)
 				}
 				if !pass {
@@ -708,7 +858,20 @@ func (m *machine) summarize(e *expr, s *scope) any {
 				}
 				continue
 			}
-			v := m.eval(e.Operands[r.value], local)
+			v := x
+			if !r.directInt {
+				var projected bool
+				if r.field.valid {
+					v, projected = r.field.read(x)
+				}
+				if !projected {
+					if !bound {
+						local.values[binder] = x
+						bound = true
+					}
+					v = m.eval(e.Operands[r.value], local)
+				}
+			}
 			switch r.op {
 			case "sum":
 				if n, ok := v.(*big.Int); uniqueKeys && r.intSum != nil && ok && n != nil {

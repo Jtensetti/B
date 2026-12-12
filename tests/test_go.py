@@ -65,6 +65,51 @@ def test_the_standard_library_is_typed_from_go_metadata():
                'let n: Int = s.Count("cheese", "e")\nprint n\n') == ["ababab", '["a", "b"]', "3"]
 
 
+def test_go_result_text_is_lossless_before_json_encoding(tmp_path, monkeypatch):
+    """Invalid byte strings must not turn into U+FFFD or collide as JSON keys."""
+    library = tmp_path / "octets"
+    library.mkdir()
+    (library / "go.mod").write_text("module b.test/octets\n\ngo 1.22\n", encoding="utf-8")
+    (library / "octets.go").write_text(r'''package octets
+
+func Nested() [1]map[string][]string {
+    return [1]map[string][]string{{"x": {"good", "\xff"}}}
+}
+func Keys(valid bool) map[string][]byte {
+    if valid { return map[string][]byte{"\ufffd": {255}} }
+    return map[string][]byte{"\ufffd": {1}, "\xff": {2}}
+}
+func Optional(has bool) *string {
+    s := "\xff"
+    if has { return &s }
+    return nil
+}
+func Fail() (string, error) { return "\xff", nil }
+''', encoding="utf-8")
+    monkeypatch.setenv("B_PROGRAM_DIR", str(tmp_path))
+    imports = 'use go:"./octets" as octets\n'
+    for call in ("Nested()", "Keys(false)", "Optional(true)", "Fail()"):
+        with pytest.raises(ForeignError, match="contains invalid UTF-8"):
+            run(imports + f"print octets.{call}\n")
+    assert run(imports + 'print octets.Optional(false) ?? "nil"\nprint to_json(octets.Keys(true))\n') == [
+        "nil", '{"\ufffd": [255]}']
+
+
+def test_query_unescape_rejects_bad_utf8_only_in_preview(tmp_path):
+    import subprocess
+    import sys
+
+    source = tmp_path / "query.bee"
+    source.write_text('use go:"net/url" as url\n'
+                      'foreign url.QueryUnescape(Text) -> Option[Text] on error\n'
+                      'print url.QueryUnescape("%FF") ?? "invalid"\n'
+                      'print url.QueryUnescape("%EF%BF%BD") ?? "invalid"\n', encoding="utf-8")
+    for edition, expected in (("0.38", "\ufffd\n\ufffd\n"), ("0.39-preview", "invalid\n\ufffd\n")):
+        result = subprocess.run([sys.executable, "-m", "b_lang.cli", "run", source, "--strict", "--edition", edition],
+                                capture_output=True, timeout=120)
+        assert (result.returncode, result.stdout, result.stderr) == (0, expected.encode(), b""), result
+
+
 def test_a_local_module_with_lists_maps_and_units(geo):
     assert run('use go:"./geo" as geo\n'
                'print to_json(geo.Scale([1.0, 2.5], 2.0))\n'
@@ -663,3 +708,103 @@ def test_go_query_multimap_replays_offline(go_query_case, tmp_path):
     bad = subprocess.run([engine, "run", hive], cwd=tmp_path, env=recipient, input=b"tag=%FF",
                          capture_output=True, timeout=120)
     assert bad.returncode and not bad.stdout and b"contains invalid UTF-8" in bad.stderr, bad
+
+
+def test_preview_go_text_multimaps_read_mime_headers_and_run_offline(tmp_path):
+    import hashlib
+    import json
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    from b_lang import native
+
+    pytest.importorskip("PyInstaller")
+    library = tmp_path / "headers"
+    library.mkdir()
+    (library / "go.mod").write_text("module local/headers\n\ngo 1.22\n", encoding="utf-8")
+    (library / "headers.go").write_text(
+        'package headers\nimport ("bufio"; "net/textproto"; "strings")\n'
+        'func Parse(text string) (textproto.MIMEHeader, error) {\n'
+        '  return textproto.NewReader(bufio.NewReader(strings.NewReader(text))).ReadMIMEHeader()\n'
+        '}\n'
+        'func Copy(h textproto.MIMEHeader) textproto.MIMEHeader { h["Explicit-Empty"] = []string{}; return h }\n'
+        'func Count(h textproto.MIMEHeader, key string) int { return len(h[key]) }\n'
+        'func First(h map[string][]string, key string) string { return textproto.MIMEHeader(h).Get(key) }\n'
+        'func BadList() textproto.MIMEHeader { return textproto.MIMEHeader{"Something": nil} }\n'
+        'func BadMap() textproto.MIMEHeader { return nil }\n'
+        'func BadText() textproto.MIMEHeader { return textproto.MIMEHeader{"Something": {"\\xff"}} }\n',
+        encoding="utf-8",
+    )
+    direct_source, direct = tmp_path / "direct.go", tmp_path / "direct"
+    direct_source.write_text(
+        'package main\nimport ("bufio"; "encoding/json"; "fmt"; "net/textproto"; "os")\n'
+        'func main() { h,e:=textproto.NewReader(bufio.NewReader(os.Stdin)).ReadMIMEHeader();'
+        'if e!=nil { panic(e) }; h["Explicit-Empty"]=[]string{};'
+        'json.NewEncoder(os.Stdout).Encode(h); fmt.Println(len(h["X-Label"])); fmt.Println(h.Get("x-label")) }\n',
+        encoding="utf-8",
+    )
+    subprocess.run(["go", "build", "-o", direct, direct_source], check=True, timeout=60)
+    source, hive = tmp_path / "mail.bee", tmp_path / "mail.hive"
+    imports = 'use go:"./headers" as parser\n'
+    program = imports + (
+        'let h: Dict[Text, List[Text]] = parser.Parse(read_input())\n'
+        'let summary = parser.Copy(h)\n'
+        'print write_typed_json(summary)\n'
+        'print parser.Count(summary, "X-Label")\n'
+        'print parser.First(summary, "x-label")\n'
+    )
+    cli = [sys.executable, "-m", "b_lang.cli"]
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+
+    def call(action, *flags, data=None, edition="0.39-preview"):
+        return subprocess.run([*cli, action, source, "--strict", "--edition", edition, *flags],
+                              cwd=tmp_path, env=env, input=data, capture_output=True, timeout=180)
+
+    def decode(stdout):
+        obj, count, value = stdout.decode().split("\n", 2)
+        return json.loads(obj), int(count), value
+
+    source.write_text(program, encoding="utf-8")
+    cases = (
+        "X-Label: häst\nX-label: fågel\nSubject: one\n next\n\n",
+        "X-Label:\nX-Label: two\nX-Other:\n\n",
+        "Subject: no label\n\n",
+        "\n",
+    )
+    expected = []
+    for case in cases:
+        raw = case.encode("utf-8")
+        answer = decode(subprocess.check_output([direct], input=raw, timeout=10))
+        live = call("run", data=raw)
+        assert not live.returncode and not live.stderr and decode(live.stdout) == answer, live
+        expected.append((raw, answer))
+    assert expected[0][1] == ({"Explicit-Empty": [], "X-Label": ["häst", "fågel"],
+                               "Subject": ["one next"]}, 2, "häst\n")
+    assert expected[1][1][0]["X-Label"] == ["", "two"]
+    assert "X-Label" not in expected[2][1][0]
+    old = call("check", edition="0.38")
+    assert old.returncode, old
+    for expr, diagnostic in (
+        ("parser.Copy(42)", b"E_TYPE"),
+        ("parser.BadList()", b"value list cannot be nil"),
+        ("parser.BadMap()", b"MIMEHeader cannot be nil"),
+        ("parser.BadText()", b"contains invalid UTF-8"),
+    ):
+        source.write_text(imports + "print " + expr + "\n", encoding="utf-8")
+        failed = call("run")
+        assert failed.returncode and not failed.stdout and diagnostic in failed.stderr, failed
+    source.write_text(program, encoding="utf-8")
+    built = call("build", "--target", "hive", "-o", hive)
+    assert not built.returncode, built
+    source.unlink()
+    direct_source.unlink()
+    shutil.rmtree(library)
+    recipient = {"PATH": "", "HOME": str(tmp_path), "BPACK_CACHE": str(tmp_path / "recipient-cache")}
+    for raw, answer in expected:
+        replay = subprocess.run([native.engine(), "run", hive], input=raw, env=recipient, cwd=tmp_path,
+                                capture_output=True, timeout=120)
+        assert not replay.returncode and not replay.stderr and decode(replay.stdout) == answer, replay
+    print("4 MIME cases matched direct Go and offline Hive; 4 unsupported values rejected")
+    print("Hive", hive.stat().st_size, hashlib.sha256(hive.read_bytes()).hexdigest())

@@ -10,15 +10,16 @@ import (
 )
 
 type expr struct {
-	record   *recordLayout    // private ordered layout for a small named record
-	delete   *asciiDeletePlan // private execution plan, never serialized
-	site     *callSite        // source-only; never serialized in Comb
-	exact    *big.Rat         // compile-time value of a folded physical quantity
-	Op       string           `json:"op"`
-	Type     string           `json:"type,omitempty"`
-	Value    any              `json:"value,omitempty"`
-	Operands []*expr          `json:"operands,omitempty"`
-	Foreign  string           `json:"foreign,omitempty"`
+	selection *packedSummaryPlan // Preview-only shape, no input values or results
+	record    *recordLayout      // private ordered layout for a small named record
+	delete    *asciiDeletePlan   // private execution plan, never serialized
+	site      *callSite          // source-only; never serialized in Comb
+	exact     *big.Rat           // compile-time value of a folded physical quantity
+	Op        string             `json:"op"`
+	Type      string             `json:"type,omitempty"`
+	Value     any                `json:"value,omitempty"`
+	Operands  []*expr            `json:"operands,omitempty"`
+	Foreign   string             `json:"foreign,omitempty"`
 }
 type field struct {
 	Name string `json:"name"`
@@ -36,10 +37,11 @@ type stmt struct {
 	Ensures    *expr    `json:"ensures,omitempty"`
 }
 type record struct {
-	APIName string  `json:"api_name,omitempty"`
-	API     []field `json:"api_fields,omitempty"`
-	Name    string  `json:"name"`
-	Fields  []field `json:"fields"`
+	sourceFile string  // source-only record scope, excluded from BIR and Comb
+	APIName    string  `json:"api_name,omitempty"`
+	API        []field `json:"api_fields,omitempty"`
+	Name       string  `json:"name"`
+	Fields     []field `json:"fields"`
 }
 type enumVariant struct {
 	Name   string  `json:"name"`
@@ -87,12 +89,18 @@ func loadProgram(raw []byte) *program {
 }
 
 func checkProgram(p *program) {
+	checkProgramLinks(p, false)
+}
+
+// Loading an existing Comb preserves its original link checks. Publication
+// also checks the reference compiler's input operations in nested modules.
+func checkProgramLinks(p *program, publishing bool) {
 	require(p.Schema == "bir" && (p.Version == 1 || p.Version == 2 || p.Version == 3), "unsupported BIR format")
 	require(len(p.ConsumerExamples) == 0 || p.Version == 3, "consumer examples require linked BIR")
 	require(!p.LegacyParameters || p.Version == 3, "legacy parameter rules require linked BIR")
 	if p.Version == 3 || len(p.Modules) != 0 || len(p.Links) != 0 {
 		require(p.Version == 3, "linked modules require BIR 3")
-		checkLinks(p)
+		checkLinks(p, publishing)
 	}
 	// 0 is the historical wire default; 1 freezes the modern value rules;
 	// 2 preserves the original validating-only Float guard of B 0.1.
@@ -115,13 +123,15 @@ func checkProgram(p *program) {
 		}
 		for _, e := range []*expr{s.Expression, s.Requires, s.Ensures} {
 			if e != nil {
-				validate(e)
+				validateEdition(e, p.Edition == "0.39-preview")
 			}
 		}
 	}
 }
 
-func validate(e *expr) {
+func validate(e *expr) { validateEdition(e, false) }
+
+func validateEdition(e *expr, preview bool) {
 	require(e != nil, "missing operand")
 	require(e.Foreign == "", "unexpected foreign operation")
 	n := len(e.Operands)
@@ -143,7 +153,7 @@ func validate(e *expr) {
 	case "core", "builtin":
 		name, ok := e.Value.(string)
 		arity, known := wordArity[name]
-		require(ok && known && n >= arity.min && n <= arity.max, "unknown core operation or invalid arity")
+		require(ok && known && (preview || !colorWord(name)) && n >= arity.min && n <= arity.max, "unknown core operation or invalid arity")
 	case "list", "record", "record_make", "enum_make":
 	case "each", "summarize", "record_with", "call", "match":
 		require(n > 0, "missing source or target")
@@ -153,8 +163,11 @@ func validate(e *expr) {
 		fail("E_BIR: unknown expression %q", e.Op)
 	}
 	for _, child := range e.Operands {
-		validate(child)
+		validateEdition(child, preview)
 	}
 	e.delete = planASCIIDeletes(e)
 	e.record = planRecordLayout(e)
+	if preview && e.Op == "summarize" {
+		e.selection = planPackedSummary(e)
+	}
 }

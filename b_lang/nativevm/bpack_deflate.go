@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"compress/flate"
 	"crypto/sha256"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"sync"
 	"sync/atomic"
 )
 
@@ -25,6 +27,7 @@ type indexedInflater interface {
 
 type goIndexedInflater struct {
 	reader io.ReadCloser
+	source *bufio.Reader
 	buffer []byte
 }
 
@@ -34,16 +37,41 @@ func newGoIndexedInflater(buf []byte) *goIndexedInflater {
 
 func (d *goIndexedInflater) close() { d.reader.Close() }
 
-func (d *goIndexedInflater) inflate(input io.Reader, _ int64, output io.Writer, expected int64) error {
+func (d *goIndexedInflater) inflate(input io.Reader, compressed int64, output io.Writer, expected int64) error {
+	if expected <= 0 || expected > restartBlock || len(d.buffer) == 0 {
+		return errors.New("invalid DEFLATE block size")
+	}
+	// flate reads individual bytes through a 4 KiB reader by default.
+	// Amortize archive reads across each bounded section, reusing one
+	// buffer per active worker. Tiny inputs need no extra allocation.
+	if d.source == nil && compressed > 4<<10 {
+		d.source = bufio.NewReaderSize(nil, 128<<10)
+	}
+	if d.source != nil {
+		d.source.Reset(input)
+		input = d.source
+	}
 	if err := d.reader.(flate.Resetter).Reset(input, nil); err != nil {
 		return err
 	}
-	n, err := io.CopyBuffer(output, io.LimitReader(d.reader, expected), d.buffer)
-	if err != nil {
-		return err
+	// Combine the decoder's short dictionary flushes into full writes
+	// without ever consuming or writing beyond the declared block.
+	for left := expected; left > 0; {
+		chunk := d.buffer[:min(left, int64(len(d.buffer)))]
+		if _, err := io.ReadFull(d.reader, chunk); err != nil {
+			return err
+		}
+		n, err := output.Write(chunk)
+		if err != nil {
+			return err
+		}
+		if n != len(chunk) {
+			return io.ErrShortWrite
+		}
+		left -= int64(n)
 	}
 	var probe [1]byte
-	if remaining, err := io.ReadFull(d.reader, probe[:]); n != expected || remaining != 0 || err != io.EOF {
+	if remaining, err := io.ReadFull(d.reader, probe[:]); remaining != 0 || err != io.EOF {
 		return errors.New("incomplete or wrong-sized DEFLATE block")
 	}
 	return nil
@@ -73,9 +101,12 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 	}
 	workers := min(runtime.GOMAXPROCS(0), count, 8)
 	var next atomic.Int64
-	results := make(chan error, workers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	completed := make(chan indexedBlock, workers)
 	for k := 0; k < workers; k++ {
 		go func() {
+			defer wg.Done()
 			buf := b.takeBuffer()
 			defer func() { b.inflaters <- buf }()
 			var err error
@@ -101,25 +132,60 @@ func (b *bundle) writeIndexed(dest *os.File, s bundleFile) error {
 				offset := int64(i) * restartBlock
 				want := min(int64(restartBlock), s.Size-offset)
 				err = decoder.inflate(input, compressed, io.NewOffsetWriter(dest, offset), want)
+				completed <- indexedBlock{i, err}
 			}
-			results <- err
 		}()
 	}
+	go func() {
+		wg.Wait()
+		close(completed)
+	}()
+	return verifyIndexed(dest, s, member.CRC32, count, completed)
+}
+
+type indexedBlock struct {
+	index int
+	err   error
+}
+
+// Read each completed prefix while workers inflate later blocks. Both hashes
+// still cover the whole staged file in byte order. Drain workers on any error
+// before writeBlob can truncate the file and fall back to the ZIP reader.
+func verifyIndexed(dest io.ReaderAt, s bundleFile, checksum uint32, count int, completed <-chan indexedBlock) error {
+	h, crc := sha256.New(), crc32.NewIEEE()
+	out := io.MultiWriter(h, crc)
+	buf := make([]byte, 64<<10)
+	ready := make([]bool, count)
+	frontier := 0
 	var problem error
-	for k := 0; k < workers; k++ {
-		if e := <-results; e != nil && problem == nil {
-			problem = e
+	for block := range completed {
+		if problem != nil {
+			continue
+		}
+		if block.err != nil {
+			problem = block.err
+			continue
+		}
+		ready[block.index] = true
+		if block.index != frontier {
+			continue
+		}
+		start := int64(frontier) * restartBlock
+		for frontier < count && ready[frontier] {
+			frontier++
+		}
+		size := min(s.Size, int64(frontier)*restartBlock) - start
+		n, err := io.CopyBuffer(out, io.NewSectionReader(dest, start, size), buf)
+		if err != nil {
+			problem = err
+		} else if n != size {
+			problem = io.ErrUnexpectedEOF
 		}
 	}
 	if problem != nil {
 		return problem
 	}
-	h, crc := sha256.New(), crc32.NewIEEE()
-	n, err := io.Copy(io.MultiWriter(h, crc), io.NewSectionReader(dest, 0, s.Size))
-	if err != nil {
-		return err
-	}
-	if n != s.Size || crc.Sum32() != member.CRC32 || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
+	if frontier != count || crc.Sum32() != checksum || hex.EncodeToString(h.Sum(nil)) != s.SHA256 {
 		return fmt.Errorf("checksum mismatch: %s", s.Path)
 	}
 	return nil

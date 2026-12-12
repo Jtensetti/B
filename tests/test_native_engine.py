@@ -214,3 +214,51 @@ def test_call_sites_do_not_enter_compiled_comb(vm, tmp_path):
     for src, out in zip((a, b), outputs):
         success(invoke([vm, "build", src, "--edition", "0.38", "--target", "bir", "-o", out]))
     assert outputs[0].read_bytes() == outputs[1].read_bytes()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux engine image and FIFO")
+@pytest.mark.parametrize("output", ["default", "installed-link", "running-link", "pack"])
+def test_build_keeps_both_engines_during_atomic_upgrade(tmp_path, vm, output):
+    import errno
+    import time
+
+    installed = tmp_path / "bvm"
+    replacement = tmp_path / "next"
+    running = tmp_path / "running-link"
+    shutil.copy2(vm, installed)
+    shutil.copy2(vm, replacement)
+    os.link(installed, running)
+    new_inode = replacement.stat()
+    old_inode = installed.stat()
+    source = tmp_path / ("input.comb" if output == "pack" else "bvm.bee")
+    os.mkfifo(source)
+    args = ["build", source.name, "--target", "native"]
+    if output == "pack":
+        args = ["pack", source.name, installed.name]
+    elif output != "default":
+        args.extend(["-o", output])
+
+    with subprocess.Popen([installed, *args], cwd=tmp_path, stderr=subprocess.PIPE) as child:
+        try:
+            # Opening the writer proves the old engine has started reading.
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    writer = os.open(source, os.O_WRONLY | os.O_NONBLOCK)
+                    break
+                except OSError as exc:
+                    if exc.errno != errno.ENXIO or child.poll() is not None or time.monotonic() > deadline:
+                        raise
+                    time.sleep(0.01)
+            with os.fdopen(writer, "wb") as stream:
+                os.replace(replacement, installed)
+                os.link(installed, tmp_path / "installed-link")
+                stream.write((FIX / "v1.bir").read_bytes() if output == "pack" else b"print 1\n")
+            _, error = child.communicate(timeout=10)
+        finally:
+            if child.poll() is None:
+                child.kill()
+    assert child.returncode == 1 and b"E_OUTPUT" in error, error
+    assert os.path.samestat(installed.stat(), new_inode)
+    assert os.path.samestat((tmp_path / "installed-link").stat(), new_inode)
+    assert os.path.samestat(running.stat(), old_inode)

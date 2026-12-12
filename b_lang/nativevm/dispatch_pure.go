@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-func dispatch(_ *os.File, _ string) int {
+func dispatch(_ *os.File) int {
 	fmt.Fprintln(os.Stderr, "E_BIR: this Bee runner needs an embedded pure program")
 	return 2
 }

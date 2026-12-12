@@ -88,3 +88,41 @@ wait
 		t.Fatalf("case workspace not removed: %v %v", entries, err)
 	}
 }
+
+func TestHiveStdioChecksExitStatusIndependentlyOfDiagnostic(t *testing.T) {
+	space := t.TempDir()
+	path := filepath.Join(space, "app")
+	empty, diagnostic := "", "E_ASSERT: B assertion failed\n"
+	for _, test := range []struct {
+		stderr, status    string
+		wantError, accept bool
+	}{
+		{diagnostic, "1", true, true},
+		{diagnostic, "0", true, false},
+		{diagnostic, "2", true, false},
+		{"", "1", true, false},
+		{"E_ASSERT: changed\n", "1", true, false},
+		{diagnostic, "0", false, false},
+		{"", "0", false, true},
+		{"", "1", false, false},
+	} {
+		row := replacementCase{Input: &empty, Output: &empty}
+		if test.wantError {
+			row.Stderr = &diagnostic
+		}
+		script := "#!/bin/sh\nprintf '%s' '" + test.stderr + "' >&2\nexit " + test.status + "\n"
+		if err := os.WriteFile(path, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		job := hiveStdioInput{private: file, standalone: true}
+		err = runHiveStdioCase(context.Background(), space, "", job, row)
+		file.Close()
+		if (err == nil) != test.accept {
+			t.Errorf("case %#v got %v", test, err)
+		}
+	}
+}

@@ -3,13 +3,54 @@ package main
 import (
 	"encoding/json"
 	"math/big"
-	"strconv"
 )
 
 // A narrow, pure predicate can examine the row directly instead of doing
 // separate interpreter and scope lookups for each comparison. The second
 // result is false when the original evaluator must handle the row instead.
 type rowPredicate func(row any) (bool, bool)
+
+// A projection only skips the interpreter for a single field of the
+// current binder. Missing fields (including optional ones) and different
+// row shapes stay with eval, which owns the edition's error behavior.
+type rowField struct {
+	schema *string
+	slot   int
+	key    string
+	valid  bool
+}
+
+func planRowField(field *expr, binder string) rowField {
+	if field == nil || (field.Op != "record_field" && field.Op != "field") ||
+		len(field.Operands) != 1 || field.Operands[0] == nil || field.Operands[0].Op != "name" ||
+		len(field.Operands[0].Operands) != 0 || field.Operands[0].Value != binder {
+		return rowField{}
+	}
+	key, ok := field.Value.(string)
+	return rowField{key: key, valid: ok}
+}
+
+func (f *rowField) read(row any) (any, bool) {
+	record, ok := row.(*object)
+	if !ok || record == nil {
+		return nil, false
+	}
+	if record.small == nil {
+		return record.lookup(f.key)
+	}
+	// Typed rows share immutable schema keys, never values. Cache a
+	// slot per running reducer, not on the shared expression tree.
+	if len(record.keys) > f.slot && &record.keys[0] == f.schema {
+		return record.small[f.slot], true
+	}
+	for i, key := range record.keys {
+		if key == f.key {
+			f.schema, f.slot = &record.keys[0], i
+			return record.small[i], true
+		}
+	}
+	return nil, false
+}
 
 func planRowPredicate(e *expr, binder string) rowPredicate {
 	if direct := buildRowPredicate(e, binder, 4); direct != nil {
@@ -54,20 +95,22 @@ func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
 		return nil
 	}
 	field, literal := e.Operands[0], e.Operands[1]
-	if field == nil || literal == nil || (field.Op != "record_field" && field.Op != "field") ||
-		len(field.Operands) != 1 || field.Operands[0] == nil || field.Operands[0].Op != "name" ||
-		field.Operands[0].Value != binder || literal.Op != "literal" {
-		return nil
-	}
-	key, ok := field.Value.(string)
-	if !ok {
-		return nil
-	}
-	var check func(any) (bool, bool)
 	op, _ := e.Value.(string)
-	switch constant := literal.Value.(type) {
-	case string:
-		if field.Type != "Text" || (op != "==" && op != "!=") {
+	if isIntBinder(field, binder) {
+		return intLiteralPredicate(literal, op, false)
+	}
+	if isIntBinder(literal, binder) {
+		return intLiteralPredicate(field, op, true)
+	}
+	projection := planRowField(field, binder)
+	if literal == nil || !projection.valid {
+		return nil
+	}
+	var check rowPredicate
+	switch field.Type {
+	case "Text":
+		constant, ok := literal.Value.(string)
+		if !ok || literal.Op != "literal" || (op != "==" && op != "!=") {
 			return nil
 		}
 		wantEqual := op == "=="
@@ -75,39 +118,61 @@ func buildRowPredicate(e *expr, binder string, remaining int) rowPredicate {
 			text, ok := value.(string)
 			return (text == constant) == wantEqual, ok
 		}
-	case json.Number:
-		if field.Type != "Int" {
+	case "Int":
+		check = intLiteralPredicate(literal, op, false)
+		if check == nil {
 			return nil
-		}
-		n, err := strconv.ParseInt(string(constant), 10, 64)
-		if err != nil {
-			return nil
-		}
-		test := relation(op)
-		if test == nil {
-			return nil
-		}
-		limit := big.NewInt(n)
-		check = func(value any) (bool, bool) {
-			v, ok := value.(*big.Int)
-			if !ok || v == nil {
-				return false, false
-			}
-			return test(v.Cmp(limit)), true
 		}
 	default:
 		return nil
 	}
 	return func(row any) (bool, bool) {
-		record, ok := row.(*object)
-		if !ok || record == nil {
-			return false, false
-		}
-		value, ok := record.lookup(key)
+		value, ok := projection.read(row)
 		if !ok {
 			return false, false
 		}
 		return check(value)
+	}
+}
+
+func isIntBinder(e *expr, binder string) bool {
+	return e != nil && e.Op == "name" && e.Value == binder && e.Type == "Int" && len(e.Operands) == 0
+}
+
+// Plan only a numeric literal or its syntactic negation. A guard, call or
+// computed bound must keep its evaluation order, including on an empty input.
+func intLiteralPredicate(e *expr, op string, reversed bool) rowPredicate {
+	negated := e != nil && e.Op == "neg" && len(e.Operands) == 1
+	if negated {
+		e = e.Operands[0]
+	}
+	if e == nil || e.Op != "literal" || len(e.Operands) != 0 {
+		return nil
+	}
+	raw, ok := e.Value.(json.Number)
+	test := relation(op)
+	// Bound speculative decimal parsing. Longer constants stay on the
+	// interpreter's exact path and are only parsed when actually needed.
+	if !ok || len(raw) > 256 || test == nil {
+		return nil
+	}
+	limit, ok := new(big.Int).SetString(string(raw), 10)
+	if !ok {
+		return nil
+	}
+	if negated {
+		limit.Neg(limit)
+	}
+	return func(value any) (bool, bool) {
+		v, ok := value.(*big.Int)
+		if !ok || v == nil {
+			return false, false
+		}
+		order := v.Cmp(limit)
+		if reversed {
+			order = -order
+		}
+		return test(order), true
 	}
 }
 

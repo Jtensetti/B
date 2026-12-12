@@ -127,7 +127,7 @@ func replaceHiveLibrary(args []string, receipt io.Writer) error {
 		}
 		p.Modules[alias] = next
 	}
-	checkLinks(p)
+	checkLinks(p, true)
 	for _, cases := range p.ConsumerExamples {
 		checkProviderCases(cases, p.Modules)
 	}
@@ -165,8 +165,12 @@ func replaceHiveLibrary(args []string, receipt io.Writer) error {
 		archiveSHA = fmt.Sprintf("%x", sha256.Sum256(archive))
 	}
 	if len(cases) != 0 {
-		if err := compareReplacementCases(staged.Name(), digest, tmp.Name(), archiveSHA, cases); err != nil {
-			return err
+		jobs := []hiveStdioInput{
+			{label: "baseline", private: staged, digest: digest},
+			{label: "replacement", private: tmp, digest: archiveSHA},
+		}
+		if err := runHiveStdioCases(jobs, cases); err != nil {
+			return fmt.Errorf("whole-program %w", err)
 		}
 	}
 	// Recheck at publication: no output or baseline may be overwritten.

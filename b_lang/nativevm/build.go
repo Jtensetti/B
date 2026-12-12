@@ -91,6 +91,32 @@ func writeProduct(path string, raw []byte) {
 		fail("E_IO: %v", err)
 	}
 }
+
+// Capture the installed name before consuming any build inputs. Linux
+// reads the running image through procfs, which continues to refer to the
+// old inode after an upgrade. Neither version can be a build destination.
+func engineInstallPath(exe *os.File) string {
+	if exe.Name() != "/proc/self/exe" {
+		return exe.Name()
+	}
+	name, err := os.Executable()
+	if err != nil {
+		fail("E_IO: %v", err)
+	}
+	return name
+}
+
+func protectEngineOutput(exe *os.File, installed, output string) {
+	protectInput(exe.Name(), output)
+	if output != "" && installed != exe.Name() {
+		// Also reserve the install location during a gap between renames.
+		if path, err := filepath.Abs(output); err == nil && path == installed {
+			fail("E_OUTPUT: output would overwrite input %s", installed)
+		}
+		protectInput(installed, output)
+	}
+}
+
 func protectInput(input, output string) {
 	if output == "" {
 		return
@@ -151,6 +177,10 @@ func applyPackageAdapters(adapters map[string]string, libs map[string]*program, 
 func nativeBuild(exe *os.File, action string, args []string) int {
 	if len(args) == 0 {
 		fail("E_USAGE: %s requires an input file", action)
+	}
+	var installed string
+	if action == "build" {
+		installed = engineInstallPath(exe)
 	}
 	var file, edition, output, examples string
 	var runnerPath, runnerDigest string
@@ -337,14 +367,14 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	}
 	if (target == "native" || selfContained) && output == "" {
 		output = strings.TrimSuffix(file, filepath.Ext(file))
-		if filepath.Ext(exe.Name()) == ".exe" {
+		if filepath.Ext(installed) == ".exe" {
 			output += ".exe"
 		}
 	}
 	protectInput(file, output)
 	protectInput(filepath.Join(root, "b.toml"), output)
 	protectInput(examples, output)
-	protectInput(exe.Name(), output)
+	protectEngineOutput(exe, installed, output)
 	for _, v := range paths {
 		protectInput(v, output)
 	}

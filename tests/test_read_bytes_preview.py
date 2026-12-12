@@ -239,5 +239,7 @@ def test_preview_native_text_input_uses_strict_utf8_without_changing_old_bir(tmp
                                      capture_output=True, timeout=30)
                 if want is None:
                     assert got.returncode and not got.stdout and b"utf-8" in got.stderr.lower(), got
+                    if command[0] == frontends[1][0]:
+                        assert got.stderr == b"E_VALUE: invalid UTF-8 in read_input\n", got
                 else:
                     assert got.returncode == 0 and not got.stderr and json.loads(got.stdout) == want, got

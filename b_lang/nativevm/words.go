@@ -21,9 +21,9 @@ var wordArity = func() map[string]arity {
 	table := map[string]arity{}
 	for shape, names := range map[arity]string{
 		{0, 0}: "stdin_text stdin_text_preview stdin_bytes read_line",
-		{1, 1}: "len abs round_even round_away round_away_preview scalar to_text to_float to_float_preview to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
-		{2, 2}: "min max to_fixed to_fixed_preview money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
-		{3, 3}: "str_replace replace clamp", {1, 2}: "round",
+		{1, 1}: "hex len abs round_even round_even_preview round_away round_away_preview scalar to_text to_float to_float_preview to_int json_encode sorted keys values text range ceil floor upper lower trim sum to_json min_of max_of str_lower str_upper str_trim",
+		{2, 2}: "contrast_ratio min max to_fixed to_fixed_preview money_add money_sub money_mul div_euclid rem_euclid rem_trunc str_contains contains str_starts starts_with str_ends ends_with str_split split str_join join",
+		{3, 3}: "rgb str_replace replace clamp", {1, 2}: "round",
 	} {
 		for _, name := range strings.Fields(names) {
 			table[name] = shape
@@ -91,6 +91,9 @@ func (m *machine) word(name string, args []any) any {
 	}
 	v := args[0]
 	switch name {
+	case "hex", "rgb", "contrast_ratio":
+		require(m.preview, "color operations require 0.39-preview")
+		return colorValue(name, args)
 	case "len":
 		switch x := v.(type) {
 		case string:
@@ -158,7 +161,9 @@ func (m *machine) word(name string, args []any) any {
 			return exactInt(math.Floor(f + 0.5))
 		}
 		return exactInt(math.Ceil(f - 0.5))
-	case "round":
+	case "round", "round_even_preview":
+		// Both round to even and preserve Int inputs. Older Combs still
+		// execute round_even above, including the original float64 conversion.
 		if len(args) > 1 {
 			return roundPlaces(v, args[1].(*big.Int))
 		}
@@ -320,7 +325,9 @@ func sortedValues(values []any) []any {
 			}
 		}
 		if all {
-			slices.SortFunc(out, func(a, b any) int { return a.(*big.Int).Cmp(b.(*big.Int)) })
+			if !orderInt64(values, out) {
+				slices.SortFunc(out, func(a, b any) int { return a.(*big.Int).Cmp(b.(*big.Int)) })
+			}
 			return out
 		}
 	case float64:

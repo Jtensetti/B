@@ -164,6 +164,12 @@ def main():
             source = attach_delta(source, Path(flags[flags.index('--with') + 1]).read_text(encoding='utf-8'))
         options = {'base_dir': path.parent} if 'base_dir' in inspect.signature(compile_b).parameters else {}
         result = compile_b(source, strict='--strict' in flags, **options)
+        if action == 'js-exact':
+            if edition != '0.39-preview':
+                raise BError("E_BACKEND", "js-exact requires edition 0.39-preview")
+            exporter = runpy.run_path(str(Path(__file__).with_name("_preview_js_exact.py")))
+            sys.stdout.write(exporter["ExactJS"]().lower(result.optimized_ir))
+            return 0
         if action == 'linked-run':
             bridge = runpy.run_path(str(Path(__file__).with_name("linked_host.py")))
             bridge["run"](result, path, flags[1], flags[0], json.loads(flags[2]))

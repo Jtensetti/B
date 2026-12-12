@@ -160,6 +160,12 @@ func (m *machine) tryCanonicalJSONSuffix(suffix, typ string) (rows []any, ok boo
 }
 
 func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) {
+	return m.scanTypedJSONRecordsWith(input, typ, nil)
+}
+
+// Scope of borrowed row values is limited to the synchronous callback.
+func (m *machine) scanTypedJSONRecordsWith(input, typ string, visit func(*object) bool) ([]any, string, bool) {
+
 	base, args := descriptor(typ)
 	if base != "List" || len(args) != 1 {
 		return nil, "", false
@@ -199,9 +205,22 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	}
 	rows := []any{}
 	var reuseText [32]typedJSONTextReuse
+	// A repeated field token includes its closing quote and colon. Only
+	// remember bytes the JSON cursor has already parsed and checked here.
+	// The cache lives on this call's stack; no key retains the input.
+	type fieldToken struct {
+		token string
+		index int
+	}
+	var lastKey [32][2]fieldToken
 	var blocks typedJSONRowBlocks
 	var integers typedJSONIntBlocks
-	useBlocks := len(input) >= typedJSONBlockThreshold && len(fields) <= 4
+	useBlocks := visit == nil && len(input) >= typedJSONBlockThreshold && len(fields) <= 4
+	var scratch *object
+	var scratchInts [32]big.Int
+	if visit != nil {
+		scratch = newTypedObject(keys)
+	}
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -212,8 +231,14 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		}
 		// As in the canonical typed guard, object order follows the schema
 		// rather than the input. Reject duplicates here by falling back.
+		// Medium arrays also benefit from blocks after a confirmed prefix.
+		if visit == nil && len(rows) == 64 && len(fields) <= 4 {
+			useBlocks = true
+		}
 		var obj *object
-		if useBlocks {
+		if visit != nil {
+			obj = scratch
+		} else if useBlocks {
 			obj = blocks.newRow(keys)
 		} else {
 			obj = newTypedObject(keys)
@@ -223,18 +248,32 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			if i != 0 && !p.take(',') {
 				return rows, rowStart, false
 			}
-			key, ok := p.text()
-			if !ok || !p.take(':') {
-				return rows, rowStart, false
-			}
-			index := i
-			if key != f.Name {
-				index, ok = positions[key]
-				if !ok {
+			cached := &lastKey[i]
+			var index int
+			if cached[0].token != "" && strings.HasPrefix(p.rest, cached[0].token) {
+				p.rest = p.rest[len(cached[0].token):]
+				index = cached[0].index
+			} else if cached[1].token != "" && strings.HasPrefix(p.rest, cached[1].token) {
+				p.rest = p.rest[len(cached[1].token):]
+				index = cached[1].index
+			} else {
+				start := p.rest
+				key, ok := p.text()
+				if !ok || !p.take(':') {
 					return rows, rowStart, false
 				}
-				f = fields[index]
+				index = i
+				if key != f.Name {
+					index, ok = positions[key]
+					if !ok {
+						return rows, rowStart, false
+					}
+				}
+				if size := len(start) - len(p.rest); size <= 128 {
+					cached[1], cached[0] = cached[0], fieldToken{start[:size], index}
+				}
 			}
+			f = fields[index]
 			bit := uint32(1) << index
 			if seen&bit != 0 {
 				return rows, rowStart, false
@@ -243,7 +282,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			switch f.Type {
 			case "Int":
 				start := p.rest
-				value, ok := p.int64()
+				value, ok := p.recordInt()
 				if !ok {
 					// The cursor advances past digits only for a valid
 					// integer token. Keep wide values exact, without
@@ -256,7 +295,9 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 					obj.setTyped(index, wide)
 					continue
 				}
-				if useBlocks {
+				if visit != nil {
+					obj.setTyped(index, scratchInts[index].SetInt64(value))
+				} else if useBlocks {
 					obj.setTyped(index, integers.next(value))
 				} else {
 					obj.setTyped(index, big.NewInt(value))
@@ -278,9 +319,21 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		if !p.take('}') {
 			return rows, rowStart, false
 		}
-		rows = append(rows, obj)
-		if useBlocks && len(rows) == typedJSONReserveAfter && len(p.rest) >= typedJSONBlockThreshold {
+		if visit != nil {
+			if !visit(obj) {
+				return nil, "", false
+			}
+		} else {
+			rows = append(rows, obj)
+		}
+		// A smaller bounded reservation also avoids copying the row
+		// index repeatedly for medium arrays. The later hint retains
+		// the original large-array limit and validation threshold.
+		if useBlocks && (len(rows) == 256 || len(rows) == typedJSONReserveAfter && len(p.rest) >= typedJSONBlockThreshold) {
 			capacity := typedJSONEstimatedRows(len(rows), len(input)-len(p.rest), len(p.rest))
+			if len(rows) == 256 {
+				capacity = min(capacity, typedJSONReserveAfter)
+			}
 			if capacity > cap(rows)*2 {
 				larger := make([]any, len(rows), capacity)
 				copy(larger, rows)
@@ -516,6 +569,44 @@ func simpleJSONEscapes(raw string, start int) (string, bool) {
 		return "", false
 	}
 	return string(out), true
+}
+
+// Up to eighteen decimal digits always fit, even with either sign.
+// Decode these once. Consume longer tokens before signalling overflow
+// so the caller can still parse the complete token as a big.Int.
+func (p *orderedJSONCursor) recordInt() (int64, bool) {
+	p.space()
+	raw := p.rest
+	first := 0
+	if strings.HasPrefix(raw, "-") {
+		first++
+	}
+	i := first
+	var v int64
+	for i < len(raw) && raw[i] >= '0' && raw[i] <= '9' {
+		if i-first == 18 {
+			if raw[first] == '0' {
+				return 0, false
+			}
+			end := jsonDigits(raw, i)
+			p.rest = raw[end:]
+			if end-first > 19 {
+				return 0, false
+			}
+			value, err := strconv.ParseInt(raw[:end], 10, 64)
+			return value, err == nil
+		}
+		v = v*10 + int64(raw[i]-'0')
+		i++
+	}
+	if i == first || i-first > 1 && raw[first] == '0' {
+		return 0, false
+	}
+	p.rest = raw[i:]
+	if first != 0 {
+		return -v, true
+	}
+	return v, true
 }
 
 func (p *orderedJSONCursor) int64() (int64, bool) {

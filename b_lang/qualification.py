@@ -73,7 +73,7 @@ def _observe(fn, path, key):
     """('output', canonical JSON) or ('error', kind, exception) for one call on a fresh copy of the input.
 
     An error the library raises or returns is part of its recorded behavior. Its kind, not its
-    message, is compared: Python's exception class, or ForeignError/NodeError for other hosts.
+    message, is compared: the Python or Java exception class, or ForeignError/NodeError for other hosts.
     A boundary failure, such as a result of the wrong type, is not."""
     import threading
     # Frozen readers run this file outside its package and may predate NodeError.
@@ -102,6 +102,14 @@ def _observe(fn, path, key):
     if "value" in done:
         return done["value"]
     exc = done["error"]
+    # Method.invoke wraps every provider failure in the same Java exception.
+    # Record the class thrown by the method, preserving any nested cause.
+    if type(exc).__name__ == "java.lang.reflect.InvocationTargetException":
+        jpype = sys.modules.get("jpype")
+        if jpype is not None and isinstance(exc, jpype.JException):
+            target = exc.getTargetException()
+            if target is not None:
+                exc = target
     if isinstance(exc, BError):
         raise exc
     if isinstance(exc, BBoundaryError) and str(exc).startswith("Node: Missing named export"):

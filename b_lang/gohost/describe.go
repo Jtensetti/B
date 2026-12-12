@@ -147,6 +147,14 @@ func wireType(t types.Type, qualifier types.Qualifier, local bool, pkg *types.Pa
 			(!local || obj.Pkg() != pkg) {
 			return "@net/url.Values"
 		}
+		if obj.Pkg() != nil && obj.Pkg().Path() == "net/textproto" && obj.Name() == "MIMEHeader" &&
+			(!local || obj.Pkg() != pkg) {
+			return "@net/textproto.MIMEHeader"
+		}
+		if obj.Pkg() != nil && obj.Pkg().Path() == "net/http" && obj.Name() == "Header" &&
+			(!local || obj.Pkg() != pkg) {
+			return "@net/http.Header"
+		}
 		if slice, ok := named.Underlying().(*types.Slice); ok &&
 			types.Identical(types.Unalias(slice.Elem()), types.Typ[types.Uint8]) {
 			return "[]byte"

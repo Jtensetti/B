@@ -384,6 +384,9 @@ func (m *machine) guardOwnedJSON(v any, typ string) any {
 }
 
 func (m *machine) guardValue(v any, typ string, owned bool) any {
+	if typ == "Color" && m.preview {
+		return canonicalColor(parseColor(v))
+	}
 	name, args := descriptor(typ)
 	switch name {
 	case "Any":

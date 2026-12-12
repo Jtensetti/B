@@ -48,10 +48,47 @@ A single-Comb ZIP Hive keeps its declared external requirements; hosted Hives ar
 Every replaced operation the program calls must have sealed consumer examples.
 Add `--verify-stdio HEX=CASES.json` to run both releases before publishing.
 The SHA-256-pinned file contains 1–8 objects with exact UTF-8 `stdin` and
-`stdout` strings. All replacements must have approved library receipts.
-Disagreement or failure leaves the old Hive unchanged and writes no new Hive.
+`stdout` strings. An optional `stderr` string pins a Bee error, for example
+`{"stdin":"-1\n","stdout":"","stderr":"E_CONTRACT: Precondition of valid failed\n"}`.
+This requires exit 1 and one exact diagnostic with code `E_CONTRACT`, `E_ASSERT`,
+`E_DIV_ZERO`, `E_TYPE` or `E_VALUE`. Otherwise the case requires exit 0 and
+empty stderr. Both paths check all stdout, including output before an error.
+All replacements must have approved library receipts. A mismatch leaves
+the old Hive unchanged and writes no new Hive.
 Bee checks signatures and runs those examples before writing a separate Hive.
 This tests the supplied cases, not every possible behavior.
+
+To publish a prebuilt replacement without its source or build tools, use
+three trusted SHA-256 values for the old delivery, candidate and exact cases
+file. Use the same case format as `--verify-stdio`.
+
+```sh
+bvm check-hive-stdio "$OLD_SHA=old.hive" "$NEW_SHA=candidate.hive" \
+  "$CASES_SHA=cases.json" --publish release.hive > receipt.json
+```
+
+This verifies both payloads and replays the cases with an empty tool PATH and
+a fresh cache. Both deliveries must declare one matching target, edition,
+entry command and set of external requirements. Use two archives, or two
+self-contained Linux native Hives with an executable output name. The output
+must be new and its filesystem must support hard links. The unsigned receipt
+records the engine, baseline, published bytes and cases file by hash. Keep the
+baseline and original engine. Run only trusted programs. Cases cover the
+supplied inputs, and the programs still have the user's network permissions.
+
+Keep the receipt exactly as emitted and distribute its SHA-256 separately
+through a trusted channel. With the original engine, select the released
+archive by default or the original archive with `--baseline`.
+
+```sh
+bvm verify --publication "$RECEIPT_SHA=receipt.json" release.hive
+bvm run --publication "$RECEIPT_SHA=receipt.json" release.hive
+bvm run --publication "$RECEIPT_SHA=receipt.json" --baseline old.hive
+```
+
+Both commands check the engine and selected artifact against the receipt.
+`verify` also supports self-contained native deliveries. Keep a trusted copy
+of the engine itself since this check runs inside it.
 
 For a B client with foreign imports, install the builder in the Python environment containing the intended library versions and install the toolchains needed by the selected providers. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
 
@@ -71,6 +108,20 @@ Add `--print-workflow-receipt` to write an unsigned JSON record to stdout only
 after publication. It records the Hive hash, a canonical hash of the checks,
 and how many passed, without including their inputs or outputs. Keep it with
 trusted release records; it is not a signature or proof of origin.
+
+For a replacement, supply the original trusted receipt and the same approved
+cases. Bee replays both sealed Hives before creating a new output. It refuses
+an existing destination. An optional `stderr` in a case requires exit 1 plus
+one exact Bee diagnostic, with the same five codes as `--verify-stdio`.
+Node-only builds still require successful cases.
+
+```sh
+b build app.bee --edition 0.39-preview --target hive --workflow-cases cases.json \
+  --print-workflow-receipt -o old.hive > old.json
+# After updating the dependency, keep the old delivery and receipt.
+b build app.bee --edition 0.39-preview --target hive --workflow-cases cases.json \
+  --workflow-baseline old.hive old.json --print-workflow-receipt -o new.hive > new.json
+```
 
 Use `bvm inspect --expect-sha256 HEX app.hive` to print the manifest only from
 the archive matching a saved receipt, without starting it. Add `--standalone`
@@ -150,6 +201,8 @@ networking disabled, a fresh cache, and no original toolchains or project direct
 For native builds, `bvm build app.bee --target hive --requires "smart card"` records
 the requirement without changing the execution rules.
 
+For local Python namespaces, Hive collects data from the first regular package on the import path or the directory containing the module. For example, importing `libs.calendar.workdays` from a namespace `libs` keeps calendar data without copying sibling projects. Use `--include-python` to name additional resource packages explicitly. Naming a whole namespace includes its data recursively.
+
 Use `--include-python acme.plugins.csv` for a plugin selected dynamically. Use `--include-npm package-name` for an installed package loaded by name. Both flags are repeatable. Use `--requires "reachable rates service"` to record an external requirement. A package that accesses a live service, device or database still needs that resource to perform the operation. Testing on a fresh machine with representative inputs helps identify dependencies selected only at runtime.
 
 The hosted builder freezes the Python lowering with its edition's runtime. Python packages can carry extension libraries, data, and distribution metadata. npm snapshots include the Node executable, the bridge, the installed dependency tree needed by the selected packages and available project lockfiles. The snapshotter requires a standalone Node distribution with module resolution hooks. Linked npm package trees and native npm addons require additional packaging support. The edition compiler captures Go and Rust workers for local providers and registered standard-library methods. For .NET it publishes the C# provider with dependencies and bundles the selected .NET runtime and the edition's host. It copies the version of hostfxr loaded by the original process. If its path cannot be established inside the SDK, it retains the complete loader directory. Each worker uses the package-relative copy on the recipient's machine. Pure BIR libraries with checked consumer examples can be sealed alongside these hosts. The builder diagnoses other foreign hosts for which it has no snapshotter.
@@ -172,7 +225,7 @@ Pure BIR runs on a B engine that implements its execution rules. A hosted packag
 
 The default storage profile deduplicates file contents and compresses the archive. For a hosted delivery, the first run creates a verified private cache. On filesystems with hard links, separate programs can share identical library files on disk. Set `BPACK_CACHE` to an absolute, user-controlled directory to choose its location. Its filesystem must permit execution. Removing this cache is safe after the applications have stopped. The next run recreates it offline from the package.
 
-The default `fast-start` storage profile stores large native libraries and executables uncompressed. It trades a larger download for less work during initial extraction. `--storage compact` deflates every file for the smallest archive and a slower first start. Measure either with the application and filesystem used in deployment.
+The default `fast-start` storage profile stores recognized native libraries and executables of 128 KiB or more uncompressed. It trades a larger download for less work during initial extraction. `--storage compact` deflates every file for the smallest archive and a slower first start. Measure either with the application and filesystem used in deployment.
 
 With Python 3.14 or newer, `--storage zstd` writes ZIP method 93. Each file
 is encoded as a single Zstandard frame. The recipient needs a B engine

@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/big"
 	"math/rand"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -61,5 +62,50 @@ func TestSortHomogeneousFloatsMatchesStableRepresentation(t *testing.T) {
 				t.Fatalf("changed stable Float bits at index %d: %v vs %v", i, got[i], want[i])
 			}
 		}
+	}
+}
+
+func TestOrderInt64PreservesExactBoxesAndInput(t *testing.T) {
+	rng := rand.New(rand.NewSource(42))
+	for _, size := range []int{2048, 8193} {
+		values := make([]any, size)
+		for i := range values {
+			values[i] = big.NewInt(int64(rng.Uint64()))
+		}
+		for i, n := range []int64{math.MinInt64, math.MaxInt64, -9007199254740993, -1, 0, 0, 9007199254740993, math.MinInt64} {
+			values[i] = big.NewInt(n)
+		}
+		for pass := 0; pass < 3; pass++ {
+			before := slices.Clone(values)
+			want := slices.Clone(values)
+			sort.SliceStable(want, func(i, j int) bool { return want[i].(*big.Int).Cmp(want[j].(*big.Int)) < 0 })
+			got := sortedValues(values)
+			if !slices.Equal(got, want) || !slices.Equal(values, before) {
+				t.Fatalf("size %d pass %d lost exact order, representation or input", size, pass)
+			}
+			if pass == 0 {
+				values = got
+			} else {
+				for i := range values {
+					values[i] = big.NewInt(int64(rng.Intn(32)))
+				}
+			}
+		}
+		values[len(values)-1] = new(big.Int).Lsh(big.NewInt(1), 100)
+		if orderInt64(values, slices.Clone(values)) {
+			t.Fatal("ordered a value wider than int64 without falling back")
+		}
+	}
+}
+
+func BenchmarkOrderIntegers(b *testing.B) {
+	values := make([]any, 32768)
+	rng := rand.New(rand.NewSource(12))
+	for i := range values {
+		values[i] = big.NewInt(int64(rng.Uint64()))
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		sortedValues(values)
 	}
 }
