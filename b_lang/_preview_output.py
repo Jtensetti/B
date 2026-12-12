@@ -68,6 +68,25 @@ function _b_selected_collection(entries, list) {
 function _b_field_shape(object, name, fallback) {
   return _b_shapes.get(object)?.get(name) ?? fallback;
 }
+function _b_base_kind(type) {
+  while (type?.[0] === 'Option') type = type[1];
+  return type?.[0];
+}
+function _b_guard_pair([value, kind], type) {
+  // Integral Float tokens can already have been unwrapped at an earlier
+  // Any boundary. A JS Number check alone would admit 1.0 where Int is required.
+  if (typeof value === 'number' && _b_base_kind(kind) === 'Float' && _b_base_kind(type) === 'Int')
+    throw new TypeError('Expected Int at B boundary');
+  return _b_guard(value, type);
+}
+function _b_guard_field(owner, key, type) {
+  const kind = _b_field_shape(owner, key, null);
+  const result = _b_guard_pair([owner[key], kind], type);
+  return [key, [result, _b_base_kind(type) === 'Any' ? kind ?? type : type]];
+}
+function _b_apply(fn, pairs) {
+  return fn(...pairs.map(p => p[0]), pairs.map(p => p[1]));
+}
 function _b_selected_number(op, [x, left], [y, right]) {
   if (op === 'min' || op === 'max')
     return (op === 'min' ? x <= y : x >= y) ? [x, left] : [y, right];
@@ -192,32 +211,34 @@ def render_source(source, web, error):
 }""")
     start = b'function _b_b_json_encode(x) {'
     edit(start, FORMAT.replace(b"\\", b"\\\\") + start)
-    # Replace the two archived comprehension paths with a single method
-    # shared by the standalone and Web lowerers.
-    for op, following in (("list_comp", "match" if web else "record_make"),
-                          ("each", "summarize" if web else "contains")):
+    # Both targets inherit the Preview constructor and lexical binding
+    # methods. Remove the corresponding branches of the archived lowerers.
+    if web:
+        blocks = (("let_expr", "ui_node"), ("bind", "summarize"))
+    else:
+        blocks = (("let_expr", "record_field"), ("enum_make", "field"),
+                  ("bind", "contains"), ("list", "lookup"))
+    for op, following in blocks:
         start = f'        if op == "{op}":'.encode()
         end = f'        if op == "{following}":'.encode()
         if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
-            raise error("E_EDITION", "Invalid Preview comprehension hook")
+            raise error("E_EDITION", "Invalid Preview expression hook")
         edit(source[source.index(start):source.index(end)], b"")
+    lines = b"js_lines" if web else b"lines"
+    start = b'                params = ", ".join(_js_name(n) for n, _ in s.params)'
+    end = b'                ' + lines + br'.append("\n".join(fn_lines))'
+    if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
+        raise error("E_EDITION", "Invalid Preview function hook")
+    edit(source[source.index(start):source.index(end) + len(end)],
+         b'                ' + lines + b'.append(self._function(s))')
     if web:
         edit(b"        js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS]", b"""        from .lowering_js import _descriptor
         records = [[r.name, [[name, _descriptor(t)] for name, t in r.fields]] for r in program.records]
         js_lines = [_WEB_RUNTIME_JS, _JS_TEXT_NUMBERS, f"const _b_records = new Map({json.dumps(records)});"]""")
-        # Web must use the same local selection path as JavaScript.
-        edit(b"""        if op == "let_expr":
-            b = _js_name(data)
-            val_js = self.expr(ch[0])
-            prev = set(self._locals)
-            self._locals.add(data)
-            body_js = self.expr(ch[1])
-            self._locals = prev
-            return f"((({b}) => ({body_js}))({val_js}))"
-""", b"")
         # Web emits functions before values. Reserve each lexical tag
         # first, then assign it alongside the value at every recomputation.
         edit(b'        css = _emit_style_css(program.styles)', b"""        self._selected = {}
+        self._dynamic = self._dynamic_functions(program)
         for s in program.statements:
             if s.op != "let":
                 continue
@@ -246,11 +267,6 @@ def render_source(source, web, error):
         edit(b'({args[0]}).slice().sort(_b_cmp)', b'_b_sorted({args[0]})')
         # The value-only path is used by comparisons and conversions.
         edit(b'({args[0]}).reduce((_a, _b) => _a + _b, 0)', b'_b_selected_total({args[0]})[0]')
-        edit(b'f"[{self.expr(ch[i])}]: {self.expr(ch[i + 1])}"',
-             b'f"[{self.expr(ch[i])}, {self.expr(ch[i + 1])}]"')
-        edit(b'return f"({{{items}}})"', b'return f"_b_dict([{items}])"')
-        edit(b'            return f"({{{pairs}}})"\n        if op == "field":',
-             b'            return f"_b_shaped(({{{pairs}}}), {json.dumps(_descriptor(e.typ))})"\n        if op == "field":')
         # A summary snapshots its source. Use the same position in the
         # original list for the binder's numeric descriptor, even after a
         # filter skipped rows or an equal-valued Float followed an Int.
@@ -261,24 +277,26 @@ def render_source(source, web, error):
         original, index = self._fresh("source"), self._fresh("index")
         lines = [f"const {original} = {self.expr(source)}; const {src} = {original}.slice();"]
         loop = f"for (const {binder} of {src})"
-        if self._base_type(source.typ.args[0]) != FLOAT:
-            return self._summary_fields(e, src, lines, loop)
-        name = e.data["binder"]
-        locals_ = getattr(self, "_locals", set())
-        tags = getattr(self, "_local_tags", {})
-        self._locals = locals_ | {name}
-        self._local_tags = {**tags, name: f"_b_field_shape({original}, {index}, ['Float'])"}
-        try:
+        element = self._base_type(source.typ.args[0])
+        tag = None
+        if element.name in ("Float", "Any"):
+            tag = f"_b_field_shape({original}, {index}, {json.dumps(_descriptor(element))})"
             loop = f"for (const [{index}, {binder}] of {src}.entries())"
+        with self._value_scope({e.data["binder"]: tag}):
             return self._summary_fields(e, src, lines, loop)
-        finally:
-            self._locals, self._local_tags = locals_, tags
 
     def _summary_fields(self, e, src, lines, loop):
         loop_lines = []
         result_entries = []
         selected = []
 """)
+        # A summary can later be converted to Dict[Text,Any], losing
+        # static field types. Keep Float sums and constant extrema too.
+        marker = b'            if reducer == "count" and guard_idx is None:'
+        edit(marker, b"""            if (val_idx is not None and e.operands[val_idx].typ == FLOAT and
+                    (reducer == "sum" or not self._selected_result(e.operands[val_idx]))):
+                selected.append(f"[{json.dumps(label)}, ['Float']]")
+""" + marker)
         extrema = b'            elif reducer in ("min", "max"):\n'
         edit(extrema, b"""            elif (reducer in ("min", "max") and e.operands[val_idx].typ == FLOAT and
                   self._selected_result(e.operands[val_idx])):
@@ -325,13 +343,14 @@ def render_source(source, web, error):
     def _selected_result(self, value):
         if self._base_type(value.typ).name in ("Any", "Float") and (
                 self._name_tag(value) is not None or
-                value.op in ("let_expr", "lookup", "index", "record_field", "coalesce", "conditional")):
+                value.op in ("let_expr", "bind", "match", "lookup", "index", "field", "record_field", "coalesce", "conditional")):
             return True
         if (value.op == "core" and value.data in ("min_of", "max_of") and
                 self._base_type(value.typ) == FLOAT):
             return True
-        if value.typ.name == "Any" and value.op in ("builtin_from_json_preview", "guard"):
-            return True
+        if self._base_type(value.typ).name == "Any":
+            return (value.op in ("builtin_from_json_preview", "guard") or
+                    (value.op == "call" and self._dynamic_call(value)))
         return value.typ == FLOAT and (
             value.op in ("add", "sub", "mul", "mod", "neg") or
             (value.op == "core" and value.data in ("round", "sum", "min", "max", "abs")) or
@@ -342,21 +361,15 @@ def render_source(source, web, error):
         # and its descriptor must stop being visible at the end of the body.
         value, result = e.operands
         name = _js_name(e.data)
-        locals_ = getattr(self, "_locals", set())
-        tags = getattr(self, "_local_tags", {})
-        if self._selected_result(value):
+        if self._selected_result(value) or self._base_type(value.typ) == FLOAT:
             tag = self._fresh("selected")
             arg = self._selected_pair(value)
             name = f"[{name}, {tag}]"
         else:
             tag = None
             arg = self.expr(value)
-        self._locals = locals_ | {e.data}
-        self._local_tags = {**tags, e.data: tag}
-        try:
+        with self._value_scope({e.data: tag}):
             body = self._selected_pair(result) if paired else self.expr(result)
-        finally:
-            self._locals, self._local_tags = locals_, tags
         return f"((({name}) => ({body}))({arg}))"
 
     def _selected_pair(self, value):
@@ -364,8 +377,12 @@ def render_source(source, web, error):
         # nested selections. Evaluate each expression once in source order.
         if value.op == "name" or not self._selected_result(value):
             return f"[{self.expr(value)}, {self._number_type(value)}]"
-        if value.op == "let_expr":
+        if value.op in ("let_expr", "bind"):
             return self._selected_let(value, True)
+        if value.op == "match":
+            return self._match(value, paired=True)
+        if value.op == "call":
+            return self._call_with_kinds(value, paired=True)
         if value.op == "builtin" and value.data == "scalar":
             # Removing a unit is an identity on the underlying number.
             # A conversion may have widened it, or a clamp selected an Int.
@@ -375,9 +392,9 @@ def render_source(source, web, error):
         if value.op == "guard":
             # Any is the identity guard. Keep the operand's runtime kind.
             return self._selected_pair(value.operands[0])
-        if value.op in ("index", "lookup", "record_field"):
+        if value.op in ("index", "lookup", "field", "record_field"):
             owner = self.expr(value.operands[0])
-            key = json.dumps(value.data) if value.op == "record_field" else self.expr(value.operands[1])
+            key = json.dumps(value.data) if value.op in ("field", "record_field") else self.expr(value.operands[1])
             desc = json.dumps(_descriptor(self._base_type(value.typ)))
             return f"_b_selected_lookup({owner}, {key}, {desc})"
         if value.op == "conditional":
@@ -434,17 +451,11 @@ def render_source(source, web, error):
         if index is not None:
             binder = f"[{index}, {binder}]"
 
-        locals_ = getattr(self, "_locals", set())
-        tags = getattr(self, "_local_tags", {})
-        self._locals = locals_ | set(names)
-        self._local_tags = {**tags, **dict.fromkeys(names), names[-1]: tag}
-        try:
+        with self._value_scope({**dict.fromkeys(names), names[-1]: tag}):
             test = f"if (!({self.expr(rest[0])})) continue; " if rest else ""
-            selected = self._selected_result(value)
+            selected = self._selected_result(value) or self._base_type(value.typ) == FLOAT
             key_js = self.expr(key) if is_dict else f"{out}.length"
             item = self._selected_pair(value) if selected else self.expr(value)
-        finally:
-            self._locals, self._local_tags = locals_, tags
         if is_dict or selected:
             item = f"[{key_js}, {item}]"
         if selected:
@@ -458,23 +469,24 @@ def render_source(source, web, error):
     def expr(self, e: ExprIR) -> str:
         if e.op in ("list_comp", "each"):
             return self._comprehension(e)
-        if e.op == "let_expr":
+        if e.op in ("let_expr", "bind"):
             return self._selected_let(e, False)
-        if e.op in ("list", "dict", "record"):
-            values = e.operands[1::2] if e.op == "dict" else e.operands
-            if any(self._selected_result(v) for v in values):
-                if e.op == "dict":
-                    keys = map(self.expr, e.operands[::2])
-                else:
-                    keys = map(json.dumps, e.data if e.op == "record" else range(len(values)))
-                items = ", ".join(f"[{k}, {self._selected_pair(v)}]" for k, v in zip(keys, values))
-                return f"_b_selected_collection([{items}], {json.dumps(e.op == 'list')})"
+        if e.op == "match":
+            return self._match(e, paired=False)
+        if e.op in ("list", "dict", "record", "record_make", "enum_make"):
+            return self._aggregate(e)
+        if e.op == "call" and self._dynamic_call(e):
+            return self._call_with_kinds(e, paired=False)
+        if (e.op == "guard" and self._base_type(e.typ) == INT and
+                self._base_type(e.operands[0].typ).name == "Any"):
+            return f"_b_guard_pair({self._selected_pair(e.operands[0])}, {json.dumps(_descriptor(e.typ))})"
         # A dynamically decoded Number needs the same display information
         # for print, both text conversions and both JSON encoders.
         if (e.op == "builtin" and e.data == "json_encode" and
                 e.operands[0].typ.name in ("Float", "List", "Dict", "Record", "Option", "Any")):
             mode = "'compact'"
-        elif e.op == "core" and e.data == "to_json" and self._base_type(e.operands[0].typ) == FLOAT:
+        elif (e.op == "core" and e.data == "to_json" and
+              self._base_type(e.operands[0].typ).name in ("Float", "Any")):
             mode = "true"
         elif ((e.op == "builtin" and e.data == "to_text") or
               (e.op == "core" and e.data == "text")):
@@ -497,7 +509,10 @@ def render_source(source, web, error):
     return default
 
 
-class JavaScriptLowerer:""")
+from ._preview_js_values import ValueFlow
+
+
+class JavaScriptLowerer(ValueFlow):""")
         edit(b'return f"JSON.stringify({args[0]})"',
              b'return f"_b_render({args[0]}, {_output_descriptor(ch[0])}, true)"')
         edit(b"""function _b_print(x) {
@@ -512,6 +527,7 @@ class JavaScriptLowerer:""")
         # return the unconverted Int operand. Keep explicit widening evidence.
         edit(b"        for s in program.statements:\n", b"""        display_types = {}
         self._selected = {}
+        self._dynamic = self._dynamic_functions(program)
         for s in program.statements:
             if s.op in ("let", "print"):
                 e = s.expr

@@ -129,6 +129,8 @@ function _b_exact_index(xs, pos) {
 
 
 class ExactJS(JavaScriptLowerer):
+    _needs_kinds = False
+
     def _selected_result(self, value):
         # The checked backend carries explicit Int/Float tags because it
         # uses Number for both. This backend already has BigInt and Number.

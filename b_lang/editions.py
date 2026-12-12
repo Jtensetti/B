@@ -504,6 +504,8 @@ def _preview_fallback(root):
 
 
 def _preview_signed_zero_json(root):
+    helper = "_preview_js_values.py"
+    (root / "b_lang" / helper).write_bytes((HERE / helper).read_bytes())
     # Use the same recursive renderer for dynamic and typed JSON. Compact
     # output must retain negative zero and the order of numeric text keys.
     original = b"function _b_b_json_encode(x) { return JSON.stringify(x); }\n"
@@ -591,7 +593,7 @@ function _b_b_stdin_text_preview() {
         raise BError("E_EDITION", "Invalid Preview input line hook")
     path.write_bytes(source.replace(marker, b'            if data == "read_line" and not self._web_target:\n'
                                             b'                return "_b_next_line()"\n' + marker, 1))
-    for filename, cls, is_web in (("lowering_js.py", "JavaScriptLowerer", False),
+    for filename, cls, is_web in (("lowering_js.py", "JavaScriptLowerer(ValueFlow)", False),
                                   ("lowering_web.py", "WebLowerer(JavaScriptLowerer)", True)):
         path = root / "b_lang" / filename
         source = path.read_bytes()
@@ -1123,32 +1125,22 @@ def _preview_json_scalars(root):
             (b'return _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)',
              b'guarded = _js_guard(f"_b_b_from_json({self.expr(ch[0])})", e.typ)\n'
              b'            return f"_b_json_unwrap({guarded})"'),
-            (b"function _b_guard(value, type) {",
-             b'''function _b_guard(value, type) {
-  const checked = _b_validate(value, type);
-  // A second guard can copy a collection after JSON unwrapping. Preserve
-  // only dynamic fields. A concrete guard may have widened an Int to Float.
-  const shape = _b_shapes.get(value);
-  if (!shape || checked === value) return checked;
-  const [name, ...args] = type;
-  function dynamic(t) {
-    while (t[0] === 'Option') t = t[1];
-    return t[0] === 'Any';
-  }
-  if (name === 'List' || name === 'Dict') {
-    if (dynamic(args[args.length - 1])) _b_shapes.set(checked, shape);
-  } else {
-    const fields = name === 'Record' ? args : _b_records.get(name);
-    if (fields) {
-      const retained = new Map();
-      for (const [k, t] of fields)
-        if (dynamic(t) && shape.has(k)) retained.set(k, shape.get(k));
-      if (retained.size) _b_shapes.set(checked, retained);
-    }
-  }
-  return checked;
-}
-function _b_validate(value, type) {'''),
+            # Validate against the original scalar kind before copying. A
+            # concrete guard can widen an Int, even deep in a nested value.
+            (b'Array.from(value, v => _b_guard(v, args[0]))',
+             b'_b_selected_collection(Array.from(value, (_, i) => _b_guard_field(value, i, args[0])), true)'),
+            (b'_b_dict(_b_entries(value).map(([k, v]) => [k, _b_guard(v, args[1])]))',
+             b'_b_selected_collection(_b_keys(value).map(k => _b_guard_field(value, k, args[1])), false)'),
+            (b"""    if (fields) return Object.fromEntries(fields.map(([key, fieldType]) => {
+      if (Object.hasOwn(value, key)) return [key, _b_guard(value[key], fieldType)];
+      if (fieldType[0] === 'Option') return [key, null];
+      throw new TypeError(`Missing field ${key} for record ${name}`);
+    }));""",
+             b"""    if (fields) return _b_selected_collection(fields.map(([key, fieldType]) => {
+      if (Object.hasOwn(value, key)) return _b_guard_field(value, key, fieldType);
+      if (fieldType[0] === 'Option') return [key, [null, fieldType]];
+      throw new TypeError(`Missing field ${key} for record ${name}`);
+    }), false);"""),
             (b"  if ((name === 'Int' && Number.isSafeInteger(value)) ||",
              b"  if (name === 'Float' && value instanceof _b_json_float) return value.value;\n"
              b"  if ((name === 'Int' && Number.isSafeInteger(value)) ||"),
@@ -1206,7 +1198,8 @@ def _preview_enum_guard(root):
       const fields = _b_enum_types.get(name).get(value.__tag);
       if (!fields || !Array.isArray(value.__args) || value.__args.length !== fields.length)
         throw new TypeError('Invalid variant at B boundary');
-      return {__tag: value.__tag, __args: fields.map((t, i) => _b_guard(value.__args[i], t))};
+      const entries = fields.map((t, i) => _b_guard_field(value.__args, i, t));
+      return {__tag: value.__tag, __args: _b_selected_collection(entries, true)};
     }"""),
             (b"        for s in program.statements:",
              b"""        variants = [[enum.name, [[v.name, [_descriptor(t) for _, t in v.fields]]
