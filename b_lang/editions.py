@@ -586,10 +586,10 @@ def _preview_decimal_text(root):
     (directory / "_preview_decimal_text.py").write_bytes(
         helper.replace(marker, b"_FROZEN_ZEROES = " + repr(zeroes).encode("ascii"), 1)
     )
-    from ._preview_decimal_text import JS_FIXED_FORMAT, js_decimal_text
+    from ._preview_decimal_text import JS_FIXED_FORMAT, JS_ROUNDING, js_decimal_text
 
     js_fixed = b"function _b_b_to_fixed(x, d) { return Number(x).toFixed(d); }\n"
-    preview_fixed = JS_FIXED_FORMAT.lstrip().encode("ascii")
+    preview_fixed = (JS_FIXED_FORMAT + JS_ROUNDING).lstrip().encode("ascii")
     patches = {
         "lowering_js.py": (js_fixed, preview_fixed),
         "lowering_web.py": (js_fixed, preview_fixed),
@@ -618,6 +618,20 @@ def _preview_decimal_text(root):
             raise BError("E_EDITION", "Invalid decimal text preview hook")
         source = source.replace(before, after, 1)
         if filename == "lowering_js.py":
+            # Check final Int results before exporting them as Numbers. Float
+            # rounding must operate on the original IEEE value, without first
+            # multiplying it by an inexact power of ten.
+            old = b'return f"_b_round_int_places({args[0]}, {args[1]})"'
+            new = b'return f"_b_checked_int(Number(_b_exact_round_int(BigInt({args[0]}), BigInt({args[1]}))))"'
+            old_float = b'return f"(((_x, _d) => {{ const _p = Math.pow(10, _d); return _b_b_round_even(_x * _p) / _p; }})({args[0]}, {args[1]}))"'
+            new_float = b'return f"_b_exact_round_float({args[0]}, BigInt({args[1]}))"'
+            if source.count(old) != 1 or source.count(old_float) != 1:
+                raise BError("E_EDITION", "Invalid Preview decimal rounding hook")
+            source = source.replace(old, new, 1).replace(old_float, new_float, 1)
+            start, end = b"function _b_round_int_places(", b"function _b_b_round_away("
+            if source.count(start) != 1 or source.count(end) != 1 or source.index(start) >= source.index(end):
+                raise BError("E_EDITION", "Invalid Preview integer rounding hook")
+            source = source[:source.index(start)] + source[source.index(end):]
             # The Web compiler imports the same JS text-conversion helpers.
             js_float = (
                 b"function _b_parse_float(text) {\n"
@@ -835,6 +849,19 @@ function _b_int_arithmetic(op, left, right) {
             if source.count(total) != 1:
                 raise BError("E_EDITION", "Invalid integer total lowering hook")
             source = source.replace(total, total + typed_total, 1)
+            # An Int summary can cross the safe range and then return to
+            # it after a reversal. Apply the range check at finalization.
+            reducer = b'            if reducer in ("count", "sum"):\n'
+            exact = b"""            if reducer == "sum" and e.operands[val_idx].typ == INT:
+                lines.append(f"let {acc} = 0n;")
+                term = self.expr(e.operands[val_idx])
+                upd = f"{acc} += BigInt(_b_checked_int({term}));"
+                result_entries.append(f"{json.dumps(label)}: _b_checked_int(Number({acc}))")
+            elif reducer in ("count", "sum"):
+"""
+            if source.count(reducer) != 1:
+                raise BError("E_EDITION", "Invalid integer summary lowering hook")
+            source = source.replace(reducer, exact, 1)
             # These paths create Int from Float without using a binary Int
             # operator. Keep the same exact-range boundary as arithmetic.
             old = b'            return f"_b_b_{data}({args})"\n        if op == "core":'

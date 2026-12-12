@@ -60,54 +60,6 @@ function _b_b_to_text(x, core = false) {
   });
 }
 """)
-    js = _between(js, "function _b_round_int_places(", "function _b_b_round_away(", """
-// Exact nearest-even division of non-negative integers.
-function _b_nearest(a, b) {
-  const q = a / b, twice = 2n * (a % b);
-  return twice > b || (twice === b && (q & 1n)) ? q + 1n : q;
-}
-// Round the exact ratio once, including subnormals. Converting either
-// operand to Number first can yield the wrong last bit or two infinities.
-function _b_exact_quotient(a, b) {
-  if (b === 0n) throw new RangeError('ZeroDivisionError');
-  const negative = (a < 0n) !== (b < 0n);
-  if (a === 0n) return negative ? -0 : 0;
-  if (a < 0n) a = -a;
-  if (b < 0n) b = -b;
-  let exponent = a.toString(2).length - b.toString(2).length;
-  if (exponent >= 0 ? a < (b << BigInt(exponent)) : (a << BigInt(-exponent)) < b) --exponent;
-  if (exponent > 1023) throw new RangeError('Float overflow');
-  const shift = Math.max(exponent - 52, -1074);
-  const n = shift >= 0 ? _b_nearest(a, b << BigInt(shift)) : _b_nearest(a << BigInt(-shift), b);
-  const result = Number(n) * 2 ** shift;
-  if (!Number.isFinite(result)) throw new RangeError('Float overflow');
-  return negative ? -result : result;
-}
-function _b_exact_round_float(x, d) {
-  if (typeof x === 'bigint') return _b_round_int_places(x, d);
-  if (!Number.isFinite(x)) throw new RangeError('Non-finite Float');
-  if (x === 0 || d > 350n) return x;
-  if (d < -350n) return x < 0 ? -0 : 0;
-  const bits = new DataView(new ArrayBuffer(8));
-  bits.setFloat64(0, x);
-  const word = bits.getBigUint64(0), e = (word >> 52n) & 2047n;
-  const fraction = word & 0xfffffffffffffn;
-  let a = e === 0n ? fraction : fraction + (1n << 52n), b = 1n;
-  const shift = e === 0n ? -1074n : e - 1075n;
-  if (shift < 0n) b <<= -shift; else a <<= shift;
-  const scale = 10n ** (d < 0n ? -d : d);
-  const result = d < 0n ? _b_exact_quotient(_b_nearest(a, b * scale) * scale, 1n)
-                        : _b_exact_quotient(_b_nearest(a * scale, b), scale);
-  return x < 0 ? -result : result;
-}
-function _b_round_int_places(x, d) {
-  if (d >= 0n) return x;
-  const abs = x < 0n ? -x : x;
-  if (-d > BigInt(String(abs).length)) return 0n;
-  const scale = 10n ** (-d), q = _b_nearest(abs, scale);
-  return (x < 0n ? -q : q) * scale;
-}
-""")
     js = _between(js, "function _b_div_operands(", "function _b_b_round_even_preview(", "")
     js = _between(js, "function _b_b_div_euclid(", "function _b_b_scalar(", """
 function _b_b_div_euclid(a, b) {
@@ -177,6 +129,11 @@ function _b_exact_index(xs, pos) {
 
 
 class ExactJS(JavaScriptLowerer):
+    def _selected_result(self, value):
+        # The checked backend carries explicit Int/Float tags because it
+        # uses Number for both. This backend already has BigInt and Number.
+        return False
+
     def lower(self, program):
         for stmt in program.statements:
             if stmt.op in {"import", "foreign", "state", "style", "action", "view"}:
@@ -210,8 +167,9 @@ class ExactJS(JavaScriptLowerer):
                 return f"_b_numeric_total({self.expr(ch[0])})"
             if name == "to_fixed":
                 return f"_b_b_to_fixed({self.expr(ch[0])}, Number({self.expr(ch[1])}))"
-            if name == "round" and len(ch) == 2 and e.typ.name == "Float":
-                return f"_b_exact_round_float({self.expr(ch[0])}, {self.expr(ch[1])})"
+            if name == "round" and len(ch) == 2:
+                kind = "int" if e.typ.name == "Int" else "float"
+                return f"_b_exact_round_{kind}({self.expr(ch[0])}, {self.expr(ch[1])})"
             if len(ch) == 1 and ch[0].typ.name in {"Float", "Int"}:
                 conversion = {
                     "ceil": "Math.ceil", "floor": "Math.floor", "to_int": "Math.trunc",

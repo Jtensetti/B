@@ -76,6 +76,20 @@ records the engine, baseline, published bytes and cases file by hash. Keep the
 baseline and original engine. Run only trusted programs. Cases cover the
 supplied inputs, and the programs still have the user's network permissions.
 
+Keep the receipt exactly as emitted and distribute its SHA-256 separately
+through a trusted channel. With the original engine, select the released
+archive by default or the original archive with `--baseline`.
+
+```sh
+bvm verify --publication "$RECEIPT_SHA=receipt.json" release.hive
+bvm run --publication "$RECEIPT_SHA=receipt.json" release.hive
+bvm run --publication "$RECEIPT_SHA=receipt.json" --baseline old.hive
+```
+
+Both commands check the engine and selected artifact against the receipt.
+`verify` also supports self-contained native deliveries. Keep a trusted copy
+of the engine itself since this check runs inside it.
+
 For a B client with foreign imports, install the builder in the Python environment containing the intended library versions and install the toolchains needed by the selected providers. Install the intended npm packages alongside the client before sealing. Build on a system compatible with the deployment target:
 
 ```sh

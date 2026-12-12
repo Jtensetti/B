@@ -34,8 +34,8 @@ def _stage_abi(root: Path, managed: bool):
 
 
 def run(bvm: Path, hive: Path, *flags: str, stdin: bytes = b"",
-        managed: bool = False) -> subprocess.CompletedProcess[bytes]:
-    """Run only the provided engine and archive with no external network or host tools."""
+        managed: bool = False, publication: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    """Run the supplied engine, archive and optional receipt without network or host tools."""
     with tempfile.TemporaryDirectory(prefix="bee-recipient-") as work:
         root = Path(work)
         for name in ("dev", "proc", "tmp", "home"):
@@ -43,6 +43,8 @@ def run(bvm: Path, hive: Path, *flags: str, stdin: bytes = b"",
         _stage_abi(root, managed)
         shutil.copy(bvm, root / "bvm")
         shutil.copyfile(hive, root / "app.hive")
+        if publication is not None:
+            (root / "receipt.json").write_bytes(publication)
         # Hosted CI supplies an empty local image when user namespaces are restricted.
         image = os.environ.get("BEE_EMPTY_IMAGE")
         if image:
@@ -50,7 +52,7 @@ def run(bvm: Path, hive: Path, *flags: str, stdin: bytes = b"",
                     "--tmpfs", "/cache:exec,mode=0700", "--tmpfs", "/tmp:exec", "--tmpfs", "/home",
                     "-e", "HOME=/home", "-e", "PATH=", "-e", "BPACK_CACHE=/cache",
                     "-e", "LANG=C.UTF-8"]
-            for name in ("bvm", "app.hive", "lib", "lib64"):
+            for name in ("bvm", "app.hive", "receipt.json", "lib", "lib64"):
                 if (root / name).exists():
                     argv.extend(["-v", f"{root / name}:/{name}:ro"])
             return subprocess.run([*argv, image, "/bvm", "run", *flags, "/app.hive"],

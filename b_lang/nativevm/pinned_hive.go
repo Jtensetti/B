@@ -98,7 +98,7 @@ func stagePinnedCopy(source *os.File, digest string, anonymous bool, dir string)
 	return stage, nil
 }
 
-func runPinnedHive(name, digest string, extra []string) (int, error) {
+func runPinnedHive(name, digest string, extra []string, receipt *hivePublication) (int, error) {
 	timing := startHiveTiming()
 	anonymous := runtime.GOOS == "linux" || runtime.GOOS == "darwin"
 	stage, err := stagePinnedPath(name, digest, anonymous)
@@ -120,6 +120,9 @@ func runPinnedHive(name, digest string, extra []string) (int, error) {
 		return 1, err
 	}
 	if p != nil {
+		if receipt != nil && (p.Edition != receipt.Edition || receipt.Target != "any/any") {
+			return 1, errors.New("publication edition or target mismatch")
+		}
 		if len(extra) != 0 {
 			return 1, errors.New("BIR program arguments are unsupported")
 		}
@@ -135,6 +138,9 @@ func runPinnedHive(name, digest string, extra []string) (int, error) {
 	b, err := openBundleFile(stage)
 	if err != nil {
 		return 1, err
+	}
+	if receipt != nil && !receipt.matches(&b.manifest) {
+		return 1, errors.New("publication edition or target mismatch")
 	}
 	// The staged name goes away before launch; don't publish a warm index for it.
 	b.stamp = fileStamp{}

@@ -103,6 +103,12 @@ def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch
             receipt = json.loads(data.stdout)
             assert receipt["hive_sha256"] == hashlib.sha256(good.read_bytes()).hexdigest()
             assert published.read_bytes() == good.read_bytes()
+            proof = tmp_path / "receipt.json"
+            proof.write_bytes(data.stdout)
+            for args in [(published,), ("--baseline", output)]:
+                replay = subprocess.run([engine, "run", "--publication", pinned(proof), *args], cwd=tmp_path,
+                                        env=env, capture_output=True, input=b"  123  \n", timeout=30)
+                assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"invoice:123\n", b""), replay
     assert output.read_bytes() == before and cases.read_bytes() == before_cases
 
 

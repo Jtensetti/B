@@ -968,6 +968,12 @@ int64_t adjustment(int64_t exp) {
     record = json.loads(accepted.stdout)
     assert record["standalone"] is True and record["hive_sha256"] == digest(release) == originals[equivalent]
     assert os.access(release, os.X_OK)
+    proof = tmp_path / "receipt.json"
+    proof.write_bytes(accepted.stdout)
+    for args in [(release,), ("--baseline", old)]:
+        verified = subprocess.run([engine, "verify", "--publication", digest(proof) + "=" + str(proof), *args],
+                                  cwd=tmp_path, env=isolated, capture_output=True, timeout=30)
+        assert verified.returncode == 0 and not verified.stderr, verified
     assert {p: digest(p) for p in originals} == originals
     assert not (tmp_path / "ambient-cache").exists()
 

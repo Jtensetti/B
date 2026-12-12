@@ -37,6 +37,34 @@ function _b_selected_collection(entries, list) {
 function _b_field_shape(object, name, fallback) {
   return _b_shapes.get(object)?.get(name) ?? fallback;
 }
+function _b_selected_number(op, [x, left], [y, right]) {
+  const ints = left[0] === 'Int' && right[0] === 'Int';
+  if (op === 'round') {
+    const n = ints ? _b_checked_int(Number(_b_exact_round_int(BigInt(x), BigInt(y))))
+                   : _b_exact_round_float(x, BigInt(y));
+    return [n, left];
+  }
+  if (ints) return [_b_int_arithmetic(op, x, y), ['Int']];
+  const result = op === 'mod' ? _b_mod(x, y)
+               : op === 'add' ? x + y : op === 'sub' ? x - y : x * y;
+  return [result, ['Float']];
+}
+function _b_selected_total(xs) {
+  const shape = _b_shapes.get(xs);
+  if (!xs.length || (shape && xs.every((_, i) => shape.get(i)?.[0] === 'Int')))
+    return [_b_int_total(xs), ['Int']];
+  let hi = 0, lo = 0;
+  for (const x of xs) {
+    const next = hi + x;
+    lo += Math.abs(hi) >= Math.abs(x) ? (hi - next) + x : (x - next) + hi;
+    hi = next;
+  }
+  return [lo && Number.isFinite(lo) ? hi + lo : hi, ['Float']];
+}
+function _b_selected_lookup(xs, key) {
+  if (Array.isArray(xs) && key < 0) key += xs.length;
+  return Object.hasOwn(xs, key) ? [xs[key], _b_field_shape(xs, key, ['Float'])] : [null, null];
+}
 function _b_quoted(text) {
   const quote = text.includes("'") && !text.includes('"') ? '"' : "'";
   let out = quote;
@@ -172,7 +200,9 @@ def render_source(source, web, error):
 
     def _selected_result(self, value):
         return value.typ == FLOAT and (
-            value.op in ("let_expr", "record_field") or self._name_tag(value) is not None or
+            value.op in ("let_expr", "record_field", "add", "sub", "mul", "mod", "neg", "coalesce") or
+            self._name_tag(value) is not None or
+            (value.op == "core" and value.data in ("round", "sum")) or
             (value.op == "builtin" and value.data == "clamp"))
 
     def _selected_let(self, e, paired):
@@ -208,7 +238,22 @@ def render_source(source, web, error):
             key = json.dumps(value.data)
             owner = self.expr(value.operands[0])
             return f'((o) => [o[{key}], _b_field_shape(o, {key}, ["Float"])])({owner})'
+        if value.op == "coalesce":
+            earlier, later = value.operands
+            if earlier.op in ("lookup", "index"):
+                first = "_b_selected_lookup(" + ", ".join(map(self.expr, earlier.operands)) + ")"
+            else:
+                first = f'[{self.expr(earlier)}, ["Float"]]'
+            tag = self._fresh("optional")
+            return f"(({tag}) => {tag}[0] == null ? {self._selected_pair(later)} : {tag})({first})"
+        if value.op == "neg":
+            return f"((p) => [-p[0], p[1]])({self._selected_pair(value.operands[0])})"
+        if value.op == "core" and value.data == "sum":
+            return f"_b_selected_total({self.expr(value.operands[0])})"
         args = ", ".join(self._selected_pair(c) for c in value.operands)
+        if value.op in ("add", "sub", "mul", "mod", "core"):
+            op = value.data if value.op == "core" else value.op
+            return f"_b_selected_number({json.dumps(op)}, {args})"
         return f"((x,l,h) => x[0] < l[0] ? l : x[0] > h[0] ? h : x)({args})"
 
     def expr(self, e: ExprIR) -> str:

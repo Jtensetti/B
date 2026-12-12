@@ -71,18 +71,16 @@ func publishHiveRelease(jobs []hiveStdioInput, cases []replacementCase, casesSHA
 	if n != info.Size() {
 		return errors.New("engine size changed during publication")
 	}
-	receipt := struct {
-		Format     string `json:"format"`
-		Engine     string `json:"engine_sha256"`
-		Baseline   string `json:"baseline_sha256"`
-		Delivery   string `json:"hive_sha256"`
-		Cases      string `json:"cases_file_sha256"`
-		Count      int    `json:"case_count"`
-		Edition    string `json:"edition"`
-		Target     string `json:"target"`
-		Standalone bool   `json:"standalone"`
-	}{"bee-hive-publication-v1", fmt.Sprintf("%x", hash.Sum(nil)), before.digest, after.digest, casesSHA,
+	receipt := hivePublication{publicationFormat, fmt.Sprintf("%x", hash.Sum(nil)), before.digest, after.digest, casesSHA,
 		len(cases), next.Edition, right.OS + "/" + right.Arch, after.standalone}
+
+	record, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	if len(record)+1 > maxPublicationReceipt {
+		return errors.New("publication receipt exceeds 4 KiB")
+	}
 
 	// Stage on the destination volume only after all checks. Reauthenticate
 	// the bytes as copied, never reopen the caller's candidate by its path.
@@ -121,7 +119,7 @@ func publishHiveRelease(jobs []hiveStdioInput, cases []replacementCase, casesSHA
 	if err := os.Link(stage.Name(), output); err != nil {
 		return err
 	}
-	if err := json.NewEncoder(result).Encode(receipt); err != nil {
+	if _, err := result.Write(append(record, '\n')); err != nil {
 		return fmt.Errorf("Hive published but receipt could not be written: %w", err)
 	}
 	return nil

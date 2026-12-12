@@ -266,6 +266,13 @@ func dispatchFull(exe *os.File, path string) int {
 		}
 		return 0
 	}
+	if len(args) > 1 && (args[0] == "verify" || args[0] == "run") && args[1] == "--publication" {
+		code, err := usePublication(args, exe)
+		if err != nil {
+			fail("E_BPACK: %v", err)
+		}
+		return code
+	}
 	if len(args) > 0 && (args[0] == "inspect" || args[0] == "verify") {
 		verify := args[0] == "verify"
 		if len(args) < 2 {
@@ -326,7 +333,7 @@ func dispatchFull(exe *os.File, path string) int {
 		if !ok {
 			fail("E_USAGE: %s", pinnedHiveUsage)
 		}
-		code, err := runPinnedHive(args[3], digest, args[4:])
+		code, err := runPinnedHive(args[3], digest, args[4:], nil)
 		if err != nil {
 			fail("E_BPACK: %v", err)
 		}
@@ -418,6 +425,7 @@ func dispatchFull(exe *os.File, path string) int {
 	fmt.Fprintln(os.Stderr, "       "+exportHiveFileUsage)
 	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)
 	fmt.Fprintln(os.Stderr, "       "+checkHiveStdioUsage)
+	fmt.Fprintln(os.Stderr, "       "+publicationUsage)
 	fmt.Fprintln(os.Stderr, "       "+inspectNativeContractUsage)
 	return 2
 }

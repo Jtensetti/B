@@ -246,3 +246,16 @@ print total([x, x])
     x = 2**64 + 317
     assert compare(frontends, node, src, output, str(x)).splitlines() == list(map(str, (
         x + 1, x * 2, x % 7, x, round(x, -1), x * 2)))
+
+
+def test_exact_js_float_reducer_normalizes_each_mixed_term(tmp_path, frontends, node):
+    src, output = build(frontends, tmp_path, """let rows: List[Int] = read_json(read_input())
+let result = summarize x in rows {
+    selected: sum keep_between(x, 0, 3.0)
+    original: sum x
+}
+print write_typed_json(result)
+""")
+    for rows, selected in (([], 0.0), ([1, 2], 3.0), ([-10, 2, 4], 5.0), ([2**60, 2], 5.0)):
+        expected = json.dumps({"selected": selected, "original": sum(rows)}) + "\n"
+        assert compare(frontends, node, src, output, json.dumps(rows)) == expected

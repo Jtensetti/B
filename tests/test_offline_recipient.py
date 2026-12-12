@@ -16,3 +16,7 @@ def test_empty_docker_recipient_uses_private_executable_cache(tmp_path, monkeypa
     assert "--network=none" in command and "--read-only" in command
     assert "BPACK_CACHE=/cache" in command
     assert command[command.index("--tmpfs") + 1] == "/cache:exec,mode=0700"
+    assert not any("receipt.json" in part for part in command)
+    command = offline_recipient.run(engine, hive, "--publication", "0" * 64 + "=/receipt.json",
+                                    publication=b"approved")
+    assert any(part.endswith(":/receipt.json:ro") for part in command)

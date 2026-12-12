@@ -471,8 +471,46 @@ def test_publish_prebuilt_hive_replays_before_atomic_receipt(tmp_path):
     assert release.read_bytes() == inputs["same.hive"] != inputs["old.hive"]
     (tmp_path / "same.hive").write_bytes(b"discarded staging copy")
     assert release.read_bytes() == inputs["same.hive"] and not list(tmp_path.glob(".bee-pinned-*"))
+
+    proof = tmp_path / "receipt.json"
+    proof.write_bytes(accepted.stdout)
+
+    def consume(command, *args, pin=None):
+        pin = pin or hashlib.sha256(proof.read_bytes()).hexdigest()
+        return subprocess.run([engine, command, "--publication", pin + "=" + proof.name, *args],
+                              cwd=tmp_path, env=env, input=b"23\n", capture_output=True, timeout=30)
+
+    for args in [(release,), ("--baseline", "old.hive")]:
+        assert consume("verify", *args).returncode == 0
+        applied = consume("run", *args)
+        assert (applied.returncode, applied.stdout, applied.stderr) == (0, b"46\n", b""), applied
+    for args in [("old.hive",), ("--baseline", release)]:
+        rejected = consume("run", *args)
+        assert rejected.returncode == 1 and not rejected.stdout and b"SHA-256 mismatch" in rejected.stderr
+    rejected = consume("run", release, pin="0" * 64)
+    assert rejected.returncode == 1 and not rejected.stdout and b"receipt SHA-256 mismatch" in rejected.stderr
+    for original, changed, reason in [
+        (receipts["same.hive"].encode(), b"0" * 64, b"Hive SHA-256 mismatch"),
+        (hashlib.sha256(engine.read_bytes()).hexdigest().encode(), b"0" * 64, b"publication engine"),
+        (b"0.39-preview", b"0.38", b"edition or target mismatch"),
+        (b"any/any", b"linux/arm64", b"edition or target mismatch"),
+        (b'"case_count":2', b'"case_count":1,"case_count":2', b"noncanonical"),
+        (b'"case_count":2', b'"case_count":0', b"invalid publication receipt"),
+    ]:
+        proof.write_bytes(accepted.stdout.replace(original, changed))
+        for command in ("run", "verify"):
+            rejected = consume(command, release)
+            assert rejected.returncode == 1 and not rejected.stdout and reason in rejected.stderr, rejected
+    assert (tmp_path / "old.hive").read_bytes() == inputs["old.hive"]
+    assert release.read_bytes() == inputs["same.hive"] and not list(tmp_path.glob(".bee-pinned-*"))
     if os.environ.get("BEE_CLEAN_RECIPIENT") == "1":
         from scripts.offline_recipient import run
         for path, key in [(release, "same.hive"), (tmp_path / "old.hive", "old.hive")]:
             replay = run(engine, path, "--expect-sha256", receipts[key], stdin=b"23\n")
             assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"46\n", b""), replay
+            pin = hashlib.sha256(accepted.stdout).hexdigest() + "=/receipt.json"
+            args = ["--publication", pin] + (["--baseline"] if key == "old.hive" else [])
+            replay = run(engine, path, *args, stdin=b"23\n", publication=accepted.stdout)
+            assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"46\n", b""), replay
+            rejected = run(engine, path, *args, stdin=b"23\n", publication=accepted.stdout + b"\n")
+            assert rejected.returncode == 1 and not rejected.stdout and b"receipt SHA-256 mismatch" in rejected.stderr
