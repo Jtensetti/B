@@ -321,7 +321,16 @@ def _preview_module_units(root):
         ("            if base not in self.units:\n",
          "            from .units import UNITS\n            if base not in self.units and base not in UNITS:\n"),
         ("            root_dim, base_scale = self.units[base]\n            scale = factor * base_scale\n            from .units import UNITS\n",
-         "            root_dim, base_scale = self.units.get(base, (base, 1.0))\n            scale = factor * base_scale\n"),
+         "            from fractions import Fraction\n"
+         "            root_dim, base_scale = self.units.get(base, (base, 1))\n"
+         "            scale = Fraction(str(factor)) * Fraction(base_scale)\n"),
+        # Preserve decimal tag ratios through chains of declarations and
+        # imported scales. Round once at the runtime Float boundary.
+        ("            factor = src_scale / dst_scale\n",
+         "            from fractions import Fraction\n"
+         "            factor = float(Fraction(src_scale) / Fraction(dst_scale))\n"),
+        ("units_ir = tuple((n, b, s) for n, (b, s) in sorted(self.units.items()))",
+         "units_ir = tuple((n, b, float(s)) for n, (b, s) in sorted(self.units.items()))"),
     )
     for old, new in replacements:
         if source.count(old) != 1:

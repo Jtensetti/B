@@ -102,6 +102,8 @@ type unitVocabulary struct {
 }
 
 type unitDeclaration struct {
+	root                        string
+	scale                       *big.Rat
 	currency, tagOnly, imported bool
 }
 
@@ -135,6 +137,11 @@ func (p *sourceParser) importUnitDeclarations(child *sourceParser) {
 			if a.factor.Cmp(b.factor) != 0 || a.offset.Cmp(b.offset) != 0 || !maps.Equal(a.dim, b.dim) {
 				fail("E_UNIT: conflicting imported scales for %s", name)
 			}
+			// Like the reference import table, retain the first scalar
+			// definition and never implicitly convert a currency.
+			old.currency = old.currency || d.currency
+			p.declaredUnits[name] = old
+			continue
 		}
 		d.imported = true
 		p.declaredUnits[name] = d
@@ -146,6 +153,9 @@ func (p *sourceParser) declareUnit(kind string) {
 		n := p.id()
 		u, known := p.units[n]
 		d := unitDeclaration{currency: kind == "currency", tagOnly: !known}
+		if p.builtins != nil {
+			d.root, d.scale = n, rat("1")
+		}
 		if p.declaredDimension(n) {
 			duplicateUnit(n, d.currency)
 		}
@@ -168,14 +178,22 @@ func (p *sourceParser) declareUnit(kind string) {
 				if p.declaredUnits[base].currency {
 					fail("E_CURRENCY: cannot define a fixed scale on currency %s", base)
 				}
-				d.tagOnly = p.declaredUnits[base].tagOnly
+				d.root, d.scale = base, factor
+				if tag, ok := p.declaredUnits[base]; ok {
+					d.root, d.scale = tag.root, new(big.Rat).Mul(factor, tag.scale)
+				}
+				d.tagOnly = !known && p.declaredUnits[base].tagOnly
 			}
-			f := new(big.Rat).Mul(factor, parent.factor)
-			if known && !legacyUnits(p.edition) && (u.factor.Cmp(f) != 0 || !maps.Equal(u.dim, parent.dim) ||
-				p.builtins != nil && u.offset.Cmp(parent.offset) != 0) {
-				fail("E_UNIT: cannot redefine %s", n)
+			// A user-defined scalar scale can share a name with an SI unit.
+			// Never overwrite that physical unit from a tag-only definition.
+			if !known || !p.declaredUnits[base].tagOnly {
+				f := new(big.Rat).Mul(factor, parent.factor)
+				if known && !legacyUnits(p.edition) && (u.factor.Cmp(f) != 0 || !maps.Equal(u.dim, parent.dim) ||
+					p.builtins != nil && u.offset.Cmp(parent.offset) != 0) {
+					fail("E_UNIT: cannot redefine %s", n)
+				}
+				p.units[n] = sourceUnit{f, parent.offset, parent.dim}
 			}
-			p.units[n] = sourceUnit{f, parent.offset, parent.dim}
 		} else if !known {
 			p.units[n] = sourceUnit{rat("1"), rat("0"), dimension{n: 1}}
 		}
@@ -187,6 +205,30 @@ func (p *sourceParser) declareUnit(kind string) {
 		}
 	}
 }
+
+// "to" converts explicitly related scalar tags. Their declared root is
+// independent of the SI dimension used by physical quantities and "as".
+func (p *sourceParser) convertTag(value *expr, name string) *expr {
+	base, tags := descriptor(value.Type)
+	if (base != "Float" && base != "Int") || len(tags) != 1 {
+		fail("E_UNIT: to needs a tagged numeric value")
+	}
+	src, from := p.declaredUnits[tags[0]]
+	dst, to := p.declaredUnits[name]
+	if src.currency || dst.currency {
+		fail("E_CURRENCY: cannot implicitly convert currency %s to %s", tags[0], name)
+	}
+	if !from || !to || src.root != dst.root {
+		fail("E_UNIT: cannot convert %s to %s", tags[0], name)
+	}
+	t := "Float[" + name + "]"
+	factor := new(big.Rat).Quo(src.scale, dst.scale)
+	if factor.Cmp(rat("1")) == 0 {
+		return &expr{Op: "guard", Type: t, Operands: []*expr{value}}
+	}
+	return &expr{Op: "mul", Type: t, Operands: []*expr{value, floatNode(factor)}}
+}
+
 func legacyUnits(edition string) bool {
 	// The 0.20.1 branch has freely declared tags and predates built-in SI quantities.
 	rules := sourceProfiles()[edition]

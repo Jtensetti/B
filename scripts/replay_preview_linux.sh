@@ -10,7 +10,7 @@ git diff --quiet HEAD -- && [[ -z $(git ls-files --others --exclude-standard) ]]
     echo 'Start in a clean checkout' >&2
     exit 2
 }
-for command in go cc python node bun rustc javac jlink unshare; do command -v "$command" >/dev/null; done
+for command in go cc python node bun rustc cargo javac jlink unshare; do command -v "$command" >/dev/null; done
 python -c 'import numpy, PyInstaller, jpype, ziglang, pytest, os, sys; assert int(sys.argv[1]) in os.sched_getaffinity(0)' "$1"
 test -d experiments/node-interop/node_modules/semver
 test -d experiments/sibling/environment/node_modules/semver
@@ -44,6 +44,16 @@ for mode in fast-start compact; do
     record "$mode" python experiments/bpack/measure.py --storage "$mode" --engine "$BVM" \
         --out "$out/$mode.json" --workspace "$scratch/$mode" "${emulation[@]}"
 done
+invoice() {
+    local study=experiments/bee-rust-replacement
+    "$BVM" build "$study/rollup.bee" --edition 0.38 --target native -o "$scratch/rollup" || return 1
+    "$BVM" build "$study/rollup-summary.bee" --edition 0.38 --target native -o "$scratch/summary" || return 1
+    cargo build --manifest-path "$study/baseline/Cargo.toml" --release --locked --offline \
+        --target-dir "$scratch/cargo" || return 1
+    python "$study/compare.py" "$scratch/rollup" "$scratch/cargo/release/invoice-rollup-reference" \
+        --bee-summary "$scratch/summary" > "$out/invoice.json"
+}
+record invoice invoice
 record ledger python experiments/ledger-workflow/compare.py --out "$out/ledger.json"
 record rollback python -I tests/check_hive_offline.py --platform linux-amd64 --engine "$BVM" \
     --control "$scratch/control" --out "$out/rollback.json"

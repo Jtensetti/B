@@ -1162,6 +1162,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			v.Type = v.Type + "[" + spec + "]"
 			return v
 		}
+		if op == "to" && c.parser.edition == "0.39-preview" {
+			return c.parser.convertTag(v, spec)
+		}
 		u := c.parser.measure(spec)
 		t := dimName(u.dim)
 		base, srcTag := descriptor(v.Type)

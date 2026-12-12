@@ -170,3 +170,27 @@ def test_preview_record_field_aliases_and_independent_modules(tmp_path, frontend
     for cli in frontends:
         run = invoke(cli, source, "run")
         assert (run.returncode, run.stdout, run.stderr) == (0, "0.0\n", ""), run
+
+
+@pytest.mark.parametrize(("program", "code"), [
+    ("unit m, km\nprint untag((1 as km) to m)", "E_UNIT:"),
+    ("unit first = 2 kg\nunit second = 3 g\nprint untag((1 as first) to second)", "E_UNIT:"),
+    ("currency SEK\nprint untag((1 as SEK) to SEK)", "E_CURRENCY:"),
+])
+def test_preview_scalar_conversion_requires_a_shared_declared_root(tmp_path, frontends, program, code):
+    source = tmp_path / "convert.bee"
+    source.write_text(program + "\n", encoding="utf-8")
+    reject_unit(frontends, source, code)
+
+
+def test_preview_tag_conversions_keep_physical_names_and_float_results(tmp_path, frontends):
+    source = tmp_path / "convert.bee"
+    source.write_text(
+        "unit token\nunit bar = 2 token\nunit m\nunit km = 1000 m\n"
+        "unit pack = 0.1 kg\nunit item = 0.2 pack\n"
+        "print untag((1 as bar) to token)\nprint 1 bar as Pa\n"
+        "print untag((1 as m) to m)\nprint untag((1 as km) to m)\n"
+        "print untag((1 as item) to pack)\n", encoding="utf-8")
+    for cli in frontends:
+        run = invoke(cli, source, "run")
+        assert (run.returncode, run.stdout, run.stderr) == (0, "2.0\n100000.0\n1.0\n1000.0\n0.2\n", ""), run

@@ -5,7 +5,8 @@ Use the unchanged [native series](README.md) once per measured revision on
 Linux amd64, CPU 8. Retain all pairs, failures, build times, first answers,
 kernel times and RSS. Run the existing [package study](../../bpack/README.md)
 with both compact and fast-start profiles in fresh directories. Use the
-unmodified [ledger workflow](../../ledger-workflow/README.md) for phase timings
+existing invoice comparison with its default 25,000 rows and seven pairs,
+then the unmodified [ledger workflow](../../ledger-workflow/README.md) for phase timings
 and command counts. These are engineering replays. Independent registration,
 custody and scoring remain separate.
 
@@ -21,7 +22,8 @@ taskset -c 6 go test -tags bee_native_cabi -run '^$' -bench '^BenchmarkPackedSel
 ## Full local replay
 
 Use the Linux tools in [verify_release_linux.sh](../../../scripts/verify_release_linux.sh),
-NumPy 2.3.5, Bun, an optional qemu-aarch64 and a full checkout. Install
+NumPy 2.3.5, Bun, an optional qemu-aarch64 and a full checkout. Fetch the locked Cargo dependencies in
+`experiments/bee-rust-replacement/baseline` before going offline. Install
 the locked npm dependencies in both `experiments/node-interop` and
 `experiments/sibling/environment`. Run with an available logical CPU
 and a fresh output directory outside the repository.
