@@ -280,6 +280,9 @@ func expectType(want, got string) {
 	}
 }
 func (c *checker) resolve(t string) string {
+	if t == "Color" && c.parser.edition == "0.39-preview" {
+		return t
+	}
 	if dot := strings.IndexByte(t, '.'); dot > 0 && !strings.Contains(t, "[") {
 		alias, rest := t[:dot], t[dot+1:]
 		if prefix, ok := c.parser.imports[alias]; ok {
@@ -482,7 +485,7 @@ func (c *checker) effect(name string) {
 }
 func (c *checker) word(name string, kids []*expr) string {
 	a, ok := wordArity[name]
-	if !ok {
+	if !ok || colorWord(name) && c.parser.edition != "0.39-preview" {
 		fail("E_NAME: unknown function %s", name)
 	}
 	if len(kids) < a.min || len(kids) > a.max {
@@ -553,6 +556,8 @@ func (c *checker) word(name string, kids []*expr) string {
 			}
 		}
 		return "Text"
+	case "hex", "rgb", "contrast_ratio":
+		return c.colorType(name, kids)
 	case "money_add", "money_sub", "money_mul":
 		for _, k := range kids {
 			if strings.Contains(k.Type, "^") {
@@ -1039,7 +1044,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			}
 			return &expr{Op: "call", Type: f.Type, Operands: args}
 		}
-		if _, builtin := wordArity[name]; builtin && (canonicalWord || env[name] != "Any") {
+		if _, builtin := wordArity[name]; builtin && !colorWord(name) && (canonicalWord || env[name] != "Any") {
 			feat := name
 			switch name {
 			case "contains":
@@ -1739,12 +1744,18 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 	p.expandDecisions(pr)
 	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, joinedShapes: map[string]bool{}, enums: map[string]enumDecl{}, dimensions: dims, effects: map[string]bool{}}
 	for _, ed := range pr.Enums {
+		if ed.Name == "Color" && p.edition == "0.39-preview" {
+			fail("E_TYPE: Type Color is already defined")
+		}
 		if _, ok := c.enums[ed.Name]; ok || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, ed.Name) {
 			fail("E_NAME: duplicate enum %s", ed.Name)
 		}
 		c.enums[ed.Name] = ed
 	}
 	for _, r := range pr.Records {
+		if r.Name == "Color" && p.edition == "0.39-preview" {
+			fail("E_TYPE: Type Color is already defined")
+		}
 		if _, ok := c.records[r.Name]; ok || c.enums[r.Name].Name != "" || slices.Contains([]string{"List", "Dict", "Option", "Int", "Text", "Bool", "Float", "Any", "None"}, r.Name) {
 			fail("E_NAME: duplicate record %s", r.Name)
 		}

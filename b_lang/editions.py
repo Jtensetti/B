@@ -229,8 +229,61 @@ def host_reader(edition):
             _preview_exact_js_integer_division(root)
             _preview_exact_js_integer_arithmetic(root)
             _preview_round_away(root)
+            _preview_colors(root)
             (root / "b_lang/composition.py").write_bytes((HERE / "composition.py").read_bytes())
         yield root
+
+
+def _preview_colors(root):
+    """Keep Preview's browser and Node color functions aligned with the reader."""
+    from .web_types import _linearize
+
+    # An 8-bit channel has a finite domain. Avoid engine-specific pow rounding.
+    table = json.dumps([_linearize(i) for i in range(256)], separators=(",", ":")).encode()
+    patches = (
+        (b"const s = String(raw).trim().toLowerCase();",
+         b"""if (typeof raw !== 'string') throw new Error('E_COLOR: expected Text');
+  const s = (raw.charCodeAt(raw.length - 1) === 10 ? raw.slice(0, -1) : raw).toLowerCase();"""),
+        (b"const h = (n) => Math.max(0, Math.min(255, Math.trunc(n))).toString(16).padStart(2, '0');",
+         b"""const h = (n) => {
+    if ((typeof n !== 'bigint' && !Number.isInteger(n)) || n < 0 || n > 255)
+      throw new Error('E_COLOR: expected an integer in 0..255');
+    return n.toString(16).padStart(2, '0');
+  };"""),
+        (b"function _b_lum(hexStr) {",
+         b"const _b_linear_rgb = " + table + b";\nfunction _b_lum(hexStr) {"),
+        (b"const s = v / 255;\n    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);",
+         b"return _b_linear_rgb[v];"),
+    )
+    # Older Python exports still import guard. Only Preview redirects the
+    # generated import and its isolated reader to the checked version.
+    changes = {
+        "lowering_js.py": patches + (
+            (b"if (name === 'Any' || name === 'Color' ||",
+             b"if (name === 'Color') return _b_b_hex(value);\n  if (name === 'Any' ||"),
+        ),
+        "lowering_web.py": patches + (
+            (b"function _b_guard(val, _t) { return val; }",
+             b"function _b_guard(val, t) { return t[0] === 'Color' ? _b_b_hex(val) : val; }"),
+        ),
+        "runtime.py": (
+            (b'    if typ.name in ("Color", "Style",',
+             b'    if typ.name == "Color":\n        return b_hex(value)\n    if typ.name in ("Style",'),
+            (b"def b_rgb(", b"preview_guard = guard\n\n\ndef b_rgb("),
+        ),
+        "lowering.py": (
+            (b'ast.alias(name="guard", asname="_b_guard")',
+             b'ast.alias(name="preview_guard", asname="_b_guard")'),
+        ),
+    }
+    for filename, replacements in changes.items():
+        path = root / "b_lang" / filename
+        source = path.read_bytes()
+        for old, new in replacements:
+            if source.count(old) != 1:
+                raise BError("E_EDITION", f"Invalid color hook in {filename}")
+            source = source.replace(old, new)
+        path.write_bytes(source)
 
 
 def _preview_module_units(root):
@@ -1029,7 +1082,24 @@ def _preview_enum_guard(root):
     helper = "_preview_enum_guard.py"
     (directory / helper).write_bytes((HERE / helper).read_bytes())
     patches = {
+        "lowering_js.py": (
+            (b"if (Object.hasOwn(value, '__tag') && Object.hasOwn(value, '__args')) return value;",
+             b"""if (_b_enum_types.has(name)) {
+      const fields = _b_enum_types.get(name).get(value.__tag);
+      if (!fields || !Array.isArray(value.__args) || value.__args.length !== fields.length)
+        throw new TypeError('Invalid variant at B boundary');
+      return {__tag: value.__tag, __args: fields.map((t, i) => _b_guard(value.__args[i], t))};
+    }"""),
+            (b"        for s in program.statements:",
+             b"""        variants = [[enum.name, [[v.name, [_descriptor(t) for _, t in v.fields]]
+                                 for v in enum.variants]] for enum in program.enums]
+        lines.append("const _b_enum_types = new Map(" + json.dumps(variants)
+                     + ".map(([k, v]) => [k, new Map(v)]));")
+        for s in program.statements:"""),
+        ),
         "runtime.py": (
+            (b'    if type(value) is dict and "__tag" in value and "__args" in value:',
+             b'    if typ not in _EXACT_SCALARS and type(value) is dict and "__tag" in value and "__args" in value:'),
             (b"def _guard_type(value:",
              b"from ._preview_enum_guard import guard_enum\n\n\ndef _guard_type(value:"),
             (b"    if records and typ.name in records:\n        if type(value) is not dict:",

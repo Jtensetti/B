@@ -75,3 +75,26 @@ func TestPackedOrderEqualSubtrees(t *testing.T) {
 		}
 	}
 }
+
+func TestPackedMonotoneRunsUseVectorPath(t *testing.T) {
+	if orderWords == nil {
+		t.Skip("no native vector ordering on this CPU")
+	}
+	// Include both sides of the larger block and pivot thresholds. Long
+	// reverse runs used to exhaust the recursion budget and restart in Go.
+	for _, n := range []int{127, 128, 129, 159, 160, 161, 255, 256, 257, 4096, 32768, 131072} {
+		src := make([]int64, n)
+		for i := range src {
+			src[i] = int64(n/2 - i)
+		}
+		out := orderWords(src)
+		if len(out) != n {
+			t.Fatal("fell back on monotone keys", n)
+		}
+		for i, v := range out {
+			if src[i] != int64(n/2-i) || v != int64(n/2-(n-1-i)) {
+				t.Fatal("wrong signed order or changed source", n, i)
+			}
+		}
+	}
+}

@@ -115,13 +115,15 @@ func checkProgram(p *program) {
 		}
 		for _, e := range []*expr{s.Expression, s.Requires, s.Ensures} {
 			if e != nil {
-				validate(e)
+				validateEdition(e, p.Edition == "0.39-preview")
 			}
 		}
 	}
 }
 
-func validate(e *expr) {
+func validate(e *expr) { validateEdition(e, false) }
+
+func validateEdition(e *expr, preview bool) {
 	require(e != nil, "missing operand")
 	require(e.Foreign == "", "unexpected foreign operation")
 	n := len(e.Operands)
@@ -143,7 +145,7 @@ func validate(e *expr) {
 	case "core", "builtin":
 		name, ok := e.Value.(string)
 		arity, known := wordArity[name]
-		require(ok && known && n >= arity.min && n <= arity.max, "unknown core operation or invalid arity")
+		require(ok && known && (preview || !colorWord(name)) && n >= arity.min && n <= arity.max, "unknown core operation or invalid arity")
 	case "list", "record", "record_make", "enum_make":
 	case "each", "summarize", "record_with", "call", "match":
 		require(n > 0, "missing source or target")
@@ -153,7 +155,7 @@ func validate(e *expr) {
 		fail("E_BIR: unknown expression %q", e.Op)
 	}
 	for _, child := range e.Operands {
-		validate(child)
+		validateEdition(child, preview)
 	}
 	e.delete = planASCIIDeletes(e)
 	e.record = planRecordLayout(e)

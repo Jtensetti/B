@@ -90,14 +90,35 @@ BEE_AVX static inline void bee_scatter(int64_t *dst, size_t *left, size_t *right
 }
 
 // Reserve both ends before partitioning. While unread input is [i,j),
-// the two gaps i-left and right-j total 32. Consume 16 words from the
-// smaller gap's side so even a one-sided scatter cannot overwrite input.
-// The first pass reads the immutable source; descendants work in place.
+// the two gaps i-left and right-j total twice the reserved block size.
+// Read a block on the smaller gap's side before any stores so even
+// one-sided scatters cannot overwrite input. The first pass reads the
+// immutable source; descendants work in place.
 BEE_AVX static size_t bee_split(const int64_t *src, int64_t *dst, size_t n, int64_t pivot) {
     __m512i bound = _mm512_set1_epi64(pivot);
     __m512i a = _mm512_loadu_si512(src), b = _mm512_loadu_si512(src+8);
     __m512i c = _mm512_loadu_si512(src+n-16), d = _mm512_loadu_si512(src+n-8);
     size_t i=16, j=n-16, left=0, right=n;
+    __m512i e=bound, f=bound, g=bound, h=bound;
+    if (n >= 128) {
+        e = _mm512_loadu_si512(src+16);
+        f = _mm512_loadu_si512(src+24);
+        g = _mm512_loadu_si512(src+n-32);
+        h = _mm512_loadu_si512(src+n-24);
+        i+=16;
+        j-=16;
+        while (j-i >= 32) {
+            size_t k;
+            if (i-left<32) { k=i; i+=32; }
+            else { j-=32; k=j; }
+            __m512i w = _mm512_loadu_si512(src+k), x = _mm512_loadu_si512(src+k+8);
+            __m512i y = _mm512_loadu_si512(src+k+16), z = _mm512_loadu_si512(src+k+24);
+            bee_scatter(dst,&left,&right,w,bound,8);
+            bee_scatter(dst,&left,&right,x,bound,8);
+            bee_scatter(dst,&left,&right,y,bound,8);
+            bee_scatter(dst,&left,&right,z,bound,8);
+        }
+    }
     while (j-i >= 16) {
         size_t k;
         if (i-left<16) { k=i; i+=16; }
@@ -118,7 +139,29 @@ BEE_AVX static size_t bee_split(const int64_t *src, int64_t *dst, size_t n, int6
     bee_scatter(dst,&left,&right,b,bound,8);
     bee_scatter(dst,&left,&right,c,bound,8);
     bee_scatter(dst,&left,&right,d,bound,8);
+    if (n >= 128) {
+        bee_scatter(dst,&left,&right,e,bound,8);
+        bee_scatter(dst,&left,&right,f,bound,8);
+        bee_scatter(dst,&left,&right,g,bound,8);
+        bee_scatter(dst,&left,&right,h,bound,8);
+    }
     return left;
+}
+
+static inline int64_t bee_median3(int64_t a, int64_t b, int64_t c) {
+    int64_t lo=a<b?a:b, hi=a>b?a:b;
+    return c<lo ? lo : c>hi ? hi : c;
+}
+
+// For longer partitions sample three spaced triples. Endpoint-only
+// sampling can repeatedly isolate one element on monotonic runs.
+static inline int64_t bee_pivot(const int64_t *src, size_t n) {
+    size_t mid=n/2, end=n-1;
+    if (n < 256) return bee_median3(src[0],src[mid],src[end]);
+    size_t s=n/8;
+    return bee_median3(bee_median3(src[0],src[s],src[2*s]),
+                       bee_median3(src[mid-s],src[mid],src[mid+s]),
+                       bee_median3(src[end-2*s],src[end-s],src[end]));
 }
 
 BEE_AVX static int bee_partition(const int64_t *src, int64_t *dst, size_t n, unsigned depth) {
@@ -127,9 +170,7 @@ BEE_AVX static int bee_partition(const int64_t *src, int64_t *dst, size_t n, uns
         return 1;
     }
     if (!depth) return 0;
-    int64_t a=src[0], b=src[n/2], c=src[n-1];
-    if (a>b) { int64_t t=a; a=b; b=t; }
-    int64_t pivot = c<a ? a : c<b ? c : b;
+    int64_t pivot = bee_pivot(src,n);
     size_t left = bee_split(src,dst,n,pivot);
     if (!left) {
         // A degenerate root falls back to radix order. Inside a subtree

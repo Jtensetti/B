@@ -19,6 +19,11 @@ func constantValue(e *expr, known map[string]any, m *machine) (value any, ok boo
 	case "name":
 		v, found := known[e.Value.(string)]
 		return v, found
+	case "core", "builtin":
+		name, _ := e.Value.(string)
+		if !m.preview || !colorWord(name) {
+			return nil, false
+		}
 	case "literal":
 		return m.eval(e, (&scope{}).child()), true
 	case "guard", "neg", "not", "cmp", "add", "sub", "mul", "div", "mod", "list", "dict", "conditional", "and", "or", "coalesce", "contains", "example":
@@ -215,7 +220,7 @@ func impossible(e *expr, r map[string]intRange) bool {
 	return op == "==" && a.high != nil && b.low != nil && a.high.Cmp(b.low) < 0
 }
 func (c *checker) proofMachine() *machine {
-	return &machine{rules: c.program.Rules, records: c.records}
+	return &machine{rules: c.program.Rules, records: c.records, preview: c.program.Edition == "0.39-preview"}
 }
 func (c *checker) verifyContracts(f *stmt) {
 	allowed := map[string]bool{}

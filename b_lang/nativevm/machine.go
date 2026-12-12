@@ -392,12 +392,12 @@ func (m *machine) eval(e *expr, s *scope) any {
 			}
 			i := n.Int64()
 			if i < 0 {
-				i += int64(len(xs.data))
+				i += int64(xs.size())
 			}
-			if i < 0 || i >= int64(len(xs.data)) {
+			if i < 0 || i >= int64(xs.size()) {
 				return nil
 			}
-			return big.NewInt(xs.data[i])
+			return big.NewInt(xs.at(int(i)))
 		}
 		xs := arg(0).([]any)
 		n := arg(1).(*big.Int)
@@ -440,7 +440,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 		if name == "len" && len(a) == 1 && m.work == nil {
 			line := a[0]
 			if xs := m.packedName(line, s); xs != nil {
-				return integer(len(xs.data))
+				return integer(xs.size())
 			}
 			if (line.Op == "core" || line.Op == "builtin") && line.Value == "read_line" && len(line.Operands) == 0 {
 				return integer(countLineRunes(m.in))
@@ -453,11 +453,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 		if name == "sum" && m.preview && m.work == nil && len(a) == 1 && e.Type == "Int" && a[0].Type == "List[Int]" {
 			line := a[0]
 			if xs := m.packedName(line, s); xs != nil && xs.fitsSum() {
-				var n int64
-				for _, v := range xs.data {
-					n += v
-				}
-				return big.NewInt(n)
+				return big.NewInt(xs.total())
 			}
 			spec, _ := line.Value.(map[string]any)
 			if line.Op == "list_comp" || (line.Op == "each" && spec["shape"] == "list") {
@@ -542,6 +538,11 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 		sourceExpr.Value == "range" && len(sourceExpr.Operands) == 1 {
 		n := m.eval(sourceExpr.Operands[0], s).(*big.Int)
 		rangeEnd = rangeLength(n)
+		if rangeEnd > 1 && key == nil && condition == nil && len(names) == 1 {
+			if result := m.repeatedIntegerSum(value, s, names[0].(string), rangeEnd); result != nil {
+				return result
+			}
+		}
 		streamedRange = true
 	} else {
 		source = m.eval(sourceExpr, s)
