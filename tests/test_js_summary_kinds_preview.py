@@ -32,7 +32,7 @@ print write_typed_json(stats)
 print write_json(same)
 print amount
 print stats.absent + amount
-print total([same.low, same.high])
+print total(contents(same))
 let projection = summarize row in [0,1,2] {
     winner: min keep_between(as_integer(next_line()), 0, 10.0) where row > 0 default 1.0
 }

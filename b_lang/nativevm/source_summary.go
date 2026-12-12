@@ -112,6 +112,20 @@ func (c *checker) checkSummary(e *expr, env types, hint string) *expr {
 		}
 		fields = append(fields, field{key, t})
 	}
+	if c.summaryFields != nil && len(fields) > 0 {
+		same := true
+		for _, f := range fields[1:] {
+			if f.Type != fields[0].Type {
+				same = false
+				break
+			}
+		}
+		if same {
+			e.Type = "Dict[Text, " + fields[0].Type + "]"
+			c.summaryFields[e] = fields
+			return e
+		}
+	}
 	e.Type = c.shape(fields)
 	if strings.HasPrefix(hint, "Dict[") {
 		for _, f := range fields {

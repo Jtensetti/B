@@ -10,19 +10,24 @@ import (
 )
 
 type checker struct {
-	constants    map[string]any
-	globals      types
-	locals       types
-	parser       *sourceParser
-	program      *program
-	funcs        map[string]*stmt
-	records      map[string][]field
-	joinedShapes map[string]bool
-	enums        map[string]enumDecl
-	dimensions   map[string]string
-	effects      map[string]bool
-	activePure   bool
-	inLocalScope bool
+	// Homogeneous Preview summaries have ordinary dictionary types. Only
+	// inferred aliases retain their labels for checked field access. These
+	// facts are lexical and never become part of a serialized type.
+	summaryFields map[*expr][]field
+	summaryNames  map[string][]field
+	constants     map[string]any
+	globals       types
+	locals        types
+	parser        *sourceParser
+	program       *program
+	funcs         map[string]*stmt
+	records       map[string][]field
+	joinedShapes  map[string]bool
+	enums         map[string]enumDecl
+	dimensions    map[string]string
+	effects       map[string]bool
+	activePure    bool
+	inLocalScope  bool
 }
 type types map[string]string
 
@@ -43,8 +48,15 @@ func (c *checker) hidePreviewFacts(names ...string) checker {
 	if !sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
 		return child
 	}
-	copied := false
+	copied, copiedNames := false, false
 	for _, name := range names {
+		if _, exists := child.summaryNames[name]; exists {
+			if !copiedNames {
+				child.summaryNames = maps.Clone(c.summaryNames)
+				copiedNames = true
+			}
+			delete(child.summaryNames, name)
+		}
 		if _, exists := child.constants[name]; exists {
 			if !copied {
 				child.constants = maps.Clone(c.constants)
@@ -762,6 +774,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		if !ok {
 			fail("E_NAME: undefined %s", n)
 		}
+		if fields := c.summaryNames[n]; fields != nil {
+			c.summaryFields[e] = fields
+		}
 		return e
 	case "neg":
 		if k[0].Op == "quantity" && k[0].Operands[0].Op == "literal" {
@@ -1112,6 +1127,7 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			bindHint = c.resolve(bindHint)
 		}
 		v := c.check(k[0], env, bindHint)
+		labels := c.summaryFields[v]
 		if bindHint != "" {
 			if !resolveFirst {
 				bindHint = c.resolve(bindHint)
@@ -1121,6 +1137,10 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		name := e.Value.(string)
 		local[name] = v.Type
 		child := c.hidePreviewFacts(name)
+		if labels != nil {
+			child.summaryNames = maps.Clone(child.summaryNames)
+			child.summaryNames[name] = labels
+		}
 		if sourceProfiles()[c.parser.edition]["scoped_numeric_proofs"] {
 			child.locals = c.locals.local()
 			child.locals[name] = v.Type
@@ -1133,6 +1153,9 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		}
 		body := child.check(k[1], local, hint)
 		e.Operands = []*expr{v, body}
+		if fields := child.summaryFields[body]; fields != nil {
+			c.summaryFields[e] = fields
+		}
 		e.Type = body.Type
 		return e
 	case "conditional":
@@ -1622,12 +1645,20 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 			return e
 		}
 		n := e.Value.(string)
-		for _, f := range c.records[k[0].Type] {
+		fields := c.records[k[0].Type]
+		labels := c.summaryFields[k[0]]
+		if labels != nil {
+			fields = labels
+		}
+		for _, f := range fields {
 			if f.Name == n {
 				e.Op = "field"
 				e.Type = f.Type
 				return e
 			}
+		}
+		if labels != nil {
+			fail("E_NAME: Summary has no field %s", n)
 		}
 		fail("E_TYPE: %s has no field %s", k[0].Type, n)
 	case "record", "record_equals", "record_with":
@@ -1774,6 +1805,10 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 	pr := p.read()
 	p.expandDecisions(pr)
 	c := checker{constants: map[string]any{}, parser: &p, program: pr, funcs: map[string]*stmt{}, records: map[string][]field{}, joinedShapes: map[string]bool{}, enums: map[string]enumDecl{}, dimensions: dims, effects: map[string]bool{}}
+	if p.edition == "0.39-preview" {
+		c.summaryFields = make(map[*expr][]field)
+		c.summaryNames = make(map[string][]field)
+	}
 	for _, ed := range pr.Enums {
 		if ed.Name == "Color" && p.edition == "0.39-preview" {
 			fail("E_TYPE: Type Color is already defined")
@@ -1917,6 +1952,8 @@ func compileSourceWithImports(file, source, edition string, libs map[string]*pro
 			s.Expression = c.check(s.Expression, env, s.Type)
 			if s.Type != "" {
 				s.Expression = c.annotatedBinding(s.Expression, s.Type)
+			} else if fields := c.summaryFields[s.Expression]; fields != nil {
+				c.summaryNames[s.Name] = fields
 			}
 			s.Type = s.Expression.Type
 			env[s.Name] = s.Type
