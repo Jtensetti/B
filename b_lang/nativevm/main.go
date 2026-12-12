@@ -404,6 +404,7 @@ func dispatchFull(exe *os.File) int {
 		return 0
 	}
 	if len(args) == 3 && args[0] == "pack" {
+		installed := engineInstallPath(exe)
 		if src, err := os.Stat(args[1]); err == nil {
 			if dest, err := os.Stat(args[2]); err == nil && os.SameFile(src, dest) {
 				fail("E_IO: input and output must differ")
@@ -418,6 +419,7 @@ func dispatchFull(exe *os.File) int {
 		} else {
 			raw = readFile(args[1])
 		}
+		protectEngineOutput(exe, installed, args[2])
 		if err = pack(exe, raw, args[2]); err != nil {
 			fail("E_IO: %v", err)
 		}

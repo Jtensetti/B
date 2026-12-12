@@ -676,6 +676,10 @@ func buildNativeHive(exe *os.File, args []string) int {
 	} else if examples == "" && baseline == "" {
 		fail("E_USAGE: --example-jobs requires native examples or a baseline")
 	}
+	var installed string
+	if !checkOnly {
+		installed = engineInstallPath(exe)
+	}
 	refuseForeignLock(source)
 	project, projectRoot := projectFor(source, true)
 	pinned := nativeSourceEdition(project.Language.Edition)
@@ -693,7 +697,7 @@ func buildNativeHive(exe *os.File, args []string) int {
 	}
 	protectInput(filepath.Join(projectRoot, "b.toml"), output)
 	protectInput(source, output)
-	protectInput(exe.Name(), output)
+	protectEngineOutput(exe, installed, output)
 	sourceBytes := readFile(source)
 	var contract nativeContract
 	label := examples
@@ -774,6 +778,8 @@ func buildNativeHive(exe *os.File, args []string) int {
 	if err != nil {
 		fail("E_BIR: %v", err)
 	}
+	// A new engine may have been installed while provider checks ran.
+	protectEngineOutput(exe, installed, output)
 	if selfContained {
 		files["app.comb"] = raw
 		writeNativeHive(output, edition, files, exe, baseline != "", storage == "compact")
