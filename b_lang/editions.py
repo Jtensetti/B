@@ -267,7 +267,7 @@ def _preview_module_units(root):
         if source.count(old) != 1:
             raise BError("E_EDITION", "Invalid Preview module dimension hook")
         source = source.replace(old, new, 1)
-    compiler.write_text(source, encoding="utf-8")
+    compiler.write_bytes(source.encode("utf-8"))
 
     units = root / "b_lang/units.py"
     source = units.read_text(encoding="utf-8")
@@ -319,7 +319,7 @@ def _check(statements, signatures):
         if source.count(old) != 1:
             raise BError("E_EDITION", "Invalid Preview physical scale hook")
         source = source.replace(old, new, 1)
-    units.write_text(source, encoding="utf-8")
+    units.write_bytes(source.encode("utf-8"))
 
 
 def _preview_async_python(root):
@@ -540,6 +540,39 @@ def _preview_decimal_text(root):
             raise BError("E_EDITION", "Invalid decimal text preview hook")
         source = source.replace(before, after, 1)
         if filename == "lowering_js.py":
+            # A JavaScript Number loses the Int/Float distinction. Retain the
+            # checked type at direct scalar output. A joined type alone is
+            # insufficient (e.g. mixed clamp can still select an Int).
+            printer = b"function _b_print(x) {"
+            call = b'                lines.append(f"_b_print({self.expr(s.expr)});")'
+            loop = b"        for s in program.statements:\n"
+            if any(source.count(hook) != 1 for hook in (printer, call, loop)):
+                raise BError("E_EDITION", "Invalid Preview JS print hook")
+            source = source.replace(printer, b"""function _b_print(x, floating) {
+  if (floating && Number.isFinite(x)) {
+    if (Object.is(x, -0)) return console.log('-0.0');
+    const magnitude = Math.abs(x);
+    if (magnitude >= 1e16 || (magnitude !== 0 && magnitude < 1e-4)) {
+      return console.log(x.toExponential().replace(/e-([0-9])$/, 'e-0$1'));
+    }
+    if (Number.isInteger(x)) return console.log(String(x) + '.0');
+  }""", 1)
+            source = source.replace(loop, b"""        float_names = set()
+        for s in program.statements:
+            if s.op in ("let", "print"):
+                e = s.expr
+                floating = e.typ == FLOAT and (
+                    e.op in ("guard", "literal", "div", "call") or
+                    (e.op == "neg" and e.operands[0].op == "literal") or
+                    (e.op == "builtin" and e.data in ("to_float", "to_float_preview")) or
+                    (e.op == "name" and e.data in float_names)
+                )
+                if s.op == "let" and floating:
+                    float_names.add(s.name)
+""", 1)
+            source = source.replace(call,
+                b'                flag = ", true" if floating else ""\n'
+                b'                lines.append(f"_b_print({self.expr(s.expr)}{flag});")', 1)
             # The Web compiler imports the same JS text-conversion helpers.
             js_float = (
                 b"function _b_parse_float(text) {\n"
