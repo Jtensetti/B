@@ -14,8 +14,12 @@ export BEE_TEST_PREBUILT_NATIVE_ENGINE="$work/bvm-native"
 git rev-parse HEAD
 if [[ -z "${BEE_COMMONS_CODEC_JAR:-}" ]]; then
     export BEE_COMMONS_CODEC_JAR="$work/commons-codec.jar"
-    curl -fsSL --retry 2 -o "$BEE_COMMONS_CODEC_JAR" \
-      https://repo.maven.apache.org/maven2/commons-codec/commons-codec/1.18.0/commons-codec-1.18.0.jar
+    artifact=commons-codec/commons-codec/1.18.0/commons-codec-1.18.0.jar
+    # A shared runner may be throttled by Maven Central. Retry only
+    # transport failures. Both sources must pass the same pin below.
+    if ! curl -fsSL --retry 2 -o "$BEE_COMMONS_CODEC_JAR" "https://repo.maven.apache.org/maven2/$artifact"; then
+        curl -fsSL --retry 2 -o "$BEE_COMMONS_CODEC_JAR" "https://maven-central.storage-download.googleapis.com/maven2/$artifact"
+    fi
 fi
 printf '%s  %s\n' ba005f304cef92a3dede24a38ad5ac9b8afccf0d8f75839d6c1338634cf7f6e4 \
   "$BEE_COMMONS_CODEC_JAR" | sha256sum -c -
