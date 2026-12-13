@@ -54,6 +54,8 @@ func (s *scope) lookup(name string) (any, bool) {
 }
 
 type machine struct {
+	scan            *rowScan
+	batch           *rowBatch
 	freeScopes      []*scope
 	integers        *[smallIntegerCount]*big.Int
 	work            *int
@@ -157,6 +159,14 @@ func (m *machine) callNative(e *expr, args []any) any {
 func (m *machine) call(f *stmt, args []any) any {
 	require(len(args) == len(f.Parameters), "wrong function arity")
 	target, linked := m.links[f.Name]
+	// Only a closed, total scan can replace the call. The planner checks
+	// each nested declaration and every actual element before execution.
+	if m.preview && m.work == nil && m.guardParameters && !linked && f.Type == "Int" &&
+		f.Requires == nil && f.Ensures == nil && len(args) <= 2 && m.global != nil && f.Expression != nil {
+		if n := m.rowCall(f, args); n != nil {
+			return n
+		}
+	}
 	// An exact read-only C string leaf only forwards its checked Text
 	// argument. It does not need either interpreter parameter scope.
 	if m.preview && m.work == nil && m.guardParameters && nativeCStringSignature(f) {
