@@ -1,4 +1,4 @@
-//go:build bee_pure_runner
+//go:build bee_pure_runner && !bee_go_host
 
 package main
 

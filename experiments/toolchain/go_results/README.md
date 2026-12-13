@@ -85,3 +85,52 @@ temporary Bee cache. It expects Go 1.27.x and 1.24.x.
 ```sh
 python -I -B experiments/toolchain/go_cache_switch.py --new-bin "$NEW" --old-bin "$OLD"
 ```
+
+## The opt-in Go-only runner
+
+The same frozen 51-answer workload also builds with `--go-native`. This
+route preflights the program with a dedicated Bee VM, then bundles that
+runner, BIR, a dispatch manifest and the exact selected Go workers. The
+recipient does not need Python, PyInstaller or a Go SDK. The builder still
+uses Python and Go. The common BVM that verifies and launches the Hive is
+separate. In this experiment that executable was 5,683,986 bytes.
+
+The first native build and a fresh rebuild of the same program in a
+different directory were byte-identical on this machine. Their SHA-256
+was `caddb2276ffb6c19cca0b87318764403b08525adc1f8c1ca82a251c2c7888c4c`.
+This is one local replication. It does not assert identical archives across
+different compilers, operating systems or programs.
+
+| Same program on Darwin arm64 | First multiple-result build | Selected Python host | Native Go runner |
+| --- | ---: | ---: | ---: |
+| Archive bytes | 102,888,138 | 40,295,199 | 25,976,070 |
+| Workers including manifest, bytes | 81,475,399 | 22,160,260 | 22,160,260 |
+
+Each timing row below is a separate comparison. Background load changed
+between runs. Use only the measurements paired within each row. A fresh
+cache is a fresh BVM extraction directory. The OS may already have the
+files in memory.
+
+| Comparison, 12 pairs per condition | Before fresh / warm, ms | Native fresh / warm, ms |
+| --- | ---: | ---: |
+| Selected Python host vs native, same workers | 271.43 / 176.02 | 87.99 / 64.03 |
+| First multiple-result build vs native | 391.42 / 278.52 | 73.35 / 46.32 |
+
+Both comparisons used 48 launches each, and every launch matched all
+51 expected JSON answers. The native archive finished first in all 24
+pairs of each comparison. The first comparison isolates the runner change
+more closely. Neither comparison measures general programming language
+performance or development cost.
+
+```sh
+python -I -B experiments/toolchain/go_hive_size.py build --go-native --archive direct.hive --out direct-build.json
+python -I -B experiments/toolchain/go_hive_size.py compare --engine "$BVM" --baseline after.hive --archive direct.hive --pairs 12 --out hosted-to-direct.json
+python -I -B experiments/toolchain/go_hive_size.py compare --engine "$BVM" --baseline before.hive --archive direct.hive --pairs 12 --out first-to-direct.json
+```
+
+The two replay reports and the native build report are alongside the
+fixtures. The ordinary and tagged Go test suites, a clean wheel installation
+without PyInstaller, and both Go 1.24.12 and Go 1.27.4 were exercised on
+Apple Silicon. See tests/test_go_native_preview.py for a migration check
+that replays an approved hosted Hive before accepting a new native one,
+then rejects an intentional change without replacing either delivery.

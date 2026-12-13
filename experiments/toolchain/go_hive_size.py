@@ -69,7 +69,7 @@ def inspect(path):
                 host_bytes=sum(hosts.values()), hosts=hosts)
 
 
-def build(root, archive, source):
+def build(root, archive, source, native):
     require((root / "b_lang/cli.py").is_file(), "expected a Bee checkout")
     env = dict(os.environ, PYTHONPATH=str(root), PYTHONDONTWRITEBYTECODE="1",
                GOPROXY="off", GOWORK="off", GOTOOLCHAIN="local")
@@ -80,7 +80,7 @@ def build(root, archive, source):
         staged = app.with_suffix(".hive")
         start = time.perf_counter_ns()
         process = subprocess.run([sys.executable, "-m", "b_lang.cli", "build", app, "--strict", "--edition",
-                                  EDITION, "--target", "hive", "-o", staged], cwd=root, env=env, input=b"",
+                                  EDITION, "--target", "hive", "-o", staged, *(["--go-native"] if native else [])], cwd=root, env=env, input=b"",
                                  capture_output=True, timeout=900)
         seconds = (time.perf_counter_ns() - start) / 1e9
         require(not process.returncode, f"build failed: {process.stderr[-900:]!r}")
@@ -154,7 +154,9 @@ def main():
     parser.add_argument("--engine", type=Path, help="BVM for both archives")
     parser.add_argument("--pairs", type=int, default=2, help="even cold/warm pairs per archive, alternating order")
     parser.add_argument("--out", type=Path, help="new JSON report (defaults to stdout)")
+    parser.add_argument("--go-native", action="store_true", help="build with the Preview Go runner")
     args = parser.parse_args()
+    require(not args.go_native or args.command == "build", "--go-native requires build")
     require(args.pairs > 0 and args.pairs % 2 == 0, "use a positive even pair count")
     require(bool(args.baseline) == bool(args.engine), "comparison requires --baseline and --engine")
     if args.command == "compare":
@@ -165,7 +167,7 @@ def main():
     report = dict(edition=EDITION, source_sha256=SOURCE, expected_sha256=EXPECTED)
     if args.command == "build":
         require(not os.path.lexists(args.archive), "use a new archive path")
-        report["build"] = build((args.root or HERE.parents[1]).resolve(), args.archive, source)
+        report["build"] = build((args.root or HERE.parents[1]).resolve(), args.archive, source, args.go_native)
     current = inspect(args.archive)
     report["archive"] = current
     if args.baseline:

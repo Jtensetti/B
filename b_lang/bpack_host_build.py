@@ -174,7 +174,21 @@ _GO_VALUE_PACKAGES = frozenset({
 })
 
 
-def seal_hosts(artifact, stage, *, preview=False):
+def _build_go_catalog(root, gometa):
+    # Use the selected reader's own catalog source, with the same path
+    # stripping and offline policy as the generated Preview workers.
+    worker = root / "go-stdlib"
+    built = subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w",
+                            "-o", str(worker), "."], cwd=gometa.host_directory("go"),
+                           env=dict(os.environ, GOWORK="off", CGO_ENABLED="0", GOTOOLCHAIN="local",
+                                    GOPROXY="off", GOFLAGS=""), capture_output=True, timeout=300)
+    if built.returncode:
+        reason = built.stderr.decode("utf-8", "replace")[-800:]
+        raise BError("E_GO_NATIVE", f"Go catalog build failed: {reason}")
+    return worker.name
+
+
+def seal_hosts(artifact, stage, *, preview=False, go_native=False):
     wanted = sorted({(s["backend"], s["target"]) for s in artifact["statements"]
                      if s["op"] == "import" and s["backend"] in {"cs", "go", "net", "rs", "rust"}})
     if not wanted:
@@ -205,7 +219,10 @@ def seal_hosts(artifact, stage, *, preview=False):
             if registered is not None:
                 ordinary = {row["name"] for row in registered}
                 if (members is None or members & ordinary) and "go-stdlib" not in manifest:
-                    manifest["go-stdlib"] = capture("go-stdlib", gometa.ensure_binary())
+                    if go_native:
+                        manifest["go-stdlib"] = _build_go_catalog(root, gometa)
+                    else:
+                        manifest["go-stdlib"] = capture("go-stdlib", gometa.ensure_binary())
                 if members is None:
                     # An alias may also reach a generated function with no
                     # foreign_symbols entry. Dotted catalog names (net.url,
