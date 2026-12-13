@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="580" viewBox="0 0 1180 580" role="img" aria-labelledby="title description">
+<title id="title">Median wall time for 11,120,000 Levenshtein distances</title>
+<desc id="description">Five timed processes per program on one logical CPU. Shorter is faster. Bee 77.79 milliseconds, Rust 1,203.69 milliseconds, Go 1,632.51 milliseconds, Node.js 3,304.12 milliseconds.</desc>
+<rect width="1180" height="580" rx="18" fill="#191523"/>
+<g font-family="Inter, Arial, Helvetica, sans-serif" fill="#fefaf6">
+<polygon points="1120.00,54.00 1108.00,74.78 1084.00,74.78 1072.00,54.00 1084.00,33.22 1108.00,33.22" fill="#ffca42" stroke="#ffca42" stroke-width="2"/>
+<polygon points="1080.00,77.00 1068.00,97.78 1044.00,97.78 1032.00,77.00 1044.00,56.22 1068.00,56.22" fill="none" stroke="#ffca42" stroke-width="2"/>
+<polygon points="1120.00,100.00 1108.00,120.78 1084.00,120.78 1072.00,100.00 1084.00,79.22 1108.00,79.22" fill="none" stroke="#ffca42" stroke-width="2"/>
+<text x="48" y="55" text-anchor="start" font-size="18" font-weight="700" letter-spacing="2" fill="#ffca42">BEE    /    LEVENSHTEIN</text>
+<text x="46" y="114" text-anchor="start" font-size="42" font-weight="700" letter-spacing="-0.65" fill="#fefaf6">11.12 million distances on one logical CPU</text>
+<text x="48" y="157" text-anchor="start" font-size="23" font-weight="400" letter-spacing="0" fill="#d2cddd">Median of five runs with the original reference binaries, including startup.</text>
+<path d="M48.00 185.00L1132.00 185.00" fill="none" stroke="#41394f" stroke-width="1"/>
+<path d="M211.00 210.00L211.00 460.00" fill="none" stroke="#635878" stroke-width="1"/>
+<text x="211.0" y="486" text-anchor="middle" font-size="19" font-weight="400" letter-spacing="0" fill="#cdc6d9">0 s</text>
+<path d="M382.50 210.00L382.50 460.00" fill="none" stroke="#393246" stroke-width="1"/>
+<text x="382.5" y="486" text-anchor="middle" font-size="19" font-weight="400" letter-spacing="0" fill="#cdc6d9">1 s</text>
+<path d="M554.00 210.00L554.00 460.00" fill="none" stroke="#393246" stroke-width="1"/>
+<text x="554.0" y="486" text-anchor="middle" font-size="19" font-weight="400" letter-spacing="0" fill="#cdc6d9">2 s</text>
+<path d="M725.50 210.00L725.50 460.00" fill="none" stroke="#393246" stroke-width="1"/>
+<text x="725.5" y="486" text-anchor="middle" font-size="19" font-weight="400" letter-spacing="0" fill="#cdc6d9">3 s</text>
+<path d="M897.00 210.00L897.00 460.00" fill="none" stroke="#393246" stroke-width="1"/>
+<text x="897.0" y="486" text-anchor="middle" font-size="19" font-weight="400" letter-spacing="0" fill="#cdc6d9">4 s</text>
+<text x="48" y="245" text-anchor="start" font-size="25" font-weight="700" letter-spacing="0" fill="#ffca42">Bee</text>
+<rect x="211" y="224" width="13.341" height="26" rx="2" fill="#ffca42"/>
+<text x="1130" y="245" text-anchor="end" font-size="26" font-weight="700" letter-spacing="0" fill="#ffca42">77.79 ms</text>
+<text x="48" y="309" text-anchor="start" font-size="25" font-weight="500" letter-spacing="0" fill="#f8f1ff">Rust</text>
+<rect x="211" y="288" width="206.433" height="26" rx="2" fill="#a59ac7"/>
+<text x="1130" y="309" text-anchor="end" font-size="26" font-weight="500" letter-spacing="0" fill="#f8f1ff">1,203.69 ms</text>
+<text x="48" y="373" text-anchor="start" font-size="25" font-weight="500" letter-spacing="0" fill="#f8f1ff">Go</text>
+<rect x="211" y="352" width="279.975" height="26" rx="2" fill="#a59ac7"/>
+<text x="1130" y="373" text-anchor="end" font-size="26" font-weight="500" letter-spacing="0" fill="#f8f1ff">1,632.51 ms</text>
+<text x="48" y="437" text-anchor="start" font-size="25" font-weight="500" letter-spacing="0" fill="#f8f1ff">Node.js</text>
+<rect x="211" y="416" width="566.656" height="26" rx="2" fill="#a59ac7"/>
+<text x="1130" y="437" text-anchor="end" font-size="26" font-weight="500" letter-spacing="0" fill="#f8f1ff">3,304.12 ms</text>
+<path d="M48.00 509.00L1132.00 509.00" fill="none" stroke="#41394f" stroke-width="1"/>
+<text x="48" y="551" text-anchor="start" font-size="19" font-weight="400" letter-spacing="0" fill="#cdc6d9">Linux x86-64   ·   10,000 passes   ·   Bee uses SSE2   ·   Scalar reference programs</text>
+<text x="1130" y="551" text-anchor="end" font-size="19" font-weight="600" letter-spacing="0" fill="#ffca42">main / ee3119e0</text>
+</g>
+</svg>

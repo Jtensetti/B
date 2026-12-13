@@ -1,0 +1,79 @@
+{
+  "upstream": "8d94524792ac2f5fd6cc6eed0a78160c7e2de815",
+  "hashes": {
+    "sample.txt": "24161df86ff59b2753fc0f4e95ecbec16c64de5c4ae1a2ad344fce562091692f",
+    "expected.txt": "60cbc5d0dcee160e051fb31d6401a7e95aa7f8972f39e3aa8df86fe5475a946a",
+    "go/main.go": "0c3e274caaeb325e3ada498601afa7268fb6f1e1d3dcb0ad8246b2170ac746a7",
+    "javascript/main.js": "459f9e96367c9557f7c5185e9bb7e87db584f9b23d1bfb02fdcb8ddba6cbfa78",
+    "python/main.py": "c74127ec0dabedbfa2b47681a12556e590bfabdd8eca9758d3ce33fb0795572b",
+    "rust/Cargo.toml": "8fa14120ce10fc68ad87d23c4a21d5bc3c3328f89e983e306b2ccb8f478af7e6",
+    "rust/Cargo.lock": "a4e40417b0409d396ea222ba04c8dfc49fbd89269b9ee5344e2a2ecaae566bf3",
+    "rust/src/levenshtein_distance.rs": "ed18ff0e443273275b51046acae651bbbbfc417872bf365610fccdfe45e9e34b",
+    "rust/src/main.rs": "79f5a10582ea415ee9ef076711c6e6ba14483da56963ad480f7265d6a9d150a4",
+    "go/bench": "8a88ed77ed9b29be497612b70992d1bd1c738ef9910f85fb13b1dcba360e9c8a",
+    "rust/target/release/rust": "7b82f00cedaac117c9c872f15afa28389ac4964b040a0591cd231c51d2175cef"
+  },
+  "versions": [
+    "go version go1.25.14 linux/amd64",
+    "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo 1.100.1 (3acc79c0c 2026-11-05)"
+  ],
+  "bee": {
+    "bvm": "05f8791ee3f418c0337c7dcb435b9133510b3214ed110f30c1dca8cafa6b8016",
+    "bench-10000.bee": "779f955b38678cc767ac489d2b686cc577da0ab82fc62e3352e150c226bc6cb9",
+    "check.bee": "9ca584c15141c4fa4613b24ba04929ae396588fc05056619b256ab839fb5d54f",
+    "bench-10000": "db811861a622dae2b5125132df029c090c222ba75aa95c21c5c78dc3f783d81a",
+    "check": "5082f14dbe22fe3e9b1a593212290b16a09e9247edf0021da386e7c77898067f"
+  },
+  "target": "native",
+  "node": "v24.24.0",
+  "cpu": 0,
+  "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "python": "3.12.16 (main, Oct 26 2026, 14:08:45) [Clang 23.1.3 ]",
+  "mode": "compare",
+  "cpu_model": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "seed": 20261213,
+  "schedule": [
+    [
+      "bee",
+      "rust",
+      "go",
+      "javascript"
+    ],
+    [
+      "go",
+      "rust",
+      "javascript",
+      "bee"
+    ],
+    [
+      "javascript",
+      "go",
+      "bee",
+      "rust"
+    ],
+    [
+      "go",
+      "bee",
+      "rust",
+      "javascript"
+    ],
+    [
+      "bee",
+      "javascript",
+      "go",
+      "rust"
+    ],
+    [
+      "rust",
+      "javascript",
+      "bee",
+      "go"
+    ]
+  ],
+  "passes": 10000,
+  "warmup_blocks": 1,
+  "runner": "1850cb1aafc87bc7a56bee697aef812885e0597c543dcdff944fa5ae23acf4e3",
+  "started_unix": 1797197525.428891,
+  "gomaxprocs": 1
+}

@@ -1,5 +1,7 @@
 # Levenshtein results, 13 December 2026
 
+[See the new measurement on main, commit `ee3119e0`](main-ee3119e0/README.md).
+
 **Bee was fastest in all five blocks.** These are measurements of the pinned
 programs on one Linux x86-64 VM. They are local results, independent of the
 upstream project's published timings.

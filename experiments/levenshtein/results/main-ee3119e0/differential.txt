@@ -1,0 +1,8 @@
+original passed 392 adjacent pairs and all 3-pass totals
+renamed passed 392 adjacent pairs and all 3-pass totals
+expensive-mismatch passed 392 adjacent pairs and all 3-pass totals
+weighted-2 passed 392 adjacent pairs and all 3-pass totals
+weighted-18446744073709551617 passed 392 adjacent pairs and all 3-pass totals
+lcs passed 392 adjacent pairs and all 3-pass totals
+suffix-alignment passed 392 adjacent pairs and all 3-pass totals
+Signed symbols, malformed input and both contract failures passed (seed 61439)

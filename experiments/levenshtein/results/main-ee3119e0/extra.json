@@ -1,0 +1,26 @@
+{
+  "shell": {
+    "bee": 0.085868982,
+    "go": 1.676384,
+    "rust": 1.07964978,
+    "all_vectors_verified": true,
+    "note": "One separate invocation each of bash bench.sh. Upstream Go and Rust timers and original code. External wall time for the Bee process only, including startup."
+  },
+  "portable": {
+    "build_tag": "purego",
+    "bvm_sha256": "3b3fe832e35a7fb59b57031079f2a645c92307cac7e4f191695d335f8e451e18",
+    "app_sha256": "38ed7cbabc81ee7dfcba1347abf1484a4f6ef80c6c1bd3bfaa50fc54c228e8bc",
+    "warmup_s": 0.466113126,
+    "measured_s": [
+      0.49093798,
+      0.48599626,
+      0.524208458,
+      0.566684396,
+      0.633039536
+    ],
+    "median_s": 0.524208458,
+    "all_checksums": 29520000
+  },
+  "cpu": 0,
+  "gomaxprocs": 1
+}
