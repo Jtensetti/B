@@ -1,0 +1,5 @@
+fn classify(days: Int) -> Text =
+    if days < 0 then "overdue" else if days == 0 then "now" else if days <= 3 then "soon" else "later"
+let counts: List[Int] = read_json(read_input())
+let routes = [classify(count) for count in counts]
+print write_json(routes)

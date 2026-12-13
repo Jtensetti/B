@@ -1,0 +1,4 @@
+record Quota { used: Int, limit: Int }
+let quotas: List[Quota] = read_json(read_input())
+let excess = [pick_high(item.used - item.limit, 0) for item in quotas]
+print write_json(excess)
