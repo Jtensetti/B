@@ -163,6 +163,12 @@ func dispatchFull(exe *os.File) int {
 		}
 		return 0
 	}
+	if len(args) > 0 && args[0] == "renew-hive" {
+		if err := renewHive(args[1:], exe, os.Stdout); err != nil {
+			fail("E_HIVE_RENEWAL: %v", err)
+		}
+		return 0
+	}
 	if len(args) > 0 && args[0] == "check-hive-stdio" {
 		if err := checkHiveStdio(args[1:], exe, os.Stdout); err != nil {
 			fail("E_HIVE_BEHAVIOR: %v", err)
@@ -439,6 +445,7 @@ func dispatchFull(exe *os.File) int {
 	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)
 	fmt.Fprintln(os.Stderr, "       "+checkHiveStdioUsage)
 	fmt.Fprintln(os.Stderr, "       "+publicationUsage)
+	fmt.Fprintln(os.Stderr, "       "+renewHiveUsage)
 	fmt.Fprintln(os.Stderr, "       "+inspectNativeContractUsage)
 	return 2
 }

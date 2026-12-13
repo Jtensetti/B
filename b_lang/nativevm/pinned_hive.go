@@ -115,13 +115,15 @@ func runPinnedHive(name, digest string, extra []string, receipt *hivePublication
 	defer stage.Close()
 	timing.mark("receipt_checked")
 
-	p, _, err := checkedCompactFile(stage)
+	p, raw, err := checkedCompactFile(stage)
 	if err != nil {
 		return 1, err
 	}
 	if p != nil {
-		if receipt != nil && (p.Edition != receipt.Edition || receipt.Target != "any/any") {
-			return 1, errors.New("publication edition or target mismatch")
+		if receipt != nil {
+			if err := receipt.checkManifest(compactManifest(raw, p)); err != nil {
+				return 1, err
+			}
 		}
 		if len(extra) != 0 {
 			return 1, errors.New("BIR program arguments are unsupported")
@@ -139,8 +141,10 @@ func runPinnedHive(name, digest string, extra []string, receipt *hivePublication
 	if err != nil {
 		return 1, err
 	}
-	if receipt != nil && !receipt.matches(&b.manifest) {
-		return 1, errors.New("publication edition or target mismatch")
+	if receipt != nil {
+		if err := receipt.checkManifest(&b.manifest); err != nil {
+			return 1, err
+		}
 	}
 	// The staged name goes away before launch; don't publish a warm index for it.
 	b.stamp = fileStamp{}

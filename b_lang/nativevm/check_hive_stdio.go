@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const checkHiveStdioUsage = "bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json [--publish NEW]"
+const checkHiveStdioUsage = "bvm check-hive-stdio OLD_SHA=OLD NEW_SHA=NEW CASES_SHA=CASES.json [--publish NEW [--for-renewal]]"
 
 type hiveStdioInput struct {
 	label      string
@@ -27,11 +27,15 @@ type hiveStdioInput struct {
 // An owner's validation step, not a sandbox: execute only both trusted,
 // receipt-pinned Hive artifacts. Compare exactly and disclose no case output.
 func checkHiveStdio(args []string, engine *os.File, result io.Writer) error {
+	renewable := len(args) == 6 && args[5] == "--for-renewal"
+	if renewable {
+		args = args[:5]
+	}
 	output := ""
 	if len(args) == 5 && args[3] == "--publish" && args[4] != "" {
 		output, args = args[4], args[:3]
-		if _, err := os.Lstat(output); !os.IsNotExist(err) {
-			return errors.New("publication requires a new output path")
+		if err := requireNewHiveOutput(output); err != nil {
+			return err
 		}
 	}
 	if len(args) != 3 {
@@ -65,28 +69,12 @@ func checkHiveStdio(args []string, engine *os.File, result io.Writer) error {
 		}
 		defer os.Remove(file.Name())
 		defer file.Close()
-		job.private = file
-		job.standalone, err = hasNativeHiveTrailer(file)
-		if err != nil {
+		if err := job.prepare(file); err != nil {
 			return fmt.Errorf("%s: %w", job.label, err)
-		}
-		if job.standalone {
-			if runtime.GOOS != "linux" {
-				return fmt.Errorf("%s: a native self-contained Hive requires Linux", job.label)
-			}
-			if err := file.Chmod(0700); err != nil {
-				return fmt.Errorf("%s: %w", job.label, err)
-			}
-			// A writable descriptor prevents executing the staged ELF on Linux.
-			if err := file.Close(); err != nil {
-				return fmt.Errorf("%s: %w", job.label, err)
-			}
-		} else if !bundlePath(job.source) {
-			return fmt.Errorf("%s: expected a .hive or self-contained native Hive", job.label)
 		}
 	}
 	if output != "" {
-		return publishHiveRelease(jobs, cases, digest[2], output, engine, result)
+		return publishHiveRelease(jobs, cases, digest[2], output, engine, renewable, result)
 	}
 	if err := runHiveStdioCases(jobs, cases); err != nil {
 		return err
@@ -95,11 +83,45 @@ func checkHiveStdio(args []string, engine *os.File, result io.Writer) error {
 	return err
 }
 
+func requireNewHiveOutput(output string) error {
+	if _, err := os.Lstat(output); !os.IsNotExist(err) {
+		return errors.New("publication requires a new output path")
+	}
+	return nil
+}
+
+func (job *hiveStdioInput) prepare(file *os.File) error {
+	job.private = file
+	standalone, err := hasNativeHiveTrailer(file)
+	if err != nil {
+		return err
+	}
+	job.standalone = standalone
+	if standalone {
+		if runtime.GOOS != "linux" {
+			return errors.New("a native self-contained Hive requires Linux")
+		}
+		if err := file.Chmod(0700); err != nil {
+			return err
+		}
+		// A writable descriptor prevents executing the staged ELF on Linux.
+		return file.Close()
+	}
+	if !bundlePath(job.source) {
+		return errors.New("expected a .hive or self-contained native Hive")
+	}
+	return nil
+}
+
 func runHiveStdioCases(jobs []hiveStdioInput, cases []replacementCase) error {
 	vm, err := runningEnginePath()
 	if err != nil {
 		return err
 	}
+	return runHiveCasesWithEngine(jobs, cases, vm)
+}
+
+func runHiveCasesWithEngine(jobs []hiveStdioInput, cases []replacementCase, vm string) error {
 	stage, err := os.MkdirTemp("", "bee-hive-stdio-")
 	if err != nil {
 		return err
