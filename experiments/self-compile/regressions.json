@@ -1,0 +1,58 @@
+[
+  {
+    "name": "unparenthesized-if",
+    "source": "print 2 * if true then 10 else 3 + 4\nprint false and if true then true else false or true\nprint - if true then 1 else 2 * 3\n",
+    "stdin": "",
+    "stdout": "20\nFalse\n-1\n"
+  },
+  {
+    "name": "nested-then",
+    "source": "print if 1 < 2 then if true then 5 else 6 else 7\n",
+    "stdin": "",
+    "stdout": "5\n"
+  },
+  {
+    "name": "record-evaluation-order",
+    "source": "record Item { z: Text, a: Text }\nprint write_json(Item { z = read_input(), a = read_input() })\n",
+    "stdin": "bee",
+    "stdout": "{\"z\":\"\",\"a\":\"bee\"}\n"
+  },
+  {
+    "name": "out-of-order-fields",
+    "source": "record Code { prefix: Text, id: Int }\nprint Code { id = 4, prefix = \"<>&\" }.prefix\n",
+    "stdin": "",
+    "stdout": "<>&\n"
+  },
+  {
+    "name": "optional-index-chain",
+    "source": "let xs = [1,2]\nlet ys = [xs[4]]\nprint ys[0] ?? 7\nprint [4][1] ?? [5][0]\nprint 123 ?? 456\n",
+    "stdin": "",
+    "stdout": "7\n5\n123\n"
+  },
+  {
+    "name": "sort-and-order",
+    "source": "print [1,2,3] < [1,2,4]\nprint stitch(line_up([\"b\",\"a\",]), \"+\")\n",
+    "stdin": "",
+    "stdout": "True\na+b\n"
+  },
+  {
+    "name": "shadowed-parameter",
+    "source": "fn f(i: Int) -> Int = total([i for i in [3]])\nprint f(100)\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "shadowed-comprehension",
+    "source": "print [[i for i in [1]] for i in [2]]\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "reserved-type",
+    "source": "record Option { v: Int }\nprint Option { v = 7 }.v\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "duplicate-record-field",
+    "source": "record Item { a: Int, z: Int }\nprint Item { a = 0, a = 1 }\n",
+    "error": "E_TYPE"
+  }
+]

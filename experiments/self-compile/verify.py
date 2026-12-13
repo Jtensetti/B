@@ -17,6 +17,7 @@ import time
 HERE = Path(__file__).resolve().parent
 COMPILER = HERE.parents[1] / "bootstrap" / "compiler.bee"
 CASES = HERE / "cases.json"
+REGRESSIONS = HERE / "regressions.json"
 CASES_SHA256 = "fdf6ac0791e293ce2d55e1fb9b0bb190643d4a2f390aa0500baf99dae8582026"
 EDITION = "0.39-preview"
 
@@ -30,13 +31,19 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def environment(root):
+    work = str(root)
+    env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR") if k in os.environ}
+    env.update(PATH="", NO_EMOJI="1", HOME=work, USERPROFILE=work, TMPDIR=work,
+               TMP=work, TEMP=work, BPACK_CACHE=str(root / "cache"))
+    return env
+
+
 def invoke(engine, artifact, *, target=None, extension="comb", stdin=b"", reject=False):
     """Each run sees only the artifact under test, never a previous output or source."""
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
-        env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR") if k in os.environ}
-        env.update(PATH="", NO_EMOJI="1", HOME=work, USERPROFILE=work, TMPDIR=work,
-                   TMP=work, TEMP=work, BPACK_CACHE=str(root / "cache"))
+        env = environment(root)
         if target:
             (root / "app.bee").write_bytes(artifact)
             product = root / ("app." + target)
@@ -87,19 +94,59 @@ def check_case(engine, compiler, hive, case):
         invoke(engine, source, target="comb", reject=True)
     else:
         reference = invoke(engine, source, target="comb")
+        require(reference == output, "output differs from the original compiler's Comb")
         for label, comb in (("seed", reference), ("Bee", output)):
             result = invoke(engine, comb, stdin=case["stdin"].encode())
             require(result == case["stdout"].encode(), f"wrong {label} stdout: {result[:250]!r}")
     return receipt(output)
 
 
-def verify(engine, report):
+def standalone(engine, runner, hive, source, expected, report):
+    """Check that the compiler survives the loss of the toolchain and executable."""
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        suffix = ".exe" if os.name == "nt" else ""
+        app = root / ("compiler" + suffix)
+        recovered = root / ("recovered" + suffix)
+        portable = root / "compiler.hive"
+        frozen = root / "frozen.hive"
+        portable.write_bytes(hive)
+
+        def run(*args, stdin=b""):
+            proc = subprocess.run(args, cwd=root, env=environment(root), input=stdin,
+                                  capture_output=True, timeout=120)
+            require(proc.returncode == 0 and not proc.stderr,
+                    f"standalone command failed: {proc.stderr[:500]!r}")
+            return proc.stdout
+
+        runner_info = receipt(runner.read_bytes())
+        run(engine, "pack", "--expect-sha256", receipt(hive)["sha256"], portable, app,
+            "--runner-sha256", runner_info["sha256"], runner)
+        portable.unlink()
+        original = receipt(app.read_bytes())
+        run(engine, "recover", app, "-o", frozen, "--executable-snapshot", "--compress",
+            "--expect-sha256", original["sha256"])
+        app.unlink()
+        snapshot = receipt(frozen.read_bytes())
+        run(engine, "export-native", frozen, "-o", recovered,
+            "--expect-sha256", snapshot["sha256"])
+        frozen.unlink()
+        require(receipt(recovered.read_bytes()) == original, "restored executable changed")
+        result = run(recovered, stdin=source)
+        require(result == expected, "compiler on the restored pure runner disagrees")
+        report["standalone"] = dict(runner=runner_info, compiler=original,
+                                    snapshot=snapshot, output=receipt(result))
+
+
+def verify(engine, report, runner=None):
     source = COMPILER.read_bytes()
     fixtures = CASES.read_bytes()
     report.update(engine=receipt(engine.read_bytes()), source=receipt(source),
                   fixtures=receipt(fixtures), stages={})
     require(report["fixtures"]["sha256"] == CASES_SHA256, "registered cases.json digest mismatch")
     cases = json.loads(fixtures.decode("utf-8"))
+    report["registered"] = len(cases)
+    cases.extend(json.loads(REGRESSIONS.read_bytes()))
     require(len({case["name"] for case in cases}) == len(cases), "duplicate case name")
     require(any("error" not in case for case in cases), "missing valid program")
     probe = next((case for case in cases if case.get("error") == "E_NAME"), None)
@@ -116,6 +163,9 @@ def verify(engine, report):
     require(len(hive) <= 64 * 1024, "seed Hive exceeds 64 KiB")
     first = stage("g1", seed, stdin=source)
     check_output(first, source)
+    require(seed == first, "original and self-generated compiler bytes differ")
+    if runner:
+        standalone(engine, runner, hive, source, first, report)
     sealed = stage("g1_from_hive", hive, extension="hive", stdin=source)
     require(first == sealed, "seed Hive and seed Comb disagree")
     second = stage("g2", first, stdin=source)
@@ -149,16 +199,18 @@ def verify(engine, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path, required=True)
+    parser.add_argument("--runner", type=Path, help="also restore a compiler with the pure runner")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     engine = args.engine.resolve(strict=True)
-    if args.out and args.out.resolve() in (engine, COMPILER, CASES, Path(__file__).resolve()):
+    runner = args.runner.resolve(strict=True) if args.runner else None
+    if args.out and args.out.resolve() in (engine, runner, COMPILER, CASES, REGRESSIONS, Path(__file__).resolve()):
         parser.error("--out must be separate from verification inputs")
     start = time.perf_counter()
     report = {"edition": EDITION, "system": platform.system(), "machine": platform.machine(),
               "passed": False}
     try:
-        verify(engine, report)
+        verify(engine, report, runner)
         report["passed"] = True
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         report["failure"] = str(exc)
