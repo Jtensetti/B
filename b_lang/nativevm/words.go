@@ -97,11 +97,11 @@ func (m *machine) word(name string, args []any) any {
 	case "len":
 		switch x := v.(type) {
 		case string:
-			return integer(utf8.RuneCountInString(x))
+			return m.computedInteger(int64(utf8.RuneCountInString(x)))
 		case []any:
-			return integer(len(x))
+			return m.computedInteger(int64(len(x)))
 		case *object:
-			return integer(len(x.keys))
+			return m.computedInteger(int64(len(x.keys)))
 		}
 	case "scalar":
 		return v
@@ -266,11 +266,13 @@ func (m *machine) word(name string, args []any) any {
 		if sep == "" {
 			fail("E_VALUE: empty separator")
 		}
-		parts := strings.Split(v.(string), sep)
-		out := make([]any, len(parts))
-		for i, s := range parts {
-			out[i] = s
+		rest := v.(string)
+		out := make([]any, strings.Count(rest, sep)+1)
+		for i := 0; i < len(out)-1; i++ {
+			head, tail, _ := strings.Cut(rest, sep)
+			out[i], rest = head, tail
 		}
+		out[len(out)-1] = rest
 		return out
 	case "str_join", "join":
 		xs := v.([]any)
@@ -298,9 +300,9 @@ func (m *machine) word(name string, args []any) any {
 		return total(v.([]any))
 	case "range":
 		end := rangeLength(v.(*big.Int))
-		out := []any{}
+		out := make([]any, 0, min(end, 4096))
 		for j := 0; j < end; j++ {
-			out = append(out, integer(j))
+			out = append(out, m.computedInteger(int64(j)))
 		}
 		return out
 	}

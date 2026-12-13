@@ -1,0 +1,133 @@
+package main
+
+import (
+	"math/big"
+	"strings"
+)
+
+// These are immutable Bee values like numericLiteral results. Accumulators
+// must allocate their own storage. Keep the table local and lazy so that
+// loading unused modules costs only one pointer each.
+const smallIntegerCount = 256
+
+func (m *machine) computedInteger(n int64) *big.Int {
+	if uint64(n) >= smallIntegerCount {
+		return big.NewInt(n)
+	}
+	if m.integers == nil {
+		m.integers = new([smallIntegerCount]*big.Int)
+	}
+	if m.integers[n] == nil {
+		m.integers[n] = big.NewInt(n)
+	}
+	return m.integers[n]
+}
+
+// Only specialize concrete values. Two magnitudes of at most 31 bits
+// guarantee exact signed addition, subtraction and multiplication.
+func (m *machine) binary(op string, a, b any) any {
+	switch x := a.(type) {
+	case *big.Int:
+		if y, ok := b.(*big.Int); ok && x.BitLen() <= 31 && y.BitLen() <= 31 {
+			switch op {
+			case "add":
+				return m.computedInteger(x.Int64() + y.Int64())
+			case "sub":
+				return m.computedInteger(x.Int64() - y.Int64())
+			case "mul":
+				return m.computedInteger(x.Int64() * y.Int64())
+			}
+		}
+	case []any:
+		if op == "add" {
+			y := b.([]any)
+			out := make([]any, len(x)+len(y))
+			copy(out, x)
+			copy(out[len(x):], y)
+			return out
+		}
+	}
+	return arithmetic(op, a, b)
+}
+
+// The whole list must be pure even after a match. If any element
+// requires evaluation, evaluate the entire list in the ordinary order.
+func containsTextLiteral(needle any, list *expr) (bool, bool) {
+	text, ok := needle.(string)
+	if !ok || list.Op != "list" {
+		return false, false
+	}
+	found := false
+	for _, item := range list.Operands {
+		if item == nil || item.Op != "literal" {
+			return false, false
+		}
+		v, ok := item.Value.(string)
+		if !ok {
+			return false, false
+		}
+		found = found || v == text
+	}
+	return found, true
+}
+
+// Consume the two split operands exactly once in ordinary argument order.
+// The delimiter check precedes the text assertion, just as in word.
+func (m *machine) splitInput(e *expr, s *scope) (string, string) {
+	v := m.eval(e.Operands[0], s)
+	sep := m.eval(e.Operands[1], s).(string)
+	if sep == "" {
+		fail("E_VALUE: empty separator")
+	}
+	return v.(string), sep
+}
+
+func splitItem(text, sep string, n *big.Int) any {
+	if !n.IsInt64() {
+		return nil
+	}
+	idx := n.Int64()
+	if idx < 0 {
+		idx += int64(strings.Count(text, sep)) + 1
+		if idx < 0 {
+			return nil
+		}
+	}
+	for idx > 0 {
+		_, tail, ok := strings.Cut(text, sep)
+		if !ok {
+			return nil
+		}
+		text = tail
+		idx--
+	}
+	item, _, _ := strings.Cut(text, sep)
+	return item
+}
+
+// Collect the right operands of a bounded left-associated chain. Evaluate
+// each operand exactly once. A misleading Text annotation still takes the
+// dynamic arithmetic route when the first value isn't text.
+func (m *machine) concat(e *expr, s *scope) any {
+	var rights [7]*expr
+	n := 0
+	for n < len(rights) && e != nil && e.Op == "add" && len(e.Operands) == 2 {
+		rights[n] = e.Operands[1]
+		n++
+		e = e.Operands[0]
+	}
+	v := m.eval(e, s)
+	first, ok := v.(string)
+	if !ok {
+		for i := n - 1; i >= 0; i-- {
+			v = m.binary("add", v, m.eval(rights[i], s))
+		}
+		return v
+	}
+	var parts [len(rights) + 1]string
+	parts[0] = first
+	for i := n - 1; i >= 0; i-- {
+		parts[n-i] = m.eval(rights[i], s).(string)
+	}
+	return strings.Join(parts[:n+1], "")
+}

@@ -12,6 +12,18 @@ import (
 // Do not use this path for guards whose callers require an independent copy.
 func (m *machine) guardParameter(v any, typ string) any {
 	switch v.(type) {
+	case string:
+		if typ == "Text" {
+			return v
+		}
+	case *big.Int:
+		if typ == "Int" {
+			return v
+		}
+	case bool:
+		if typ == "Bool" {
+			return v
+		}
 	case []any, *object:
 		if m.canonicalParameter(v, typ, 16) {
 			return v
@@ -58,12 +70,22 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 		return ok
 	}
 
-	// Only simple element descriptors need this shortcut. Leave nested
-	// brackets and malformed descriptors to the normal type reader.
+	// Keep the simple cases allocation-free. For nested types, delegate
+	// argument boundaries to the same descriptor reader as guard.
 	if strings.HasSuffix(typ, "]") {
 		name, args, found := strings.Cut(typ[:len(typ)-1], "[")
-		if !found || strings.ContainsAny(args, "[]") {
+		if !found {
 			return false
+		}
+		if strings.ContainsAny(args, "[]") {
+			if name != "List" {
+				return false
+			}
+			_, parts := descriptor(typ)
+			if len(parts) != 1 {
+				return false
+			}
+			args = parts[0]
 		}
 		switch name {
 		case "List":
