@@ -1,0 +1,17 @@
+record Pair { z: Int, a: Int }
+enum Change { Keep, Shift(Int), Range(Int, Int) }
+let start = 7
+fn plus(x: Int) -> Int pure requires x >= 0 = x + 1
+let base = Pair(a: plus(start), z: 2)
+fn apply(change: Change) -> Int = match change {
+    Change.Range(start, delta) => plus(start) + delta,
+    Change.Keep => start,
+    Change.Shift(delta) => base.a + delta
+}
+fn adjust(change: Change) -> Int = match change {
+    Change.Range(_, y) => y,
+    _ => apply(change)
+}
+print adjust(Change.Keep)
+print adjust(Change.Shift(5))
+print apply(Change.Range(2, 4))

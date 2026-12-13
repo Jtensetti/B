@@ -186,8 +186,10 @@ func applyPackageAdapters(adapters map[string]string, libs map[string]*program, 
 }
 
 type sourceFrontend struct {
-	read   func(string) []byte
-	freeze func([]byte) error
+	// When set, consume the canonical Comb in memory, before any execution or output file.
+	inspect func([]byte)
+	read    func(string) []byte
+	freeze  func([]byte) error
 
 	inputs         map[string]bool
 	defaultEdition string
@@ -415,6 +417,10 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 	}
 	raw = append(raw, '\n')
 	checked := loadProgram(raw)
+	if frontend.inspect != nil {
+		frontend.inspect(raw)
+		return 0
+	}
 	if frontend.freeze != nil {
 		if usesNativeProvider(checked) || len(raw) > maxCompactBIR || checked.Edition != beeCompilerEdition {
 			fail("E_FREEZE: expected portable Preview Comb")

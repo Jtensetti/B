@@ -16,6 +16,12 @@ modes. They do not measure complete language or library compatibility.
 The [execution report](experiments/toolchain/execution.md) distinguishes
 existing expected outputs from new probes. The [BIR reader written in Bee](bootstrap/bir/README.md)
 builds an index of calls, names, contracts and effects for agents inspecting a program.
+With BIR tools linked, `bee bir impact bootstrap/compiler.bee expression`
+lists the statements that could be affected by changing that implementation.
+The [measurements](experiments/toolchain/index-cost.md) include cases where
+the compact index costs more tokens than the original source.
+[Focus and edit](bootstrap/bir/SOURCE.md) return the affected source lines
+and let an agent propose a change tied to those exact file bytes.
 A [Hive renewal policy](bootstrap/hive-policy/README.md) specifies how to
 test a successor after the former delivery has been withdrawn.
 

@@ -1,0 +1,59 @@
+record Field { name: Text, type: Text }
+record Schema { name: Text, fields: List[Field] }
+record Variant { name: Text, fields: Option[List[Field]] }
+record Enum { name: Text, variants: List[Variant] }
+record Entry { index: Int, op: Text, name: Text, type: Text, parameters: List[Field], api_types: List[Text], requires: Option[Any], ensures: Option[Any], calls: List[Text], reads: List[Text], direct: List[Text], effects: List[Text] }
+record Index { schema: Text, version: Int, bir_version: Int, language_edition: Text, execution_rules: Int, records: List[Schema], enums: Option[List[Enum]], statements: List[Entry] }
+record Request { index: Index, changed: List[Text] }
+record Edges { name: Text, uses: List[Text] }
+
+fn value(op: Text) -> Bool = op == "fn" or op == "let"
+fn declaration(op: Text) -> Bool = value(op) or op == "record" or op == "enum"
+fn distinct(names: List[Text]) -> Bool =
+    tally({name: true for name in names}) == tally(names) and tally([name for name in names where strip(name) == ""]) == 0
+fn supported(doc: Index) -> Bool =
+    doc.schema == "bir.index" and doc.version == 1 and doc.bir_version == 2 and doc.execution_rules == 1 and doc.language_edition in ["0.38","0.39-preview"] and tally(doc.statements) <= 1024
+fn layout(doc: Index) -> Bool =
+    let rows = doc.statements
+    let empty: List[Enum] = read_json("[]")
+    let ordered = [s.index for s in rows] == steps(tally(rows))
+    let records = [s.name for s in rows where s.op == "record"]
+    let enums = [s.name for s in rows where s.op == "enum"]
+    ordered and records == [r.name for r in doc.records] and enums == [e.name for e in doc.enums ?? empty] and distinct([s.name for s in rows where declaration(s.op)])
+fn resolved(s: Entry, kinds: Dict[Text, Text]) -> Bool =
+    let example = s.op == "example_check"
+    let active = value(s.op) or example or s.op == "print" or s.op == "assert"
+    let known = active or (s.op in ["record","enum","permit","unit","currency"])
+    let named = if example then (s.name in s.calls) else declaration(s.op) == (s.name != "")
+    let calls = distinct(s.calls) and tally([f for f in s.calls where (kinds[f] ?? "") != "fn"]) == 0
+    let reads = distinct(s.reads) and tally([x for x in s.reads where (kinds[x] ?? "") != "let"]) == 0
+    known and named and calls and reads and (active or tally(s.calls) + tally(s.reads) == 0)
+fn touches(uses: List[Text], seen: Dict[Text, Bool]) -> Bool =
+    tally([name for name in uses where name in seen]) > 0
+fn orderedPass(graph: List[Edges], i: Int, names: List[Text]) -> List[Text] =
+    let edge = graph[i] ?? Edges { name = "", uses = names }
+    let add = i < tally(graph) and not (edge.name in names) and tally([key for key in edge.uses where key in names]) > 0
+    if i == tally(graph) then names else orderedPass(graph, i + 1, if add then names + [edge.name] else names)
+fn closure(graph: List[Edges], names: List[Text]) -> Dict[Text, Bool] =
+    let seen = {name: true for name in names}
+    let added = [e.name for e in graph where not (e.name in seen) and touches(e.uses, seen)]
+    if tally(added) == 0 then seen else closure(graph, names + added)
+fn selected(s: Entry, seen: Dict[Text, Bool]) -> Bool =
+    if value(s.op) then s.name in seen else touches(s.calls, seen) or touches(s.reads, seen)
+fn triple(s: Entry) -> Text = "[" + spell(s.index) + "," + write_json(s.op) + "," + write_json(s.name) + "]"
+fn validIndex(ok: Bool) -> Bool pure requires ok = ok
+fn validGraph(ok: Bool) -> Bool pure requires ok = ok
+fn validRoots(ok: Bool) -> Bool pure requires ok = ok
+
+let request: Request = read_json(read_input())
+let doc = request.index
+assert validIndex(supported(doc) and layout(doc))
+let entries = doc.statements
+let kinds = {s.name: s.op for s in entries where value(s.op)}
+assert validGraph(tally([s for s in entries where not resolved(s, kinds)]) == 0)
+let changed = line_up(request.changed)
+assert validRoots(tally(changed) > 0 and distinct(changed) and tally([name for name in changed where not (name in kinds)]) == 0)
+let graph = [Edges { name = s.name, uses = s.calls + s.reads } for s in entries where value(s.op)]
+let reached = closure(graph, orderedPass(graph, 0, changed))
+let affected = [triple(s) for s in entries where selected(s, reached)]
+print "{\"schema\":\"bir.impact/1\",\"changed\":" + write_json(changed) + ",\"affected\":[" + stitch(affected, ",") + "]}"

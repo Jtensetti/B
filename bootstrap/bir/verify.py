@@ -46,7 +46,10 @@ def oracle(program):
             elif op == "history_count":
                 local.update([value["past"], value["current"]])
             for i, child in enumerate(args):
-                visit(child, scope | local if i else scope)
+                if op == "match" and i:
+                    visit(child, scope | set(value["arms"][i - 1][1]))
+                else:
+                    visit(child, scope | local if i else scope)
 
         parameters = stmt.get("parameters", [])
         scope = {p["name"] for p in parameters}
@@ -76,7 +79,8 @@ def oracle(program):
         entry["effects"] = [effect for effect in ORDER if effect in found]
     return dict(schema="bir.index", version=1, bir_version=program["version"],
                 execution_rules=program["execution_rules"], language_edition=program["language_edition"],
-                records=records, statements=entries)
+                records=records, statements=entries,
+                **({"enums": program["enums"]} if "enums" in program else {}))
 
 
 def encode(value):
@@ -132,6 +136,41 @@ def malformed(source, journal):
     yield encode({**valid, "statements": [{"op": "print", "expression": deep}]})
 
 
+def malformed_variants(source):
+    valid = json.loads(source)
+    make = ("statements", 4, "expression", "value")
+    match = ("statements", 5, "expression")
+    arms = (*match, "value", "arms")
+    wild = ("statements", 6, "expression", "value", "arms")
+    ctor = ("statements", 7, "expression", "operands", 1)
+    for path, replacement in [
+        (("enums", 0, "name"), "Unknown"), (("enums", 0, "variants"), []),
+        (("enums", 0, "variants", 1, "name"), "Keep"),
+        (("enums", 0, "variants", 1, "fields", 0, "type"), ""),
+        ((*make, "fields"), ["a", "z"]), ((*make, "fields"), ["z", "z"]),
+        ((*make, "fields"), ["z", "w"]), ((*make, "fields"), ["z"]),
+        ((*make, "record"), "Other"), ((*ctor, "value", "enum"), "Other"),
+        ((*ctor, "value", "variant"), "Shift"), ((*ctor, "value", "variant"), "Missing"),
+        ((*match, "value", "enum"), "Missing"), ((*arms, 0), ["Range", ["a", "a"]]),
+        ((*arms, 0), ["Range", ["a"]]), ((*arms, 0), ["Range", ["a", "b"], 1]),
+        ((*arms, 1), ["Range", ["x", "y"]]), ((*arms, 1), ["Unknown", []]),
+        ((*wild, 0), [None, []]), ((*wild, 1), [None, ["x"]]),
+        ((*match, "operands", 0, "type"), "Int"), ((*match, "operands", 1, "type"), "Bool"),
+        ((*match, "operands", 2, "value"), "delta"),  # not bound in the Keep arm
+    ]:
+        program = copy.deepcopy(valid)
+        location = program
+        for key in path[:-1]:
+            location = location[key]
+        location[path[-1]] = replacement
+        yield encode(program)
+    # Both vectors are shortened together to isolate non-exhaustive matches.
+    incomplete = valid["statements"][5]["expression"]
+    incomplete["value"]["arms"].pop()
+    incomplete["operands"].pop()
+    yield encode(valid)
+
+
 def run(command, payload, cwd, reject=False):
     proc = subprocess.run(command, input=payload, capture_output=True, cwd=cwd,
                           env={"PATH": "", "HOME": str(cwd)}, timeout=30)
@@ -141,6 +180,110 @@ def run(command, payload, cwd, reject=False):
     elif proc.returncode != 0 or proc.stderr:
         raise AssertionError((command, proc.returncode, proc.stderr[:300]))
     return proc.stdout
+
+
+def test_codecs(compact, expand, temp):
+    def canonical(value):
+        return encode(value) + b"\n"
+
+    def require(ok):
+        if not ok:
+            raise AssertionError("unexpected BIR row conversion")
+
+    def invoke(tool, data, valid=True):
+        return run([tool], data, temp, reject=not valid)
+
+    def verify(doc):
+        raw = canonical(doc)
+        packed = invoke(compact, raw)
+        decoded = invoke(expand, packed)
+        require(decoded == raw and invoke(compact, decoded) == packed)
+        return json.loads(packed)
+
+    # Exercise nonstandard values and explicit overrides separately from
+    # the structural validation performed by the upstream index reader.
+    field = {"name": 'x🚲å,\n"', "type": "List[Int]"}
+    schema = {"name": "Box", "fields": [field]}
+    stmt = dict(
+        index=-1,
+        op="fn",
+        name="f",
+        type="Text",
+        parameters=[field],
+        api_types=[],
+        requires={"op": "lit", "value": 'Å🐝\n"'},
+        ensures=False,
+        calls=["f", "f"],
+        reads=["aa"],
+        direct=["write"],
+        effects=[],
+    )
+    doc = dict(
+        schema="bir.index",
+        version=1,
+        bir_version=2,
+        language_edition="0.38",
+        execution_rules=1,
+        records=[schema],
+        statements=[stmt],
+    )
+    pair = [field["name"], field["type"]]
+    expect = {
+        "schema": "bir.rows/1",
+        "edition": "0.38",
+        "records": [["Box", [pair]]],
+        "statements": [
+            [
+                "fn",
+                "f",
+                "Text",
+                [pair],
+                {k: v for k, v in stmt.items() if k not in ("op", "name", "type", "parameters")},
+            ]
+        ],
+    }
+    require(verify(doc) == expect)
+    rows = doc.pop("statements")
+    for enums in (None, [], [{"name": "Choice", "variants": [schema, {"name": "Other", "fields": None}]}]):
+        doc.update(enums=enums, statements=rows)
+        require(verify(doc) == dict(expect, enums=enums))
+    doc.update(language_edition="0.39-preview", records=[], statements=[])
+    require(verify(doc)["statements"] == [])
+    doc.pop("enums")
+    stmt.update(
+        index=0,
+        api_types=["Text", "List[Int]"],
+        requires=None,
+        ensures=None,
+        calls=[],
+        reads=[],
+        effects=["write"],
+    )
+    doc.update(statements=[stmt])
+    require(verify(doc)["statements"] == [["fn", "f", "Text", [pair], {"direct": ["write"]}]])
+    for key in ("version", "bir_version", "execution_rules", "schema", "language_edition"):
+        invoke(compact, canonical(dict(doc, **{key: 99 if isinstance(doc[key], int) else "unknown"})), False)
+    invoke(compact, canonical(dict(doc, statements=[dict(stmt, op="let")])), False)
+    for invalid in (
+        [],
+        [1],
+        ["fn", "f", "Int"],
+        ["fn", "f", "Int", [["x"]]],
+        ["fn", "f", "Int", [], {}, {}],
+        ["let", "x", 1],
+    ):
+        invoke(expand, canonical(dict(expect, statements=[invalid])), False)
+    invoke(compact, canonical(dict(doc, extra=True)), False)
+    invoke(compact, canonical(dict(doc, statements=[dict(stmt, extra=True)])), False)
+    invoke(expand, canonical(dict(expect, extra=True)), False)
+    invoke(expand, canonical(dict(expect, statements=[["fn", "f", "Bool", [], {"extra": False}]])), False)
+    invoke(
+        expand,
+        canonical(
+            dict(expect, enums=[{"name": "Q", "variants": [{"name": "x", "fields": None, "extra": False}]}])
+        ),
+        False,
+    )
 
 
 def main():
@@ -165,7 +308,16 @@ def main():
             raise AssertionError("different index Comb bytes")
         binary = build(bee, HERE / "index.bee", "index", "native")
         inputs = {"index": candidate.read_bytes()}
-        for name, source in [("effects", HERE / "effects.bee"), ("quote", HERE.parent / "quote.bee"),
+        codecs = {}
+        for op in ("compact", "expand"):
+            src = HERE / (op + ".bee")
+            inputs[op] = build(bee, src, op + ".comb").read_bytes()
+            if inputs[op] != build(seed, src, "ref-" + op + ".comb").read_bytes():
+                raise AssertionError(f"{op}: different Comb bytes")
+            codecs[op] = build(bee, src, op, "native")
+        test_codecs(codecs["compact"], codecs["expand"], temp)
+        for name, source in [("variants", HERE / "variants.bee"),
+                             ("effects", HERE / "effects.bee"), ("quote", HERE.parent / "quote.bee"),
                              ("journal", ROOT / "examples/payment-reconciliation/journal.bee"),
                              ("pollen", ROOT / "design/pollen/compiler.bee"),
                              ("compiler", HERE.parent / "compiler.bee")]:
@@ -179,8 +331,11 @@ def main():
             output = run([binary], data, temp)
             if output != run([seed, "run", reference], data, temp):
                 raise AssertionError(f"{name}: mismatching runner outputs")
-            if json.loads(output) != expected:
+            if json.dumps(json.loads(output), sort_keys=True) != json.dumps(expected, sort_keys=True):
                 raise AssertionError(f"{name}: index differs from independent graph traversal")
+            packed = run([codecs["compact"]], output, temp)
+            if run([codecs["expand"]], packed, temp) != output:
+                raise AssertionError(f"{name}: index changed after round trip")
             elapsed = []
             for _ in range(7):
                 start = time.perf_counter_ns()
@@ -193,12 +348,13 @@ def main():
                   "calls", sum(len(s["calls"]) for s in items), "reads", sum(len(s["reads"]) for s in items),
                   "median_ms", round(statistics.median(elapsed), 3))
         # Object order and escaping can change spelling without changing edges.
-        for name in ("effects", "journal", "quote"):
+        for name in ("effects", "journal", "quote", "variants"):
             data = json.loads(inputs[name])
             reordered = json.dumps(data, sort_keys=True, indent=2).encode()
             if json.loads(run([binary], reordered, temp)) != oracle(data):
                 raise AssertionError(f"{name}: changing JSON layout changed the index")
         cases = list(malformed(inputs["effects"], inputs["journal"]))
+        cases.extend(malformed_variants(inputs["variants"]))
         for case in cases:
             run([binary], case, temp, reject=True)
         print("rejected", len(cases))

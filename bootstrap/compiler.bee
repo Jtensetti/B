@@ -949,27 +949,32 @@ fn statement(xs: List[Text], lines: List[Text], row: Int, env: Text, samples: Li
     let op = at(xs, 0)
     let issue = at([sampleError(v, samples) for v in samples where v.row == row], 0)
     if issue != "" then problem(row, issue) else if op == "also" or op == "know" then directive(xs, row, env) else if op == "next" then handoff(xs, row, env) else if op == "enum" then defineEnum(xs, row, env) else if op == "unit" then defineUnit(xs, row, env) else if op == "domain" or op == "group" then defineDomain(xs, row, env) else if op == "import" and tally(xs) == 4 and lookup(env, "%alias" + at(xs, 3)) == "yes" then Statement { code = "{\"op\":\"permit\"}", schema = "", scope = env, row = row, error = "" } else if op == "permit" then permitStatement(xs, row, env) else if op == "print" and lookup(env, "%permit") == "restricted" then problem(row, "E_EFFECT") else if op == "record" then defineRecord(xs, row, env) else if op == "fn" then defineFunction(xs, lines, row, env, samples) else if op == "example" then exampleStatement(xs, row, env, samples) else simple(xs, row, env)
-record Program { statements: List[Text], records: List[Text], enums: List[Text], error: Text, line: Int }
-fn program(lines: List[Text], i: Int, env: Text, samples: List[Sample]) -> Program =
+fn separateSource(xs: List[Text]) -> Bool =
+    let op = at(xs, 0)
+    let synthesized = op == "fn" and at(xs, tally(xs) - 2) == "by" and at(xs, tally(xs) - 1) == "examples"
+    (op in ["import","know","also","next"]) or synthesized or (op == "example" and ("was" in xs))
+record Program { statements: List[Text], records: List[Text], enums: List[Text], error: Text, line: Int, spans: List[Text] }
+fn program(lines: List[Text], i: Int, env: Text, samples: List[Sample], mapped: Bool) -> Program =
     let row = skip(lines, i)
     let end = row >= tally(lines)
     let words = tokenize(at(lines, row))
     let line = if end then Logical { words = tokens(), row = row } else continuation(lines, row, words)
-    let step = if end then problem(row, "") else statement(line.words, lines, line.row, env, samples)
+    let step = if end then problem(row, "") else if mapped and separateSource(line.words) then problem(row, "E_SPANS") else statement(line.words, lines, line.row, env, samples)
     let done = end or step.error != ""
-    let tail = if done then Program { statements = tokens(), records = tokens(), enums = tokens(), error = step.error, line = pick_low(tally(lines), step.row + 1) } else program(lines, step.row + 1, if step.scope == "" then entry("%started", "yes") else step.scope, samples)
+    let tail = if done then Program { statements = tokens(), records = tokens(), enums = tokens(), error = step.error, line = pick_low(tally(lines), step.row + 1), spans = tokens() } else program(lines, step.row + 1, if step.scope == "" then entry("%started", "yes") else step.scope, samples, mapped)
     let schemas = if at(words, 0) == "record" then [step.schema] + tail.records else tail.records
     let variants = if at(words, 0) == "enum" then [step.schema] + tail.enums else tail.enums
-    if done or tail.error != "" then tail else Program { statements = [step.code] + tail.statements, records = schemas, enums = variants, error = "", line = 0 }
+    if done or tail.error != "" then tail else Program { statements = [step.code] + tail.statements, records = schemas, enums = variants, error = "", line = 0, spans = if mapped then ["[" + spell(row + 1) + "," + spell(step.row + 1) + "]"] + tail.spans else tail.spans }
 fn wire(raw: Text) -> Text = swap_text(swap_text(swap_text(raw, "<", "\\u003c"), ">", "\\u003e"), "&", "\\u0026")
-fn compileLines(lines: List[Text], env: Text) -> Text =
-    let expanded = acquire(lines)
-    let output = program(expanded, 0, env, collectSamples(expanded))
+fn compileLines(lines: List[Text], env: Text, mapped: Bool) -> Text =
+    let expanded = if mapped then lines else acquire(lines)
+    let output = program(expanded, 0, env, collectSamples(expanded), mapped)
     let records = if tally(output.records) == 0 then "" else ",\"records\":[" + stitch(output.records, ",") + "]"
     let enums = if tally(output.enums) == 0 then "" else ",\"enums\":[" + stitch(output.enums, ",") + "]"
     let header = "{\"schema\":\"bir\",\"version\":2,\"execution_rules\":1,\"language_edition\":\"0.39-preview\",\"statements\":["
     let error = if output.error != "" then output.error else if tally(output.statements) == 0 then "E_SYNTAX" else ""
-    if error != "" then "{\"error\":" + write_json(error) + ",\"line\":" + spell(pick_high(1, output.line)) + "}" else wire(header + stitch(output.statements, ",") + "]" + records + enums + "}")
+    let comb = if error == "" then wire(header + stitch(output.statements, ",") + "]" + records + enums + "}") else ""
+    if error != "" then "{\"error\":" + write_json(error) + ",\"line\":" + spell(pick_high(1, output.line)) + "}" else if mapped then "{\"schema\":\"bir.spans/1\",\"spans\":[" + stitch(output.spans, ",") + "],\"comb\":" + comb + "}" else comb
 record ModuleRef { alias: Text, path: Text, line: Int }
 fn moduleRef(xs: List[Text], i: Int) -> ModuleRef =
     let good = tally(xs) == 4 and quoted(at(xs, 1)) and at(xs, 2) == "as" and legal(at(xs, 3))
@@ -996,12 +1001,13 @@ fn linkedSource(raw: List[Text]) -> Text =
     let aliases = stitch([entry("%alias" + a, "yes") for a in scope.aliases], "")
     let env = aliases + stitch([moduleEntry(f) for f in scope.functions], "")
     let lines = [qualifyLine(s, scope.aliases) for s in rest(raw, 2)]
-    compileLines(lines, env)
+    compileLines(lines, env, false)
 fn compile(source: Text) -> Text =
     let lines = cut_text(source, "\n")
     let linked = at(lines, 0) == "@bee-modules/1"
+    let mapped = at(lines, 0) == "@bee-spans/1" or at(lines, 0) == "@bee-spans/1\r"
     let refs = dependencies(lines)
     let malformed = [ref.line for ref in refs where ref.path == ""]
     let duplicate = [ref.line for ref in refs where tally([r for r in refs where r.alias == ref.alias and r.line < ref.line]) > 0]
-    if linked then linkedSource(lines) else if tally(malformed) > 0 then "{\"error\":\"E_IMPORT\",\"line\":" + spell(malformed[0] ?? 1) + "}" else if tally(duplicate) > 0 then "{\"error\":\"E_NAME\",\"line\":" + spell(duplicate[0] ?? 1) + "}" else if tally(refs) > 0 then "{\"imports\":" + write_json(refs) + "}" else compileLines(lines, "")
+    if mapped then compileLines(rest(lines, 1), "", true) else if linked then linkedSource(lines) else if tally(malformed) > 0 then "{\"error\":\"E_IMPORT\",\"line\":" + spell(malformed[0] ?? 1) + "}" else if tally(duplicate) > 0 then "{\"error\":\"E_NAME\",\"line\":" + spell(duplicate[0] ?? 1) + "}" else if tally(refs) > 0 then "{\"imports\":" + write_json(refs) + "}" else compileLines(lines, "", false)
 print compile(read_input())

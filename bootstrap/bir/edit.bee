@@ -1,0 +1,54 @@
+record Edit { index: Int, source: Text }
+record Patch { schema: Text, source_sha256: Text, edits: List[Edit] }
+record Request { source: Text, source_sha256: Text, spans: List[List[Int]], patch: Patch }
+fn digest(hash: Text) -> Bool =
+    tally(hash) == 64 and tally([c for c in cut_text(swap_text(hash, "", "|:"), "|:") where c != "" and not has_text("0123456789abcdef", c)]) == 0
+fn bound(pair: List[Int], i: Int) -> Int = pair[i] ?? 0
+fn validPair(pair: List[Int], previous: Int, limit: Int) -> Bool =
+    let lo = bound(pair, 0)
+    let hi = bound(pair, 1)
+    tally(pair) == 2 and lo > previous and hi >= lo and hi <= limit
+fn ordered(spans: List[List[Int]], limit: Int) -> Bool =
+    let bad = [i for i in steps(tally(spans)) where not validPair(spans[i] ?? steps(0), if i == 0 then 0 else bound(spans[i - 1] ?? steps(0), 1), limit)]
+    tally(bad) == 0
+fn countLines(lines: List[Text], text: Text) -> Int =
+    tally(lines) - (if finishes_with(text, "\n") then 1 else 0)
+fn original(lines: List[Text], lo: Int, hi: Int) -> Text =
+    if lo > hi then "" else stitch([lines[lo - 1 + i] ?? "" for i in steps(hi - lo + 1)], "\n") + (if hi < tally(lines) then "\n" else "")
+fn ending(lines: List[Text], hi: Int) -> Text =
+    if hi >= tally(lines) then "" else if finishes_with(lines[hi - 1] ?? "", "\r") then "\r\n" else "\n"
+fn bom() -> Text = read_json("\"\\ufeff\"")
+fn replacement(text: Text, keepBom: Bool) -> Text =
+    let marker = bom()
+    let prefix = if keepBom and not begins_with(text, marker) then marker else ""
+    let content = cut_text(text, "\n")
+    let last = countLines(content, text)
+    let line = swap_text(content[last - 1] ?? "", "\r", "")
+    let malformed = has_text(swap_text(text, "\r\n", ""), "\r") or (begins_with(text, marker) and (not keepBom or begins_with(text, marker + marker)))
+    if malformed or strip(swap_text(line, marker, "")) == "" then "" else prefix + original(content, 1, last - 1) + line
+fn part(i: Int, spans: List[List[Int]], lines: List[Text], changes: Dict[Text, Text]) -> Text =
+    let span = spans[i] ?? steps(0)
+    let first = if i == 0 then 1 else bound(spans[i - 1] ?? steps(0), 1) + 1
+    let lo = bound(span, 0)
+    let hi = bound(span, 1)
+    let key = spell(i)
+    let body = if key in changes then (changes[key] ?? "") + ending(lines, hi) else original(lines, lo, hi)
+    original(lines, first, lo - 1) + body
+fn validDigest(ok: Bool) -> Bool pure requires ok = ok
+fn validSpans(ok: Bool) -> Bool pure requires ok = ok
+fn validEdits(ok: Bool) -> Bool pure requires ok = ok
+
+let request: Request = read_json(read_input())
+let patch = request.patch
+assert validDigest(patch.schema == "bir.edit/1" and digest(request.source_sha256) and patch.source_sha256 == request.source_sha256)
+let lines = cut_text(request.source, "\n")
+let last = countLines(lines, request.source)
+let spans = request.spans
+assert validSpans(request.source != "" and ordered(spans, last))
+assert validEdits(tally(patch.edits) > 0 and tally([e for e in patch.edits where e.index < 0 or e.index >= tally(spans)]) == 0)
+let marked = begins_with(request.source, bom())
+let changes = {spell(e.index): replacement(e.source, marked and bound(spans[e.index] ?? steps(0), 0) == 1) for e in patch.edits}
+assert validEdits(tally(changes) == tally(patch.edits) and not ("" in contents(changes)))
+let suffix = original(lines, bound(spans[tally(spans) - 1] ?? steps(0), 1) + 1, last)
+let candidate = stitch([part(i, spans, lines, changes) for i in steps(tally(spans))], "") + suffix
+print "{\"schema\":\"bir.candidate/1\",\"source\":" + write_json(candidate) + "}"

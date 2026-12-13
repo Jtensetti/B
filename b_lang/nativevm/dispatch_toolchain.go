@@ -14,7 +14,9 @@ import (
 // This entry point must not reference the seed's source parser or checker.
 // Only the embedded Bee program translates source. The host supplies files,
 // the Comb VM and the same linker and package formats as the seed.
-const beeUsage = "bee check [--json] SOURCE | run SOURCE|FILE.hive | build SOURCE [--target comb|native|hive] -o OUTPUT | freeze SOURCE.bee -o NEW.hive | thaw --expect-sha256 HEX INPUT.hive -o NEW.zip | rebuild COMPILER.bee -o OUTPUT | verify [--expect-sha256 HEX] FILE.hive"
+// Only linked distributions built with the BIR programs expose these operations.
+var birCommand func(*os.File, []string, func() []byte) int
+var beeUsage = "bee check [--json] SOURCE | run SOURCE|FILE.hive | build SOURCE [--target comb|native|hive] -o OUTPUT | freeze SOURCE.bee -o NEW.hive | thaw --expect-sha256 HEX INPUT.hive -o NEW.zip | rebuild COMPILER.bee -o OUTPUT | verify [--expect-sha256 HEX] FILE.hive"
 
 type beeCompiler struct {
 	capture    func(string) []byte
@@ -58,6 +60,9 @@ func (c beeCompiler) rebuild(exe *os.File, trim int64, source, output string) in
 	// The operator is explicitly choosing to execute this compiler source.
 	// Read it once and use the exact same bytes for both passes.
 	text := strings.TrimPrefix(string(readFile(source)), "\ufeff")
+	if reservedCompilerInput(text) {
+		fail("E_SOURCE: invalid compiler source")
+	}
 	next, raw := c.translate(source, text)
 	_, again := (beeCompiler{program: next}).translate(source, text)
 	if !bytes.Equal(raw, again) {
@@ -94,19 +99,41 @@ func beeCheckJSON(exe *os.File, args []string, frontend sourceFrontend, diag *be
 	return 0
 }
 
-func dispatch(exe *os.File) int {
-	raw, trim, ok := readToolPayload(exe)
-	if !ok {
+// The release linker pins the approved compact bytes and exercises the
+// compiler before publishing. A manual build without a pin must still
+// decompress its compiler before any command, as must appended toolchains.
+var releaseCompilerSHA256 string
+
+func linkedCompilerBytes() []byte {
+	raw, err := decodeCompact(bytes.NewReader(releaseCompiler), int64(len(releaseCompiler)))
+	if err != nil {
+		fail("E_TOOLCHAIN: invalid linked compiler: %v", err)
+	}
+	if len(raw) == 0 {
+		fail("E_TOOLCHAIN: invalid linked compiler")
+	}
+	return raw
+}
+
+func compilerInput(exe *os.File) (func() []byte, int64) {
+	raw, trim, installed := readToolPayload(exe)
+	if !installed {
 		if len(releaseCompiler) == 0 {
 			fail("E_TOOLCHAIN: install a compiler using bvm toolchain")
 		}
-		var err error
-		raw, err = decodeCompact(bytes.NewReader(releaseCompiler), int64(len(releaseCompiler)))
-		if err != nil {
-			fail("E_TOOLCHAIN: invalid linked compiler: %v", err)
+		if releaseCompilerSHA256 != "" {
+			if fmt.Sprintf("%x", sha256.Sum256(releaseCompiler)) != releaseCompilerSHA256 {
+				fail("E_TOOLCHAIN: linked compiler checksum mismatch")
+			}
+			return linkedCompilerBytes, 0
 		}
+		raw = linkedCompilerBytes()
 	}
+	return func() []byte { return raw }, trim
+}
 
+func dispatch(exe *os.File) int {
+	compilerBytes, trim := compilerInput(exe)
 	args := os.Args[1:]
 	if len(args) == 0 || args[0] == "--help" {
 		fmt.Println(beeUsage)
@@ -115,7 +142,7 @@ func dispatch(exe *os.File) int {
 	action, args := args[0], args[1:]
 	switch action {
 	case "--version":
-		fmt.Printf("Bee %s (compiler %x, VM %s)\n", beeCompilerEdition, sha256.Sum256(raw), engineVersion)
+		fmt.Printf("Bee %s (compiler %x, VM %s)\n", beeCompilerEdition, sha256.Sum256(compilerBytes()), engineVersion)
 		return 0
 	case "verify":
 		if len(args) < 1 || !bundlePath(args[len(args)-1]) {
@@ -164,6 +191,11 @@ func dispatch(exe *os.File) int {
 			fail("E_FREEZE: %v", err)
 		}
 		return 0
+	case "bir":
+		if birCommand == nil {
+			fail("E_USAGE: %s", beeUsage)
+		}
+		return birCommand(exe, args, compilerBytes)
 	case "freeze", "rebuild", "check", "build":
 	default:
 		fail("E_USAGE: %s", beeUsage)
@@ -176,7 +208,7 @@ func dispatch(exe *os.File) int {
 		return 0
 	}
 	var diagnostic beeDiagnostic
-	c := beeCompiler{program: compilerProgram(raw), diagnostic: &diagnostic, inputs: map[string]bool{}}
+	c := beeCompiler{program: compilerProgram(compilerBytes()), diagnostic: &diagnostic, inputs: map[string]bool{}}
 	if action == "freeze" {
 		return c.freeze(exe, args)
 	}
