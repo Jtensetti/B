@@ -10,8 +10,8 @@ import (
 )
 
 // decodeTypedJSON attempts a narrow, allocation-light decoder before the
-// canonical JSON parser. The shortcuts handle numeric lists and lists
-// of simple records. They never make a rejection decision.
+// canonical JSON parser. The shortcuts handle scalar lists, record lists
+// and nested documents. They never make a rejection decision.
 func (m *machine) decodeTypedJSON(input, typ string) any {
 	if typ == "List[Int]" {
 		if values, ok := scanTypedJSONInts(input); ok {
@@ -32,6 +32,9 @@ func (m *machine) decodeTypedJSON(input, typ string) any {
 			return values
 		}
 		return m.guardOwnedJSON(parseJSON(input), typ)
+	}
+	if doc, ok := m.scanTypedJSONDocument(input, typ); ok {
+		return doc
 	}
 	rows, suffix, ok := m.scanTypedJSONRecords(input, typ)
 	if ok {
@@ -404,7 +407,7 @@ func (b *typedJSONRowBlocks) newRow(keys []string) *object {
 	row := &b.remaining[0]
 	b.remaining = b.remaining[1:]
 	row.keys = keys
-	row.small = &row.cells
+	row.storage = &row.cells
 	return &row.object
 }
 

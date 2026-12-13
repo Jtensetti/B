@@ -85,7 +85,7 @@ func TestGuardedSmallRecordSharesSchemaNotValues(t *testing.T) {
 	input.setTyped(0, integer(3))
 	input.setTyped(1, "original")
 	checked := m.guard(input, "Entry").(*object)
-	if input == checked || checked.small == nil || checked.data != nil ||
+	if input == checked || checked.slots() == nil ||
 		render(input, "compact") != `{"amount":3,"note":"original"}` ||
 		render(checked, "compact") != `{"amount":3.0,"note":"original"}` {
 		t.Fatal("ordinary check must copy fields into small slots and still widen Int")
@@ -97,7 +97,7 @@ func TestGuardedSmallRecordSharesSchemaNotValues(t *testing.T) {
 		t.Fatal("updating the checked value changed its source or key order")
 	}
 	owned := m.guardOwnedJSON(input, "Entry").(*object)
-	if owned != input || owned.small == nil || owned.data != nil ||
+	if owned != input || owned.slots() == nil ||
 		render(owned, "compact") != `{"amount":3.0,"note":"original"}` {
 		t.Fatal("owned check must preserve slots and validate")
 	}

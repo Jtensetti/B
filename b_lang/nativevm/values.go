@@ -6,86 +6,114 @@ import (
 	"io"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 )
 
-// An object keeps source/JSON insertion order, including after key replacement.
+// An object keeps insertion order. Its storage is either a dictionary,
+// four inline cells, or a dense slice. Using one slot for these mutually
+// exclusive cases keeps the size of small JSON row blocks unchanged.
 type object struct {
-	keys  []string
-	data  map[string]any
-	small *[4]any
+	keys    []string
+	storage any // map[string]any, *[4]any or []any
 }
 
-// Typed JSON already has a stable schema. Inline its smallest rows in one
-// allocation, without a per-row hash table. The schema keys are shared.
 type smallObject struct {
 	object
 	cells [4]any
 }
 
+// Keep linear field searches bounded, as in the typed JSON scanner.
+const maxDenseFields = 32
+
 func newTypedObject(keys []string) *object {
+	// A later extension must not write through the shared schema.
+	keys = keys[:len(keys):len(keys)]
+	if len(keys) > maxDenseFields {
+		return &object{keys: keys, storage: make(map[string]any, len(keys))}
+	}
 	if len(keys) > 4 {
-		return &object{keys: keys, data: make(map[string]any, len(keys))}
+		return &object{keys: keys, storage: make([]any, len(keys))}
 	}
 	row := &smallObject{}
-	row.keys = keys
-	row.small = &row.cells
+	row.keys, row.storage = keys, &row.cells
 	return &row.object
 }
 
-func (o *object) lookup(k string) (any, bool) {
-	if o.small != nil {
-		for i, key := range o.keys {
-			if key == k {
-				return o.small[i], true
-			}
-		}
-		return nil, false
+func (o *object) slots() []any {
+	switch cells := o.storage.(type) {
+	case *[4]any:
+		return cells[:len(o.keys)]
+	case []any:
+		return cells
 	}
-	v, ok := o.data[k]
-	return v, ok
+	return nil
+}
+
+func (o *object) lookup(k string) (any, bool) {
+	if data, ok := o.storage.(map[string]any); ok {
+		v, found := data[k]
+		return v, found
+	}
+	if i := slices.Index(o.keys, k); i >= 0 {
+		return o.slots()[i], true
+	}
+	return nil, false
 }
 
 func (o *object) value(i int) any {
-	if o.small != nil {
-		return o.small[i]
+	if data, ok := o.storage.(map[string]any); ok {
+		return data[o.keys[i]]
 	}
-	return o.data[o.keys[i]]
+	return o.slots()[i]
 }
 
 func (o *object) setTyped(i int, v any) {
-	if o.small != nil {
-		o.small[i] = v
+	if data, ok := o.storage.(map[string]any); ok {
+		data[o.keys[i]] = v
 	} else {
-		o.data[o.keys[i]] = v
+		o.slots()[i] = v
 	}
 }
 
-func newObject() *object { return &object{data: map[string]any{}} }
+func newObject() *object { return &object{storage: map[string]any{}} }
+
 func (o *object) set(k string, v any) {
-	if o.small != nil {
-		// A general write can add a field. Preserve order and avoid
-		// changing the shared schema or widening another row.
-		o.data = make(map[string]any, len(o.keys)+1)
-		for i, key := range o.keys {
-			o.data[key] = o.small[i]
+	data, mapped := o.storage.(map[string]any)
+	if !mapped {
+		cells := o.slots()
+		if i := slices.Index(o.keys, k); i >= 0 {
+			cells[i] = v
+			return
 		}
-		o.small = nil
+		// Only adding a field needs a new, open layout.
+		data = make(map[string]any, len(o.keys)+1)
+		for i, key := range o.keys {
+			data[key] = cells[i]
+		}
+		o.storage = data
 	}
-	if _, ok := o.data[k]; !ok {
+	if _, ok := data[k]; !ok {
 		o.keys = append(o.keys, k)
 	}
-	o.data[k] = v
+	data[k] = v
 }
+
 func (o *object) copy() *object {
+	if cells := o.slots(); cells != nil {
+		v := newTypedObject(o.keys)
+		copy(v.slots(), cells)
+		return v
+	}
 	v := newObject()
 	for i, k := range o.keys {
 		v.set(k, o.value(i))
 	}
 	return v
 }
+
 func integer(i int) *big.Int { return big.NewInt(int64(i)) }
 func number(v json.Number) any {
 	s := string(v)
@@ -266,8 +294,17 @@ func render(v any, mode string) string {
 func renderJSONInto(out *strings.Builder, v any, mode, sep, colon string) {
 	switch x := v.(type) {
 	case []any:
+		top := out.Len() == 0
 		out.WriteByte('[')
 		for i, value := range x {
+			// Estimate a large, top-level record array from its actual prefix.
+			// Bound both the per-item estimate and the speculative allocation.
+			if top && i == 16 && len(x) >= 128 && out.Cap() < 64<<10 {
+				if _, row := value.(*object); row {
+					width := min(out.Len()/16, 512)
+					out.Grow(min(len(x)-i, (4<<20)/width) * width)
+				}
+			}
 			if i != 0 {
 				out.WriteString(sep)
 			}
@@ -484,7 +521,7 @@ func (m *machine) guardValue(v any, typ string, owned bool) any {
 						}
 					}
 				}
-				if exact && (owned || (len(fields) > 0 && len(fields) <= 4)) {
+				if exact && (owned || (len(fields) > 0 && len(fields) <= maxDenseFields)) {
 					out := o
 					if !owned {
 						// Only the ordered schema is shared, not field values.

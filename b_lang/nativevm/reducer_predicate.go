@@ -35,18 +35,18 @@ func (f *rowField) read(row any) (any, bool) {
 	if !ok || record == nil {
 		return nil, false
 	}
-	if record.small == nil {
+	if record.slots() == nil {
 		return record.lookup(f.key)
 	}
 	// Typed rows share immutable schema keys, never values. Cache a
 	// slot per running reducer, not on the shared expression tree.
 	if len(record.keys) > f.slot && &record.keys[0] == f.schema {
-		return record.small[f.slot], true
+		return record.slots()[f.slot], true
 	}
 	for i, key := range record.keys {
 		if key == f.key {
 			f.schema, f.slot = &record.keys[0], i
-			return record.small[i], true
+			return record.slots()[i], true
 		}
 	}
 	return nil, false

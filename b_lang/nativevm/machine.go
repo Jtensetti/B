@@ -14,9 +14,10 @@ import (
 type scope struct {
 	parent *scope
 	values map[string]any
+	slots  []localSlot
 }
 
-func (s *scope) child() *scope { return &scope{s, map[string]any{}} }
+func (s *scope) child() *scope { return &scope{parent: s, values: map[string]any{}} }
 func (s *scope) get(name string) any {
 	v := s.raw(name)
 	switch xs := v.(type) {
@@ -36,6 +37,15 @@ func (s *scope) raw(name string) any {
 }
 func (s *scope) lookup(name string) (any, bool) {
 	for ; s != nil; s = s.parent {
+		if s.slots != nil {
+			// A repeated binder or postcondition result shadows the previous slot.
+			for i := len(s.slots) - 1; i >= 0; i-- {
+				if s.slots[i].name == name {
+					return s.slots[i].value, true
+				}
+			}
+			continue
+		}
 		if v, ok := s.values[name]; ok {
 			return v, true
 		}
@@ -44,6 +54,7 @@ func (s *scope) lookup(name string) (any, bool) {
 }
 
 type machine struct {
+	freeScopes      []*scope
 	work            *int
 	global          *scope
 	records         map[string][]field
@@ -189,16 +200,22 @@ func (m *machine) call(f *stmt, args []any) any {
 		}
 	}
 	readOnlyBytes := m.guardParameters && !linked && isNativeByteLeaf(f)
-	local := m.global.child()
+	width := len(f.Parameters)
+	if f.Ensures != nil {
+		width++
+	}
+	local := m.localScope(m.global, width)
+	defer m.releaseScope(local)
 	for i, p := range f.Parameters {
-		local.values[p.Name] = args[i]
+		v := args[i]
 		if m.guardParameters {
 			if readOnlyBytes && i == len(f.Parameters)-1 {
 				m.checkReadOnlyIntList(args[i])
 			} else {
-				local.values[p.Name] = m.guard(args[i], p.Type)
+				v = m.guardParameter(args[i], p.Type)
 			}
 		}
+		local.setSlot(i, p.Name, v)
 	}
 	if f.Requires != nil && !m.eval(f.Requires, local).(bool) {
 		fail("E_CONTRACT: Precondition of %s failed", f.Name)
@@ -210,7 +227,7 @@ func (m *machine) call(f *stmt, args []any) any {
 		v = m.eval(f.Expression, local)
 	}
 	if f.Ensures != nil {
-		local.values["result"] = v
+		local.setSlot(len(f.Parameters), "result", v)
 		if !m.eval(f.Ensures, local).(bool) {
 			fail("E_CONTRACT: Postcondition of %s failed", f.Name)
 		}
@@ -282,9 +299,12 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		return m.decodeTypedJSON(input, name)
 	case "bind", "let_expr":
-		local := s.child()
-		local.values[name] = arg(0)
-		return m.eval(a[1], local)
+		value := arg(0)
+		local := m.localScope(s, 1)
+		local.setSlot(0, name, value)
+		result := m.eval(a[1], local)
+		m.releaseScope(local)
+		return result
 	case "conditional":
 		if arg(0).(bool) {
 			return arg(1)
@@ -362,6 +382,13 @@ func (m *machine) eval(e *expr, s *scope) any {
 			}
 			seed = owner.guard(seed, "Int")
 			return owner.native.invoke(leaf.Expression, []any{seed, inlineNativeOctets(raw)})
+		}
+		var passed [smallScopeSize]any
+		if len(a)-1 <= len(passed) {
+			for i := 1; i < len(a); i++ {
+				passed[i-1] = arg(i)
+			}
+			return m.call(f, passed[:len(a)-1])
 		}
 		return m.call(f, args(1))
 	case "list":
@@ -612,7 +639,8 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 		predicate = buildRowPredicate(condition, binder, 4)
 		field = planRowField(value, binder)
 	}
-	local := s.child()
+	local := m.localScope(s, len(names))
+	defer m.releaseScope(local)
 	visit := func(k, v any) {
 		// Only a successful pure guard can skip evaluation. A mismatched
 		// row takes the ordinary path, with the original scope and order.
@@ -631,9 +659,9 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 			item, projected = field.read(k)
 		}
 		if !projected {
-			local.values[names[0].(string)] = k
+			local.setSlot(0, names[0].(string), k)
 			if len(names) == 2 {
-				local.values[names[1].(string)] = v
+				local.setSlot(1, names[1].(string), v)
 			}
 			if !checked && !m.eval(condition, local).(bool) {
 				return
@@ -775,6 +803,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 	binder := d["binder"].(string)
 	fields := d["fields"].([]any)
 	out := newObject()
+	accumulators := out.storage.(map[string]any)
 	local := s.child()
 	type reduction struct {
 		key, op      string
@@ -820,7 +849,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 				}
 			}
 		}
-		if _, exists := out.data[r.key]; exists {
+		if _, exists := accumulators[r.key]; exists {
 			// Old Comb with duplicate labels shares the same accumulator.
 			uniqueKeys = false
 		}
@@ -854,7 +883,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 					// A count is bounded by the length of the input slice.
 					r.count++
 				} else {
-					out.set(r.key, arithmetic("add", out.data[r.key], integer(1)))
+					out.set(r.key, arithmetic("add", accumulators[r.key], integer(1)))
 				}
 				continue
 			}
@@ -879,10 +908,10 @@ func (m *machine) summarize(e *expr, s *scope) any {
 					r.intSum.Add(r.intSum, n)
 					continue
 				}
-				out.set(r.key, arithmetic("add", out.data[r.key], v))
+				out.set(r.key, arithmetic("add", accumulators[r.key], v))
 				r.intSum = nil
 			case "min", "max":
-				old := out.data[r.key]
+				old := accumulators[r.key]
 				if old == nil {
 					out.set(r.key, v)
 				} else {
@@ -896,7 +925,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 	for _, r := range rows {
 		if uniqueKeys && r.op == "count" {
 			out.set(r.key, big.NewInt(r.count))
-		} else if out.data[r.key] == nil {
+		} else if accumulators[r.key] == nil {
 			out.set(r.key, r.empty)
 		}
 	}

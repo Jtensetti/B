@@ -40,9 +40,11 @@ func TestIntegerReducersAreExactAndPreserveInputs(t *testing.T) {
 			[]any{"total", "sum", json.Number("1"), nil, nil},
 			[]any{"rows", "count", nil, nil, nil},
 			[]any{"positive", "count", nil, json.Number("2"), nil})
-		if result.data["total"].(*big.Int).Cmp(expected) != 0 ||
-			result.data["rows"].(*big.Int).Int64() != int64(len(items)) ||
-			result.data["positive"].(*big.Int).Int64() != positive {
+		total, _ := result.lookup("total")
+		rows, _ := result.lookup("rows")
+		count, _ := result.lookup("positive")
+		if total.(*big.Int).Cmp(expected) != 0 || rows.(*big.Int).Int64() != int64(len(items)) ||
+			count.(*big.Int).Int64() != positive {
 			t.Fatalf("trial %d wrong result: %v", sample, result)
 		}
 		for i, item := range items {
@@ -56,13 +58,13 @@ func TestIntegerReducersAreExactAndPreserveInputs(t *testing.T) {
 func TestReducersRetainFloatPromotionAndLegacyDuplicateKeys(t *testing.T) {
 	promoted := reducerTrial([]any{integer(1), float64(2.5), integer(3)}, "Int",
 		[]any{"total", "sum", json.Number("1"), nil, nil})
-	if got := promoted.data["total"]; got != 6.5 {
+	if got, _ := promoted.lookup("total"); got != 6.5 {
 		t.Fatalf("mixed sum: got %v", got)
 	}
 	both := reducerTrial([]any{integer(2), integer(5)}, "Int",
 		[]any{"same", "count", nil, nil, nil},
 		[]any{"same", "sum", json.Number("1"), nil, nil})
-	if got := both.data["same"].(*big.Int).Int64(); got != 9 {
+	if got, _ := both.lookup("same"); got.(*big.Int).Int64() != 9 {
 		t.Fatalf("legacy shared accumulator: got %d", got)
 	}
 }

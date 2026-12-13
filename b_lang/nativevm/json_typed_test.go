@@ -227,7 +227,7 @@ func TestTypedJSONInlineRecordSemantics(t *testing.T) {
 	m := typedJSONTestMachine()
 	rows := m.decodeTypedJSON(`[{"status":"paid","amount":7},{"amount":8,"status":"pending"}]`, "List[Entry]").([]any)
 	first, second := rows[0].(*object), rows[1].(*object)
-	if first.small == nil || first.data != nil || second.small == nil {
+	if first.slots() == nil || second.slots() == nil {
 		t.Fatal("expected dense rows without a hash table")
 	}
 	canonical := m.guard(parseJSON(`[{"status":"paid","amount":7}]`), "List[Entry]").([]any)[0]
@@ -251,8 +251,8 @@ func TestTypedJSONInlineRecordSemantics(t *testing.T) {
 	}
 	wide := newTypedObject([]string{"a", "b", "c", "d", "e"})
 	wide.setTyped(4, integer(7))
-	if wide.small != nil || wide.value(4).(interface{ String() string }).String() != "7" {
-		t.Fatal("wide record should retain its map")
+	if len(wide.slots()) != 5 || wide.value(4).(interface{ String() string }).String() != "7" {
+		t.Fatal("wide typed record should use dense cells")
 	}
 }
 
