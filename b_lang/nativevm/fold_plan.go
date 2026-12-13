@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"math"
 	"math/big"
 )
 
@@ -128,7 +129,7 @@ func (p *foldScanner) predicate(e *expr, binder string, depth int) foldTest {
 	}
 	op, _ := e.Value.(string)
 	if field.Type == "Int" {
-		return foldIntTest(slot, op, lit)
+		return p.intTest(slot, op, lit, binder)
 	}
 	if lit.Op != "literal" || len(lit.Operands) != 0 || (op != "==" && op != "!=") {
 		return nil
@@ -151,17 +152,46 @@ func (p *foldScanner) predicate(e *expr, binder string, depth int) foldTest {
 	return nil
 }
 
-func foldIntTest(slot uint8, op string, lit *expr) foldTest {
+func (c *foldCell) integer(scratch *big.Int) *big.Int {
+	if c.wide != nil {
+		return c.wide
+	}
+	return scratch.SetInt64(c.n)
+}
+
+func (p *foldScanner) intTest(slot uint8, op string, lit *expr, binder string) foldTest {
 	neg := lit.Op == "neg" && len(lit.Operands) == 1
 	if neg {
 		lit = lit.Operands[0]
 	}
-	if lit == nil || lit.Op != "literal" || len(lit.Operands) != 0 {
+	test := relation(op)
+	if lit == nil || test == nil {
+		return nil
+	}
+	if j, ok := p.column(lit, binder); ok && lit.Type == "Int" {
+		return func(r *foldRow) bool {
+			a, b := &r[slot], &r[j]
+			if a.wide == nil && b.wide == nil && (!neg || b.n != math.MinInt64) {
+				y := b.n
+				if neg {
+					y = -y
+				}
+				return test(cmp.Compare(a.n, y))
+			}
+			// Negate a private copy. Other predicates or sums may still read b.
+			var x, y big.Int
+			rhs := b.integer(&y)
+			if neg {
+				rhs = y.Neg(rhs)
+			}
+			return test(a.integer(&x).Cmp(rhs))
+		}
+	}
+	if lit.Op != "literal" || len(lit.Operands) != 0 {
 		return nil
 	}
 	raw, ok := lit.Value.(json.Number)
-	test := relation(op)
-	if !ok || len(raw) > 256 || test == nil {
+	if !ok || len(raw) > 256 {
 		return nil
 	}
 	bound, ok := new(big.Int).SetString(string(raw), 10)

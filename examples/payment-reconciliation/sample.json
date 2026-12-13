@@ -1,0 +1,5 @@
+[
+  {"kind": "sale", "amount_ore": 12500, "control_ore": 12500, "manual": false},
+  {"kind": "refund", "amount_ore": 2500, "control_ore": -2500, "manual": true},
+  {"kind": "sale", "amount_ore": 5000, "control_ore": 5000, "manual": false}
+]

@@ -172,7 +172,10 @@ func (m *machine) foldGuard(p *recordFold, typ string, v any) (invalid *fault) {
 			invalid = &f
 		}
 	}()
-	obj := m.guardOwnedJSON(v, typ).(*object)
+	obj, ok := m.guardOwnedJSON(v, typ).(*object)
+	if !ok {
+		fail("E_TYPE: expected %s", typ)
+	}
 	for i := range p.scanner.keys {
 		switch x := obj.value(i).(type) {
 		case string:

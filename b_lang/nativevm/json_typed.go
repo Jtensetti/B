@@ -159,23 +159,32 @@ func (m *machine) tryCanonicalJSONSuffix(suffix, typ string) (rows []any, ok boo
 	return rows, len(rows) != 0
 }
 
+// Use the same type resolution for retained and streamed schemas.
+// A record name in an archive must not shadow a builtin or an enum.
+func (m *machine) typedRecordFields(name string) []field {
+	switch name {
+	case "Any", "None", "Int", "Float", "Bool", "Text", "Option", "List", "Dict", "Record":
+		return nil
+	case "Color":
+		if m.preview {
+			return nil
+		}
+	}
+	if strings.ContainsRune(name, '[') {
+		return nil
+	}
+	if _, isEnum := m.enums[name]; isEnum {
+		return nil
+	}
+	return m.records[name]
+}
+
 func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) {
 	base, args := descriptor(typ)
 	if base != "List" || len(args) != 1 {
 		return nil, "", false
 	}
-	name := args[0]
-	switch name {
-	case "Any", "None", "Int", "Float", "Bool", "Text", "Option", "List", "Dict", "Record":
-		return nil, "", false
-	}
-	if strings.ContainsRune(name, '[') {
-		return nil, "", false
-	}
-	if _, isEnum := m.enums[name]; isEnum {
-		return nil, "", false
-	}
-	fields := m.records[name]
+	fields := m.typedRecordFields(args[0])
 	if len(fields) == 0 || len(fields) > 32 {
 		return nil, "", false
 	}

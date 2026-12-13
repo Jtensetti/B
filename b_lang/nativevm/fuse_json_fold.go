@@ -54,7 +54,7 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 		return 0
 	}
 	base, item := descriptor(typ)
-	if base != "List" || len(item) != 1 || len(m.records[item[0]]) == 0 {
+	if base != "List" || len(item) != 1 {
 		return 0
 	}
 	for i, s := range stmts {
@@ -65,10 +65,7 @@ func (m *machine) tryFusedJSONFold(stmts []stmt, index int) int {
 			return 0
 		}
 	}
-	if _, enum := m.enums[item[0]]; enum {
-		return 0
-	}
-	scanner := newFoldScanner(m.records[item[0]])
+	scanner := newFoldScanner(m.typedRecordFields(item[0]))
 	if scanner == nil {
 		return 0
 	}
