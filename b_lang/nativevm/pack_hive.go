@@ -123,7 +123,7 @@ func portableCombFile(file *os.File, running bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(files) != 1 || len(archive.members) != 2 {
+	if !running && (len(files) != 1 || len(archive.members) != 2) {
 		return nil, errors.New("standalone Hive conversion cannot discard other payloads")
 	}
 	spec := files[target.Args[0]]

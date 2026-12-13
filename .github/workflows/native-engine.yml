@@ -98,6 +98,8 @@ jobs:
             --bee "$RUNNER_TEMP/permanence/bee$suffix"
           python -I experiments/toolchain/continuity.py --engine "./${{ matrix.binary }}" \
             --runner "$RUNNER_TEMP/bee-runner$suffix" --bee "$RUNNER_TEMP/permanence/bee$suffix"
+          python -I experiments/toolchain/freeze.py --engine "./${{ matrix.binary }}" \
+            --bee "$RUNNER_TEMP/permanence/bee$suffix"
       - uses: actions/checkout@v4
         if: matrix.platform == 'linux-amd64'
         with:
@@ -111,7 +113,8 @@ jobs:
         run: |
           python -I experiments/toolchain/coverage.py --engine ./bvm \
             --bee-engine "$RUNNER_TEMP/permanence/bee" --queens .coverage-reference/queens-hive \
-            --against experiments/toolchain/checkpoint.json --out "$RUNNER_TEMP/permanence/coverage.json"
+            --against experiments/toolchain/checkpoint.json --require-parity --out "$RUNNER_TEMP/permanence/coverage.json"
+          python -I experiments/toolchain/clients/replay.py --bee "$RUNNER_TEMP/permanence/bee"
       - name: Check the downloadable pure Bee runner and write its receipt
         shell: bash
         env:

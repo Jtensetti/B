@@ -33,7 +33,7 @@ func sortedModuleNames[T any](entries map[string]T) []string {
 	sort.Strings(keys)
 	return keys
 }
-func projectFor(file string, loadAdapters bool) (sourceProject, string) {
+func projectLocation(file string) (string, string) {
 	full, err := filepath.Abs(file)
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -41,17 +41,7 @@ func projectFor(file string, loadAdapters bool) (sourceProject, string) {
 	for dir := filepath.Dir(full); ; dir = filepath.Dir(dir) {
 		name := filepath.Join(dir, "b.toml")
 		if _, err := os.Stat(name); err == nil {
-			var p sourceProject
-			meta, err := toml.DecodeFile(name, &p)
-			if err != nil {
-				fail("E_EDITION: %v", err)
-			}
-			if loadAdapters && meta.IsDefined("adapters") {
-				if err := meta.PrimitiveDecode(p.Adapters, &p.adapterPaths); err != nil {
-					fail("E_LIBRARY: %v", err)
-				}
-			}
-			return p, dir
+			return name, dir
 		} else if !os.IsNotExist(err) {
 			fail("E_IO: %v", err)
 		}
@@ -59,7 +49,28 @@ func projectFor(file string, loadAdapters bool) (sourceProject, string) {
 			break
 		}
 	}
-	return sourceProject{}, filepath.Dir(full)
+	return "", filepath.Dir(full)
+}
+
+func projectFor(file string, loadAdapters bool) (sourceProject, string) {
+	return readProject(file, loadAdapters, readFile)
+}
+
+func readProject(file string, loadAdapters bool, read func(string) []byte) (sourceProject, string) {
+	name, dir := projectLocation(file)
+	var p sourceProject
+	if name != "" {
+		meta, err := toml.Decode(string(read(name)), &p)
+		if err != nil {
+			fail("E_EDITION: %v", err)
+		}
+		if loadAdapters && meta.IsDefined("adapters") {
+			if err := meta.PrimitiveDecode(p.Adapters, &p.adapterPaths); err != nil {
+				fail("E_LIBRARY: %v", err)
+			}
+		}
+	}
+	return p, dir
 }
 func editionMinor(edition string) int {
 	_, rest, _ := strings.Cut(edition, ".")
@@ -175,6 +186,9 @@ func applyPackageAdapters(adapters map[string]string, libs map[string]*program, 
 }
 
 type sourceFrontend struct {
+	read   func(string) []byte
+	freeze func([]byte) error
+
 	inputs         map[string]bool
 	defaultEdition string
 	compile        func(string, string, string, map[string]*program) (*program, map[string]string)
@@ -304,7 +318,21 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 		defer os.Remove(runner.Name())
 		defer runner.Close()
 	}
-	manifest, root := projectFor(file, sealed)
+	read := frontend.read
+	if read == nil {
+		read = readFile
+	}
+	manifest, root := readProject(file, sealed || frontend.freeze != nil, read)
+	if frontend.freeze != nil {
+		for _, v := range manifest.Libraries {
+			if filepath.IsAbs(v) || !combPath(v) {
+				fail("E_FREEZE: libraries must use relative Comb paths")
+			}
+		}
+		if v := manifest.Compatibility.Examples; v != "" && (filepath.IsAbs(v) || filepath.Ext(v) != ".json") {
+			fail("E_FREEZE: examples must use a relative JSON path")
+		}
+	}
 	if edition == "" {
 		edition = manifest.Language.Edition
 	}
@@ -340,9 +368,9 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 		if !ident(k) {
 			fail("E_LIBRARY: invalid module name %s", k)
 		}
-		libs[k] = loadProgram(readFile(paths[k]))
+		libs[k] = loadProgram(read(paths[k]))
 	}
-	if sealed && len(manifest.adapterPaths) > 0 {
+	if (sealed || frontend.freeze != nil) && len(manifest.adapterPaths) > 0 {
 		if frontend.adapters == nil {
 			fail("E_LIBRARY: package adapters require the seed frontend")
 		}
@@ -350,10 +378,10 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 	}
 	var p *program
 	if combPath(file) {
-		p = loadProgram(readFile(file))
+		p = loadProgram(read(file))
 	} else {
 		var imports map[string]string
-		p, imports = frontend.compile(file, string(readFile(file)), edition, libs)
+		p, imports = frontend.compile(file, string(read(file)), edition, libs)
 		for k, v := range imports {
 			if _, set := links[k]; !set {
 				links[k] = v
@@ -369,7 +397,7 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 	}
 	if examples != "" {
 		var compact bytes.Buffer
-		if err := json.Compact(&compact, readFile(examples)); err != nil {
+		if err := json.Compact(&compact, read(examples)); err != nil {
 			fail("E_API_CONTRACT: %v", err)
 		}
 		cases := compact.Bytes()
@@ -387,6 +415,15 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 	}
 	raw = append(raw, '\n')
 	checked := loadProgram(raw)
+	if frontend.freeze != nil {
+		if usesNativeProvider(checked) || len(raw) > maxCompactBIR || checked.Edition != beeCompilerEdition {
+			fail("E_FREEZE: expected portable Preview Comb")
+		}
+		if err := frontend.freeze(raw); err != nil {
+			fail("E_FREEZE: %v", err)
+		}
+		return 0
+	}
 	if action == "check" {
 		return 0
 	}

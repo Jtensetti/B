@@ -63,6 +63,10 @@ func repairZIPNames(members []string) error {
 }
 
 func exportHiveFiles(args []string) error {
+	return checkedFileExport(args, nil)
+}
+
+func checkedFileExport(args []string, check func(*bundle, *bundleTarget, map[string]bundleFile) error) error {
 	standalone, embedded := false, false
 	if len(args) > 0 {
 		standalone = args[0] == "--standalone"
@@ -144,6 +148,11 @@ func exportHiveFiles(args []string) error {
 			return err
 		}
 		if err := validateRecoveryZIPNames(members, withReceipt); err != nil {
+			return err
+		}
+	}
+	if check != nil {
+		if err := check(archive, target, files); err != nil {
 			return err
 		}
 	}

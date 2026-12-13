@@ -14,9 +14,10 @@ import (
 // This entry point must not reference the seed's source parser or checker.
 // Only the embedded Bee program translates source. The host supplies files,
 // the Comb VM and the same linker and package formats as the seed.
-const beeUsage = "bee check [--json] SOURCE | run SOURCE|FILE.hive | build SOURCE [--target comb|native|hive] -o OUTPUT | rebuild COMPILER.bee -o OUTPUT | verify [--expect-sha256 HEX] FILE.hive"
+const beeUsage = "bee check [--json] SOURCE | run SOURCE|FILE.hive | build SOURCE [--target comb|native|hive] -o OUTPUT | freeze SOURCE.bee -o NEW.hive | thaw --expect-sha256 HEX INPUT.hive -o NEW.zip | rebuild COMPILER.bee -o OUTPUT | verify [--expect-sha256 HEX] FILE.hive"
 
 type beeCompiler struct {
+	capture    func(string) []byte
 	program    *program
 	diagnostic *beeDiagnostic
 	inputs     map[string]bool
@@ -147,7 +148,16 @@ func dispatch(exe *os.File) int {
 			execute(loadProgram(comb), os.Stdin, os.Stdout)
 			return 0
 		}
-	case "rebuild", "check", "build":
+	case "thaw":
+		if len(args) != 5 || args[0] != "--expect-sha256" || args[3] != "-o" {
+			fail("E_USAGE: %s", beeUsage)
+		}
+		export := append([]string{"--with-receipt", "--tree", "rebuild", "--target", "any/any"}, args...)
+		if err := checkedFileExport(export, checkRebuild); err != nil {
+			fail("E_FREEZE: %v", err)
+		}
+		return 0
+	case "freeze", "rebuild", "check", "build":
 	default:
 		fail("E_USAGE: %s", beeUsage)
 	}
@@ -160,6 +170,9 @@ func dispatch(exe *os.File) int {
 	}
 	var diagnostic beeDiagnostic
 	c := beeCompiler{program: compilerProgram(raw), diagnostic: &diagnostic, inputs: map[string]bool{}}
+	if action == "freeze" {
+		return c.freeze(exe, args)
+	}
 	if action == "rebuild" {
 		if len(args) != 3 || args[1] != "-o" || !sourcePath(args[0]) {
 			fail("E_USAGE: %s", beeUsage)

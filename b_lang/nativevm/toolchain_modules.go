@@ -214,7 +214,12 @@ func (g *moduleGraph) unit(file, source string, libs map[string]*program) (*prog
 			if err != nil || !st.Mode().IsRegular() {
 				fail("E_IMPORT: cannot read module %s", path)
 			}
-			data, err := os.ReadFile(path)
+			var data []byte
+			if g.capture != nil {
+				data = g.capture(path)
+			} else {
+				data, err = os.ReadFile(path)
+			}
 			if err != nil {
 				fail("E_IMPORT: %v", err)
 			}

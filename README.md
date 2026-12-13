@@ -1,10 +1,17 @@
 # Bee 🐝
 
-**Bee can rebuild a compiler written in Bee.** The [self-compiling subset](bootstrap/README.md)
-reads source and emits typed Comb. Its first three generations and the
-original compiler produced byte-identical output on its own source.
-The portable compiler Hive is 14,378 bytes on the measured build, plus
-a compatible virtual machine. [Reproduction, timing and limits](experiments/self-compile/README.md)
+**[Try the standalone Bee Preview compiler](experiments/toolchain/README.md).**
+It rebuilds itself from Bee source, checks typed modules, emits Comb, Hive
+and executable applications, and can freeze a project with its exact
+compiler. The VM and archive driver still use Go. The hosted compiler
+remains necessary for web applications and foreign packages.
+
+On the [frozen 432-source inventory](experiments/toolchain/COVERAGE.md),
+the Bee compiler reproduced the bytes of all 103 successful standalone
+Preview builds. Both front ends declined the other 329 inputs.
+[Other tested workflows](experiments/toolchain/cross-workflows.md)
+built 117 of those separately. These measurements cover selected build
+modes. They do not measure complete language or library compatibility.
 
 **New source edition:** [Bee 0.38 uses .bee, Comb and Hive](docs/vocabulary-038.md). The reference below also documents the frozen 0.37 release.
 
