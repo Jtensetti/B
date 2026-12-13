@@ -174,7 +174,26 @@ func applyPackageAdapters(adapters map[string]string, libs map[string]*program, 
 	}
 }
 
+type sourceFrontend struct {
+	inputs         map[string]bool
+	defaultEdition string
+	compile        func(string, string, string, map[string]*program) (*program, map[string]string)
+	adapters       func(map[string]string, map[string]*program, string, string)
+	trim           int64
+}
+
 func nativeBuild(exe *os.File, action string, args []string) int {
+	inputs := map[string]bool{}
+	compile := func(file, source, edition string, libs map[string]*program) (*program, map[string]string) {
+		return compileWithReader(file, source, edition, libs, func(path string) ([]byte, error) {
+			inputs[path] = true
+			return os.ReadFile(path)
+		}, false)
+	}
+	return buildProject(exe, action, args, sourceFrontend{defaultEdition: currentSourceEdition, compile: compile, adapters: applyPackageAdapters, inputs: inputs})
+}
+
+func buildProject(exe *os.File, action string, args []string, frontend sourceFrontend) int {
 	if len(args) == 0 {
 		fail("E_USAGE: %s requires an input file", action)
 	}
@@ -204,7 +223,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 				fail("E_USAGE: --self-contained takes no value")
 			}
 			selfContained = true
-		case "-o", "--output", "--edition", "--target", "--library", "--bind", "--examples", "--requires":
+		case "-o", "--output", "--frontend", "--edition", "--target", "--library", "--bind", "--examples", "--requires":
 			if !inline {
 				i++
 				if i >= len(args) {
@@ -215,6 +234,10 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 			switch key {
 			case "-o", "--output":
 				output = val
+			case "--frontend":
+				if frontend.adapters != nil || val != "bee" {
+					fail("E_USAGE: use the standalone bee executable for --frontend bee")
+				}
 			case "--edition":
 				edition = val
 			case "--examples":
@@ -288,10 +311,13 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 	if edition == "" {
 		// The standalone 0.37 frontend already used its own arithmetic for
 		// unmarked source. Record those rules explicitly in new artifacts.
-		edition = currentSourceEdition
+		edition = frontend.defaultEdition
 	}
 	if strings.Count(edition, ".") == 2 {
 		edition = strings.TrimSuffix(edition, ".0")
+	}
+	if frontend.adapters == nil && edition != frontend.defaultEdition {
+		fail("E_EDITION: Bee compiler requires %s, got %s", frontend.defaultEdition, edition)
 	}
 	if _, ok := sourceProfiles()[edition]; !ok {
 		fail("E_EDITION: unknown source edition %s", edition)
@@ -316,15 +342,18 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		}
 		libs[k] = loadProgram(readFile(paths[k]))
 	}
-	if sealed {
-		applyPackageAdapters(manifest.adapterPaths, libs, root, output)
+	if sealed && len(manifest.adapterPaths) > 0 {
+		if frontend.adapters == nil {
+			fail("E_LIBRARY: package adapters require the seed frontend")
+		}
+		frontend.adapters(manifest.adapterPaths, libs, root, output)
 	}
 	var p *program
 	if ext := filepath.Ext(file); ext == ".bir" || ext == ".comb" {
 		p = loadProgram(readFile(file))
 	} else {
 		var imports map[string]string
-		p, imports = compileSource(file, string(readFile(file)), edition, libs)
+		p, imports = frontend.compile(file, string(readFile(file)), edition, libs)
 		for k, v := range imports {
 			if _, set := links[k]; !set {
 				links[k] = v
@@ -372,6 +401,9 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		}
 	}
 	protectInput(file, output)
+	for path := range frontend.inputs {
+		protectInput(path, output)
+	}
 	protectInput(filepath.Join(root, "b.toml"), output)
 	protectInput(examples, output)
 	protectEngineOutput(exe, installed, output)
@@ -401,7 +433,7 @@ func nativeBuild(exe *os.File, action string, args []string) int {
 		return 0
 	}
 	if target == "native" || selfContained {
-		if err := pack(exe, raw, output); err != nil {
+		if err := packImage(exe, raw, output, false, magic, frontend.trim); err != nil {
 			fail("E_IO: %v", err)
 		}
 	} else {

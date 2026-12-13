@@ -14,6 +14,28 @@ func packPinnedHive(exe *os.File, digest, name, output string) error {
 }
 
 func packPinnedHiveAs(exe *os.File, digest, name, output string, requireEdition bool) error {
+	return packPinnedImage(exe, digest, name, output, requireEdition, magic)
+}
+
+const beeCompilerEdition = "0.39-preview"
+
+func packPinnedToolchain(digest, name, output, runnerDigest, runner string) error {
+	staged, err := stageTaggedRunner(runner, runnerDigest, "bee_toolchain")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staged.Name())
+	defer staged.Close()
+	return packPinnedImage(staged, digest, name, output, true, toolMagic)
+}
+
+func compilerProgram(raw []byte) *program {
+	p := loadProgram(raw)
+	require(p.Version == 2 && p.Rules == 1 && p.Edition == beeCompilerEdition && len(p.Statements) > 0 && !usesNativeProvider(p), "expected standalone Bee Preview Comb v2")
+	return p
+}
+
+func packPinnedImage(exe *os.File, digest, name, output string, requireEdition bool, tag string) error {
 	digest = strings.ToLower(digest)
 	if !validHash(digest) || !bundlePath(name) || output == "" {
 		return errors.New(pinnedPackUsage)
@@ -34,10 +56,12 @@ func packPinnedHiveAs(exe *os.File, digest, name, output string, requireEdition 
 	if err != nil {
 		return err
 	}
-	if requireEdition && strings.TrimSpace(loadProgram(raw).Edition) == "" {
+	if tag == toolMagic {
+		compilerProgram(raw)
+	} else if requireEdition && strings.TrimSpace(loadProgram(raw).Edition) == "" {
 		return errors.New("a pure runner requires an explicit Bee edition for exact Hive recovery")
 	}
-	return packWithOutputMode(exe, raw, output, true)
+	return packImage(exe, raw, output, true, tag, 0)
 }
 
 func standaloneHiveComb(name string) ([]byte, error) {

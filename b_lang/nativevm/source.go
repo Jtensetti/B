@@ -43,6 +43,7 @@ func (p *sourceParser) invokeAt(at token, target *expr, args ...*expr) *expr {
 }
 
 type sourceParser struct {
+	scopedImports bool
 	bindings      []string
 	preloaded     int
 	currencies    map[string]bool
@@ -865,7 +866,7 @@ func (p *sourceParser) read() *program {
 				acquired: map[string]bool{}, additions: map[string][][]*expr{},
 				keeping: map[string][]string{}, guarded: map[string][][]*expr{},
 				importing: p.importing, imports: map[string]string{},
-				readImport: p.readImport,
+				readImport: p.readImport, scopedImports: p.scopedImports,
 			}
 			// Preview imports start from the physical vocabulary, just like
 			// the reference compiler. Neither client declarations nor generated
@@ -1041,7 +1042,7 @@ func prefixTypeStr(t string, renamed, aliases map[string]string) string {
 func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 	renamed := map[string]string{}
 	var aliases map[string]string
-	if len(child.imports) > 0 && (parent.readImport != nil || parent.edition == "0.39-preview") {
+	if len(child.imports) > 0 && (parent.scopedImports || parent.edition == "0.39-preview") {
 		// Source builds flatten the compiled imports, but a module's
 		// private import aliases must not resolve in the importing file's scope.
 		// Use names the source cannot spell and map them to the new prefixes.

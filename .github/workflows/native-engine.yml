@@ -38,6 +38,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
@@ -64,6 +66,15 @@ jobs:
           pure="bvm-pure"
           if [[ '${{ matrix.binary }}' == *.exe ]]; then pure+=".exe"; fi
           CGO_ENABLED=0 go build -trimpath -tags bee_pure_runner -ldflags '-s -w' -o "${GITHUB_WORKSPACE}/$pure" .
+          suffix="${{ runner.os == 'Windows' && '.exe' || '' }}"
+          CGO_ENABLED=0 go build -trimpath -tags bee_toolchain -o "$RUNNER_TEMP/driver$suffix" .
+          go tool nm "${GITHUB_WORKSPACE}/${{ matrix.binary }}" > "$RUNNER_TEMP/seed.nm"
+          go tool nm "$RUNNER_TEMP/driver$suffix" > "$RUNNER_TEMP/driver.nm"
+          symbols=' main\.(compileSource|compileWithReader|\(\*sourceParser\)|\(\*checker\))'
+          grep -Eq "$symbols" "$RUNNER_TEMP/seed.nm"
+          grep -Fq 'main.run' "$RUNNER_TEMP/driver.nm"
+          if grep -E "$symbols" "$RUNNER_TEMP/driver.nm"; then exit 1; fi
+          CGO_ENABLED=0 go build -trimpath -tags bee_toolchain -ldflags '-s -w' -o "$RUNNER_TEMP/bee-runner$suffix" .
       - name: Rebuild the Bee compiler in Bee and restore it from an executable snapshot
         shell: bash
         env:
@@ -74,6 +85,31 @@ jobs:
             --runner "./bvm-pure${{ runner.os == 'Windows' && '.exe' || '' }}" \
             --out "$RUNNER_TEMP/permanence/self-compile.json" \
             --save-hive "$RUNNER_TEMP/permanence/compiler.hive"
+      - name: Rebuild and restore the standalone Bee tool and link independent modules
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          suffix="${{ runner.os == 'Windows' && '.exe' || '' }}"
+          python -I experiments/toolchain/verify.py --engine "./${{ matrix.binary }}" \
+            --runner "$RUNNER_TEMP/bee-runner$suffix" --compiler "$RUNNER_TEMP/permanence/compiler.hive" \
+            --out "$RUNNER_TEMP/permanence"
+          python -I experiments/toolchain/modules.py --engine "./${{ matrix.binary }}" \
+            --bee "$RUNNER_TEMP/permanence/bee$suffix"
+      - uses: actions/checkout@v4
+        if: matrix.platform == 'linux-amd64'
+        with:
+          repository: Jtensetti/queens-hive
+          ref: 2b7cb64b4603a4f0af6c0b389a828137b15c3141
+          persist-credentials: false
+          path: .coverage-reference/queens-hive
+      - name: Compare all frozen Bee and Queen’s Hive sources with the reference compiler
+        if: matrix.platform == 'linux-amd64'
+        shell: bash
+        run: |
+          python -I experiments/toolchain/coverage.py --engine ./bvm \
+            --bee-engine "$RUNNER_TEMP/permanence/bee" --queens .coverage-reference/queens-hive \
+            --against experiments/toolchain/checkpoint.json --out "$RUNNER_TEMP/permanence/coverage.json"
       - name: Check the downloadable pure Bee runner and write its receipt
         shell: bash
         env:
@@ -114,7 +150,7 @@ jobs:
         run: >-
           python -m pytest -q
           tests/test_bpack_compact.py::test_exact_platform_snapshot_keeps_the_older_engine_and_program
-          tests/test_hive_library_replacement.py tests/test_module_binding_preview.py
+          tests/test_hive_library_replacement.py tests/test_hive_renewal.py tests/test_module_binding_preview.py
           tests/test_preview_source_import_scope.py tests/test_module_units_preview.py
       - name: Restore both approved Hive versions offline and roll back
         shell: bash

@@ -23,6 +23,10 @@ func verifiedArchivedExecutable(source *os.File) (*bundleManifest, error) {
 		return verifiedNativeSnapshot(source)
 	}
 	raw, ok := readEmbedded(source, maxCompactBIR)
+	// Only a complete executable snapshot preserves the command interface.
+	if !ok {
+		raw, ok = readPayload(source, maxCompactBIR, toolMagic)
+	}
 	if !ok {
 		return nil, errors.New("expected a Bee executable with an embedded program")
 	}
