@@ -398,3 +398,65 @@ def test_zip_renewal_carries_revocations_beyond_the_old_receipt_limit(tmp_path):
     call(vm, tmp_path, "renew-hive", pin(receipt), pin(candidate), cases, "--publish", "blocked.hive",
          error=b"denied Hive member")
     assert not (tmp_path / "blocked.hive").exists()
+
+
+def test_renewal_agrees_with_policy_and_previous_cases(tmp_path, releases):
+    vm, _, _, candidate, proof, cases, _ = releases
+    args = ("renew-hive", pin(proof), pin(candidate), cases, "--cases-sha256")
+    target = tmp_path / "next.hive"
+    for extra, message in [(("0" * 64,), b"policy cases SHA-256"),
+                           ((digest(cases), "--cases-sha256", digest(cases)), b"duplicate cases SHA-256")]:
+        call(vm, tmp_path, *args, *extra, "--publish", target, error=message)
+        assert not target.exists()
+    evidence = call(vm, tmp_path, *args, digest(cases).upper(), "--deny-sha256", "0" * 64,
+                    "--publish", target)
+    assert digest(target) == digest(candidate)
+    assert json.loads(evidence)["cases_file_sha256"] == digest(cases)
+
+
+def test_declarative_renewal_after_originals_are_removed(tmp_path, releases):
+    vm, old, current, candidate, proof, cases, approved = releases
+    compiler = Path(__file__).resolve().parents[1] / "bootstrap" / "hive-policy" / "compiler.bee"
+    archive = tmp_path / "policy.hive"
+    driver = Path(os.environ.get("POLICY_BEE", vm)).resolve(strict=True)
+    call(driver, tmp_path, "build", compiler, "--edition", EDITION, "--target", "hive", "-o", archive)
+    rejected = digest(old)
+    for path in old, current, approved:
+        path.unlink()
+    lines = ["hive renewal 1", f"previous {digest(proof)} {proof.name}",
+             f"candidate {digest(candidate)} {candidate.name}", f"cases {digest(cases)} {cases.name}",
+             "withdraw " + rejected, "withdraw " + "f" * 64, "publish releases/new.hive"]
+
+    def compile_policy(entries):
+        source = ("\r\n".join(entries) + "\r\n").encode()
+        return json.loads(call(driver, tmp_path, "run", archive, data=source))
+
+    for idx, replacement, expected in [
+        (0, "hive renewal 2", "E_VERSION"), (1, "other x", "E_DIRECTIVE"),
+        (3, "cases", "E_ARITY"), (3, "", "E_MISSING"), (1, lines[2], "E_DUPLICATE"),
+        (4, lines[5], "E_DUPLICATE"), (3, "cases xyz cases.json", "E_SHA256"),
+        (6, "publish ../new.hive", "E_PATH"), (6, "publish con.hive", "E_PATH"),
+        (6, "publish ./new.hive", "E_PATH"), (6, "publish /tmp/new.hive", "E_PATH"),
+        (6, "publish new;cmd.hive", "E_PATH"), (6, "publish new", "E_DELIVERY"),
+        (6, "publish candidate.hive", "E_PATH_CONFLICT"),
+        (6, "publish cases.json/new.hive", "E_PATH_CONFLICT"),
+        (4, "withdraw " + digest(candidate), "E_WITHDRAWN"),
+    ]:
+        changed = lines.copy()
+        changed[idx] = replacement
+        problem = compile_policy(changed)
+        assert problem["error"] == expected and problem["line"] > 0 and "argv" not in problem
+    assert compile_policy(lines + [""] * 130)["error"] == "E_LIMIT"
+    plan = compile_policy(lines)
+    assert plan == compile_policy(lines[:1] + list(reversed(lines[1:])))
+    assert plan["format"] == "bee-hive-renewal-policy-v1"
+    assert plan["argv"] == [
+        "renew-hive", f"{digest(proof)}={proof.name}", f"{digest(candidate)}={candidate.name}", cases.name,
+        "--deny-sha256", rejected, "--deny-sha256", "f" * 64,
+        "--cases-sha256", digest(cases), "--publish", "releases/new.hive"]
+    (tmp_path / "releases").mkdir()
+    receipt = tmp_path / "new.json"
+    receipt.write_bytes(call(vm, tmp_path, *plan["argv"]))
+    product = tmp_path / plan["publish"]
+    assert digest(product) == digest(candidate)
+    assert call(vm, tmp_path, "run", "--publication", pin(receipt), product, data=b"8\n") == b"16\n"

@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const renewHiveUsage = "bvm renew-hive PREVIOUS_SHA=RECEIPT.json NEW_SHA=NEW CASES.json [--deny-sha256 HEX ...] --publish NEW_PATH"
+const renewHiveUsage = "bvm renew-hive PREVIOUS_SHA=RECEIPT.json NEW_SHA=NEW CASES.json [--cases-sha256 HEX] [--deny-sha256 HEX ...] --publish NEW_PATH"
 
 // Replay only the pinned successor. The trusted previous receipt supplies the
 // approval, so no path to a withdrawn engine or program is accepted or needed.
@@ -38,6 +38,28 @@ func renewHive(args []string, engine *os.File, result io.Writer) error {
 	if previous.Renewal == nil {
 		return errors.New("previous approval lacks a launch contract; requires a --for-renewal publication")
 	}
+	denied := slices.Clone(previous.Renewal.Denied)
+	haveCasesPin := false
+	for i := 3; i < n-2; i += 2 {
+		digest := strings.ToLower(args[i+1])
+		if !validHash(digest) {
+			return errors.New(renewHiveUsage)
+		}
+		switch args[i] {
+		case "--deny-sha256":
+			denied = append(denied, digest)
+		case "--cases-sha256":
+			if haveCasesPin {
+				return errors.New("duplicate cases SHA-256")
+			}
+			haveCasesPin = true
+			if digest != previous.Cases {
+				return errors.New("policy cases SHA-256 differs from previous approval")
+			}
+		default:
+			return errors.New(renewHiveUsage)
+		}
+	}
 	cases, err := readReplacementCases(args[2], previous.Cases)
 	if err != nil {
 		return err
@@ -53,14 +75,6 @@ func renewHive(args []string, engine *os.File, result io.Writer) error {
 		return errors.New("renewal requires a different Hive or engine")
 	}
 
-	denied := slices.Clone(previous.Renewal.Denied)
-	for i := 3; i < n-2; i += 2 {
-		digest := strings.ToLower(args[i+1])
-		if args[i] != "--deny-sha256" || !validHash(digest) {
-			return errors.New(renewHiveUsage)
-		}
-		denied = append(denied, digest)
-	}
 	// Retire the seed's comparison baseline even if it is offered as the
 	// first successor. An engine-only renewal can keep its current archive.
 	if previous.Baseline != previous.Delivery {

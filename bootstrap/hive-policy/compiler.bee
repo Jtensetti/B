@@ -1,0 +1,73 @@
+record Directive { row: Int, kind: Text, width: Int, path: Text, digest: Text }
+record Failure { error: Text, line: Int, detail: Text }
+record FilePin { path: Text, sha256: Text }
+record Renewal { format: Text, previous: FilePin, candidate: FilePin, cases: FilePin, withdrawn: List[Text], publish: Text, argv: List[Text] }
+
+fn at(xs: List[Text], i: Int) -> Text = xs[i] ?? ""
+fn words(line: Text) -> List[Text] = [s for s in cut_text(swap_text(line, "\t", " "), " ") where s != ""]
+fn directive(row: Int, xs: List[Text]) -> Directive =
+    let kind = at(xs, 0)
+    let path = if kind == "publish" then at(xs, 1) else at(xs, 2)
+    let digest = if kind == "publish" then "" else at(xs, 1)
+    Directive { row = row, kind = kind, width = tally(xs), path = path, digest = digest }
+fn fail(row: Int, code: Text, message: Text) -> Failure = Failure { error = code, line = row, detail = message }
+fn ok() -> Failure = fail(0, "", "")
+fn chars(s: Text) -> List[Text] = [c for c in cut_text(swap_text(s, "", "|:"), "|:") where c != ""]
+fn allowed(s: Text, alphabet: Text) -> Bool = s != "" and tally([c for c in chars(s) where not has_text(alphabet, c)]) == 0
+fn sha256(s: Text) -> Bool = tally(s) == 64 and allowed(s, "0123456789abcdef")
+fn portableName(s: Text) -> Bool =
+    let start = "abcdefghijklmnopqrstuvwxyz0123456789"
+    let base = at(cut_text(s, "."), 0)
+    let windows = ["con","prn","aux","nul","com1","com2","com3","com4","com5","com6","com7","com8","com9","lpt1","lpt2","lpt3","lpt4","lpt5","lpt6","lpt7","lpt8","lpt9"]
+    tally(s) <= 80 and allowed(s, start + "-_.") and has_text(start, at(chars(s), 0)) and not finishes_with(s, ".") and not has_text(s, "..") and not (base in windows)
+fn archive(path: Text) -> Bool = finishes_with(path, ".hive") or finishes_with(path, ".bpack")
+fn validPath(kind: Text, path: Text) -> Bool =
+    let parts = cut_text(path, "/")
+    let name = at(parts, tally(parts) - 1)
+    let suffix = if kind == "cases" or kind == "previous" then finishes_with(name, ".json") else archive(name) or not has_text(name, ".")
+    tally(path) <= 240 and suffix and tally([p for p in parts where not portableName(p)]) == 0
+fn overlap(a: Text, b: Text) -> Bool = a == b or begins_with(a, b + "/") or begins_with(b, a + "/")
+fn syntax(d: Directive) -> Failure =
+    let count = if d.kind == "withdraw" or d.kind == "publish" then 2 else 3
+    let shape = if d.kind == "withdraw" then " SHA256" else if d.kind == "publish" then " PATH" else " SHA256 PATH"
+    let known = ["previous","candidate","cases","withdraw","publish"]
+    if not (d.kind in known) then fail(d.row, "E_DIRECTIVE", "Allowed directives are previous, candidate, cases, withdraw and publish") else if d.width != count then fail(d.row, "E_ARITY", "Expected " + d.kind + shape) else ok()
+fn check(d: Directive, entries: List[Directive]) -> Failure =
+    let shape = syntax(d)
+    let earlier = [x for x in entries where x.row < d.row]
+    let duplicate = if d.kind == "withdraw" then (d.digest in [x.digest for x in earlier where x.kind == "withdraw"]) else (d.kind in [x.kind for x in earlier])
+    let conflict = [x.row for x in earlier where x.path != "" and overlap(d.path, x.path)]
+    let alias = if d.path != "" and tally(conflict) > 0 then fail(d.row, "E_PATH_CONFLICT", d.kind + " path overlaps line " + spell(conflict[0] ?? 0)) else ok()
+    let path = if d.kind != "withdraw" and not validPath(d.kind, d.path) then fail(d.row, "E_PATH", d.kind + " needs a portable relative path with the correct suffix") else alias
+    let pin = if d.kind != "publish" and not sha256(d.digest) then fail(d.row, "E_SHA256", d.kind + " needs 64 lowercase hexadecimal digits") else path
+    if shape.error != "" then shape else if duplicate then fail(d.row, "E_DUPLICATE", "Repeated " + d.kind) else pin
+
+fn selectLine(entries: List[Directive], kind: Text) -> Directive = [d for d in entries where d.kind == kind][0] ?? directive(0, [""])
+fn filePin(d: Directive) -> FilePin = FilePin { path = d.path, sha256 = d.digest }
+fn pinned(d: Directive) -> Text = d.digest + "=" + d.path
+fn flags(withdrawn: List[Text], i: Int) -> List[Text] =
+    if i == tally(withdrawn) then ["" for n in steps(0)] else ["--deny-sha256", at(withdrawn, i)] + flags(withdrawn, i + 1)
+fn emit(entries: List[Directive]) -> Text =
+    let previous = selectLine(entries, "previous")
+    let candidate = selectLine(entries, "candidate")
+    let cases = selectLine(entries, "cases")
+    let publish = selectLine(entries, "publish")
+    let withdrawn = line_up([x.digest for x in entries where x.kind == "withdraw"])
+    let argv = ["renew-hive", pinned(previous), pinned(candidate), cases.path] + flags(withdrawn, 0) + ["--cases-sha256", cases.digest, "--publish", publish.path]
+    let plan = Renewal { format = "bee-hive-renewal-policy-v1", previous = filePin(previous), candidate = filePin(candidate), cases = filePin(cases), withdrawn = withdrawn, publish = publish.path, argv = argv }
+    if candidate.digest in withdrawn then write_json(fail(candidate.row, "E_WITHDRAWN", "Candidate SHA-256 is withdrawn")) else if archive(candidate.path) != archive(publish.path) then write_json(fail(publish.row, "E_DELIVERY", "Candidate and publication must use the same delivery kind")) else write_json(plan)
+fn validate(entries: List[Directive], header: Int) -> Text =
+    let results = [check(d, entries) for d in entries]
+    let errors = [problem for problem in results where problem.error != ""]
+    let kinds = [entry.kind for entry in entries]
+    let missing = [k for k in ["previous","candidate","cases","publish"] where not (k in kinds)]
+    if tally(errors) > 0 then write_json(errors[0] ?? ok()) else if tally(missing) > 0 then write_json(fail(header, "E_MISSING", "Missing " + stitch(missing, ", "))) else emit(entries)
+fn policy(lines: List[Text]) -> Text =
+    let entries = [directive(i + 1, words(at(lines, i))) for i in steps(tally(lines)) where tally(words(at(lines, i))) > 0]
+    let first = entries[0] ?? directive(1, [""])
+    let header = stitch(words(at(lines, first.row - 1)), " ")
+    if header != "hive renewal 1" then write_json(fail(first.row, "E_VERSION", "Start with hive renewal 1")) else if tally(entries) > 69 then write_json(fail(first.row, "E_LIMIT", "At most 68 directives")) else validate([d for d in entries where d.row > first.row], first.row)
+fn compile(source: Text) -> Text =
+    let lines = cut_text(swap_text(source, "\r\n", "\n"), "\n")
+    if tally(source) > 32768 or tally(lines) > 128 then write_json(fail(1, "E_LIMIT", "At most 32768 characters and 128 lines")) else policy(lines)
+print compile(read_input())

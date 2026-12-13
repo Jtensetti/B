@@ -169,6 +169,7 @@ jobs:
           PYTHONUTF8: '1'
           BVM: ${{ github.workspace }}/${{ matrix.binary }}
           POLLEN_BEE: ${{ runner.temp }}/permanence/linked-bee${{ runner.os == 'Windows' && '.exe' || '' }}
+          POLICY_BEE: ${{ runner.temp }}/permanence/linked-bee${{ runner.os == 'Windows' && '.exe' || '' }}
         run: >-
           python -m pytest -q
           tests/test_bpack_compact.py::test_exact_platform_snapshot_keeps_the_older_engine_and_program

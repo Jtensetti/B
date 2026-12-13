@@ -16,6 +16,8 @@ modes. They do not measure complete language or library compatibility.
 The [execution report](experiments/toolchain/execution.md) distinguishes
 existing expected outputs from new probes. The [BIR reader written in Bee](bootstrap/bir/README.md)
 builds an index of calls, names, contracts and effects for agents inspecting a program.
+A [Hive renewal policy](bootstrap/hive-policy/README.md) specifies how to
+test a successor after the former delivery has been withdrawn.
 
 **New source edition:** [Bee 0.38 uses .bee, Comb and Hive](docs/vocabulary-038.md). The reference below also documents the frozen 0.37 release.
 

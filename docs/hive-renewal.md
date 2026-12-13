@@ -52,7 +52,9 @@ bvm renew-hive "$APPROVAL_SHA=approval.json" "$FIX_SHA=fixed.hive" cases.json \
 ```
 
 The cases file is checked against the digest and count in the previous
-receipt. Reformatting it changes the digest. The candidate must retain a
+receipt. An optional `--cases-sha256 HEX` also requires the policy's own
+pin to agree with the receipt before loading the test data. Reformatting
+the file changes the digest. The candidate must retain a
 single matching target, language edition, delivery kind, launch command and
 set of declared external requirements. Changing a command argument or
 adding a requirement requires a fresh approval. Replacing just the engine
