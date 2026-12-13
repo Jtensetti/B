@@ -1,0 +1,249 @@
+{
+  "archive": "7aed49819036e6d0d9610c4ad2da1b7b01f24e8f",
+  "python": "3.14.6",
+  "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "packages": {
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pandas": "3.1.2",
+    "lark": "1.3.1"
+  },
+  "rows": [
+    {
+      "source": "examples/numpy_unchecked.bee",
+      "sha256": "8e561b531b33ccc0c0386d6c19fb2ab18a96d81b0629f548eece3337024b8c71",
+      "expected": [
+        "6"
+      ],
+      "stdout": [
+        "6"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/large-library-workloads/numpy_dot.bee",
+      "sha256": "74c3ef76fa99d5ffc202d5f9569170dbaf48cc4436d61342813b87a3c215b8f1",
+      "expected": [
+        "1463868719104"
+      ],
+      "stdout": [
+        "1463868719104"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/large-library-workloads/scipy_filter.bee",
+      "sha256": "0d9e997d7c371eaf99d1851c6f896cc486182882ad9506b61892535e04673a6f",
+      "expected": [
+        "8796095119359"
+      ],
+      "stdout": [
+        "8796095119359"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/large-library-workloads/pandas_csv.bee",
+      "sha256": "90a8c09a148b1a49f86ea98838e86f92ba691b3ee284358fecb0b0beaea2fa29",
+      "expected": [
+        "1048576",
+        "549755289600",
+        "-524288"
+      ],
+      "stdout": [
+        "1048576",
+        "549755289600",
+        "-524288"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series2/fixtures/numpy.bee",
+      "sha256": "835a0eab61b266fa975d2183e655eab19ac889dfe7bbd976807287270e482acf",
+      "expected": [
+        "ready",
+        "23421899505664"
+      ],
+      "stdout": [
+        "ready",
+        "23421899505664"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series2/fixtures/scipy.bee",
+      "sha256": "52ec62e897c668b6d628979e9e8bfc6020f08f05df9d015d97519ba1134ca719",
+      "expected": [
+        "ready",
+        "167424176327"
+      ],
+      "stdout": [
+        "ready",
+        "167424176327"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series2/fixtures/pandas.bee",
+      "sha256": "6c6d78a6575de78cf53a0762d5b33fe08e28a8cebbdbe992e1f440ebbc95e0b4",
+      "expected": [
+        "ready",
+        "4999050045"
+      ],
+      "stdout": [
+        "ready",
+        "4999050045"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series3/fixtures/numpy.bee",
+      "sha256": "b7d3b8137671a75f95f6e01357554a598bcb5b00a82fff726b655e626a02212a",
+      "expected": [
+        "numpy-ready",
+        "23346"
+      ],
+      "stdout": [
+        "numpy-ready",
+        "23346"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series3/fixtures/scipy.bee",
+      "sha256": "9bb4e0fddea679264862e121b6280bb2bbf7c6f5e5f5d3a16d28853b868bbefc",
+      "expected": [
+        "scipy-ready",
+        "2572990"
+      ],
+      "stdout": [
+        "scipy-ready",
+        "2572990"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series3/fixtures/pandas.bee",
+      "sha256": "a5f45947b6f33b88c5c895500e757d9087907d5e4a4bb81acb39d52d992c6841",
+      "expected": [
+        "pandas-ready",
+        "92925"
+      ],
+      "stdout": [
+        "pandas-ready",
+        "92925"
+      ],
+      "exit": 0,
+      "stderr": "<B>:1: RuntimeWarning: invalid value encountered in divide\n",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series4/fixtures/numpy.bee",
+      "sha256": "561092a18c762e64df718c9e1cc46fb8ebc8aebcb2b89992775f53fe0a97a9b1",
+      "expected": [
+        "numpy-ready",
+        "462350887273"
+      ],
+      "stdout": [
+        "numpy-ready",
+        "462350887273"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series4/fixtures/scipy.bee",
+      "sha256": "aa01bc0825322196c3009b8014bcdb0581cd40a772fa82055f28998feef91e02",
+      "expected": [
+        "scipy-ready",
+        "108400"
+      ],
+      "stdout": [
+        "scipy-ready",
+        "108400"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series4/fixtures/pandas.bee",
+      "sha256": "80b323ffea1f87cd05d442c87a020b42ee60da5a3946a6565d66c48a77293fa7",
+      "expected": [
+        "pandas-ready",
+        "2807590"
+      ],
+      "stdout": [
+        "pandas-ready",
+        "2807590"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series5/fixtures/numpy.bee",
+      "sha256": "ff686deb9d07dde53328d3da308f603b13f00746f0311484cb688ff89b797203",
+      "expected": [
+        "numpy-ready",
+        "650004"
+      ],
+      "stdout": [
+        "numpy-ready",
+        "650004"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series5/fixtures/scipy.bee",
+      "sha256": "a5ede5dfaf0c79cab8e0b0e1d29e02063c5f22786e1481c029dac561fb0949c0",
+      "expected": [
+        "scipy-ready",
+        "793905"
+      ],
+      "stdout": [
+        "scipy-ready",
+        "793905"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    },
+    {
+      "source": "experiments/bpack-series5/fixtures/pandas.bee",
+      "sha256": "698ad8d4fd1204e39a56fe4e026214219a7ccaeb0501f646bbe18172f04fb0ae",
+      "expected": [
+        "pandas-ready",
+        "4240091"
+      ],
+      "stdout": [
+        "pandas-ready",
+        "4240091"
+      ],
+      "exit": 0,
+      "stderr": "",
+      "ok": true
+    }
+  ]
+}

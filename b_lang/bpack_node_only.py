@@ -137,6 +137,9 @@ def _runtime(preview):
         return _JS
     maps = json.dumps(_PREVIEW_MAP_TYPES)
     return (_JS.replace("const check =", f"const previewMapTypes = {maps};\nconst check =", 1)
+            .replace("  if (!module ||", """  if (member === 'default' && typeof module === 'function'
+      && !Object.hasOwn(module, member)) return Reflect.apply(module, undefined, args);
+  if (!module ||""", 1)
             .replace("return v === null ? null : check(",
                         "return v === null || v === undefined ? null : check(", 1)
             .replace("if (t === 'List[Text]' && Array.isArray(v)) return v.map(item => check(item, 'Text'));", """const valueType = previewMapTypes[t];

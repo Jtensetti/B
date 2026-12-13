@@ -1,4 +1,4 @@
-"""Static boundaries for synchronous named Node exports, with automatic .d.ts discovery."""
+"""Static Node signatures, including declaration discovery for the Preview worker."""
 import json
 import os
 import re
@@ -7,6 +7,7 @@ from pathlib import Path
 from .types import ANY, BError, BOOL, FLOAT, INT, NONE, TEXT, Signature, Type, option
 
 POSIX = "node:path/posix"
+# The edition loader sets this switch only on its staged Preview metadata.
 ALLOW_PACKAGE_SUBPATHS = False
 CATALOG = {
     POSIX: {
@@ -175,27 +176,218 @@ def _locate_dts_file(module: str, search_dir: Path | None = None) -> Path | None
     return None
 
 
+def _export_branch(exports, key):
+    """Select an exact or single-star package export before reading its types."""
+    if not isinstance(exports, dict) or not any(k.startswith(".") for k in exports):
+        return (exports, "") if key == "." else (None, "")
+    if key in exports:
+        return exports[key], ""
+    matches = []
+    for pattern in exports:
+        if pattern.count("*") != 1:
+            continue
+        prefix, suffix = pattern.split("*")
+        if key.startswith(prefix) and key.endswith(suffix) and len(key) > len(prefix) + len(suffix):
+            matches.append((len(prefix), len(pattern), pattern))
+    if not matches:
+        return None, ""
+    _, _, pattern = max(matches)
+    prefix, suffix = pattern.split("*")
+    return exports[pattern], key[len(prefix):len(key) - len(suffix)]
+
+
+def _conditional_entry(branch, mode):
+    """Match the worker's require-first lookup. Keep types on that branch only."""
+    if isinstance(branch, str):
+        return branch, None
+    if isinstance(branch, dict):
+        for condition, target in branch.items():
+            if condition in (mode, "node", "node-addons", "module-sync", "default"):
+                if target is None:
+                    break
+                entry, types = _conditional_entry(target, mode)
+                if entry:
+                    return entry, types or branch.get("types")
+    return None, None
+
+
+def _declaration_path(directory, relative):
+    if not isinstance(relative, str) or not relative.endswith((".d.ts", ".d.mts", ".d.cts")):
+        return None
+    if relative.startswith("./"):
+        relative = relative[2:]
+    if ("\\" in relative or ":" in relative or "\x00" in relative or
+            any(p.lower() in ("", ".", "..", "node_modules") for p in relative.split("/"))):
+        return None
+    try:
+        path = (directory / relative).resolve()
+        if path.is_relative_to(directory.resolve()) and path.is_file():
+            return path
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return None
+
+
+def _entry_declarations(entry):
+    if not isinstance(entry, str):
+        return []
+    for suffix, declaration in ((".cjs", ".d.cts"), (".mjs", ".d.mts"), (".js", ".d.ts")):
+        if entry.endswith(suffix):
+            return [entry[:-len(suffix)] + declaration]
+    return [entry + ".d.ts", entry + "/index.d.ts"]
+
+
+def preview_declaration(module: str, search_dir: Path | None = None) -> tuple[str, Path] | None:
+    """Find the installed package and file supplying a Preview signature, also used when sealing."""
+    root = package_root(module, allow_subpaths=True)
+    if not root:
+        return None
+    # Match the source anchor. A staged check must not fall through to
+    # the caller's working directory or a second copy of the same package.
+    start = (search_dir or Path(os.environ.get("B_PROGRAM_DIR") or ".")).resolve()
+    subpath = module[len(root):].lstrip("/")
+    key = "./" + subpath if subpath else "."
+    for package in (root, f"@types/{root.lstrip('@').replace('/', '__')}"):
+        directory = next((base / "node_modules" / package for base in (start, *start.parents)
+                          if base.name != "node_modules" and (base / "node_modules" / package).is_dir()), None)
+        if directory is None:
+            continue
+        manifest = directory / "package.json"
+        try:
+            meta = json.loads(manifest.read_text(encoding="utf-8-sig")) if manifest.is_file() else {}
+        except (OSError, ValueError):
+            return None
+        if not isinstance(meta, dict):
+            return None
+        candidates = []
+        if "exports" in meta and meta["exports"] is not None:
+            branch, capture = _export_branch(meta["exports"], key)
+            entry, types = _conditional_entry(branch, "require")
+            if entry is None:
+                entry, types = _conditional_entry(branch, "import")
+            if entry is None or not entry.startswith("./"):
+                return None
+            if types is not None:
+                if isinstance(types, str):
+                    path = _declaration_path(directory, types.replace("*", capture))
+                    if path:
+                        return package, path
+                # A broken type reference must not pick a different API.
+                return None
+            entry = entry.replace("*", capture)
+        else:
+            entry = subpath or meta.get("main")
+        if not subpath:
+            candidates.extend((meta.get("types"), meta.get("typings")))
+        candidates.extend(_entry_declarations(entry))
+        if not subpath:
+            candidates.append("index.d.ts")
+        for relative in candidates:
+            path = _declaration_path(directory, relative)
+            if path:
+                return package, path
+    return None
+
+
+# Keep declaration discovery independent of Node and the TypeScript compiler.
+# Only top-level signatures are callable. A namespace, class, comment or quoted
+# example must never register its methods as public module exports.
+_DTS_TOKEN = re.compile(
+    r"(?P<exports>\bexport\s*\{[^{};]*\})(?!\s*from\b)(?=\s*(?:;|$))|"
+    r"""/\*.*?\*/|//[^\n]*|'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|[{}]""", re.S | re.M)
+_ID = r"[A-Za-z_$][A-Za-z0-9_$]*"
+_DTS_CALLABLE = re.compile(
+    rf"(?:^|(?<=;))[ \t]*(?P<export>export\s+)?(?P<default>default\s+)?(?:declare\s+)?"
+    rf"(?:function\b(?:\s+(?P<name>{_ID}))?|(?:const|let|var)\s+(?P<variable>{_ID})\s*:)"
+    r"\s*\((?P<params>[^()]*)\)\s*(?::|=>)\s*(?P<result>[^;\n]+)", re.M)
+_DTS_DEFAULT = re.compile(rf"(?:^|(?<=;))[ \t]*export(?:\s+default\s+|\s*=\s*)({_ID})[ \t]*(?:;|$)", re.M)
+
+
+def _top_level_declarations(source: str) -> tuple[str, dict[str, set[str]]]:
+    aliases: dict[str, set[str]] = {}
+    pieces = []
+    depth = start = 0
+    for token in _DTS_TOKEN.finditer(source):
+        value = token.group()
+        if not depth:
+            pieces.append(source[start:token.start()])
+            if token["exports"]:
+                # Local aliases refer to declarations in this same file. Do
+                # not follow re-exports into other modules.
+                for binding in value[value.index("{") + 1:-1].split(","):
+                    alias = re.fullmatch(rf"({_ID})(?:\s+as\s+({_ID}))?", binding.strip())
+                    if alias:
+                        aliases.setdefault(alias[1], set()).add(alias[2] or alias[1])
+            pieces.append(" " if value.startswith("/") else "{}")
+        if value == "{":
+            depth += 1
+        elif value == "}" and depth:
+            depth -= 1
+        start = token.end()
+    if not depth:
+        pieces.append(source[start:])
+    return "".join(pieces), aliases
+
+
+def _preview_callables(raw: str):
+    cleaned, aliases = _top_level_declarations(raw)
+    for name in _DTS_DEFAULT.findall(cleaned):
+        aliases.setdefault(name, set()).add("default")
+    for match in _DTS_CALLABLE.finditer(cleaned):
+        name = match["name"] or match["variable"]
+        names = set(aliases.get(name, ()))
+        if match["export"] and (match["default"] or name):
+            names.add("default" if match["default"] else name)
+        for public in sorted(names):
+            yield public, match["params"], match["result"]
+
+
+def _preview_result(raw: str) -> Type | None:
+    # Promise assimilation applies to the call result, never to its arguments
+    # or to Promise objects nested inside arrays and maps.
+    promise = re.fullmatch(r"Promise\s*<(.+)>", raw.strip())
+    result = promise.group(1).strip() if promise else raw.strip()
+    if result in ("Uint8Array", "Buffer"):
+        return Type("List", (INT,))
+    if result in ("Float32Array", "Float64Array"):
+        return Type("List", (FLOAT,))
+    return _parse_ts_type(result)
+
+
 def discover_dts(module: str, search_dir: Path | None = None) -> tuple[dict[str, Signature], str | None]:
-    """Statically parse exported synchronous function signatures from a package's .d.ts file."""
-    # A subpath is a distinct interface. Do not infer from the root .d.ts.
-    if module != POSIX and not _PACKAGE.fullmatch(module):
-        return {}, None
-    dts = _locate_dts_file(module, search_dir)
+    """Statically parse exported functions without evaluating a dependency."""
+    preview = ALLOW_PACKAGE_SUBPATHS
+    if preview:
+        selected = preview_declaration(module, search_dir)
+        dts = selected[1] if selected else None
+    elif module == POSIX or _PACKAGE.fullmatch(module):
+        dts = _locate_dts_file(module, search_dir)
+    else:
+        dts = None
     if dts is None:
         return {}, None
     try:
-        raw = dts.read_text(encoding="utf-8")
-    except OSError:
+        raw = dts.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
         return {}, None
-    # Strip block and line comments safely before scanning declarations.
-    cleaned = re.sub(r"/\*.*?\*/", "", raw, flags=re.S)
-    cleaned = re.sub(r"//[^\n]*", "", cleaned)
+    if preview:
+        declarations = _preview_callables(raw)
+    else:
+        cleaned = re.sub(r"/\*.*?\*/", "", raw, flags=re.S)
+        cleaned = re.sub(r"//[^\n]*", "", cleaned)
+        declarations = (match.groups() for match in _DTS_FN.finditer(cleaned))
     found: dict[str, Signature] = {}
-    for match in _DTS_FN.finditer(cleaned):
-        name, raw_params, raw_ret = match.group(1), match.group(2).strip(), match.group(3).strip()
-        if name.startswith("_") or name in found:
+    seen = set()
+    for name, raw_params, raw_ret in declarations:
+        if name.startswith("_") or (not preview and name in found):
             continue
-        ret_t = _parse_ts_type(raw_ret)
+        if preview:
+            if name in seen:
+                found.pop(name, None)  # No unsound first-match overloads.
+                continue
+            seen.add(name)
+        raw_params = raw_params.strip()
+        ret_t = _preview_result(raw_ret) if preview else _parse_ts_type(raw_ret)
         if ret_t is None or ret_t == NONE:
             continue
         params: list[Type] = []
@@ -210,7 +402,12 @@ def discover_dts(module: str, search_dir: Path | None = None) -> tuple[dict[str,
                     ok = False
                     break
                 pname, ptype_str = item.split(":", 1)
-                optional = pname.strip().endswith("?")
+                pname = pname.strip()
+                optional = pname.endswith("?")
+                # A TypeScript receiver is not a positional argument.
+                if preview and (pname == "this" or not re.fullmatch(rf"{_ID}\??", pname)):
+                    ok = False
+                    break
                 pt = _parse_ts_type(ptype_str)
                 if pt is None or pt == NONE:
                     ok = False

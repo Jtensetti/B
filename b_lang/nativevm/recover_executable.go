@@ -23,6 +23,15 @@ func verifiedArchivedExecutable(source *os.File) (*bundleManifest, error) {
 		return verifiedNativeSnapshot(source)
 	}
 	raw, ok := readEmbedded(source, maxCompactBIR)
+	tool := !ok
+	var toolSize int64
+	// Only a complete executable snapshot preserves the command interface.
+	if !ok {
+		raw, toolSize, ok = readToolPayload(source)
+		if ok {
+			compilerProgram(raw)
+		}
+	}
 	if !ok {
 		return nil, errors.New("expected a Bee executable with an embedded program")
 	}
@@ -38,6 +47,18 @@ func verifiedArchivedExecutable(source *os.File) (*bundleManifest, error) {
 	settings := map[string]string{}
 	for _, entry := range info.Settings {
 		settings[entry.Key] = entry.Value
+	}
+	if tool && !runnerSettings(settings, "bee_toolchain_v2") {
+		// The initial runner accepted only uncompressed Comb.
+		var header [len(compactMagic)]byte
+		info, err := source.Stat()
+		if err != nil {
+			return nil, err
+		}
+		_, err = source.ReadAt(header[:], info.Size()-toolSize)
+		if !runnerSettings(settings, "bee_toolchain") || err != nil || string(header[:]) == compactMagic {
+			return nil, errors.New("incompatible compiler driver")
+		}
 	}
 	if settings["GOOS"] != host || settings["GOARCH"] != arch {
 		return nil, errors.New("Bee engine build settings do not match the executable header")

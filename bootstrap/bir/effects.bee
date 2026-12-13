@@ -1,0 +1,8 @@
+fn inc(n: Int) -> Int pure requires n >= 0 ensures result > n = n + 1
+fn more(n: Int) -> Int = inc(n) + inc(0)
+fn number() -> Int = as_integer(next_line())
+fn recursive(n: Int) -> Int = if n > 0 then recursive(n - 1) else more(number())
+let root = 7
+let ids = [id + 1 for id in [root,2,3]]
+let phrase = "read_input() is text"
+print [root + total(ids), recursive(2)]

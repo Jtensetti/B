@@ -15,6 +15,7 @@ import (
 
 const engineVersion = "1.1"
 const magic = "BIRAPP01"
+const toolMagic = "BEETOOL1"
 const footerSize = 8 + sha256.Size + len(magic)
 
 func embedded(exe *os.File) ([]byte, bool) {
@@ -22,6 +23,10 @@ func embedded(exe *os.File) ([]byte, bool) {
 }
 
 func readEmbedded(exe *os.File, limit uint64) ([]byte, bool) {
+	return readPayload(exe, limit, magic)
+}
+
+func readPayload(exe *os.File, limit uint64, tag string) ([]byte, bool) {
 	info, err := exe.Stat()
 	if err != nil {
 		fail("E_IO: %v", err)
@@ -34,7 +39,7 @@ func readEmbedded(exe *os.File, limit uint64) ([]byte, bool) {
 	if _, err = exe.ReadAt(footer, size-int64(footerSize)); err != nil {
 		fail("E_IO: %v", err)
 	}
-	if string(footer[8+sha256.Size:]) != magic {
+	if string(footer[8+sha256.Size:]) != tag {
 		return nil, false
 	}
 	n := binary.LittleEndian.Uint64(footer)
@@ -48,13 +53,49 @@ func readEmbedded(exe *os.File, limit uint64) ([]byte, bool) {
 	require(bytes.Equal(sum[:], footer[8:8+sha256.Size]), "embedded program checksum mismatch")
 	return raw, true
 }
+
+// An installed compiler keeps its own compact Hive. Keep the executable
+// prefix independent of the expansion size and read early uncompressed builds.
+func readToolPayload(exe *os.File) ([]byte, int64, bool) {
+	body, ok := readPayload(exe, 2*maxCompactBIR, toolMagic)
+	if !ok {
+		return nil, 0, false
+	}
+	trim := int64(len(body) + footerSize)
+	if bytes.HasPrefix(body, []byte(compactMagic)) {
+		raw, err := decodeCompact(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			fail("E_TOOLCHAIN: %v", err)
+		}
+		return raw, trim, true
+	}
+	require(len(body) <= maxCompactBIR, "oversized compiler")
+	return body, trim, true
+}
+
 func pack(exe *os.File, raw []byte, path string) error {
 	return packWithOutputMode(exe, raw, path, false)
 }
 
 func packWithOutputMode(exe *os.File, raw []byte, path string, newOnly bool) error {
+	return packImage(exe, raw, path, newOnly, magic, 0)
+}
+
+// Replace rather than nest the compiler when producing a new generation
+// or a standalone application. trim is the size of the validated old payload
+// and footer, zero for an unbundled runner.
+func packImage(exe *os.File, raw []byte, path string, newOnly bool, tag string, trim int64) error {
 	// Finish validation before touching the destination. Never overwrite the engine itself.
-	loadProgram(raw)
+	if tag == toolMagic {
+		compilerProgram(raw)
+		var err error
+		raw, err = encodeCompact(raw)
+		if err != nil {
+			return err
+		}
+	} else {
+		loadProgram(raw)
+	}
 	if target, err := os.Stat(path); err == nil {
 		src, err := exe.Stat()
 		if err != nil {
@@ -70,10 +111,14 @@ func packWithOutputMode(exe *os.File, raw []byte, path string, newOnly bool) err
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if _, err = exe.Seek(0, io.SeekStart); err != nil {
+	stat, err := exe.Stat()
+	if err != nil {
 		return err
 	}
-	if _, err = io.Copy(f, exe); err != nil {
+	if trim < 0 || stat.Size() <= trim || len(tag) != len(magic) {
+		return errors.New("invalid Bee executable prefix")
+	}
+	if _, err = io.CopyN(f, io.NewSectionReader(exe, 0, stat.Size()-trim), stat.Size()-trim); err != nil {
 		return err
 	}
 	if _, err = f.Write(raw); err != nil {
@@ -83,7 +128,7 @@ func packWithOutputMode(exe *os.File, raw []byte, path string, newOnly bool) err
 	binary.LittleEndian.PutUint64(footer[:], uint64(len(raw)))
 	sum := sha256.Sum256(raw)
 	copy(footer[8:], sum[:])
-	copy(footer[8+sha256.Size:], magic)
+	copy(footer[8+sha256.Size:], tag)
 	if _, err = f.Write(footer[:]); err != nil {
 		return err
 	}
@@ -160,6 +205,21 @@ func dispatchFull(exe *os.File) int {
 		}
 		if err := combineBundles(args[2], args[3:]); err != nil {
 			fail("E_BPACK: %v", err)
+		}
+		return 0
+	}
+	if len(args) > 0 && args[0] == "toolchain" {
+		if len(args) != 8 || args[1] != "--expect-sha256" || args[5] != "--runner-sha256" {
+			fail("E_USAGE: bvm toolchain --expect-sha256 HEX INPUT.hive OUTPUT --runner-sha256 HEX RUNNER")
+		}
+		if err := packPinnedToolchain(args[2], args[3], args[4], args[6], args[7]); err != nil {
+			fail("E_TOOLCHAIN: %v", err)
+		}
+		return 0
+	}
+	if len(args) > 0 && args[0] == "renew-hive" {
+		if err := renewHive(args[1:], exe, os.Stdout); err != nil {
+			fail("E_HIVE_RENEWAL: %v", err)
 		}
 		return 0
 	}
@@ -439,6 +499,8 @@ func dispatchFull(exe *os.File) int {
 	fmt.Fprintln(os.Stderr, "       "+diffHiveUsage)
 	fmt.Fprintln(os.Stderr, "       "+checkHiveStdioUsage)
 	fmt.Fprintln(os.Stderr, "       "+publicationUsage)
+	fmt.Fprintln(os.Stderr, "       "+renewHiveUsage)
+	fmt.Fprintln(os.Stderr, "       bvm toolchain --expect-sha256 HEX INPUT.hive OUTPUT --runner-sha256 HEX RUNNER")
 	fmt.Fprintln(os.Stderr, "       "+inspectNativeContractUsage)
 	return 2
 }

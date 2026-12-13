@@ -1,0 +1,313 @@
+record Line { row: Int, kind: Text, name: Text, args: List[Text] }
+record Output { row: Int, code: Text, error: Text, detail: Text }
+record Diagnostic { error: Text, line: Int, detail: Text }
+
+fn at(xs: List[Text], i: Int) -> Text = xs[i] ?? ""
+fn drop(xs: List[Text], n: Int) -> List[Text] = [at(xs, i) for i in steps(tally(xs)) where i >= n]
+fn chars(s: Text) -> List[Text] = [c for c in cut_text(swap_text(s, "", "|:"), "|:") where c != ""]
+fn containsOnly(s: Text, alphabet: Text) -> Bool = s != "" and tally([c for c in chars(s) where not has_text(alphabet, c)]) == 0
+fn words(s: Text) -> List[Text] = [w for w in cut_text(swap_text(strip(s), "\t", " "), " ") where w != ""]
+fn parse(row: Int, xs: List[Text]) -> Line = Line { row = row, kind = at(xs, 0), name = at(xs, 1), args = drop(xs, 2) }
+fn ok(row: Int, code: Text) -> Output = Output { row = row, code = code, error = "", detail = "" }
+fn problem(row: Int, error: Text, detail: Text) -> Output = Output { row = row, code = "", error = error, detail = detail }
+fn report(issue: Output) -> Text =
+    let json = write_json(Diagnostic { error = issue.error, line = issue.row, detail = issue.detail })
+    swap_text(swap_text(swap_text(json, "<", "\\u003c"), ">", "\\u003e"), "&", "\\u0026")
+fn repeated(xs: List[Text]) -> Text = [x for x in xs where tally([y for y in xs where y == x]) > 1][0] ?? ""
+
+fn roleName(s: Text) -> Bool =
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    containsOnly(s, upper + "abcdefghijklmnopqrstuvwxyz0123456789_") and has_text(upper, at(chars(s), 0)) and not (s in ["Int","Text","Bool","Float","Color","Style","List","Dict","Unit","View"])
+fn tokenName(s: Text) -> Bool =
+    let lower = "abcdefghijklmnopqrstuvwxyz"
+    let reserved = ["let","print","fn","record","assert","if","then","else","true","false","none","and","or","not","for","in","where","match","summarize","state","action","style","view","as","import","extends","enum","with","hex_color"]
+    containsOnly(s, lower + "0123456789_") and has_text(lower, at(chars(s), 0)) and not (s in reserved)
+
+fn digits(s: Text) -> Bool = tally(s) <= 6 and containsOnly(s, "0123456789")
+fn whole(s: Text) -> Bool = digits(s) and (s == "0" or not begins_with(s, "0"))
+fn numeric(s: Text) -> Bool =
+    let parts = cut_text(s, ".")
+    whole(at(parts, 0)) and (tally(parts) == 1 or (tally(parts) == 2 and digits(at(parts, 1))))
+fn zero(s: Text) -> Bool = containsOnly(s, "0.")
+fn colorCode(s: Text) -> Text =
+    let rgb = cut_text(s, "#")
+    if begins_with(s, "#") and tally(rgb) == 2 and tally(s) == 7 and containsOnly(at(rgb, 1), "0123456789abcdefABCDEF") then "hex_color(" + write_json(s) + ")" else ""
+fn unitCode(s: Text, suffix: Text) -> Text =
+    let amount = at(cut_text(s, suffix), 0)
+    if amount + suffix == s and numeric(amount) then amount + " as " + suffix else ""
+fn lengthCode(s: Text) -> Text = stitch([unitCode(s, u) for u in ["px","rem","pct","vw","vh"] where finishes_with(s, u)], "")
+fn literal(kind: Text, s: Text) -> Text = if kind == "color" then colorCode(s) else lengthCode(s)
+fn expected(kind: Text) -> Text = if kind == "color" then "#RRGGBB" else "a nonnegative length with px, rem, pct, vw or vh"
+fn token(d: Line) -> Output =
+    let code = literal(d.kind, at(d.args, 0))
+    if not tokenName(d.name) then problem(d.row, "E_TOKEN_NAME", "Expected a lowercase token name, got " + d.name) else if tally(d.args) != 1 or code == "" then problem(d.row, "E_TOKEN_VALUE", d.name + " requires " + expected(d.kind)) else ok(d.row, "let " + d.name + " = " + code)
+
+fn propertyKind(key: Text) -> Text =
+    let colors = ["bg","color","border_color","accent"]
+    let lengths = ["padding","padding_x","padding_y","margin","margin_top","margin_bottom","gap","radius","width","min_width","max_width","height","min_height","size","border_width"]
+    if key in colors then "color" else if key in lengths then "length" else if key in ["columns","transition","opacity"] then key else "enum"
+fn choices(key: Text) -> List[Text] =
+    if key == "weight" then ["normal","medium","semibold","bold"] else if key == "align" then ["start","center","end","stretch"] else if key == "justify" then ["start","center","end","between","around"] else if key == "wrap" then ["wrap","nowrap"] else if key == "shadow" then ["none","sm","md","lg"] else if key == "cursor" then ["default","pointer"] else if key == "text_align" then ["left","center","right"] else ["" for i in steps(0)]
+fn option(row: Int, field: Text, key: Text, value: Text) -> Output =
+    let allowed = choices(key)
+    if tally(allowed) == 0 then problem(row, "E_PROPERTY", "Unknown property " + field) else if value in allowed then ok(row, write_json(value)) else problem(row, "E_VALUE", field + " expects one of " + stitch(allowed, ", "))
+fn scalar(row: Int, field: Text, key: Text, value: Text) -> Output =
+    let duration = unitCode(value, "ms")
+    let alpha = numeric(value) and (begins_with(value, "0") or (at(cut_text(value, "."), 0) == "1" and zero(at(cut_text(value + ".0", "."), 1))))
+    if key == "columns" then (if whole(value) and value != "0" then ok(row, value) else problem(row, "E_VALUE", field + " requires a positive integer")) else if key == "transition" then (if duration != "" then ok(row, duration) else problem(row, "E_VALUE", field + " requires a nonnegative duration in ms")) else if alpha then ok(row, value) else problem(row, "E_VALUE", field + " requires opacity in 0..1")
+fn typed(row: Int, field: Text, key: Text, value: Text, kind: Text, env: List[Line]) -> Output =
+    let found = [t for t in env where t.name == value]
+    let code = if tally(found) == 0 then literal(kind, value) else if tally([t for t in found where t.kind == kind]) == 1 then value else ""
+    let raw = [at(t.args, 0) for t in found][0] ?? value
+    let amount = at(cut_text(lengthCode(raw), " as "), 0)
+    if code == "" then problem(row, "E_TYPE", field + " expects " + expected(kind) + " or an earlier " + kind + " token, got " + value) else if key == "size" and zero(amount) then problem(row, "E_VALUE", field + " must be positive") else ok(row, code)
+fn property(d: Line, parts: List[Text], env: List[Line]) -> Output =
+    let key = at(parts, 0)
+    let value = at(parts, 1)
+    let field = d.name + "." + key
+    let kind = propertyKind(key)
+    let checked = if kind == "enum" then option(d.row, field, key, value) else if kind == "color" or kind == "length" then typed(d.row, field, key, value, kind, env) else scalar(d.row, field, key, value)
+    if tally(parts) != 2 or key == "" or value == "" then problem(d.row, "E_PROPERTY", d.name + " expects property=value, got " + stitch(parts, "=")) else if checked.error != "" then checked else ok(d.row, key + ": " + checked.code)
+
+fn wrapProperties(props: List[Text]) -> Text =
+    let first = [at(props, i) for i in steps(tally(props)) where i < 4]
+    if tally(props) <= 5 then stitch(props, ", ") else stitch(first, ", ") + ",\n    " + wrapProperties(drop(props, 4))
+fn styleSource(header: Text, props: List[Text]) -> Text =
+    let body = stitch(props, ", ")
+    let compact = header + " { " + body + " }"
+    if tally(compact) <= 93 then compact else header + " {\n    " + wrapProperties(props) + "\n}"
+fn role(d: Line, env: List[Line]) -> Output =
+    let inherits = at(d.args, 0) == "extends"
+    let parent = at(d.args, 1)
+    let header = "style " + d.name + (if inherits then " extends " + parent else "")
+    let props = if inherits then drop(d.args, 2) else d.args
+    let fields = [cut_text(p, "=") for p in props]
+    let duplicate = repeated([at(f, 0) for f in fields])
+    let checked = [property(d, pair, env) for pair in fields]
+    let errors = [item for item in checked where item.error != ""]
+    let source = styleSource(header, [item.code for item in checked])
+    let attributes = if tally(props) == 0 then problem(d.row, "E_PROPERTY", d.name + " requires at least one property=value") else if duplicate != "" then problem(d.row, "E_DUPLICATE_PROPERTY", "Repeated property " + d.name + "." + duplicate) else errors[0] ?? ok(d.row, source)
+    if not roleName(d.name) then problem(d.row, "E_ROLE_NAME", "Expected a role name starting with A-Z, got " + d.name) else if inherits and not (parent in [p.name for p in env where p.kind == "role"]) then problem(d.row, "E_PARENT", d.name + " requires an earlier parent role, got " + parent) else attributes
+fn declaration(d: Line, lines: List[Line]) -> Output =
+    let env = [p for p in lines where p.row < d.row]
+    let duplicates = [p for p in env where p.name == d.name]
+    if not (d.kind in ["role","color","length"]) then problem(d.row, "E_DECLARATION", "Expected color, length or role, got " + d.kind) else if tally(duplicates) > 0 then problem(d.row, "E_DUPLICATE", "Repeated " + d.name + ", first declared on line " + spell([p.row for p in duplicates][0] ?? 0)) else if d.kind == "role" then role(d, env) else token(d)
+
+fn contract(d: Line) -> Output =
+    let required = [d.name] + d.args
+    let invalid = [s for s in required where not roleName(s)]
+    let duplicate = repeated(required)
+    if d.kind != "require" or d.name == "" then problem(d.row, "E_REQUIRE", "List required roles, for example require Day Night") else if tally(invalid) > 0 then problem(d.row, "E_ROLE_NAME", "Invalid required role " + at(invalid, 0)) else if duplicate != "" then problem(d.row, "E_DUPLICATE", "Repeated required role " + duplicate) else ok(d.row, "")
+fn group(kind: Text, lines: List[Line], outputs: List[Output]) -> Text =
+    let rows = [d.row for d in lines where d.kind == kind]
+    stitch([item.code for item in outputs where item.row in rows], "\n")
+
+fn lookup(d: Line, key: Text, env: List[Line]) -> Text =
+    let args = d.args
+    let fields = [cut_text(s, "=") for s in args]
+    let here = [at(f, 1) for f in fields where at(f, 0) == key]
+    let parent = [p for p in env where p.name == at(args, 1) and p.kind == "role"]
+    if tally(here) > 0 then at(here, 0) else if at(args, 0) == "extends" then lookup(parent[0] ?? parse(0, [""]), key, env) else ""
+fn resolved(d: Line, key: Text, env: List[Line]) -> Text =
+    let value = lookup(d, key, env)
+    [at(t.args, 0) for t in env where t.name == value and t.kind != "role"][0] ?? value
+fn millionths(amount: Text) -> Int =
+    let parts = cut_text(amount, ".")
+    let fraction = chars(at(parts, 1) + "000000")
+    as_integer(at(parts, 0)) * 1000000 + as_integer("1" + stitch([at(fraction, i) for i in steps(6)], "")) - 1000000
+fn largeText(d: Line, env: List[Line]) -> Bool =
+    let size = cut_text(lengthCode(resolved(d, "size", env)), " as ")
+    let unit = at(size, 1)
+    let scale = if unit == "px" then 1 else if unit == "rem" then 16 else 0
+    let pixels = if scale == 0 then 0 else scale * millionths(at(size, 0))
+    pixels >= 24000000 or (pixels >= 18660000 and (lookup(d, "weight", env) in ["bold","semibold"]))
+fn nibble(s: Text) -> Int =
+    let groups = ["0","1","2","3","4","5","6","7","8","9","aA","bB","cC","dD","eE","fF"]
+    total([i for i in steps(16) where has_text(at(groups, i), s)])
+fn linear(rgb: List[Text], i: Int) -> Int =
+    let row0 = "0 303527 607054 910581 1214108 1517635 1821162 2124689 2428216 2731743 3035270 3346536 3676507 4024717 4391442 4776953"
+    let row1 = "5181517 5605392 6048833 6512091 6995410 7499032 8023193 8568126 9134059 9721217 10329823 10960094 11612245 12286488 12983032 13702083"
+    let row2 = "14443844 15208514 15996293 16807376 17641954 18500220 19382361 20288563 21219010 22173885 23153366 24157632 25186860 26241222 27320892 28426040"
+    let row3 = "29556834 30713444 31896033 33104767 34339807 35601315 36889450 38204372 39546235 40915197 42311411 43735029 45186204 46665086 48171824 49706566"
+    let row4 = "51269458 52860647 54480276 56128490 57805430 59511238 61246054 63010018 64803267 66625939 68478170 70360096 72271851 74213568 76185381 78187422"
+    let row5 = "80219820 82282707 84376212 86500462 88655586 90841711 93058963 95307467 97587347 99898728 102241733 104616484 107023103 109461711 111932428 114435374"
+    let row6 = "116970668 119538428 122138772 124771818 127437680 130136477 132868322 135633330 138431615 141263291 144128471 147027266 149959790 152926152 155926464 158960835"
+    let row7 = "162029376 165132195 168269400 171441101 174647404 177888416 181164244 184474995 187820772 191201683 194617830 198069320 201556254 205078736 208636870 212230757"
+    let row8 = "215860500 219526200 223227957 226965874 230740049 234550582 238397574 242281122 246201327 250158285 254152094 258182853 262250658 266355605 270497791 274677312"
+    let row9 = "278894263 283148740 287440838 291770650 296138271 300543794 304987314 309468923 313988713 318546778 323143209 327778098 332451536 337163615 341914425 346704056"
+    let row10 = "351532600 356400144 361306780 366252596 371237680 376262123 381326011 386429434 391572478 396755231 401977780 407240212 412542613 417885071 423267670 428690497"
+    let row11 = "434153636 439657174 445201195 450785783 456411023 462077000 467783796 473531496 479320183 485149940 491020850 496932995 502886458 508881321 514917665 520995573"
+    let row12 = "527115126 533276404 539479489 545724461 552011402 558340390 564711506 571124829 577580440 584078418 590618841 597201788 603827339 610495571 617206562 623960392"
+    let row13 = "630757136 637596874 644479682 651405637 658374817 665387298 672443157 679542470 686685312 693871761 701101892 708375780 715693501 723055129 730460740 737910409"
+    let row14 = "745404210 752942217 760524505 768151147 775822218 783537792 791297940 799102738 806952258 814846572 822785754 830769877 838799012 846873232 854992608 863157213"
+    let row15 = "871367119 879622397 887923118 896269353 904661174 913098652 921581856 930110858 938685728 947306537 955973353 964686248 973445290 982250550 991102097 1000000000"
+    let table = [row0, row1, row2, row3, row4, row5, row6, row7, row8, row9, row10, row11, row12, row13, row14, row15]
+    let row = cut_text(at(table, nibble(at(rgb, i))), " ")
+    as_integer(at(row, nibble(at(rgb, i + 1))))
+fn luminance(color: Text) -> Int =
+    let rgb = chars(color)
+    2126 * linear(rgb, 1) + 7152 * linear(rgb, 3) + 722 * linear(rgb, 5)
+fn contrast(d: Line, env: List[Line], bg: Text, fg: Text) -> Output =
+    let a = luminance(bg) + 500000000000
+    let b = luminance(fg) + 500000000000
+    let large = largeText(d, env)
+    let minimum = if large then 6 else 9
+    let label = if large then "3" else "4.5"
+    if 2 * pick_high(a, b) >= minimum * pick_low(a, b) then ok(d.row, "") else problem(d.row, "E_CONTRAST", d.name + " requires text contrast of at least " + label + ":1 for " + fg + " on " + bg)
+fn palette(d: Line, env: List[Line]) -> Output =
+    let bg = resolved(d, "bg", env)
+    let fg = resolved(d, "color", env)
+    if bg == "" or fg == "" then ok(d.row, "") else contrast(d, env, bg, fg)
+record Attribute { key: Text, raw: Text, value: Text }
+fn escape(s: Text) -> Text =
+    let body = swap_text(swap_text(swap_text(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+    swap_text(swap_text(body, "\"", "&quot;"), "'", "&#39;")
+fn attribute(parts: List[Text], env: List[Line]) -> Attribute =
+    let key = at(parts, 0)
+    let raw = at(parts, 1)
+    let value = [at(t.args, 0) for t in env where t.name == raw and t.kind == propertyKind(key)][0] ?? raw
+    Attribute { key = key, raw = raw, value = value }
+fn effective(d: Line, env: List[Line]) -> List[Attribute] =
+    let inherits = at(d.args, 0) == "extends"
+    let props = if inherits then drop(d.args, 2) else d.args
+    let own = [attribute(cut_text(s, "="), env) for s in props]
+    let keys = [a.key for a in own]
+    let parent = [p for p in env where p.name == at(d.args, 1) and p.kind == "role"]
+    let prior = if inherits then effective(parent[0] ?? parse(0, [""]), env) else [a for a in own where false]
+    [a for a in prior where not (a.key in keys)] + own
+fn cssKey(key: Text) -> Text =
+    let colors = if key == "bg" then "background-color" else if key == "accent" then "accent-color" else ""
+    let sizes = if key == "padding_x" then "padding-inline" else if key == "padding_y" then "padding-block" else if key == "radius" then "border-radius" else if key == "size" then "font-size" else ""
+    let layout = if key == "columns" then "grid-template-columns" else if key == "align" then "align-items" else if key == "justify" then "justify-content" else if key == "wrap" then "flex-wrap" else ""
+    let other = if key == "weight" then "font-weight" else if key == "shadow" then "box-shadow" else if key == "transition" then "transition-duration" else ""
+    let mapped = colors + sizes + layout + other
+    if mapped == "" then swap_text(key, "_", "-") else mapped
+fn cssWeight(value: Text) -> Text =
+    if value == "medium" then "500" else if value == "semibold" then "600" else if value == "bold" then "700" else "400"
+fn cssShadow(value: Text) -> Text =
+    if value == "sm" then "0 1px 2px #0000001f" else if value == "md" then "0 4px 12px #0000002e" else if value == "lg" then "0 12px 28px #00000038" else "none"
+fn cssValue(key: Text, value: Text) -> Text =
+    let align = if value == "start" or value == "end" then "flex-" + value else if value == "around" or value == "between" then "space-" + value else value
+    if key == "weight" then cssWeight(value) else if key == "shadow" then cssShadow(value) else if key == "columns" then "repeat(" + value + ",minmax(0,1fr))" else if key == "align" or key == "justify" then align else swap_text(value, "pct", "%")
+fn cssRule(a: Attribute) -> Text = cssKey(a.key) + ":" + cssValue(a.key, a.value) + ";"
+fn readable(color: Text) -> Text = if luminance(color) >= 1790000000000 then "#000000" else "#FFFFFF"
+fn specimenStyle(attrs: List[Attribute]) -> Text =
+    let keys = [a.key for a in attrs]
+    let bg = [a.value for a in attrs where a.key == "bg"][0] ?? ""
+    let fg = [a.value for a in attrs where a.key == "color"][0] ?? ""
+    let pair = if bg != "" and fg == "" then "color:" + readable(bg) + ";" else if fg != "" and bg == "" then "background-color:" + readable(fg) + ";" else ""
+    let border = if "border_color" in keys or "border_width" in keys then "border-style:solid;" else ""
+    let width = if "border_color" in keys and not ("border_width" in keys) then "border-width:1px;" else ""
+    let layout = if "columns" in keys then "display:grid;" else ""
+    pair + border + width + layout + stitch([cssRule(a) for a in attrs], "")
+fn valueRow(a: Attribute) -> Text =
+    let tokenRef = if a.raw == a.value then "" else "<small>" + escape(a.raw) + "</small>"
+    "<div><dt>" + escape(a.key) + "</dt><dd><code>" + escape(a.value) + "</code>" + tokenRef + "</dd></div>"
+fn roleCard(d: Line, env: List[Line]) -> Text =
+    let name = escape(d.name)
+    let parent = escape(at(d.args, 1))
+    let origin = if at(d.args, 0) == "extends" then "Extends <a href='#role-" + parent + "'>" + parent + "</a>" else "Base role"
+    let attrs = effective(d, env)
+    let css = escape(specimenStyle(attrs))
+    let specimen = "<div class='preview' aria-hidden='true'><div class='example' style='" + css + "'><span>Aa</span><span>0123</span></div></div>"
+    let title = "<h3 id='name-" + name + "'>" + name + "</h3><p>" + origin + "</p>"
+    let summary = if tally(attrs) == 1 then "1 property" else spell(tally(attrs)) + " properties"
+    let detail = "<details><summary aria-label='" + summary + " for " + name + "'>" + summary + "</summary><dl>" + stitch([valueRow(a) for a in attrs], "") + "</dl></details>"
+    "<article class='role' id='role-" + name + "' aria-labelledby='name-" + name + "'>" + specimen + title + detail + "</article>"
+fn colorCard(d: Line) -> Text =
+    let name = escape(d.name)
+    let value = escape(at(d.args, 0))
+    let chip = "<div class='chip' aria-hidden='true' style='background-color:" + value + "'></div>"
+    "<article class='colour' id='color-" + name + "'>" + chip + "<h3>" + name + "</h3><code>" + value + "</code></article>"
+fn dimensionRow(d: Line) -> Text =
+    let value = at(d.args, 0)
+    let bar = "<span class='bar' aria-hidden='true' style='width:" + escape(cssValue("width", value)) + "'></span>"
+    "<div id='length-" + escape(d.name) + "'><dt>" + escape(d.name) + "</dt><dd><code>" + escape(value) + "</code>" + bar + "</dd></div>"
+fn heading(index: Text, name: Text, count: Int) -> Text =
+    "<div class='head'><h2><span class='index'>" + index + "</span>" + name + "</h2><span class='count'>" + spell(count) + " total</span></div>"
+fn section(id: Text, index: Text, name: Text, entries: List[Text], start: Text, end: Text) -> Text =
+    let contents = if tally(entries) == 0 then "<p>No " + name + " declared.</p>" else start + stitch(entries, "\n") + end
+    "<section id='" + id + "'>" + heading(index, name, tally(entries)) + contents + "</section>"
+fn honeycomb(colors: List[Line]) -> Text =
+    let positions = ["210 140","160 54","260 54","310 140","260 226","160 226","110 140"]
+    let fallback = ["#ffca42","#6ee5be","#ff9db9","#ecddff","#5623aa","#ffca42","#fffaf6"]
+    let paint = [at(d.args, 0) for d in colors]
+    let sequence = if tally(paint) >= 10 then drop(paint, 5) + paint else paint
+    let shape = "' d='M0-51 44-25V25L0 51-44 25V-25Z'/>"
+    let cells = ["<path transform='translate(" + at(positions, i) + ")' fill='" + escape(sequence[i] ?? at(fallback, i)) + shape for i in steps(7)]
+    let orbit = "<ellipse cx='210' cy='140' rx='205' ry='83' fill='none' stroke='#9b85be' transform='rotate(-18 210 140)'/><circle cx='36' cy='224' r='8' fill='#ffca42'/><circle cx='381' cy='53' r='5' fill='#6ee5be'/>"
+    "<svg viewBox='0 0 420 280' aria-hidden='true'>" + orbit + stitch(cells, "") + "</svg>"
+fn referenceHeader() -> Text =
+    let logo = "<svg viewBox='0 0 32 36' aria-hidden='true'><path d='M16 0 32 9V27L16 36 0 27V9Z' fill='#5623aa'/><circle cx='16' cy='18' r='7' fill='#ffca42'/></svg>"
+    let brand = "<div class='brand'>" + logo + "Bee Pollen</div>"
+    let nav = "<nav aria-label='Reference'><a href='#palette'>Palette</a><a href='#scale'>Scale</a><a href='#roles'>Roles</a></nav>"
+    "<a class='skip' href='#main'>Skip to content</a><header id='top'>" + brand + nav + "</header>"
+fn metric(n: Int, label: Text) -> Text =
+    let noun = if n == 1 then label else label + "s"
+    "<span><b>" + spell(n) + "</b> " + noun + "</span>"
+fn referenceHero(title: Text, colors: List[Line], lengths: List[Line], roles: List[Line]) -> Text =
+    let counts = metric(tally(colors), "colour") + metric(tally(lengths), "dimension") + metric(tally(roles), "role")
+    let intro = "<div><p class='kicker'>Pollen 1 / Theme reference</p><h1>" + escape(title) + "</h1><p class='metric'>" + counts + "</p></div>"
+    "<div class='hero'>" + intro + honeycomb(colors) + "</div>"
+fn referenceCSS() -> Text =
+    let sheet0 = ":root{color-scheme:light;--ink:#221831;--line:#ded9e3;--soft:#665c74;--page:#faf8f4;--link:#5623aa;font:100%/1.5 system-ui,sans-serif;color:var(--ink);background:var(--page)}"
+    let sheet1 = "*{box-sizing:border-box}body,h1,h2,h3,p,dl,dd,figure{margin:0}body{padding:0 5vw 6rem}body>*{max-width:76rem;margin-inline:auto}a{color:inherit;text-underline-offset:.2em}"
+    let sheet2 = "a:focus-visible,summary:focus-visible{outline:3px solid #2362bb;outline-offset:4px}.skip{position:absolute;background:white;padding:.5rem;left:-100vw}.skip:focus{left:5vw;z-index:2}"
+    let sheet3 = "header,nav,.brand,.head,footer,.metric{display:flex;align-items:center;gap:1rem}header,footer,.head{justify-content:space-between}header{padding-block:1.6rem;flex-wrap:wrap}"
+    let sheet4 = ".brand{font-size:1.15rem;letter-spacing:-.04em;font-weight:800;gap:.45rem}.brand svg{width:1.8rem}nav{gap:1.6rem;font-size:.92rem;font-weight:600}nav a{text-decoration:none}nav a:hover{text-decoration:underline}"
+    let sheet5 = ".hero{background:#21182f;color:white;display:grid;grid-template-columns:3fr 2fr;align-items:center;border-radius:1.65rem;overflow:hidden;padding:clamp(1.65rem,5vw,4.3rem);gap:1.5rem}"
+    let sheet6 = ".hero>div{min-width:0}.hero svg{width:100%;height:auto;max-height:17rem}.kicker,.count,.index{font:650 .75rem/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em}"
+    let sheet7 = ".kicker{color:#ffca42}.metric{flex-wrap:wrap;gap:.45rem 1.5rem;color:#efe9f6}.metric b{color:white;font-size:1.15rem}h1{font-size:clamp(2.6rem,6.6vw,5.75rem);letter-spacing:-.075em;line-height:1.05;margin:.8rem 0 1.65rem}"
+    let sheet8 = "h1,h3,code,dt,dd{overflow-wrap:anywhere}h2{font-size:clamp(1.6rem,3vw,2.4rem);line-height:1.2;letter-spacing:-.05em}.head{padding:3.75rem 0 1.25rem}.index{color:var(--link);margin-right:.9rem}.count{color:var(--soft)}"
+    let sheet9 = ".grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}.colours{grid-template-columns:repeat(4,minmax(0,1fr))}"
+    let sheet10 = "article,.scale{border:1px solid var(--line);border-radius:1.2rem;background:white;min-width:0;overflow:hidden}.colour{padding:.5rem}.chip{height:clamp(5rem,9vw,8.5rem);border-radius:.85rem;box-shadow:inset 0 0 0 1px #21182f19}"
+    let sheet11 = "h3{font-size:1rem;letter-spacing:-.02em}.colour h3{margin:.65rem .6rem 0}.colour code{display:block;color:var(--soft);margin:.1rem .6rem .5rem}code{font:500 .84rem/1.5 ui-monospace,monospace}"
+    let sheet12 = ".scale{padding:.45rem 1.35rem}.scale>div{display:grid;grid-template-columns:minmax(8rem,1fr) minmax(0,3fr);border-bottom:1px solid var(--line);align-items:center;padding:.85rem 0;gap:1rem}.scale>div:last-child{border:0}"
+    let sheet13 = ".scale dt{font-weight:600}.scale dd{display:flex;align-items:center;gap:.8rem;min-width:0}.scale code{min-width:4.7rem;color:var(--soft)}.bar{display:block;height:.75rem;max-width:100%;border-radius:.75rem;background:#5623aa}"
+    let sheet14 = ".roles{align-items:start;grid-template-columns:repeat(3,minmax(0,1fr))}.role{padding:1rem}.preview{min-height:8.75rem;display:grid;place-items:center;overflow:auto;max-height:17rem;background:#f5f2f8;border-radius:.75rem;padding:.7rem;contain:paint}"
+    let sheet15 = ".example{display:flex;flex-direction:column;justify-content:center;line-height:1.2;max-width:100%;overflow-wrap:anywhere}.example span:last-child{font-size:.77em}.role h3{margin-top:1rem}.role p{font-size:.875rem;color:var(--soft);margin:.2rem 0 1rem}"
+    let sheet16 = "details{border-top:1px solid var(--line);font-size:.875rem}summary{cursor:pointer;padding:.85rem 0 .1rem;font-weight:600;color:var(--link)}summary:hover{text-decoration:underline}details dl{margin-top:.65rem}"
+    let sheet17 = "details dl>div{display:grid;grid-template-columns:2fr 3fr;gap:.5rem;padding:.32rem 0}details dt{color:var(--soft)}details dd{text-align:right}details small{display:block;color:var(--soft)}footer{margin-top:3rem;padding-top:1.25rem;border-top:1px solid var(--line);font-size:.9rem;color:var(--soft)}"
+    let sheet18 = "@media(max-width:54rem){.roles{grid-template-columns:repeat(2,minmax(0,1fr))}.colours{grid-template-columns:repeat(3,minmax(0,1fr))}.hero{grid-template-columns:2fr 1fr}.metric{font-size:.9rem;gap:.25rem .75rem}}"
+    let sheet19 = "@media(max-width:39rem){.roles,.hero{grid-template-columns:100%}.colours{grid-template-columns:repeat(2,minmax(0,1fr))}.hero svg{max-height:10rem}.grid{gap:.65rem}.scale{padding-inline:.75rem}.scale>div{grid-template-columns:1fr 1fr;gap:.3rem}.scale dd{display:grid;gap:.25rem}nav{gap:1rem}.head{padding-top:2.5rem}.index{margin-right:.5rem}}"
+    let sheet20 = "@media print{body{padding:0}article,.scale{break-inside:avoid}*{print-color-adjust:exact}nav,.skip,footer{display:none}}"
+    stitch([sheet0, sheet1, sheet2, sheet3, sheet4, sheet5, sheet6, sheet7, sheet8, sheet9, sheet10, sheet11, sheet12, sheet13, sheet14, sheet15, sheet16, sheet17, sheet18, sheet19, sheet20], "\n")
+fn referenceStart(title: Text) -> Text =
+    let policy = "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">"
+    let head = "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'>" + policy + "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+    head + "<title>" + escape(title) + " / Theme reference</title><style>\n" + referenceCSS() + "\n</style></head>\n<body>"
+fn reference(lines: List[Line], title: Text) -> Text =
+    let colors = [d for d in lines where d.kind == "color"]
+    let lengths = [d for d in lines where d.kind == "length"]
+    let roles = [d for d in lines where d.kind == "role"]
+    let intro = referenceHeader() + "<main id='main'>" + referenceHero(title, colors, lengths, roles)
+    let swatches = section("palette", "01", "Colours", [colorCard(c) for c in colors], "<div class='grid colours'>", "</div>")
+    let scale = section("scale", "02", "Dimensions", [dimensionRow(m) for m in lengths], "<dl class='scale'>", "</dl>")
+    let cards = section("roles", "03", "Roles", [roleCard(r, lines) for r in roles], "<div class='grid roles'>", "</div>")
+    let footer = "</main><footer><span>Generated by Bee Pollen</span><a href='#top'>Back to top</a></footer></body></html>"
+    stitch([referenceStart(title), intro, swatches, scale, cards, footer], "\n")
+
+fn render(lines: List[Line], outputs: List[Output], title: Text) -> Text =
+    let checks = [palette(entry, lines) for entry in lines where entry.kind == "role"]
+    let errors = [item for item in checks where item.error != ""]
+    let sections = [group(kind, lines, outputs) for kind in ["color","length","role"]]
+    if tally(errors) > 0 then report(errors[0] ?? ok(0, "")) else if title != "" then reference(lines, title) else stitch([s for s in sections where s != ""], "\n\n")
+
+fn emit(d: Line, lines: List[Line], title: Text) -> Text =
+    let outputs = [declaration(entry, lines) for entry in lines]
+    let errors = [item for item in outputs where item.error != ""]
+    let roles = [entry.name for entry in lines where entry.kind == "role"]
+    let missing = [s for s in ([d.name] + d.args) where not (s in roles)]
+    if tally(errors) > 0 then report(errors[0] ?? ok(0, "")) else if tally(missing) > 0 then report(problem(d.row, "E_MISSING_ROLE", "Declare required roles " + stitch(missing, ", "))) else render(lines, outputs, title)
+fn compileTheme(lines: List[Text], title: Text) -> Text =
+    let entries = [parse(i + 1, words(at(lines, i))) for i in steps(tally(lines)) where strip(at(lines, i)) != ""]
+    let header = entries[0] ?? parse(1, [""])
+    let required = entries[1] ?? parse(header.row + 1, [""])
+    let check = contract(required)
+    if header.kind != "pollen" or header.name != "1" or tally(header.args) > 0 then report(problem(header.row, "E_VERSION", "Start the file with pollen 1")) else if check.error != "" then report(check) else emit(required, [entry for entry in entries where entry.row > required.row], title)
+fn compile(source: Text) -> Text =
+    let lines = cut_text(source, "\n")
+    let mode = parse(1, words(at(lines, 0)))
+    let title = if tally(mode.args) == 0 then "Bee Pollen" else stitch(mode.args, " ")
+    if mode.kind != "render" then compileTheme(lines, "") else if mode.name == "html" then compileTheme(drop(lines, 1), title) else report(problem(1, "E_RENDER", "Use render html followed by an optional title"))
+print compile(read_input())

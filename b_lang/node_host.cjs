@@ -154,11 +154,15 @@ function runPackageWorker() {
                 return;
             }
             const mod = modules.get(req.target);
-            const fn = mod && Object.hasOwn(mod, req.member) ? mod[req.member] : undefined;
+            // Preview supports direct CommonJS module.exports = fn as
+            // .default. An explicit own property always takes precedence.
+            const direct = allowNativePromiseResults && req.member === 'default' &&
+                typeof mod === 'function' && !Object.hasOwn(mod, 'default');
+            const fn = direct ? mod : mod && Object.hasOwn(mod, req.member) ? mod[req.member] : undefined;
             if (typeof fn !== 'function') {
                 throw Error('Missing named export ' + req.target + '.' + req.member);
             }
-            let value = Reflect.apply(fn, mod, req.args);
+            let value = Reflect.apply(fn, direct ? undefined : mod, req.args);
             if (require('node:util').types.isPromise(value)) {
                 if (!allowNativePromiseResults) {
                     value.catch(() => {});

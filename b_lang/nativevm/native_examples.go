@@ -31,7 +31,7 @@ func (p *sourceParser) nativeExampleNumber(signed bool) string {
 	if signed && p.accept("-") {
 		sign = "-"
 	}
-	if !decimalLiteral.MatchString(p.peek()) {
+	if !decimalLiteral(p.peek()) {
 		p.problem("expected a numeric literal")
 	}
 	return sign + p.pop()

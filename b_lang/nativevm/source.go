@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"text/scanner"
 	"unicode"
 )
@@ -43,6 +44,7 @@ func (p *sourceParser) invokeAt(at token, target *expr, args ...*expr) *expr {
 }
 
 type sourceParser struct {
+	scopedImports bool
 	bindings      []string
 	preloaded     int
 	currencies    map[string]bool
@@ -69,7 +71,19 @@ type sourceParser struct {
 	readImport    func(string) ([]byte, error)
 }
 
-var decimalLiteral = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+// A pure runner never parses source. Keep regexp compilation reachable
+// only from source readers so the linker can omit it from those binaries.
+var sourceDecimal struct {
+	once    sync.Once
+	pattern *regexp.Regexp
+}
+
+func decimalLiteral(text string) bool {
+	sourceDecimal.once.Do(func() {
+		sourceDecimal.pattern = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+	})
+	return sourceDecimal.pattern.MatchString(text)
+}
 
 func lex(source, file, edition string) []token {
 	var s scanner.Scanner
@@ -116,7 +130,7 @@ func lex(source, file, edition string) []token {
 					t += string(s.Next())
 				}
 			}
-			if !decimalLiteral.MatchString(t) {
+			if !decimalLiteral(t) {
 				fail("E_SYNTAX: %s:%d: invalid decimal %s", file, line, t)
 			}
 		} else if strings.Contains("-> == != <= >= ?? |> =>", t+string(s.Peek())) && strings.Contains("-=!<>?|", t) && s.Peek() != ' ' {
@@ -364,7 +378,7 @@ func (p *sourceParser) primary(noIn bool) *expr {
 			p.problem("invalid string")
 		}
 		e = literal(v)
-	case decimalLiteral.MatchString(t):
+	case decimalLiteral(t):
 		e = literal(json.Number(t))
 		if _, ok := p.units[p.peek()]; ok {
 			p.feature("quantity")
@@ -865,7 +879,7 @@ func (p *sourceParser) read() *program {
 				acquired: map[string]bool{}, additions: map[string][][]*expr{},
 				keeping: map[string][]string{}, guarded: map[string][][]*expr{},
 				importing: p.importing, imports: map[string]string{},
-				readImport: p.readImport,
+				readImport: p.readImport, scopedImports: p.scopedImports,
 			}
 			// Preview imports start from the physical vocabulary, just like
 			// the reference compiler. Neither client declarations nor generated
@@ -1041,7 +1055,7 @@ func prefixTypeStr(t string, renamed, aliases map[string]string) string {
 func prefixModule(part *program, prefix string, child, parent *sourceParser) {
 	renamed := map[string]string{}
 	var aliases map[string]string
-	if len(child.imports) > 0 && (parent.readImport != nil || parent.edition == "0.39-preview") {
+	if len(child.imports) > 0 && (parent.scopedImports || parent.edition == "0.39-preview") {
 		// Source builds flatten the compiled imports, but a module's
 		// private import aliases must not resolve in the importing file's scope.
 		// Use names the source cannot spell and map them to the new prefixes.

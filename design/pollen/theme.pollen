@@ -1,0 +1,55 @@
+pollen 1
+require Day Night AlignPage Layout Masthead GapSmall GapMedium Display Headline Title BodyLarge Label Hero HeroNight HeroCells Artwork Panel PanelNight Swatch Honey Iris Clover Rosette Action Field FieldNight Tile HoneyTile IrisTile CloverTile RosetteTile
+
+color ink #21182F
+color paper #FEFAF6
+color night #191523
+color starlight #F8F1FF
+color white_ink #FFFFFF
+color violet #5623AA
+color honey #FFCA42
+color mint #6EE5BE
+color rose #FF9DB9
+color lilac #ECDDFF
+color plum #302046
+color night_card #292135
+
+length space_s 8px
+length space_m 16px
+length space_l 24px
+length space_xl 32px
+length radius_control 16px
+length radius_panel 24px
+length radius_pill 99px
+
+role Day bg=paper color=ink padding=space_m size=1.0rem
+role Night extends Day bg=night color=starlight
+role AlignPage align=center
+role Layout width=100pct max_width=1192px gap=space_xl
+role Masthead justify=between align=center gap=space_m
+role GapSmall gap=space_s
+role GapMedium gap=space_m
+role Display size=3.35rem weight=bold
+role Headline size=1.8rem weight=bold
+role Title size=1.25rem weight=bold
+role BodyLarge size=1.1rem
+role Label size=0.875rem weight=bold
+role Hero extends GapMedium bg=lilac color=ink padding=space_l radius=radius_panel
+role HeroNight extends Hero bg=plum color=starlight
+role HeroCells gap=space_l align=center
+role Artwork bg=night color=starlight padding=space_m radius=radius_panel align=center
+role Panel bg=white_ink color=ink padding=space_l radius=radius_panel gap=space_m border_color=#C9B9D2
+role PanelNight extends Panel bg=night_card color=starlight border_color=#70647D
+role Swatch extends Label padding_x=12px padding_y=6px radius=radius_pill
+role Honey extends Swatch bg=honey color=ink
+role Iris extends Swatch bg=violet color=white_ink
+role Clover extends Swatch bg=mint color=ink
+role Rosette extends Swatch bg=rose color=ink
+role Action extends Iris size=1.0rem padding_x=space_m min_height=48px radius=radius_control
+role Field extends Action bg=white_ink color=ink border_color=#766285 border_width=1px
+role FieldNight extends Field bg=night color=starlight border_color=#AB9ABB
+role Tile extends Panel min_height=132px border_width=0px justify=between
+role HoneyTile extends Tile bg=honey color=ink
+role IrisTile extends Tile bg=violet color=white_ink
+role CloverTile extends Tile bg=mint color=ink
+role RosetteTile extends Tile bg=rose color=ink

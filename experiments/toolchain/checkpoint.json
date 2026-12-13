@@ -1,0 +1,1780 @@
+{
+  "corpus_sha256": "b5f24b7297d15d3e97485df76f07146c7e4fb8502f22484f06cc6d61c03d5e89",
+  "edition": "0.39-preview",
+  "target": "comb",
+  "timeout_seconds": 10,
+  "reference_sha256": "bd45893245085319e057b4caed8f49375e437a6caf84570e4e829499f03248c9",
+  "candidate_sha256": "e7c99bafabca8c0821e5a445b62df00ac36ccc023017a7190d4a36df31c5bea9",
+  "mode": "bee",
+  "compiler_sha256": null,
+  "scope": "full",
+  "summary": {
+    "paths": 432,
+    "results": {
+      "byte_match": 103,
+      "mismatch": 0,
+      "reference_only": 0,
+      "candidate_only": 0,
+      "both_rejected": 329,
+      "error": 0
+    },
+    "statuses": {
+      "reference": {
+        "accepted": 103,
+        "rejected": 329
+      },
+      "candidate": {
+        "accepted": 103,
+        "rejected": 329
+      }
+    },
+    "rejections": {
+      "reference": {
+        "E_BACKEND": 83,
+        "E_SOURCE": 201,
+        "E_ALSO": 2,
+        "E_NAME": 41,
+        "E_ARITY": 1,
+        "E_UNIT": 1
+      },
+      "candidate": {
+        "E_NAME": 39,
+        "E_SYNTAX": 274,
+        "E_ALSO": 2,
+        "E_TYPE": 12,
+        "E_ARITY": 1,
+        "E_IMPORT": 1
+      }
+    }
+  },
+  "outcomes": {
+    "Jtensetti/B/b_lang/truths/calendar.bee": [
+      "3bab50fcc9ff5034914fa704dfecebb027d74b64664e9fe1a9b3ac2fa2a86eef",
+      "3bab50fcc9ff5034914fa704dfecebb027d74b64664e9fe1a9b3ac2fa2a86eef"
+    ],
+    "Jtensetti/B/b_lang/truths/currencies.bee": [
+      "d893d34776ff78c7761c5ca7dcd2175c5ec67c4f7fe72781718d80a8dccacb2d",
+      "d893d34776ff78c7761c5ca7dcd2175c5ec67c4f7fe72781718d80a8dccacb2d"
+    ],
+    "Jtensetti/B/b_lang/truths/kalender.bee": [
+      "36325cd792dac2568862236106416b640d59e3092bb3abaa2909776ce952a44d",
+      "36325cd792dac2568862236106416b640d59e3092bb3abaa2909776ce952a44d"
+    ],
+    "Jtensetti/B/b_lang/truths/physics.bee": [
+      "24d8a3a8882c82026fe17893d432483aa98a0b50d440b6ac1c9fd366e553de92",
+      "24d8a3a8882c82026fe17893d432483aa98a0b50d440b6ac1c9fd366e553de92"
+    ],
+    "Jtensetti/B/bootstrap/compiler.bee": [
+      "df57a39e4733c4e9556a5f347bd7ae8730fc201c495136331c6c55ecf1f219f4",
+      "df57a39e4733c4e9556a5f347bd7ae8730fc201c495136331c6c55ecf1f219f4"
+    ],
+    "Jtensetti/B/bootstrap/quote.bee": [
+      "fe421c054e5762b547fe1a361f591d7f0d2b53ecc7dcc00a20b0d28f88d28f02",
+      "fe421c054e5762b547fe1a361f591d7f0d2b53ecc7dcc00a20b0d28f88d28f02"
+    ],
+    "Jtensetti/B/design/pollen/gallery.bee": [
+      "E_BACKEND",
+      "E_NAME"
+    ],
+    "Jtensetti/B/design/pollen/theme.bee": [
+      "E_BACKEND",
+      "E_NAME"
+    ],
+    "Jtensetti/B/examples/adopt.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/also/booking.bee": [
+      "7aaaa08574166037cae6aeb5025ccf0f428adbbc9d966d7010261e0ecea9d6b3",
+      "7aaaa08574166037cae6aeb5025ccf0f428adbbc9d966d7010261e0ecea9d6b3"
+    ],
+    "Jtensetti/B/examples/also/sunday.bee": [
+      "E_ALSO",
+      "E_ALSO"
+    ],
+    "Jtensetti/B/examples/ask/booking.bee": [
+      "a641d5f89339a282cff934fe7b800c2fafe7ee7e20badc79f32306f3c44da66f",
+      "a641d5f89339a282cff934fe7b800c2fafe7ee7e20badc79f32306f3c44da66f"
+    ],
+    "Jtensetti/B/examples/ask/sunday.bee": [
+      "E_ALSO",
+      "E_ALSO"
+    ],
+    "Jtensetti/B/examples/auto_discovery.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/bee038/names.bee": [
+      "a25b8f79ca5c8d1a384fec4237d8fdd6c3c1c871d22f69ba1bfd02ff33bd6f54",
+      "a25b8f79ca5c8d1a384fec4237d8fdd6c3c1c871d22f69ba1bfd02ff33bd6f54"
+    ],
+    "Jtensetti/B/examples/bee038/receipt.bee": [
+      "bef11587783877d741543ffcf593f3abb68908622abb6bfb7d523ffc8216398e",
+      "bef11587783877d741543ffcf593f3abb68908622abb6bfb7d523ffc8216398e"
+    ],
+    "Jtensetti/B/examples/bee038/round.bee": [
+      "83b2ca54ff91f262620a6f8ce009b8c443a31a0f3d135f8c13f4554ebdb61e11",
+      "83b2ca54ff91f262620a6f8ce009b8c443a31a0f3d135f8c13f4554ebdb61e11"
+    ],
+    "Jtensetti/B/examples/coalesce.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/conservation-modular.bee": [
+      "1f24bd31d4893e843a1ee3e08d691b0714cc767ae4baf72f8643801ae6106c1f",
+      "1f24bd31d4893e843a1ee3e08d691b0714cc767ae4baf72f8643801ae6106c1f"
+    ],
+    "Jtensetti/B/examples/conservation.bee": [
+      "83c218564bd5b8cebbf0025c06d6567ecb93798ac402c0a3073077732164c4d4",
+      "83c218564bd5b8cebbf0025c06d6567ecb93798ac402c0a3073077732164c4d4"
+    ],
+    "Jtensetti/B/examples/contracts.bee": [
+      "c74cedb3e26b7729d54e10917d78ddff8256d7a97c3bda1e301834de3c365e37",
+      "c74cedb3e26b7729d54e10917d78ddff8256d7a97c3bda1e301834de3c365e37"
+    ],
+    "Jtensetti/B/examples/cue-duration-audit.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/effects.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/for-models/change.bee": [
+      "c411e340e483c7441cf7010914d6e6e3d3a6cdde98c86ee60422b9794d0636fe",
+      "c411e340e483c7441cf7010914d6e6e3d3a6cdde98c86ee60422b9794d0636fe"
+    ],
+    "Jtensetti/B/examples/for-models/quote.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/handoffs/dispatch.bee": [
+      "1c3f558ca11152ea224e62cd626df5294507c50e95611c82b57ec98495d458f8",
+      "1c3f558ca11152ea224e62cd626df5294507c50e95611c82b57ec98495d458f8"
+    ],
+    "Jtensetti/B/examples/intent/compact.bee": [
+      "967e3be01f234127d1025c8f4ade30bb1c89421fb2cda17985f796a841a48ab8",
+      "967e3be01f234127d1025c8f4ade30bb1c89421fb2cda17985f796a841a48ab8"
+    ],
+    "Jtensetti/B/examples/intent/layout.bee": [
+      "0e8336801e50ffb1b80516eb26503b9a239b562a5ff91e98f6123b4f075658aa",
+      "0e8336801e50ffb1b80516eb26503b9a239b562a5ff91e98f6123b4f075658aa"
+    ],
+    "Jtensetti/B/examples/learn/biljett.bee": [
+      "89060e657fecc8ee4cd10f16b937d68090ae576bfe302bc63e51ebe6d5fc7631",
+      "89060e657fecc8ee4cd10f16b937d68090ae576bfe302bc63e51ebe6d5fc7631"
+    ],
+    "Jtensetti/B/examples/learn/shop.bee": [
+      "8d92b28e2c658d7d27a38f12eeb87fe82f2c3128ff3ccb2cb21bc28cbff1fdbd",
+      "8d92b28e2c658d7d27a38f12eeb87fe82f2c3128ff3ccb2cb21bc28cbff1fdbd"
+    ],
+    "Jtensetti/B/examples/learn/tickets.bee": [
+      "e917720d483c09c5ea8edcd3e61829ba3a6f966e924a0eea12269d5d2a236994",
+      "e917720d483c09c5ea8edcd3e61829ba3a6f966e924a0eea12269d5d2a236994"
+    ],
+    "Jtensetti/B/examples/mechanics/flight.bee": [
+      "5c3093527fb998ffe1a70303ba17ae4d88bb439b6f5c3d4e2b46bdce4e0ccaf0",
+      "5c3093527fb998ffe1a70303ba17ae4d88bb439b6f5c3d4e2b46bdce4e0ccaf0"
+    ],
+    "Jtensetti/B/examples/mechanics/rebound.bee": [
+      "92c671f5aad6ca3949658435e76c9a3a3020f965ea60dc4bba01c47d77e1ff98",
+      "92c671f5aad6ca3949658435e76c9a3a3020f965ea60dc4bba01c47d77e1ff98"
+    ],
+    "Jtensetti/B/examples/node-path.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/numpy_unchecked.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/payment-reconciliation/journal.bee": [
+      "d52285d4eda163ceef31ebf771f54928d3ce70b61ae8988104f2aad2ac93e9c7",
+      "d52285d4eda163ceef31ebf771f54928d3ce70b61ae8988104f2aad2ac93e9c7"
+    ],
+    "Jtensetti/B/examples/polyglot.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/polytypes.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/registers/dispatch.bee": [
+      "e8dd7144f612c763e0b23b50204c46ed1db626ab5b4c27e0113d1497831ad700",
+      "e8dd7144f612c763e0b23b50204c46ed1db626ab5b4c27e0113d1497831ad700"
+    ],
+    "Jtensetti/B/examples/registers/displacement.bee": [
+      "f9d99eb24054ab6777ecb699770af66b26767dbd5bacc96e725cbf2c18a4385e",
+      "f9d99eb24054ab6777ecb699770af66b26767dbd5bacc96e725cbf2c18a4385e"
+    ],
+    "Jtensetti/B/examples/revisions/count-positive.bee": [
+      "1fd7184b0129aecb35bf444914b03a1e623729503178c85b3a29ecc55803eab5",
+      "1fd7184b0129aecb35bf444914b03a1e623729503178c85b3a29ecc55803eab5"
+    ],
+    "Jtensetti/B/examples/revisions/count-zero.bee": [
+      "c02d666c5cd0e17988e9b55577fc25e34f625059a3cd530f78267ba28eac7c71",
+      "c02d666c5cd0e17988e9b55577fc25e34f625059a3cd530f78267ba28eac7c71"
+    ],
+    "Jtensetti/B/examples/web/nordic_cloud_studio/app.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/web/nordic_cloud_studio/model.bee": [
+      "E_NAME",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/examples/web/nordic_cloud_studio/theme.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/ambiguity/solutions/b1/change.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/ambiguity/solutions/b1/price.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/ambiguity/solutions/b2/change.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/ambiguity/solutions/b2/price.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/ambiguity/solutions/b3/price.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bee-rust-replacement/native/crc.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bee-rust-replacement/native/ledger.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bee-rust-replacement/native/logs.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bee-rust-replacement/native/rank.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bee-rust-replacement/rollup-summary.bee": [
+      "037088409a38dca1275416f824129474f41e6b31262d2f9cdef1be18a15f74b2",
+      "037088409a38dca1275416f824129474f41e6b31262d2f9cdef1be18a15f74b2"
+    ],
+    "Jtensetti/B/experiments/bee-rust-replacement/rollup.bee": [
+      "cf8a8cfbf92043e2a0c34187c4958359137e6602e875cf50c303ab4105597185",
+      "cf8a8cfbf92043e2a0c34187c4958359137e6602e875cf50c303ab4105597185"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c062bd/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c372f4/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c3a2eb/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c4b8ff/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c7eaad/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c8da54/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c921ab/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/c9a13f/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/ca458a/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/cb446e/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/cd91b8/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/blind-library-upgrades/pilot/cases/ce7251/baseline/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/border-units/plan.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/dotnet.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/go.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/npm.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/numpy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/pandas.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/pure.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/rust.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series2/fixtures/scipy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/dotnet.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/go.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/npm.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/numpy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/pandas.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/pure.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/rust.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series3/fixtures/scipy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/dotnet.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/go.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/npm.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/numpy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/pandas.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/pure.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/rust.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series4/fixtures/scipy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/dotnet.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/go.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/npm.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/numpy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/pandas.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/pure.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/rust.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series5/fixtures/scipy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/dotnet.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/go.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/npm.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/numpy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/pandas.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/pure.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/rust.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series6/fixtures/scipy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/dotnet.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/go.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/npm.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/numpy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/pandas.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/pure.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/rust.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series7/fixtures/scipy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/dotnet.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/go.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/npm.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/numpy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/pandas.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/pure.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/rust.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack-series8/fixtures/scipy.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/bpack/fixtures/calc.bee": [
+      "aac5812c6f4abc5693ddb0776f3dd91c87d6861d6efb2526a987419658e186a5",
+      "aac5812c6f4abc5693ddb0776f3dd91c87d6861d6efb2526a987419658e186a5"
+    ],
+    "Jtensetti/B/experiments/bpack/fixtures/dynamic.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/change-pilot/billing.bee": [
+      "e1b3c4df721e07deae18f041d2628e9397c00e57fb1b70330226d78d883e636e",
+      "e1b3c4df721e07deae18f041d2628e9397c00e57fb1b70330226d78d883e636e"
+    ],
+    "Jtensetti/B/experiments/change-pilot/guarded-count.bee": [
+      "25e07ebc11cf6cefc834962d0e9d9ec361c4c70cd4f9ef8f70a96f1cbbd40771",
+      "25e07ebc11cf6cefc834962d0e9d9ec361c4c70cd4f9ef8f70a96f1cbbd40771"
+    ],
+    "Jtensetti/B/experiments/collection-reductions/first-use/ledger.bee": [
+      "580b91e83d93d2539b947307602bd567c9b29219b98ee34541a9e1b4f6b18b5f",
+      "580b91e83d93d2539b947307602bd567c9b29219b98ee34541a9e1b4f6b18b5f"
+    ],
+    "Jtensetti/B/experiments/collection-reductions/profile.bee": [
+      "d4d263c8e06547f54128c5d07ebf1dc496b9ccab937af59f69d874ea7d03b101",
+      "d4d263c8e06547f54128c5d07ebf1dc496b9ccab937af59f69d874ea7d03b101"
+    ],
+    "Jtensetti/B/experiments/contract-pilot/ledger/program.bee": [
+      "796a2840a33660afdd68d047f45c7b9c4808906390b91ed5eb02933fb71c14a0",
+      "796a2840a33660afdd68d047f45c7b9c4808906390b91ed5eb02933fb71c14a0"
+    ],
+    "Jtensetti/B/experiments/contract-pilot/spacing/program.bee": [
+      "755b0c910bdf80e8a2529e0105ac8f2d9d70a0ca321b112af7ce13ced35fc504",
+      "755b0c910bdf80e8a2529e0105ac8f2d9d70a0ca321b112af7ce13ced35fc504"
+    ],
+    "Jtensetti/B/experiments/executable-changes/booking.bee": [
+      "8f4ad13e04ea28d09c0a966b14c8bee95d07bd3d695f30085d89bd8711e9c4ed",
+      "8f4ad13e04ea28d09c0a966b14c8bee95d07bd3d695f30085d89bd8711e9c4ed"
+    ],
+    "Jtensetti/B/experiments/executable-changes/readings.bee": [
+      "d1e9396bff6686ff6d4d3cc80123c24588664ec2bd46ec37af1637cc0ad0b532",
+      "d1e9396bff6686ff6d4d3cc80123c24588664ec2bd46ec37af1637cc0ad0b532"
+    ],
+    "Jtensetti/B/experiments/first-pass/pagination/program.bee": [
+      "fb5323d55c7008e6d3f1d04c1a59eb3f8723f7e8718eea444e742c02b0b20d48",
+      "fb5323d55c7008e6d3f1d04c1a59eb3f8723f7e8718eea444e742c02b0b20d48"
+    ],
+    "Jtensetti/B/experiments/first-pass/presses/program.bee": [
+      "0a85229aa6d12b6456a9f3e02523fdd024ed7c0dfcb969619c7cc99752fc758b",
+      "0a85229aa6d12b6456a9f3e02523fdd024ed7c0dfcb969619c7cc99752fc758b"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A01/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A02/solution.bee": [
+      "81f6b394ba6b184d2092db42c997076b16e65b3d33c660d8729271171758389d",
+      "81f6b394ba6b184d2092db42c997076b16e65b3d33c660d8729271171758389d"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A03/solution.bee": [
+      "3ded62afcb97188bced6ed2afc0a884e60ba00e2d2f8ee013a6278880b817650",
+      "3ded62afcb97188bced6ed2afc0a884e60ba00e2d2f8ee013a6278880b817650"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A04/solution.bee": [
+      "6d369c18d59cb5c4c3cdea960ff6da08b08ee8aa61d76ba42201edf1d3aef869",
+      "6d369c18d59cb5c4c3cdea960ff6da08b08ee8aa61d76ba42201edf1d3aef869"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A05/solution.bee": [
+      "E_NAME",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A06/solution.bee": [
+      "ed8ec64515bad1069e5c0ad14cc24e64dfc32d1475648740de0176004185a5f1",
+      "ed8ec64515bad1069e5c0ad14cc24e64dfc32d1475648740de0176004185a5f1"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A07/solution.bee": [
+      "6f5ecb75ea4310ce25fbcd191a16bc3e0e7219fee60a22b3b6234aedbd2cb0bb",
+      "6f5ecb75ea4310ce25fbcd191a16bc3e0e7219fee60a22b3b6234aedbd2cb0bb"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A08/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A09/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A10/solution.bee": [
+      "75204612468c0e2622854c924b2bc5e4852d961b20096ad2950d990cd02e881d",
+      "75204612468c0e2622854c924b2bc5e4852d961b20096ad2950d990cd02e881d"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A11/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A12/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A13/solution.bee": [
+      "E_NAME",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A14/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A15/solution.bee": [
+      "f05e2272988f011f4f0d65920ad5d2e5fa342bb261807d7f33648cb2fafac222",
+      "f05e2272988f011f4f0d65920ad5d2e5fa342bb261807d7f33648cb2fafac222"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A16/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A17/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A18/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A19/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A20/solution.bee": [
+      "66d271aa72570f048da057baeb00c46f6df5046595114e30daf1a8096bfd8050",
+      "66d271aa72570f048da057baeb00c46f6df5046595114e30daf1a8096bfd8050"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A21/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A22/solution.bee": [
+      "6e8defd8263bb9503724ca4dacf1c01f4ecef560321cf05f63292f6cefc56599",
+      "6e8defd8263bb9503724ca4dacf1c01f4ecef560321cf05f63292f6cefc56599"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A23/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A24/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/A25/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B01/solution.bee": [
+      "20223c83ca2e8654978d9cd57a44b669fbf5f14dc564e2a0ee2f416a87dca1e8",
+      "20223c83ca2e8654978d9cd57a44b669fbf5f14dc564e2a0ee2f416a87dca1e8"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B02/solution.bee": [
+      "1b2d34bc95d4e77934b401601ede3f0b5432dbb2f2ba60f123b85695bc75d8a4",
+      "1b2d34bc95d4e77934b401601ede3f0b5432dbb2f2ba60f123b85695bc75d8a4"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B03/solution.bee": [
+      "a5df2a87e715138a27914919f79d4e5cb2051dba244c8816d0fdf28ca9be19ff",
+      "a5df2a87e715138a27914919f79d4e5cb2051dba244c8816d0fdf28ca9be19ff"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B04/solution.bee": [
+      "881478d25bdb6893ea0a552f51a250d479c5cdfccd7e64140934c52908d7cf40",
+      "881478d25bdb6893ea0a552f51a250d479c5cdfccd7e64140934c52908d7cf40"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B05/solution.bee": [
+      "77bd786bfcbcaa99db91a057cf62d10326cf493d34f1756e13427089a379835c",
+      "77bd786bfcbcaa99db91a057cf62d10326cf493d34f1756e13427089a379835c"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B06/solution.bee": [
+      "0fab38ad7a195976d35b6205c2aeb5974f3c0239b941f74b96271eb98f7bbaa5",
+      "0fab38ad7a195976d35b6205c2aeb5974f3c0239b941f74b96271eb98f7bbaa5"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B07/solution.bee": [
+      "8c74628b1de2fb6d4a8d569a9681b939b0f350925fef24733caf7da9b5977a99",
+      "8c74628b1de2fb6d4a8d569a9681b939b0f350925fef24733caf7da9b5977a99"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B08/solution.bee": [
+      "7daf8384a0a6142b711768135ec0163892f5eb0c0c5a5bbd56940156411aba4e",
+      "7daf8384a0a6142b711768135ec0163892f5eb0c0c5a5bbd56940156411aba4e"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B09/solution.bee": [
+      "0c9747f96c1b1f01836ea1640dfa5f6fbef209fad57c4c16217a80ae9b95e8eb",
+      "0c9747f96c1b1f01836ea1640dfa5f6fbef209fad57c4c16217a80ae9b95e8eb"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B10/solution.bee": [
+      "74bf524109a47be89b53a7ac01f6477fe642544a6d2942cdf546e00a40e2bcea",
+      "74bf524109a47be89b53a7ac01f6477fe642544a6d2942cdf546e00a40e2bcea"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B11/solution.bee": [
+      "daf192d6e6057ce3870d200b4eccd7a3929130e6d863c6fbb68865cc5a389cfe",
+      "daf192d6e6057ce3870d200b4eccd7a3929130e6d863c6fbb68865cc5a389cfe"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B12/solution.bee": [
+      "ed6459652520228d7f64c3d0c340e27d9ebc5cbbf6b735ff3958112735e0d1aa",
+      "ed6459652520228d7f64c3d0c340e27d9ebc5cbbf6b735ff3958112735e0d1aa"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B13/solution.bee": [
+      "10c777ec849ec2376925c914f029dbea97f67dff297d9459387c7e9c830e5044",
+      "10c777ec849ec2376925c914f029dbea97f67dff297d9459387c7e9c830e5044"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B14/solution.bee": [
+      "277d9c567a0a199ecf213105b2ed426a2811b259b82cab23a1b388efd1bac991",
+      "277d9c567a0a199ecf213105b2ed426a2811b259b82cab23a1b388efd1bac991"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B15/solution.bee": [
+      "1f83f569756f363a13c783e1c6af71a451a7afd6ff2cd319e614a9926abef244",
+      "1f83f569756f363a13c783e1c6af71a451a7afd6ff2cd319e614a9926abef244"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B16/solution.bee": [
+      "ef9109cb6cc2998c11fd0df07bbbed3bbff0ad572db5888754739fe5dea5dab0",
+      "ef9109cb6cc2998c11fd0df07bbbed3bbff0ad572db5888754739fe5dea5dab0"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B17/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B18/solution.bee": [
+      "75768566866874532ad810c94ee4e9d272c456c1b85da6bced2cc4378d0b5cf3",
+      "75768566866874532ad810c94ee4e9d272c456c1b85da6bced2cc4378d0b5cf3"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B19/solution.bee": [
+      "de9ecd5889d12c7f50a9822e852d99c05a1744467dd333058afde155074a96ef",
+      "de9ecd5889d12c7f50a9822e852d99c05a1744467dd333058afde155074a96ef"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B20/solution.bee": [
+      "4018b067123e123136468304587cb71c8b63f6d3f804d1243bcf00cf085cda01",
+      "4018b067123e123136468304587cb71c8b63f6d3f804d1243bcf00cf085cda01"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B21/solution.bee": [
+      "7cec3d846a60cfea8b70333d39823a80dce19f88e709e1a4797b84a36927f252",
+      "7cec3d846a60cfea8b70333d39823a80dce19f88e709e1a4797b84a36927f252"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B22/solution.bee": [
+      "9cec899493ba72a4a1d4946f56846360d4b2d48be4f558af25cc90eb9ee206d4",
+      "9cec899493ba72a4a1d4946f56846360d4b2d48be4f558af25cc90eb9ee206d4"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B23/solution.bee": [
+      "9574803f1f1474da31c46799b978cfee7ff916840e66346ec5c173804a120476",
+      "9574803f1f1474da31c46799b978cfee7ff916840e66346ec5c173804a120476"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B24/solution.bee": [
+      "933e00538307b60aa7c89b45b671d827cf43152719d0541694bd6540c38bddaa",
+      "933e00538307b60aa7c89b45b671d827cf43152719d0541694bd6540c38bddaa"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/B25/solution.bee": [
+      "6843136057ce0f60738af1a0f1a633430f40d94636bd2dafd14e9c105e18db5b",
+      "6843136057ce0f60738af1a0f1a633430f40d94636bd2dafd14e9c105e18db5b"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C01/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C02/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C03/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C04/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C05/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C06/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C07/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C08/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C09/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C10/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C11/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C12/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C13/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C14/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C15/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C16/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C17/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C18/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C19/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C20/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C21/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C22/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C23/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C24/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/C25/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D01/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D02/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D03/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D04/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D05/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D06/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D07/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D08/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D09/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D10/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D11/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D12/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D13/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D14/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D15/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D16/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D17/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D18/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D19/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D20/solution.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D21/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D22/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D23/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D24/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/first-try-100/submissions/b/D25/solution.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/handoff-pilot/submissions/cinder-1.bee": [
+      "55e1097997bc7ad42570376049533a3e42ca71369a3eb70772662b8df49894a6",
+      "55e1097997bc7ad42570376049533a3e42ca71369a3eb70772662b8df49894a6"
+    ],
+    "Jtensetti/B/experiments/handoff-pilot/submissions/linnet-1.bee": [
+      "718a6572b31eebff6cda2fbb6e840b91970dd438d121891086f8b70f1c7bbb7e",
+      "718a6572b31eebff6cda2fbb6e840b91970dd438d121891086f8b70f1c7bbb7e"
+    ],
+    "Jtensetti/B/experiments/journey/solutions/b1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/journey/solutions/b2.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/large-library-workloads/hosts/regex.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/large-library-workloads/hosts/runes.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/large-library-workloads/hosts/rust/replace.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/large-library-workloads/hosts/semver.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/large-library-workloads/numpy_dot.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/large-library-workloads/pandas_csv.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/large-library-workloads/scipy_filter.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/law-pilot/sequencer.bee": [
+      "b433b82e820b6bee2fd5cf08f005669ac53e7a05d140bdcb08e6da37f98c34ce",
+      "b433b82e820b6bee2fd5cf08f005669ac53e7a05d140bdcb08e6da37f98c34ce"
+    ],
+    "Jtensetti/B/experiments/node-interop/channel.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/node-interop/explicit.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/node-interop/release.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/node-interop/resolve.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/node-interop/spelling.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/ordered-history/patterns.bee": [
+      "f77b089fa247984cb0628e5d664dc9ea5fe427eeb9e980f6f6f3ed5221215ae9",
+      "f77b089fa247984cb0628e5d664dc9ea5fe427eeb9e980f6f6f3ed5221215ae9"
+    ],
+    "Jtensetti/B/experiments/register-pilot/availability/submissions/routing-1.bee": [
+      "d4e01d8172114c127ddffb01c04df4decffe6fd9cb57acaba1824a2bf2923b4f",
+      "d4e01d8172114c127ddffb01c04df4decffe6fd9cb57acaba1824a2bf2923b4f"
+    ],
+    "Jtensetti/B/experiments/register-pilot/routing/conditional.bee": [
+      "ae044d01d04e5e342828ada7d91f47edc935272f8a09190eb51eb3e9fd59b2e5",
+      "ae044d01d04e5e342828ada7d91f47edc935272f8a09190eb51eb3e9fd59b2e5"
+    ],
+    "Jtensetti/B/experiments/register-pilot/routing/table.bee": [
+      "ae044d01d04e5e342828ada7d91f47edc935272f8a09190eb51eb3e9fd59b2e5",
+      "ae044d01d04e5e342828ada7d91f47edc935272f8a09190eb51eb3e9fd59b2e5"
+    ],
+    "Jtensetti/B/experiments/register-pilot/sampler/conditional.bee": [
+      "ab4fe0540c0915f714208613862748da797d644b91b40403ffeb56e377a3c9ad",
+      "ab4fe0540c0915f714208613862748da797d644b91b40403ffeb56e377a3c9ad"
+    ],
+    "Jtensetti/B/experiments/register-pilot/sampler/table.bee": [
+      "ab4fe0540c0915f714208613862748da797d644b91b40403ffeb56e377a3c9ad",
+      "ab4fe0540c0915f714208613862748da797d644b91b40403ffeb56e377a3c9ad"
+    ],
+    "Jtensetti/B/experiments/register-pilot/submissions/routing-1.bee": [
+      "d4e01d8172114c127ddffb01c04df4decffe6fd9cb57acaba1824a2bf2923b4f",
+      "d4e01d8172114c127ddffb01c04df4decffe6fd9cb57acaba1824a2bf2923b4f"
+    ],
+    "Jtensetti/B/experiments/register-pilot/submissions/routing-2.bee": [
+      "d4e01d8172114c127ddffb01c04df4decffe6fd9cb57acaba1824a2bf2923b4f",
+      "d4e01d8172114c127ddffb01c04df4decffe6fd9cb57acaba1824a2bf2923b4f"
+    ],
+    "Jtensetti/B/experiments/register-pilot/submissions/routing-3.bee": [
+      "54061b41dc03486d292d8a26baf7c3c2469a97d4db3a3fd6b214b90d65998290",
+      "54061b41dc03486d292d8a26baf7c3c2469a97d4db3a3fd6b214b90d65998290"
+    ],
+    "Jtensetti/B/experiments/register-pilot/submissions/sampler-1.bee": [
+      "b189a4fca548cfc948dc3a7ccf0d1e32e405d8df9ece509791149e897b6b3a74",
+      "b189a4fca548cfc948dc3a7ccf0d1e32e405d8df9ece509791149e897b6b3a74"
+    ],
+    "Jtensetti/B/experiments/releases/solutions/b1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/releases/solutions/b2.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/releases/solutions/changes/b1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/releases/solutions/changes/b2.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/self-compile/generate.bee": [
+      "40f7da9419312dbe27dbc775e0faaaa321a8a3dfa173c789013955a939723e28",
+      "40f7da9419312dbe27dbc775e0faaaa321a8a3dfa173c789013955a939723e28"
+    ],
+    "Jtensetti/B/experiments/shipping/solutions/b1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/shipping/solutions/b2.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s1/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s1/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s1/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s1/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s1/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s1/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s2/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s2/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s2/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s2/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s2/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s2/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s3/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s3/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s3/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s3/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s3/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T1_release_gate__b__s3/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s1/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s1/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s1/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s1/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s1/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s1/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s2/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s2/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s2/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s2/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s2/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s2/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s3/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s3/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s3/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s3/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s3/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T2_telemetry_sla__b__s3/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s1/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s1/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s1/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s1/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s1/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s1/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s2/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s2/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s2/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s2/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s2/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s2/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s3/stage_0_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s3/stage_1_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s3/stage_2_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s3/stage_3_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s3/stage_4_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling-study/snapshots/T3_freight_quote__b__s3/stage_5_attempt_1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-a/reference/build.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-a/solutions/b1/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-a/solutions/b2/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-a/solutions/b3/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/reference/build.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b1/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b1/main.v1.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b1/main.v2.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b1/main.v3.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b1/main.v4.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b1/main.v5.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b2/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-b/solutions/b3/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-c/in-session/solutions/b1/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-c/in-session/solutions/b2/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-c/in-session/solutions/b3/main.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sibling/task-c/reference/build.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sqlite-hive/app.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/sqlite-hive/coexist.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/sqlite-hive/examples.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sqlite-hive/window/app.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/experiments/sqlite-hive/window/new-examples.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/sqlite-hive/window/old-examples.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/stream-ledger/journal.bee": [
+      "c5378b4382a18ce60b51f5071c6e5b26b451ad83664e142c1659e00855bcc0d2",
+      "c5378b4382a18ce60b51f5071c6e5b26b451ad83664e142c1659e00855bcc0d2"
+    ],
+    "Jtensetti/B/experiments/subtitle-maintenance/first-submit/rev2.bee": [
+      "ee8d4dc5983f80f6ed89713c45d07433eb1e02aaae0fe85c68b17cb75b522bc9",
+      "ee8d4dc5983f80f6ed89713c45d07433eb1e02aaae0fe85c68b17cb75b522bc9"
+    ],
+    "Jtensetti/B/experiments/subtitle-maintenance/overlap.bee": [
+      "d29818db1368d9a2f274825791df90d0233746edc48a5bd168784788617f4f4d",
+      "d29818db1368d9a2f274825791df90d0233746edc48a5bd168784788617f4f4d"
+    ],
+    "Jtensetti/B/experiments/subtitle-maintenance/rev1.bee": [
+      "cd4b8e835f1d536be832a6d0b0a538f0b1704b8b2c9f690262cee478cdb0b121",
+      "cd4b8e835f1d536be832a6d0b0a538f0b1704b8b2c9f690262cee478cdb0b121"
+    ],
+    "Jtensetti/B/experiments/subtitle-maintenance/rev2.bee": [
+      "cc1fc71cd9d505757d3bd5ff3f2dc8af03a7fce9bc8c93f783578900428d6867",
+      "cc1fc71cd9d505757d3bd5ff3f2dc8af03a7fce9bc8c93f783578900428d6867"
+    ],
+    "Jtensetti/B/experiments/upgrade/solutions/b1/quote.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/upgrade/solutions/b2/quote.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/upgrade/solutions/b3/quote.bee": [
+      "E_SOURCE",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s1/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s1/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s1/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s1/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s1/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s1/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s2/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s2/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s2/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s2/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s2/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s2/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s3/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s3/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s3/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s3/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s3/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W1_currency_quote_studio__b__s3/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s1/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s1/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s1/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s1/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s1/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s1/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s2/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s2/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s2/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s2/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s2/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s2/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s3/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s3/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s3/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s3/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s3/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W2_incident_ops_board__b__s3/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s1/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s1/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s1/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s1/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s1/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s1/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s2/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s2/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s2/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s2/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s2/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s2/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s3/stage_0/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s3/stage_1/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s3/stage_2/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s3/stage_3/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s3/stage_4/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/experiments/web-lifecycle-study/runs/snapshots/W3_sprint_capacity_planner__b__s3/stage_5/src/solution.bee": [
+      "E_BACKEND",
+      "E_TYPE"
+    ],
+    "Jtensetti/B/tests/native_fixtures/editions/client.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/tests/native_fixtures/editions/dictionary-keys-export-039-preview.bee": [
+      "83da34467b99a1398ac393533a14040b4edfcef0fda3aa31610843e564a70ad3",
+      "83da34467b99a1398ac393533a14040b4edfcef0fda3aa31610843e564a70ad3"
+    ],
+    "Jtensetti/B/tests/native_fixtures/editions/dynamic-dict-key-039-preview.bee": [
+      "dce67449e3f7b58516e6030194a677313290f5517db48038e16ec68b159b7dae",
+      "dce67449e3f7b58516e6030194a677313290f5517db48038e16ec68b159b7dae"
+    ],
+    "Jtensetti/B/tests/native_fixtures/editions/dynamic-list-index-039-preview.bee": [
+      "b4e8c46abefea3ca333861ca2fc57d5724724faba20521b1966905848d7e53f3",
+      "b4e8c46abefea3ca333861ca2fc57d5724724faba20521b1966905848d7e53f3"
+    ],
+    "Jtensetti/B/tests/native_fixtures/editions/invoice-record-update-039.bee": [
+      "6e7fdbb8a2660c7ba8876ed19ae5c4eda6264ac1833482578ad64723331499c2",
+      "6e7fdbb8a2660c7ba8876ed19ae5c4eda6264ac1833482578ad64723331499c2"
+    ],
+    "Jtensetti/B/tests/native_fixtures/editions/library.bee": [
+      "03fa25e175c12c5a41a080d4343d89f372e8ba3b6d9d1bfc47842938552dd8b6",
+      "03fa25e175c12c5a41a080d4343d89f372e8ba3b6d9d1bfc47842938552dd8b6"
+    ],
+    "Jtensetti/B/tests/native_fixtures/editions/record-missing-option-038.bee": [
+      "E_ARITY",
+      "E_ARITY"
+    ],
+    "Jtensetti/B/tests/native_fixtures/preview_lexical_contract.bee": [
+      "00318f94d668959f0d2abc33e365d1efe174e06eb16dd55cfab0adb0cdd9d38d",
+      "00318f94d668959f0d2abc33e365d1efe174e06eb16dd55cfab0adb0cdd9d38d"
+    ],
+    "Jtensetti/B/tests/native_fixtures/preview_pure_shadow.bee": [
+      "2ea3007c6eb8417626356f5b80f85bf0e5d05db9a40d849c1a5d304a933e2ff2",
+      "2ea3007c6eb8417626356f5b80f85bf0e5d05db9a40d849c1a5d304a933e2ff2"
+    ],
+    "Jtensetti/B/tests/native_fixtures/preview_scaled_module.bee": [
+      "c66b58c52d31c80ac4cb93dd2ba6eaacf575cb8d55fb14404cfa62e2eb49b873",
+      "c66b58c52d31c80ac4cb93dd2ba6eaacf575cb8d55fb14404cfa62e2eb49b873"
+    ],
+    "Jtensetti/B/tests/native_fixtures/program.bee": [
+      "E_NAME",
+      "E_NAME"
+    ],
+    "Jtensetti/B/tests/native_fixtures/scale.bee": [
+      "E_UNIT",
+      "E_SYNTAX"
+    ],
+    "Jtensetti/queens-hive/engine/commands.bee": [
+      "182a3e0523bff5440e40038e728299659ca45eadb8f1229d8f09dada0ad60d5c",
+      "182a3e0523bff5440e40038e728299659ca45eadb8f1229d8f09dada0ad60d5c"
+    ],
+    "Jtensetti/queens-hive/engine/layout.bee": [
+      "a28a7cfd28bcfa9de7ab3cde1de61b51f8e3275bde050657fde23496075b4e12",
+      "a28a7cfd28bcfa9de7ab3cde1de61b51f8e3275bde050657fde23496075b4e12"
+    ],
+    "Jtensetti/queens-hive/engine/page.bee": [
+      "E_NAME",
+      "E_IMPORT"
+    ]
+  }
+}

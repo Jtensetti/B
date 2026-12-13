@@ -40,7 +40,7 @@ func (p *sourceParser) summary() *expr {
 				p.accept("+")
 			}
 			n := p.pop()
-			if !decimalLiteral.MatchString(n) {
+			if !decimalLiteral(n) {
 				p.problem("expected numeric default")
 			}
 			def = json.Number(s + n)

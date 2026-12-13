@@ -1,0 +1,676 @@
+{
+  "additional_checks_per_binary": 7,
+  "cc": "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+  "executables_sha256": {
+    "bee_list": "a803d26dc8438b5b99802a39d62b94a4d17f90ca63dd7d458f477cbbbe965464",
+    "bee_pure": "fe59480fa02dc6157a4db83fcf77dacfa380e3618a783005d5144f3769e13eb2",
+    "bee_summary": "26035517b21ab1e1188065f77433c9a7986f8edacc31ee907a3fdcb511d67cc0",
+    "c": "50a38bd6d090dd6f617b13c322ddf97ff4ee675ea175c668b1c49ec3be4bc70f",
+    "go_bulk": "96e75481ccff1f7f2d05351a4d050857029d3016e36716589384aae8d38b14b1",
+    "go_stream": "664f6c44617a6b976d6ad2713b5dc74a40d0b2249a3f2c307c95083e1c7a0d38",
+    "swift": "b807f760aeec68637b4216e4097d5e41c7f6ea6db159ef4cfdd9670e02e95ac5"
+  },
+  "frozen": {
+    "baseline/Cargo.lock": "da4e6ae503f8d5ab5bf4cafd67dfa35b4f77b025b172eee8848723f44d0589dc",
+    "baseline/Cargo.toml": "1e1349785452abfd0190129a2c2ec135c3acc2ab21118feb102bcc007a66374e",
+    "baseline/src/main.rs": "3dc5587de7e33520e09a066971e5582aca0d18806f5e59f597fae39166007f0c",
+    "compare.py": "0ba60fd500da3f61eede9759225726f9edeec989fbaeee7dfd5b66b78fd552b6",
+    "meter.c": "485e7a5094429b45ede3d74dc938473502b742648e98361a197323458605c677",
+    "rollup-summary.bee": "6a46a0000b1172be58795eae26d85a1d15ea963bbf68920dd20264045543e89e",
+    "rollup.bee": "d47f0eed5d4d9e89a01a65bf9eb024aeb3682384529ea8efed52d86d731bb035"
+  },
+  "go": "go version go1.27.4 darwin/arm64",
+  "json_c_archive_sha256": "7d4d440dc83a0860c36794b0806f1cda3bad720b37ac68b90e25320f2b1e592e",
+  "json_c_version": "0.19",
+  "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "python": "3.14.6",
+  "sources": {
+    "invoice.c": "e2e33b19a17ea104e330acc602fef610af84104b6395e5056be68c62bee7c896",
+    "invoice.go": "d6da908b5a41784c737f4d3733d444fe4cb9b813c8c8af9745d0736d17500b5b",
+    "invoice.swift": "e9a4daf247cb30211a0265d5811699eb0186391d990a52a44018bda814dfff03",
+    "run.py": "833285f29bef989b17185527f1cfbfebe8772deff43995aaafc9adb715139bd3"
+  },
+  "swift": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.0.0",
+  "trials": [
+    {
+      "bytes": {
+        "bee_list": 5688248,
+        "bee_pure": 3798185,
+        "bee_summary": 5688729,
+        "c": 71576,
+        "go_bulk": 2511618,
+        "go_stream": 2511618,
+        "swift": 60640
+      },
+      "distinct_acceptance_cases": 11,
+      "input_sha256": "9762de2d0b41e6abede036038221de2d6c2cff7cbd5c976301e383e52151f016",
+      "medians": {
+        "bee_list": {
+          "completion_ms": 10.715,
+          "peak_rss_bytes": 13336576
+        },
+        "bee_pure": {
+          "completion_ms": 7.205,
+          "peak_rss_bytes": 6586368
+        },
+        "bee_summary": {
+          "completion_ms": 7.777,
+          "peak_rss_bytes": 7225344
+        },
+        "c": {
+          "completion_ms": 21.146,
+          "peak_rss_bytes": 26525696
+        },
+        "go_bulk": {
+          "completion_ms": 13.806,
+          "peak_rss_bytes": 10715136
+        },
+        "go_stream": {
+          "completion_ms": 16.411,
+          "peak_rss_bytes": 5734400
+        },
+        "swift": {
+          "completion_ms": 36.963,
+          "peak_rss_bytes": 17022976
+        }
+      },
+      "rows": 25000,
+      "samples": [
+        {
+          "bee_list": {
+            "completion_ms": 10.375,
+            "peak_rss_bytes": 13287424
+          },
+          "bee_pure": {
+            "completion_ms": 7.205,
+            "peak_rss_bytes": 6537216
+          },
+          "bee_summary": {
+            "completion_ms": 9.688,
+            "peak_rss_bytes": 7241728
+          },
+          "c": {
+            "completion_ms": 20.183,
+            "peak_rss_bytes": 26525696
+          },
+          "go_bulk": {
+            "completion_ms": 14.092,
+            "peak_rss_bytes": 10485760
+          },
+          "go_stream": {
+            "completion_ms": 17.292,
+            "peak_rss_bytes": 5799936
+          },
+          "order": [
+            "bee_summary",
+            "swift",
+            "go_stream",
+            "bee_pure",
+            "bee_list",
+            "go_bulk",
+            "c"
+          ],
+          "swift": {
+            "completion_ms": 38.917,
+            "peak_rss_bytes": 17072128
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 10.031,
+            "peak_rss_bytes": 13385728
+          },
+          "bee_pure": {
+            "completion_ms": 6.89,
+            "peak_rss_bytes": 6651904
+          },
+          "bee_summary": {
+            "completion_ms": 6.389,
+            "peak_rss_bytes": 7127040
+          },
+          "c": {
+            "completion_ms": 23.095,
+            "peak_rss_bytes": 26525696
+          },
+          "go_bulk": {
+            "completion_ms": 14.388,
+            "peak_rss_bytes": 10715136
+          },
+          "go_stream": {
+            "completion_ms": 16.411,
+            "peak_rss_bytes": 5767168
+          },
+          "order": [
+            "bee_pure",
+            "go_stream",
+            "go_bulk",
+            "c",
+            "bee_list",
+            "bee_summary",
+            "swift"
+          ],
+          "swift": {
+            "completion_ms": 34.44,
+            "peak_rss_bytes": 17022976
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 11.149,
+            "peak_rss_bytes": 13336576
+          },
+          "bee_pure": {
+            "completion_ms": 6.196,
+            "peak_rss_bytes": 6586368
+          },
+          "bee_summary": {
+            "completion_ms": 6.808,
+            "peak_rss_bytes": 7323648
+          },
+          "c": {
+            "completion_ms": 21.678,
+            "peak_rss_bytes": 26525696
+          },
+          "go_bulk": {
+            "completion_ms": 14.928,
+            "peak_rss_bytes": 10485760
+          },
+          "go_stream": {
+            "completion_ms": 17.496,
+            "peak_rss_bytes": 5734400
+          },
+          "order": [
+            "swift",
+            "go_bulk",
+            "bee_summary",
+            "bee_list",
+            "bee_pure",
+            "c",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 35.765,
+            "peak_rss_bytes": 17022976
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 10.715,
+            "peak_rss_bytes": 13352960
+          },
+          "bee_pure": {
+            "completion_ms": 11.743,
+            "peak_rss_bytes": 6635520
+          },
+          "bee_summary": {
+            "completion_ms": 9.12,
+            "peak_rss_bytes": 7127040
+          },
+          "c": {
+            "completion_ms": 20.595,
+            "peak_rss_bytes": 26460160
+          },
+          "go_bulk": {
+            "completion_ms": 13.299,
+            "peak_rss_bytes": 10813440
+          },
+          "go_stream": {
+            "completion_ms": 22.34,
+            "peak_rss_bytes": 5652480
+          },
+          "order": [
+            "swift",
+            "bee_list",
+            "c",
+            "go_bulk",
+            "bee_summary",
+            "bee_pure",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 38.991,
+            "peak_rss_bytes": 17022976
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 16.318,
+            "peak_rss_bytes": 13320192
+          },
+          "bee_pure": {
+            "completion_ms": 7.914,
+            "peak_rss_bytes": 6324224
+          },
+          "bee_summary": {
+            "completion_ms": 10.967,
+            "peak_rss_bytes": 7143424
+          },
+          "c": {
+            "completion_ms": 25.411,
+            "peak_rss_bytes": 26525696
+          },
+          "go_bulk": {
+            "completion_ms": 13.28,
+            "peak_rss_bytes": 10895360
+          },
+          "go_stream": {
+            "completion_ms": 15.242,
+            "peak_rss_bytes": 5832704
+          },
+          "order": [
+            "bee_summary",
+            "bee_pure",
+            "bee_list",
+            "swift",
+            "c",
+            "go_stream",
+            "go_bulk"
+          ],
+          "swift": {
+            "completion_ms": 38.316,
+            "peak_rss_bytes": 17055744
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 10.182,
+            "peak_rss_bytes": 13434880
+          },
+          "bee_pure": {
+            "completion_ms": 6.022,
+            "peak_rss_bytes": 6406144
+          },
+          "bee_summary": {
+            "completion_ms": 6.786,
+            "peak_rss_bytes": 7225344
+          },
+          "c": {
+            "completion_ms": 20.76,
+            "peak_rss_bytes": 26525696
+          },
+          "go_bulk": {
+            "completion_ms": 13.806,
+            "peak_rss_bytes": 10764288
+          },
+          "go_stream": {
+            "completion_ms": 16.056,
+            "peak_rss_bytes": 5718016
+          },
+          "order": [
+            "swift",
+            "bee_list",
+            "go_bulk",
+            "bee_summary",
+            "c",
+            "bee_pure",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 36.666,
+            "peak_rss_bytes": 17022976
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 10.929,
+            "peak_rss_bytes": 13320192
+          },
+          "bee_pure": {
+            "completion_ms": 8.046,
+            "peak_rss_bytes": 6651904
+          },
+          "bee_summary": {
+            "completion_ms": 7.777,
+            "peak_rss_bytes": 7323648
+          },
+          "c": {
+            "completion_ms": 21.146,
+            "peak_rss_bytes": 26509312
+          },
+          "go_bulk": {
+            "completion_ms": 13.316,
+            "peak_rss_bytes": 10584064
+          },
+          "go_stream": {
+            "completion_ms": 16.279,
+            "peak_rss_bytes": 5652480
+          },
+          "order": [
+            "bee_pure",
+            "swift",
+            "go_bulk",
+            "bee_list",
+            "bee_summary",
+            "c",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 36.963,
+            "peak_rss_bytes": 17022976
+          }
+        }
+      ]
+    },
+    {
+      "bytes": {
+        "bee_list": 5688248,
+        "bee_pure": 3798185,
+        "bee_summary": 5688729,
+        "c": 71576,
+        "go_bulk": 2511618,
+        "go_stream": 2511618,
+        "swift": 60640
+      },
+      "distinct_acceptance_cases": 11,
+      "input_sha256": "dd9261aaceefdccbd584626ce64f9a031d25f70f635ed3ee208c8d434d2fffd0",
+      "medians": {
+        "bee_list": {
+          "completion_ms": 363.658,
+          "peak_rss_bytes": 223920128
+        },
+        "bee_pure": {
+          "completion_ms": 138.39,
+          "peak_rss_bytes": 6701056
+        },
+        "bee_summary": {
+          "completion_ms": 131.047,
+          "peak_rss_bytes": 7290880
+        },
+        "c": {
+          "completion_ms": 1485.557,
+          "peak_rss_bytes": 700366848
+        },
+        "go_bulk": {
+          "completion_ms": 516.719,
+          "peak_rss_bytes": 196870144
+        },
+        "go_stream": {
+          "completion_ms": 702.555,
+          "peak_rss_bytes": 11206656
+        },
+        "swift": {
+          "completion_ms": 1742.482,
+          "peak_rss_bytes": 384139264
+        }
+      },
+      "rows": 1000000,
+      "samples": [
+        {
+          "bee_list": {
+            "completion_ms": 411.452,
+            "peak_rss_bytes": 223936512
+          },
+          "bee_pure": {
+            "completion_ms": 138.951,
+            "peak_rss_bytes": 6750208
+          },
+          "bee_summary": {
+            "completion_ms": 148.5,
+            "peak_rss_bytes": 7061504
+          },
+          "c": {
+            "completion_ms": 1461.299,
+            "peak_rss_bytes": 662978560
+          },
+          "go_bulk": {
+            "completion_ms": 642.159,
+            "peak_rss_bytes": 196755456
+          },
+          "go_stream": {
+            "completion_ms": 876.494,
+            "peak_rss_bytes": 11550720
+          },
+          "order": [
+            "bee_summary",
+            "swift",
+            "go_stream",
+            "bee_pure",
+            "bee_list",
+            "go_bulk",
+            "c"
+          ],
+          "swift": {
+            "completion_ms": 1808.4,
+            "peak_rss_bytes": 365461504
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 375.677,
+            "peak_rss_bytes": 223952896
+          },
+          "bee_pure": {
+            "completion_ms": 124.515,
+            "peak_rss_bytes": 6619136
+          },
+          "bee_summary": {
+            "completion_ms": 161.049,
+            "peak_rss_bytes": 7340032
+          },
+          "c": {
+            "completion_ms": 1500.514,
+            "peak_rss_bytes": 700366848
+          },
+          "go_bulk": {
+            "completion_ms": 509.423,
+            "peak_rss_bytes": 185974784
+          },
+          "go_stream": {
+            "completion_ms": 702.555,
+            "peak_rss_bytes": 11436032
+          },
+          "order": [
+            "bee_pure",
+            "go_stream",
+            "go_bulk",
+            "c",
+            "bee_list",
+            "bee_summary",
+            "swift"
+          ],
+          "swift": {
+            "completion_ms": 1662.039,
+            "peak_rss_bytes": 384565248
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 363.658,
+            "peak_rss_bytes": 223969280
+          },
+          "bee_pure": {
+            "completion_ms": 138.39,
+            "peak_rss_bytes": 6782976
+          },
+          "bee_summary": {
+            "completion_ms": 125.887,
+            "peak_rss_bytes": 7290880
+          },
+          "c": {
+            "completion_ms": 1497.183,
+            "peak_rss_bytes": 843071488
+          },
+          "go_bulk": {
+            "completion_ms": 567.442,
+            "peak_rss_bytes": 197738496
+          },
+          "go_stream": {
+            "completion_ms": 675.49,
+            "peak_rss_bytes": 11173888
+          },
+          "order": [
+            "swift",
+            "go_bulk",
+            "bee_summary",
+            "bee_list",
+            "bee_pure",
+            "c",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 1693.034,
+            "peak_rss_bytes": 384139264
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 452.907,
+            "peak_rss_bytes": 196984832
+          },
+          "bee_pure": {
+            "completion_ms": 145.967,
+            "peak_rss_bytes": 6782976
+          },
+          "bee_summary": {
+            "completion_ms": 139.827,
+            "peak_rss_bytes": 7225344
+          },
+          "c": {
+            "completion_ms": 1432.207,
+            "peak_rss_bytes": 779763712
+          },
+          "go_bulk": {
+            "completion_ms": 516.719,
+            "peak_rss_bytes": 196870144
+          },
+          "go_stream": {
+            "completion_ms": 731.266,
+            "peak_rss_bytes": 12075008
+          },
+          "order": [
+            "swift",
+            "bee_list",
+            "c",
+            "go_bulk",
+            "bee_summary",
+            "bee_pure",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 2260.412,
+            "peak_rss_bytes": 384434176
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 287.391,
+            "peak_rss_bytes": 223920128
+          },
+          "bee_pure": {
+            "completion_ms": 125.024,
+            "peak_rss_bytes": 6537216
+          },
+          "bee_summary": {
+            "completion_ms": 119.758,
+            "peak_rss_bytes": 7176192
+          },
+          "c": {
+            "completion_ms": 1485.557,
+            "peak_rss_bytes": 642514944
+          },
+          "go_bulk": {
+            "completion_ms": 537.449,
+            "peak_rss_bytes": 183582720
+          },
+          "go_stream": {
+            "completion_ms": 755.399,
+            "peak_rss_bytes": 11190272
+          },
+          "order": [
+            "bee_summary",
+            "bee_pure",
+            "bee_list",
+            "swift",
+            "c",
+            "go_stream",
+            "go_bulk"
+          ],
+          "swift": {
+            "completion_ms": 1742.482,
+            "peak_rss_bytes": 385695744
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 320.327,
+            "peak_rss_bytes": 223838208
+          },
+          "bee_pure": {
+            "completion_ms": 150.392,
+            "peak_rss_bytes": 6586368
+          },
+          "bee_summary": {
+            "completion_ms": 131.047,
+            "peak_rss_bytes": 7340032
+          },
+          "c": {
+            "completion_ms": 1506.341,
+            "peak_rss_bytes": 658604032
+          },
+          "go_bulk": {
+            "completion_ms": 497.708,
+            "peak_rss_bytes": 197214208
+          },
+          "go_stream": {
+            "completion_ms": 642.702,
+            "peak_rss_bytes": 11206656
+          },
+          "order": [
+            "swift",
+            "bee_list",
+            "go_bulk",
+            "bee_summary",
+            "c",
+            "bee_pure",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 1905.572,
+            "peak_rss_bytes": 358334464
+          }
+        },
+        {
+          "bee_list": {
+            "completion_ms": 286.803,
+            "peak_rss_bytes": 223805440
+          },
+          "bee_pure": {
+            "completion_ms": 111.421,
+            "peak_rss_bytes": 6701056
+          },
+          "bee_summary": {
+            "completion_ms": 109.853,
+            "peak_rss_bytes": 7389184
+          },
+          "c": {
+            "completion_ms": 1217.093,
+            "peak_rss_bytes": 771342336
+          },
+          "go_bulk": {
+            "completion_ms": 390.731,
+            "peak_rss_bytes": 197296128
+          },
+          "go_stream": {
+            "completion_ms": 606.159,
+            "peak_rss_bytes": 11124736
+          },
+          "order": [
+            "bee_pure",
+            "swift",
+            "go_bulk",
+            "bee_list",
+            "bee_summary",
+            "c",
+            "go_stream"
+          ],
+          "swift": {
+            "completion_ms": 1387.962,
+            "peak_rss_bytes": 367591424
+          }
+        }
+      ]
+    }
+  ],
+  "vm_revision": "6af84a0a798d83187477923256e800f1bcb813e1",
+  "vm_tree": "f60285a4f77f1e8f9b7f00397978b2d34b4eb1a1"
+}

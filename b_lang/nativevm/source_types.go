@@ -1811,8 +1811,11 @@ func compileSource(file, source, edition string, libs map[string]*program) (*pro
 }
 
 func compileSourceWithImports(file, source, edition string, libs map[string]*program, readImport func(string) ([]byte, error)) (*program, map[string]string) {
+	return compileWithReader(file, source, edition, libs, readImport, readImport != nil)
+}
+func compileWithReader(file, source, edition string, libs map[string]*program, readImport func(string) ([]byte, error), isolate bool) (*program, map[string]string) {
 	units, dims, currencies := sourceUnits()
-	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}, readImport: readImport}
+	p := sourceParser{tokens: lex(source, file, edition), file: file, edition: edition, units: units, currencies: currencies, pure: map[string]bool{}, readImport: readImport, scopedImports: isolate}
 	p.tagged = map[string]bool{"codepoints": true, "utf16_units": true, "utf8_bytes": true}
 	for feature := range sourceProfiles()[edition] {
 		if name, ok := strings.CutPrefix(feature, "visual_tag_"); ok {

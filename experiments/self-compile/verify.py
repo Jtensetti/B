@@ -173,6 +173,8 @@ def verify(engine, report, runner=None):
     cases = json.loads(fixtures.decode("utf-8"))
     report["registered"] = len(cases)
     cases.extend(json.loads(REGRESSIONS.read_bytes()))
+    for extension in sorted(HERE.glob("extra-*.json")):
+        cases.extend(json.loads(extension.read_bytes()))
     require(len({case["name"] for case in cases}) == len(cases), "duplicate case name")
     require(any("error" not in case for case in cases), "missing valid program")
     probe = next((case for case in cases if case.get("error") == "E_NAME"), None)
@@ -233,7 +235,7 @@ def main():
     args = parser.parse_args()
     engine = args.engine.resolve(strict=True)
     runner = args.runner.resolve(strict=True) if args.runner else None
-    if args.out and args.out.resolve() in (engine, runner, COMPILER, CASES, REGRESSIONS, GENERATOR, Path(__file__).resolve()):
+    if args.out and args.out.resolve() in (engine, runner, COMPILER, CASES, REGRESSIONS, GENERATOR, *HERE.glob("extra-*.json"), Path(__file__).resolve()):
         parser.error("--out must be separate from verification inputs")
     if args.save_hive and args.out and args.save_hive.resolve() == args.out.resolve():
         parser.error("--save-hive and --out must be different files")

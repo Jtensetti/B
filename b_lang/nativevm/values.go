@@ -421,6 +421,34 @@ func (m *machine) guardOwnedJSON(v any, typ string) any {
 	return m.guardValue(v, typ, true)
 }
 
+// Named record definitions are fixed for the lifetime of a machine.
+// A projection may share the ordered keys, but each row owns its cells.
+// Anonymous and repeated labels keep the dictionary semantics.
+func (m *machine) projectedRecord(name string, fields []field) *object {
+	if name == "Record" || len(fields) == 0 || len(fields) > maxDenseFields {
+		return newObject()
+	}
+	keys, seen := m.recordKeys[name]
+	if !seen {
+		if m.recordKeys == nil {
+			m.recordKeys = map[string][]string{}
+		}
+		keys = make([]string, len(fields))
+		for i, f := range fields {
+			if slices.Contains(keys[:i], f.Name) {
+				keys = nil
+				break
+			}
+			keys[i] = f.Name
+		}
+		m.recordKeys[name] = keys
+	}
+	if keys == nil {
+		return newObject()
+	}
+	return newTypedObject(keys)
+}
+
 func (m *machine) guardValue(v any, typ string, owned bool) any {
 	if typ == "Color" && m.preview {
 		return canonicalColor(parseColor(v))
@@ -535,13 +563,19 @@ func (m *machine) guardValue(v any, typ string, owned bool) any {
 					}
 					return out
 				}
-				out := newObject()
-				for _, f := range fields {
+				out := m.projectedRecord(name, fields)
+				cells := out.slots()
+				for i, f := range fields {
 					x, exists := o.lookup(f.Name)
 					if !exists && !strings.HasPrefix(f.Type, "Option[") {
 						fail("E_TYPE: missing field %s", f.Name)
 					}
-					out.set(f.Name, m.guardValue(x, f.Type, owned))
+					value := m.guardValue(x, f.Type, owned)
+					if cells != nil {
+						cells[i] = value
+					} else {
+						out.set(f.Name, value)
+					}
 				}
 				return out
 			}

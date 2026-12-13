@@ -1,0 +1,223 @@
+[
+  {
+    "name": "typed-json-ledger",
+    "source": "record Item { id: Text, cents: Int, active: Bool }\nlet rows: List[Item] = read_json(read_input())\nlet index = {x.id: x.cents for x in rows where x.active}\nprint write_typed_json(index)\nprint index[\"b\"] ?? -1\n",
+    "stdin": "[{\"id\":\"a\",\"cents\":37,\"active\":true},{\"id\":\"b\",\"cents\":7,\"active\":false}]",
+    "stdout": "{\"a\": 37}\n-1\n"
+  },
+  {
+    "name": "checked-json-contexts",
+    "source": "record Tag { id: Int }\nfn convert(s: Text) -> Tag =\n    let id: Int = read_json(s)\n    Tag(id)\nfn list(s: Text) -> List[Tag] = [read_json(s)]\nfn echo(n: Int) -> Int = n\nprint convert(\"6\").id\nprint write_typed_json(list(read_input()))\nprint echo(read_json(\"8\"))\n",
+    "stdin": "{\"id\":7}",
+    "stdout": "6\n[{\"id\": 7}]\n8\n"
+  },
+  {
+    "name": "record-constructor-modes",
+    "source": "record Parcel { cost: Int, name: Text, fragile: Bool }\nlet name = \"tea\"\nlet p = Parcel(fragile: true, name, cost: 31)\nprint p == Parcel(31, \"tea\", true)\nprint p.name\n",
+    "stdin": "",
+    "stdout": "True\ntea\n"
+  },
+  {
+    "name": "optional-field-and-lookup",
+    "source": "record Product { sku: Text, note: Option[Text] }\nlet p = Product { sku = \"lily\" }\nlet idx: Dict[Text, Int] = {}\nlet tags: List[Text] = []\nprint p.note ?? p.sku\nprint idx[\"x\"] ?? tally(tags)\n",
+    "stdin": "",
+    "stdout": "lily\n0\n"
+  },
+  {
+    "name": "dynamic-dict-key",
+    "source": "let key: Any = read_json(read_input())\nlet nums = {\"one\": 1, \"two\": 2}\nprint key in nums\nprint nums[key] ?? -1\n",
+    "stdin": "\"two\"",
+    "stdout": "True\n2\n"
+  },
+  {
+    "name": "summary-by-predicate",
+    "source": "record Entry { ok: Bool, value: Int }\nlet rows: List[Entry] = read_json(read_input())\nlet report = summarize r in rows {\n    n: count\n    accepted: count where r.ok\n    total: sum r.value where r.ok\n    low: min r.value default 0\n    high: max r.value where not r.ok default -1\n}\nassert report.accepted <= report.n\nprint write_typed_json([report.n,report.accepted,report.total,report.low,report.high])\n",
+    "stdin": "[{\"ok\":true,\"value\":7},{\"ok\":true,\"value\":4}]",
+    "stdout": "[2, 2, 11, 4, -1]\n"
+  },
+  {
+    "name": "empty-function-reduction",
+    "source": "fn profile(xs: List[Int]) -> Dict[Text,Int] pure = summarize x in xs {\n    n: count\n    low: min x default -1\n}\nlet inputs: List[Int] = []\nprint profile(inputs)[\"low\"] ?? 0\n",
+    "stdin": "",
+    "stdout": "-1\n"
+  },
+  {
+    "name": "neighbor-and-history",
+    "source": "fn rises(xs: List[Int]) -> Int pure = count adjacent a, b in xs where b > a\nfn prior(xs: List[Int]) -> Int pure = count earlier a, b in xs where a > b\nprint rises([3,1,2])\nprint prior([3,1,2])\n",
+    "stdin": "",
+    "stdout": "1\n2\n"
+  },
+  {
+    "name": "multiline-command-rules",
+    "source": "fn prepare(s: Text) -> Text pure =\n    if strip(s) == \"\"\n    then \"blank\"\n    else loud(quiet(strip_edges(s)))\nexample prepare(\"  \") == \"blank\"\nprint prepare(\"  bee \")\n",
+    "stdin": "",
+    "stdout": "BEE\n"
+  },
+  {
+    "name": "case-table",
+    "source": "fn band(n: Int) -> Text pure = cases n {\n    < 0 => \"negative\"\n    == 0 => \"zero\"\n    else => \"positive\"\n}\nprint band(-3)\nprint band(4)\n",
+    "stdin": "",
+    "stdout": "negative\npositive\n"
+  },
+  {
+    "name": "permit-contract",
+    "source": "permit [console]\nfn next(n: Int) -> Int pure requires n >= 0 and n <= 80 ensures result > 0 = n + 1\nlet x = next(6)\nprint x\n",
+    "stdin": "",
+    "stdout": "7\n"
+  },
+  {
+    "name": "integer-and-text-helpers",
+    "source": "let xs = line_up([7,3,5])\nprint pick_low(xs) ?? 0\nprint pick_high(xs) ?? 0\nprint magnitude(signed_leftover(-7, 3))\nprint euclidean_leftover(-7, 3)\nprint divide_euclidean(-7, 3)\nprint stitch_text([quiet_text(\"BEE\"), loud_text(\"bee\")], \"/\")\n",
+    "stdin": "",
+    "stdout": "3\n7\n1\n2\n-3\nbee/BEE\n"
+  },
+  {
+    "name": "float-join-and-format",
+    "source": "let weights: List[Float] = [1,2.25]\nprint show_decimals(total(weights) / 2, 3)\nprint round_to_even(2.5)\nprint round_from_zero(2.5)\n",
+    "stdin": "",
+    "stdout": "1.625\n2\n3\n"
+  },
+  {
+    "name": "typed-currency",
+    "source": "fn price(qty: Int, item: Money[EUR]) -> Money[EUR] pure = item * qty\nfn exchange(amount: Money[EUR], rate: Rate[SEK, EUR]) -> Money[SEK] pure = amount * rate\nprint show_decimals(exchange(price(3, 0.10 EUR), 10 SEK per EUR) as SEK, 2)\n",
+    "stdin": "",
+    "stdout": "3.00\n"
+  },
+  {
+    "name": "quantity-ratio",
+    "source": "fn pace(length: Length, elapsed: Duration) -> Speed pure = length / elapsed\nprint show_decimals(pace(90 km,90 min) as km per h, 1)\nprint show_decimals((20 degC + 5 dK) as degF, 1)\n",
+    "stdin": "",
+    "stdout": "60.0\n77.0\n"
+  },
+  {
+    "name": "reject-json-non-text",
+    "source": "let n: Int = read_json(42)\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "reject-typed-list",
+    "source": "let ids: List[Int] = [\"wrong\"]\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "reject-unknown-type",
+    "source": "let data: List[Missing] = read_json(read_input())\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "reject-duplicate-constructor-field",
+    "source": "record Pair { x: Int, y: Int }\nprint Pair(x: 1, x: 2)\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "reject-missing-constructor-field",
+    "source": "record Pair { x: Int, y: Int }\nprint Pair(1)\n",
+    "error": "E_ARITY"
+  },
+  {
+    "name": "reject-summary-nonnumeric",
+    "source": "let report = summarize row in [\"a\"] { total: sum row }\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "reject-summary-duplicate",
+    "source": "let report = summarize n in [1] { amount: count; amount: sum n }\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "reject-unlisted-projection",
+    "source": "let report = summarize n in [1] { amount: count }\nprint report.missing\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "reject-implicit-console",
+    "source": "permit []\nprint 1\n",
+    "error": "E_EFFECT"
+  },
+  {
+    "name": "reject-transitive-io",
+    "source": "fn prompt() -> Text = read_input()\nfn quietRead() -> Text pure = prompt()\n",
+    "error": "E_EFFECT"
+  },
+  {
+    "name": "reject-empty-contract",
+    "source": "fn f(x: Int) -> Int requires x < 3 and x >= 3 = x\n",
+    "error": "E_PRECONDITION_EMPTY"
+  },
+  {
+    "name": "reject-postcondition",
+    "source": "fn f(x: Int) -> Int requires x >= 0 ensures result <= 0 = x + 1\n",
+    "error": "E_POSTCONDITION"
+  },
+  {
+    "name": "reject-precondition-at-use",
+    "source": "fn f(x: Int) -> Int requires x > 0 = x\nlet zero = 1 - 1\nprint f(zero)\n",
+    "error": "E_PRECONDITION"
+  },
+  {
+    "name": "reject-invalid-currency-add",
+    "source": "fn f(x: Money[EUR], y: Money[USD]) -> Money[EUR] = x + y\n",
+    "error": "E_UNIT"
+  },
+  {
+    "name": "reject-known-zero-divisor",
+    "source": "let z = 2 - 2\nprint divide_euclidean(9, z)\n",
+    "error": "E_DIV_ZERO"
+  },
+  {
+    "name": "typed-record-update",
+    "source": "record Order { id: Int, goods: List[Text], paid: Float }\nlet original: Order = {id = 41, goods = [\"old\"], paid = 0.0}\nlet fresh = original with {goods: read_json(read_input()), paid: 4}\nprint stitch(original.goods, \"/\")\nprint stitch(fresh.goods, \"/\")\nprint fresh.paid\n",
+    "stdin": "[\"tea\",\"honey\"]",
+    "stdout": "old\ntea/honey\n4.0\n"
+  },
+  {
+    "name": "enum-match",
+    "source": "enum Job { Pending, Completed(Int), Failed(Text) }\nfn explain(job: Job) -> Text = match job {\n    Job.Pending => \"queued\",\n    Job.Completed(n) => spell(n),\n    Job.Failed(message) => message\n}\nprint explain(Job.Completed(17))\nprint explain(Job.Pending)\nprint explain(Job.Failed(\"late\"))\n",
+    "stdin": "",
+    "stdout": "17\nqueued\nlate\n"
+  },
+  {
+    "name": "enum-discard",
+    "source": "enum Item { Product(Text, Int), Unknown }\nfn price(item: Item) -> Int = match item { Item.Product(_, cents) => cents, _ => 0 }\nprint price(Item.Product(\"apple\", 31))\n",
+    "stdin": "",
+    "stdout": "31\n"
+  },
+  {
+    "name": "swedish-domain",
+    "source": "domain dag: \"måndag\", \"fredag\", \"lördag\", \"söndag\"\ngroup helg of dag: \"lördag\", \"söndag\"\nfn öppet(dag: Text) -> Bool pure = not (dag in helg)\nprint öppet(\"måndag\")\nprint öppet(\"söndag\")\n",
+    "stdin": "",
+    "stdout": "True\nFalse\n"
+  },
+  {
+    "name": "unit-chain",
+    "source": "unit crate = 5 kg\nunit pair = 2 crate\nfn weight(n: Int) -> Mass = n * 1 pair\nprint weight(3) as kg\n",
+    "stdin": "",
+    "stdout": "30.0\n"
+  },
+  {
+    "name": "handoff-preserves-function",
+    "source": "fn label(n: Int) -> Text pure = if n < 2 then \"early\" else \"late\"\nnext label when n == 4 => \"rush\"\nprint label(4)\n",
+    "stdin": "",
+    "stdout": "late\n"
+  },
+  {
+    "name": "reject-wrong-handoff",
+    "source": "fn tag(n: Int) -> Int = n\nnext tag when n > 3 => \"wrong\"\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "reject-incomplete-match",
+    "source": "enum Item { Pending, Ready(Int) }\nfn value(item: Item) -> Int = match item { Item.Ready(n) => n }\n",
+    "error": "E_EXHAUSTIVE"
+  },
+  {
+    "name": "reject-invalid-group",
+    "source": "domain day: \"sun\", \"mon\"\ngroup weekend of day: \"sat\"\n",
+    "error": "E_DOMAIN"
+  },
+  {
+    "name": "reject-zero-scale",
+    "source": "unit crate = 0 kg\n",
+    "error": "E_UNIT"
+  }
+]

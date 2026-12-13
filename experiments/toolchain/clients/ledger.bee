@@ -1,0 +1,5 @@
+record Entry { account: Text, amount: Int, posted: Bool }
+let entries: List[Entry] = read_json(read_input())
+let postedAmounts = [pick_high(entry.amount, 0) for entry in entries where entry.posted]
+let postedCount = tally(postedAmounts)
+print write_json([total(postedAmounts), postedCount, tally(entries) - postedCount])

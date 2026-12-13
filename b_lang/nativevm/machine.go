@@ -55,9 +55,11 @@ func (s *scope) lookup(name string) (any, bool) {
 
 type machine struct {
 	freeScopes      []*scope
+	integers        *[smallIntegerCount]*big.Int
 	work            *int
 	global          *scope
 	records         map[string][]field
+	recordKeys      map[string][]string
 	enums           map[string]map[string][]field
 	in              *bufio.Reader
 	inputFile       *os.File
@@ -302,7 +304,18 @@ func (m *machine) eval(e *expr, s *scope) any {
 		value := arg(0)
 		local := m.localScope(s, 1)
 		local.setSlot(0, name, value)
-		result := m.eval(a[1], local)
+		body := a[1]
+		// Successive let bindings can share the frame. Install each name
+		// only after its value is computed, including repeated names.
+		if m.work == nil {
+			for i := 1; i < smallScopeSize && (body.Op == "bind" || body.Op == "let_expr"); i++ {
+				key, _ := body.Value.(string)
+				next := m.eval(body.Operands[0], local)
+				local.setSlot(i, key, next)
+				body = body.Operands[1]
+			}
+		}
+		result := m.eval(body, local)
 		m.releaseScope(local)
 		return result
 	case "conditional":
@@ -331,7 +344,10 @@ func (m *machine) eval(e *expr, s *scope) any {
 	case "cmp":
 		return compare(name, arg(0), arg(1))
 	case "add", "sub", "mul", "div", "mod":
-		v := arithmetic(e.Op, arg(0), arg(1))
+		if m.work == nil && e.Op == "add" && e.Type == "Text" && len(a) == 2 && a[0].Op == "add" {
+			return m.concat(e, s)
+		}
+		v := m.binary(e.Op, arg(0), arg(1))
 		if m.work != nil {
 			if n, ok := v.(*big.Int); ok && n.BitLen() > 4096 {
 				fail("E_LIMIT: scalar comparison integer budget")
@@ -461,6 +477,10 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		fail("E_MATCH: unhandled enum variant %s", tag)
 	case "index":
+		if m.work == nil && isTextSplit(a[0]) {
+			text, sep := m.splitInput(a[0], s)
+			return splitItem(text, sep, arg(1).(*big.Int))
+		}
 		if xs := m.packedName(a[0], s); xs != nil {
 			if i := listIndex(arg(1).(*big.Int), xs.size()); i >= 0 {
 				return big.NewInt(xs.at(i))
@@ -488,7 +508,13 @@ func (m *machine) eval(e *expr, s *scope) any {
 		_, ok = hay.(*object).lookup(key)
 		return ok
 	case "contains":
-		needle, hay := arg(0), arg(1)
+		needle := arg(0)
+		if m.work == nil && a[1].Op == "list" {
+			if found, ok := containsTextLiteral(needle, a[1]); ok {
+				return found
+			}
+		}
+		hay := arg(1)
 		switch v := hay.(type) {
 		case string:
 			return strings.Contains(v, needle.(string))
@@ -521,6 +547,10 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		if name == "len" && len(a) == 1 && m.work == nil {
 			line := a[0]
+			if isTextSplit(line) {
+				text, sep := m.splitInput(line, s)
+				return m.computedInteger(int64(strings.Count(text, sep)) + 1)
+			}
 			if xs := m.packedName(line, s); xs != nil {
 				return integer(xs.size())
 			}
@@ -619,16 +649,19 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	var source any
 	var streamedRange bool
 	var rangeEnd int
-	if sumOnly && (sourceExpr.Op == "core" || sourceExpr.Op == "builtin") &&
+	var splitText, splitSeparator string
+	if (sumOnly || (m.work == nil && len(names) == 1)) && (sourceExpr.Op == "core" || sourceExpr.Op == "builtin") &&
 		sourceExpr.Value == "range" && len(sourceExpr.Operands) == 1 {
 		n := m.eval(sourceExpr.Operands[0], s).(*big.Int)
 		rangeEnd = rangeLength(n)
-		if rangeEnd > 1 && key == nil && condition == nil && len(names) == 1 {
+		if sumOnly && rangeEnd > 1 && key == nil && condition == nil && len(names) == 1 {
 			if result := m.repeatedIntegerSum(value, s, names[0].(string), rangeEnd); result != nil {
 				return result
 			}
 		}
 		streamedRange = true
+	} else if m.work == nil && len(names) == 1 && isTextSplit(sourceExpr) {
+		splitText, splitSeparator = m.splitInput(sourceExpr, s)
 	} else {
 		source = m.eval(sourceExpr, s)
 	}
@@ -690,9 +723,29 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 			xs = append(xs, item)
 		}
 	}
-	if streamedRange {
+	if !sumOnly && !countOnly && key == nil && condition == nil {
+		// Cap the reservation even when the caller supplied an enormous range.
+		size := rangeEnd
+		if list, ok := source.([]any); ok {
+			size = len(list)
+		}
+		if splitSeparator != "" {
+			size = strings.Count(splitText, splitSeparator) + 1
+		}
+		xs = make([]any, 0, min(size, 4096))
+	}
+	if splitSeparator != "" {
+		for {
+			head, tail, ok := strings.Cut(splitText, splitSeparator)
+			visit(head, nil)
+			if !ok {
+				break
+			}
+			splitText = tail
+		}
+	} else if streamedRange {
 		for i := 0; i < rangeEnd; i++ {
-			visit(integer(i), nil)
+			visit(m.computedInteger(int64(i)), nil)
 		}
 	} else {
 		switch v := source.(type) {
@@ -715,7 +768,7 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 		return o
 	}
 	if countOnly {
-		return integer(count)
+		return m.computedInteger(int64(count))
 	}
 	if sumOnly {
 		if tail == nil {

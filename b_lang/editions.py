@@ -443,7 +443,7 @@ def _preview_async_python(root):
     # published readers and pre-existing Hives exactly as they were.
     package = root / "b_lang"
     discovery = (HERE / "discovery.py").read_bytes()
-    for flag in (b"ALLOW_ASYNC_PYTHON_DISCOVERY", b"ALLOW_SCALAR_NEWTYPE_DISCOVERY"):
+    for flag in (b"ALLOW_ASYNC_PYTHON_DISCOVERY", b"ALLOW_SCALAR_NEWTYPE_DISCOVERY", b"ALLOW_PYTHON_STUB_DISCOVERY"):
         marker = flag + b" = False"
         if discovery.count(marker) != 1:
             raise BError("E_EDITION", "Invalid Python preview discovery")
