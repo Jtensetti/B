@@ -173,3 +173,69 @@ and a trusted BVM. Use new paths for reports.
 python -B experiments/toolchain/go_collections.py --engine "$BVM" --out collections.json
 python -I -B experiments/toolchain/go_results.py --out inventory-new.json --probe
 ```
+
+## Direct link comparison
+
+The [initial run](pre-link-go1.27.4-darwin-arm64.json) at `a0c2b33`
+found that a six-thousand-row program spent far more time running through
+the Bee worker interface than through a direct Go program. At 6,475 rows
+and 25,900 results, the fresh-cache medians were 781.51 ms for Bee and
+31.39 ms for Go. Both the input and the results are pinned. The new
+option links the selected Go functions into one dedicated VM. The
+worker path also benefits from selecting only used methods when a
+nullable call is present.
+
+The [driver](../go_link_cost.py) compares three builds of the same
+workload. Each SDK has its own series of 12 rounds. Every order of the
+three programs occurs twice. Each program starts in a new process with
+an empty PATH, first with a fresh home and then with the same home.
+Only the Bee processes have a Hive extraction cache. System file caches
+and other work on the machine were uncontrolled. Each sample covers
+process startup, JSON input and output, and, for Bee, BVM launch,
+archive validation and any extraction. Builds are excluded.
+
+| Apple Silicon, median ms, fresh / reused home | Go executable | Bee workers | Bee linked |
+| --- | ---: | ---: | ---: |
+| [Go 1.24.12](link-go1.24.12-darwin-arm64.json) | 27.34 / 29.34 | 622.45 / 597.95 | 100.76 / 98.68 |
+| [Go 1.27.4](link-go1.27.4-darwin-arm64.json) | 27.18 / 28.76 | 632.16 / 528.99 | 76.48 / 81.79 |
+
+Both Bee versions emitted identical bytes. Each of the 144 launches
+matched the fixed canonical answers. Go emitted 670,746 bytes of compact
+JSON and Bee emitted 770,042 bytes with spaces. The linked version was
+faster than workers in all 48 matched comparisons. Direct Go was faster
+than linked Bee in all 48. Compare within each row. The original two-way
+observation is included for context only.
+
+| Build size, bytes | Go executable | Worker Hive | Linked Hive |
+| --- | ---: | ---: | ---: |
+| Go 1.24.12 | 2,097,298 | 7,317,901 | 3,299,147 |
+| Go 1.27.4 | 2,686,226 | 8,966,045 | 3,838,554 |
+
+**Both Hive columns require the separate 5,683,986-byte BVM used here.**
+The linked program has no worker executable and runs trusted standard
+library functions in the VM process. This reduces process isolation.
+The interfaces differ in available functions. This study covers four
+operations, including five distinct URL tails. It measures neither
+service cost nor engineering effort.
+
+```sh
+python -B experiments/toolchain/go_link_cost.py --engine "$BVM" --out linked-results.json
+```
+
+### Check which methods link
+
+The [build inventory](../go_link_inventory.py) generates a real Bee client
+with one call site for every selected signature. It builds the Hive,
+preflights the BIR and verifies that no worker executable was included.
+The synthesized arguments are placeholders. **The client is never run.**
+This checks the linking rules against the available SDK. It cannot
+establish behavioral compatibility or completeness of the rules.
+
+| Local SDK | Packages used | Distinct functions | Bee call sites including extra views |
+| --- | ---: | ---: | ---: |
+| [Go 1.24.12](bindings-go1.24.12-darwin-arm64.json) | 18 | 234 | 371 |
+| [Go 1.27.4](bindings-go1.27.4-darwin-arm64.json) | 18 | 236 | 375 |
+
+```sh
+python -B experiments/toolchain/go_link_inventory.py --out link-inventory.json
+```

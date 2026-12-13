@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	gotoken "go/token"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -24,6 +25,14 @@ type goEvidence struct {
 	Adapter    string        `json:"adapter"`
 	Provenance string        `json:"provenance"`
 	Signatures []goSignature `json:"signatures"`
+}
+
+type goLinkedEntry struct {
+	fn      any
+	params  []string
+	result  string
+	outputs []int
+	record  bool
 }
 
 type goBindings struct {
@@ -80,7 +89,14 @@ func prepareGoProgram(raw, routes []byte, workers *goWorkers) *program {
 	require(json.Unmarshal(raw, &wire) == nil && len(wire.Statements) == len(p.Statements), "missing Go client metadata")
 	b := goBindings{packages: map[string]string{}, symbols: map[string]goEvidence{}, workers: workers}
 	require(json.Unmarshal(routes, &b.files) == nil && len(b.files) > 0, "invalid Go worker manifest")
+	if linkedGoOnly {
+		require(len(p.Foreign) == len(linkedGoRoutes), "linked Go symbol count mismatch")
+	}
 	for path, file := range b.files {
+		if linkedGoOnly {
+			require(file == "go-linked" && strings.HasPrefix(path, "go:"), "expected a linked Go route")
+			continue
+		}
 		require(goWorkerFile(file) && ((path == "go-stdlib" && file == "go-stdlib") ||
 			(strings.HasPrefix(path, "go:") && file != "go-stdlib")), "invalid Go worker route")
 	}
@@ -89,6 +105,13 @@ func prepareGoProgram(raw, routes []byte, workers *goWorkers) *program {
 		require(json.Unmarshal(row, &item) == nil && item.Adapter == "go" && item.Backend == "go" &&
 			strings.HasPrefix(item.Path, "go:") && len(item.Signatures) == 1, "invalid Go signature evidence")
 		require(item.Provenance == "go-metadata" || item.Provenance == "verified-go-host-snapshot", "unsupported Go declaration")
+		if linkedGoOnly {
+			entry, ok := linkedGoRoutes[item.Path]
+			sign := item.Signatures[0]
+			require(ok && item.Provenance == "go-metadata" && sign.Result == entry.result &&
+				sign.Required == len(entry.params) && slices.Equal(entry.params, sign.Parameters),
+				"linked Go signature mismatch")
+		}
 		_, dup := b.symbols[item.Path]
 		require(!dup, "duplicate Go symbol")
 		b.symbols[item.Path] = item
@@ -194,11 +217,22 @@ func (b *goBindings) bindCall(e *expr, catching bool) {
 		require(goValueType(t) && arg != nil && arg.Op == "guard" && arg.Type == t && len(arg.Operands) == 1, "missing typed Go argument")
 		b.bind(arg)
 	}
+	linked := linkedGoRoutes[e.Foreign]
 	e.Foreign = ""
 	e.Operands[0] = &expr{Op: "literal", Type: "Function"}
 	workers := b.workers
 	e.Value = &goInvocation{invoke: func(m *machine, args []any) any {
-		result, problem := workers.call(path, method, file, args)
+		var result any
+		var problem string
+		if linkedGoOnly {
+			var err error
+			result, err = invokeLinkedGo(linked.fn, args, linked.outputs, linked.record)
+			if err != nil {
+				problem = "Go " + path + "." + method + ": " + err.Error()
+			}
+		} else {
+			result, problem = workers.call(path, method, file, args)
+		}
 		if problem != "" {
 			if catching {
 				return nil

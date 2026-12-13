@@ -27,6 +27,10 @@ func dispatch(_ *os.File) int {
 	var files map[string]string
 	require(json.Unmarshal(routes, &files) == nil, "invalid Go worker manifest")
 	for _, file := range files {
+		if linkedGoOnly {
+			// prepareGoProgram already verified the closed table.
+			continue
+		}
 		info, err := os.Lstat(filepath.Join(workers.root, file))
 		require(err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0111 != 0, "missing or non-executable Go worker")
 	}

@@ -130,10 +130,11 @@ def _go_snapshot_members(artifact, calls):
         owner, _, name = call[3:].rpartition(".")
         if not name.isidentifier():
             return {}
-        if owner.endswith(".outputs") and owner[:-8] in selected:
-            if owner in selected:  # Both pkg.outputs and pkg are real imports.
+        package, _, namespace = owner.rpartition(".")
+        if namespace in {"outputs", "nullable"} and package in selected:
+            if owner in selected:  # Both the package and its dotted name are real imports.
                 return {}
-            owner, name = owner[:-8], "outputs." + name
+            owner, name = package, namespace + "." + name
         if owner not in selected:
             return {}
         selected[owner].add(name)
@@ -188,9 +189,11 @@ def _build_go_catalog(root, gometa):
     return worker.name
 
 
-def seal_hosts(artifact, stage, *, preview=False, go_native=False):
+def seal_hosts(artifact, stage, *, preview=False, go_native=False, go_linked=False):
     wanted = sorted({(s["backend"], s["target"]) for s in artifact["statements"]
                      if s["op"] == "import" and s["backend"] in {"cs", "go", "net", "rs", "rust"}})
+    if go_linked and (not preview or go_native or any(backend != "go" for backend, _ in wanted)):
+        raise BError("E_GO_LINKED", "--go-linked requires a Go-only Preview Hive")
     if not wanted:
         return
     root = stage / "hosts"
@@ -211,6 +214,16 @@ def seal_hosts(artifact, stage, *, preview=False, go_native=False):
             members = selection.get(path)
             if members == frozenset():
                 # Calling go_module() only constructs a lazy package handle.
+                continue
+            if go_linked:
+                if members is None:
+                    raise BError("E_GO_LINKED", f"Cannot determine the exact Go calls for {path}")
+                from b_lang import gometa
+                curated = {row["name"] for row in gometa.manifest()["packages"].get(path, ())}
+                if members & curated:
+                    member = min(members & curated)
+                    raise BError("E_GO_LINKED", f"--go-linked cannot use the catalog function {path}.{member}")
+                manifest[key] = "go-linked"
                 continue
             registered = None
             if importlib.util.find_spec("b_lang.gometa") is not None:

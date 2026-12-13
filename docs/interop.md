@@ -326,6 +326,41 @@ module aliases that escape into variables, multiple imports of one package,
 linked modules, unsupported types and unrecognized operations. There is no
 retry with another engine after the program starts.
 
+### Linking standard Go operations directly into a Hive
+
+Use `--go-linked` for direct, checked standard-library calls when the
+whole program fits the supported set. Choose one Go build mode.
+
+```sh
+b build experiments/toolchain/go_results/collections.bee --edition 0.39-preview \
+  --target hive --go-linked -o collections.hive
+printf '%s' '[{"raw":[65,58],"sep":[58],"count":2,"path":["ö"]}]' | bvm run collections.hive
+```
+
+The runner links only selected Go functions from the
+[package list](../b_lang/bpack_host_build.py) and
+[five URL operations](../b_lang/bpack_go_linked.py). The builder checks
+real signatures using the local SDK. A temporary Go build overlay embeds
+the function table without modifying the installed VM. The archive has
+one executable plus BIR and a route manifest. A separate compatible BVM
+checks and launches it. Python and the Go build tools are only required
+on the build machine.
+
+The direct interface accepts supported integer widths, booleans, strings,
+slices of those types, nested slices and a final Go error. The same
+`nullable`, `outputs` and typed variadic forms are available. Arguments
+cross by copy. The builder rejects catalog substitutions, local modules,
+dynamic calls, floats, pointers, maps, fixed arrays and other packages.
+Use `--go-native` when you need its wider support. A rejected build does
+not retry under a different mode.
+
+Linked functions run in the VM process. They share its memory and resource
+limits. A recovered Go panic becomes a call error. A fatal runtime failure
+can stop the whole program. Both modes require trusted code. See the
+[paired comparison](../experiments/toolchain/go_results/README.md#direct-link-comparison).
+
+### Checking a replacement
+
 To migrate an existing approved workflow, use its trusted receipt and the
 same cases. The new output path must be unused. A mismatch prevents
 publication of the candidate. A receipt covers only its listed cases.

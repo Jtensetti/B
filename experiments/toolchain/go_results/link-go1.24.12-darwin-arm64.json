@@ -1,0 +1,407 @@
+{
+  "go": "go version go1.24.12 darwin/arm64",
+  "direct": {
+    "sha256": "a291662d69f692b6979dbae9d8ed280db8c8729e7680ba37fa41c688c8a2431d",
+    "bytes": 2097298
+  },
+  "engine": {
+    "sha256": "f693d1ca657f97a2ec6151e2a5ff8d52f41cf19ffef9ede4a182d8cc5deaa413",
+    "bytes": 5683986
+  },
+  "bee_source": "ba13d7f83b9e5858114e9723f40fd18826ad47acfcb23abf8592de8775fdb3a5",
+  "go_source": "5238bf014e28b687acbd6b915aa0bde1c3ce38616d7594de0c9ad7e3d418e25b",
+  "native": {
+    "sha256": "eacd06aa4e757db7d5d3959b375da01ac3bca01ad173c1057719e21ff463c9b2",
+    "bytes": 7317901,
+    "os": "darwin",
+    "arch": "arm64",
+    "host_bytes": 4106222,
+    "hosts": {
+      "hosts/go-0": 2008674,
+      "hosts/go-1": 2097506,
+      "hosts/hosts.json": 42
+    }
+  },
+  "linked": {
+    "sha256": "ed047014b7aad15f5a3450f3099e50b5ea60f63178ca7ad5caed0f2ec74d2c74",
+    "bytes": 3299147,
+    "os": "darwin",
+    "arch": "arm64",
+    "host_bytes": 52,
+    "hosts": {
+      "hosts/hosts.json": 52
+    }
+  },
+  "inputs": "6bbdaab37689d3edaa711f61583ad06e9715fa959fd814adaff7cf71b28b47e5",
+  "reference": "8ccc42b066f41bccdfbc1db6190dfea6c5ebf0cc1fae1896b87c1ef3804399a8",
+  "samples": [
+    {
+      "iteration": 0,
+      "condition": "fresh",
+      "order": [
+        "direct",
+        "native",
+        "linked"
+      ],
+      "ms": {
+        "direct": 26.887583,
+        "native": 559.510125,
+        "linked": 94.402667
+      }
+    },
+    {
+      "iteration": 0,
+      "condition": "reuse",
+      "order": [
+        "direct",
+        "native",
+        "linked"
+      ],
+      "ms": {
+        "direct": 25.717458,
+        "native": 855.020417,
+        "linked": 107.517875
+      }
+    },
+    {
+      "iteration": 1,
+      "condition": "fresh",
+      "order": [
+        "direct",
+        "linked",
+        "native"
+      ],
+      "ms": {
+        "direct": 31.105084,
+        "linked": 113.586292,
+        "native": 598.628542
+      }
+    },
+    {
+      "iteration": 1,
+      "condition": "reuse",
+      "order": [
+        "direct",
+        "linked",
+        "native"
+      ],
+      "ms": {
+        "direct": 30.434708,
+        "linked": 98.662625,
+        "native": 578.257125
+      }
+    },
+    {
+      "iteration": 2,
+      "condition": "fresh",
+      "order": [
+        "native",
+        "direct",
+        "linked"
+      ],
+      "ms": {
+        "native": 899.246875,
+        "direct": 33.201375,
+        "linked": 113.876792
+      }
+    },
+    {
+      "iteration": 2,
+      "condition": "reuse",
+      "order": [
+        "native",
+        "direct",
+        "linked"
+      ],
+      "ms": {
+        "native": 762.735875,
+        "direct": 30.290959,
+        "linked": 99.457834
+      }
+    },
+    {
+      "iteration": 3,
+      "condition": "fresh",
+      "order": [
+        "native",
+        "linked",
+        "direct"
+      ],
+      "ms": {
+        "native": 619.912458,
+        "linked": 102.193333,
+        "direct": 25.778917
+      }
+    },
+    {
+      "iteration": 3,
+      "condition": "reuse",
+      "order": [
+        "native",
+        "linked",
+        "direct"
+      ],
+      "ms": {
+        "native": 598.078375,
+        "linked": 99.23675,
+        "direct": 27.430625
+      }
+    },
+    {
+      "iteration": 4,
+      "condition": "fresh",
+      "order": [
+        "linked",
+        "direct",
+        "native"
+      ],
+      "ms": {
+        "linked": 96.198459,
+        "direct": 26.416208,
+        "native": 831.12075
+      }
+    },
+    {
+      "iteration": 4,
+      "condition": "reuse",
+      "order": [
+        "linked",
+        "direct",
+        "native"
+      ],
+      "ms": {
+        "linked": 109.270625,
+        "direct": 30.479541,
+        "native": 837.650416
+      }
+    },
+    {
+      "iteration": 5,
+      "condition": "fresh",
+      "order": [
+        "linked",
+        "native",
+        "direct"
+      ],
+      "ms": {
+        "linked": 101.765208,
+        "native": 703.669416,
+        "direct": 28.991417
+      }
+    },
+    {
+      "iteration": 5,
+      "condition": "reuse",
+      "order": [
+        "linked",
+        "native",
+        "direct"
+      ],
+      "ms": {
+        "linked": 96.32,
+        "native": 591.479334,
+        "direct": 29.3055
+      }
+    },
+    {
+      "iteration": 6,
+      "condition": "fresh",
+      "order": [
+        "direct",
+        "native",
+        "linked"
+      ],
+      "ms": {
+        "direct": 27.435375,
+        "native": 686.571791,
+        "linked": 115.78225
+      }
+    },
+    {
+      "iteration": 6,
+      "condition": "reuse",
+      "order": [
+        "direct",
+        "native",
+        "linked"
+      ],
+      "ms": {
+        "direct": 33.278875,
+        "native": 802.716875,
+        "linked": 100.615875
+      }
+    },
+    {
+      "iteration": 7,
+      "condition": "fresh",
+      "order": [
+        "direct",
+        "linked",
+        "native"
+      ],
+      "ms": {
+        "direct": 27.25225,
+        "linked": 100.122167,
+        "native": 624.992125
+      }
+    },
+    {
+      "iteration": 7,
+      "condition": "reuse",
+      "order": [
+        "direct",
+        "linked",
+        "native"
+      ],
+      "ms": {
+        "direct": 29.251708,
+        "linked": 98.693625,
+        "native": 602.8645
+      }
+    },
+    {
+      "iteration": 8,
+      "condition": "fresh",
+      "order": [
+        "native",
+        "direct",
+        "linked"
+      ],
+      "ms": {
+        "native": 629.356125,
+        "direct": 28.895834,
+        "linked": 101.399583
+      }
+    },
+    {
+      "iteration": 8,
+      "condition": "reuse",
+      "order": [
+        "native",
+        "direct",
+        "linked"
+      ],
+      "ms": {
+        "native": 597.816458,
+        "direct": 29.544667,
+        "linked": 95.646916
+      }
+    },
+    {
+      "iteration": 9,
+      "condition": "fresh",
+      "order": [
+        "native",
+        "linked",
+        "direct"
+      ],
+      "ms": {
+        "native": 574.760667,
+        "linked": 98.936209,
+        "direct": 27.207583
+      }
+    },
+    {
+      "iteration": 9,
+      "condition": "reuse",
+      "order": [
+        "native",
+        "linked",
+        "direct"
+      ],
+      "ms": {
+        "native": 555.567708,
+        "linked": 93.060042,
+        "direct": 26.167166
+      }
+    },
+    {
+      "iteration": 10,
+      "condition": "fresh",
+      "order": [
+        "linked",
+        "direct",
+        "native"
+      ],
+      "ms": {
+        "linked": 98.387583,
+        "direct": 26.275167,
+        "native": 562.300084
+      }
+    },
+    {
+      "iteration": 10,
+      "condition": "reuse",
+      "order": [
+        "linked",
+        "direct",
+        "native"
+      ],
+      "ms": {
+        "linked": 92.84275,
+        "direct": 29.366833,
+        "native": 555.433167
+      }
+    },
+    {
+      "iteration": 11,
+      "condition": "fresh",
+      "order": [
+        "linked",
+        "native",
+        "direct"
+      ],
+      "ms": {
+        "linked": 96.995875,
+        "native": 560.4405,
+        "direct": 27.602375
+      }
+    },
+    {
+      "iteration": 11,
+      "condition": "reuse",
+      "order": [
+        "linked",
+        "native",
+        "direct"
+      ],
+      "ms": {
+        "linked": 95.72125,
+        "native": 591.822958,
+        "direct": 27.780792
+      }
+    }
+  ],
+  "output": {
+    "direct": {
+      "bytes": 670746,
+      "sha256": "f79254a4c10e1d946b06bdd707db5b26deb5672b336d0f5326f66d88971a2b3a"
+    },
+    "native": {
+      "bytes": 770042,
+      "sha256": "7922ae4cec288b43902015f0f999dd50c6e59467a9c2ab9dc1ae5733a0d37408"
+    },
+    "linked": {
+      "bytes": 770042,
+      "sha256": "7922ae4cec288b43902015f0f999dd50c6e59467a9c2ab9dc1ae5733a0d37408"
+    }
+  },
+  "fresh": {
+    "median_ms": {
+      "direct": 27.3438125,
+      "native": 622.4522915,
+      "linked": 100.760875
+    },
+    "linked_before_workers": 12,
+    "linked_before_direct": 0
+  },
+  "reuse": {
+    "median_ms": {
+      "direct": 29.336166499999997,
+      "native": 597.9474165,
+      "linked": 98.678125
+    },
+    "linked_before_workers": 12,
+    "linked_before_direct": 0
+  }
+}

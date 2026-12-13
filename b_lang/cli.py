@@ -155,8 +155,11 @@ def _dispatch(argv: list[str]) -> int:
             p.add_argument("-o", "--output", "--out", dest="output", type=Path, help="Output file")
             p.add_argument("--node-only", action="store_true",
                            help="Preview: seal a strictly checked npm-only program with Node and no Python runtime")
-            p.add_argument("--go-native", action="store_true",
-                           help="Seal a strict Go-only Preview Hive without a Python runtime (Linux or macOS)")
+            go = p.add_mutually_exclusive_group()
+            go.add_argument("--go-native", action="store_true",
+                            help="Seal a strict Go-only Preview Hive without a Python runtime (Linux or macOS)")
+            go.add_argument("--go-linked", action="store_true",
+                            help="Link selected Go calls directly into the Preview Hive runner (Linux or macOS)")
             p.add_argument("--workflow-cases", type=Path, metavar="CASES.json",
                            help="Check complete Preview output before publishing a Hive")
             p.add_argument("--workflow-baseline", type=Path, nargs=2, metavar=("OLD.hive", "RECEIPT.json"),
@@ -264,11 +267,12 @@ def _dispatch(argv: list[str]) -> int:
         args.command = "ir"
     if args.command == "build" and args.target == "comb":
         args.target = "bir"
-    if args.command == "build" and args.go_native:
+    if args.command == "build" and (args.go_native or args.go_linked):
+        go_flag = "--go-linked" if args.go_linked else "--go-native"
         if args.target != "hive" or args.node_only or args.native_provider or args.self_contained:
-            parser.error("--go-native requires --target hive without another runner or provider")
+            parser.error(f"{go_flag} requires --target hive without another runner or provider")
         if args.delta or args.include_python or args.include_npm or args.jvm_runtime or args.requires:
-            parser.error("--go-native cannot use --with or hosted dependency overrides")
+            parser.error(f"{go_flag} cannot use --with or hosted dependency overrides")
     if getattr(args, "self_contained", False):
         if args.target != "hive":
             parser.error("--self-contained requires --target hive")
@@ -457,7 +461,7 @@ def _dispatch(argv: list[str]) -> int:
                     modules=args.include_python, node_modules=args.include_npm,
                     external_requirements=args.requires, jvm_runtime=args.jvm_runtime,
                     storage=args.storage or "fast-start", self_contained=args.self_contained,
-                    go_native=args.go_native,
+                    go_native=args.go_native, go_linked=args.go_linked,
                     workflow_cases=args.workflow_cases, include_workflow_receipt=args.print_workflow_receipt,
                     workflow_baseline=args.workflow_baseline,
                 )
