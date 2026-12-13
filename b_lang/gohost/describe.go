@@ -125,6 +125,24 @@ func importLocalModule(target string, fset *token.FileSet) (*types.Package, erro
 	}).Import(root)
 }
 
+// A true Go alias denotes exactly the target type. Resolve it at each
+// supported layer so that host code never needs a package qualifier for
+// e.g. []privateAlias. Keep distinct named types intact.
+func unaliasWire(t types.Type) types.Type {
+	plain := types.Unalias(t)
+	switch v := plain.(type) {
+	case *types.Pointer:
+		return types.NewPointer(unaliasWire(v.Elem()))
+	case *types.Array:
+		return types.NewArray(unaliasWire(v.Elem()), v.Len())
+	case *types.Slice:
+		return types.NewSlice(unaliasWire(v.Elem()))
+	case *types.Map:
+		return types.NewMap(unaliasWire(v.Key()), unaliasWire(v.Elem()))
+	}
+	return plain
+}
+
 // The unnamed []byte used by the wire decoder is assignable to a named
 // slice with the identical underlying type. This also preserves byte results.
 // Actual standard-library time.Time uses its RFC3339 text encoding.
@@ -160,7 +178,7 @@ func wireType(t types.Type, qualifier types.Qualifier, local bool, pkg *types.Pa
 			return "[]byte"
 		}
 	}
-	return types.TypeString(t, qualifier)
+	return types.TypeString(unaliasWire(t), qualifier)
 }
 
 func fail(err error) {

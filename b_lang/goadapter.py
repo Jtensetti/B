@@ -7,7 +7,8 @@ parameter and result types it can represent, and skips the rest; it never invent
 Type mapping: int, sized ints and rune -> Int, float64/float32 -> Float, string -> Text, bool -> Bool,
 []T -> List[T], map[string]T -> Dict[Text, T]. A single result retains its type. Two or more results
 form a structural record with positional fields v0, v1, ... . A trailing error
-is handled separately, before any result is converted.
+is handled separately, before any result is converted. A typed variadic
+parameter uses one explicit final List, passed as the original Go slice.
 
 Calls cross a JSON-lines process boundary to a host program that B generates for the package, builds
 once with the local Go toolchain (no network: GOPROXY=off) and caches by content hash.
@@ -47,6 +48,7 @@ class GoFunction:
     fails: bool  # the last Go result is an error
     signature: Signature
     outputs: tuple[int, ...] = ()  # mutable argument positions requested by the caller
+    variadic: bool = False
 
 
 def _go() -> str:
@@ -131,6 +133,14 @@ def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
         inner = _b_type(match.group(1))
         return f"Dict[Text, {inner}]" if inner else None
     return None
+
+
+def _optional_collections(t: Type, *, fixed: bool = False) -> Type:
+    """Map nil-capable Go slices and maps at every level, leaving scalar pointers alone."""
+    if t.name not in ("List", "Dict"):
+        return t
+    container = Type(t.name, tuple(_optional_collections(a) for a in t.args))
+    return container if fixed else Type("Option", (container,))
 
 
 def _local_replacements(directory: str) -> tuple[tuple[str, str], ...]:
@@ -231,7 +241,10 @@ def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
         fails = bool(results) and results[-1] == "error"
         if fails:
             results.pop()
-        if f["variadic"]:
+        # go/types reports the final ...T as []T. Keep a fixed arity in
+        # BIR, including for zero elements. Only the Go call expands it.
+        variadic = f["variadic"]
+        if variadic and (not f["params"] or not f["params"][-1].startswith("[]")):
             continue
         params = [_b_type(t, fixed_array=True) for t in f["params"]]
         values = [_b_type(t, fixed_array=True) for t in results]
@@ -245,7 +258,17 @@ def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
         name = f["name"]
         if results:
             result = kinds[0] if len(kinds) == 1 else record_type(fields)
-            functions[name] = GoFunction(name, tuple(f["params"]), tuple(results), fails, Signature(inputs, result))
+            functions[name] = GoFunction(name, tuple(f["params"]), tuple(results), fails, Signature(inputs, result),
+                                         variadic=variadic)
+            # Keep even a single nullable result in a positional record.
+            # A successful v0=none must remain distinct from "on error".
+            nullable = [(field, t if wire in _TEXT_MULTIMAPS else
+                         _optional_collections(t, fixed=bool(_FIXED_ARRAY.fullmatch(wire))))
+                        for (field, t), wire in zip(fields, results, strict=True)]
+            if nullable != fields:
+                method = "nullable." + name
+                functions[method] = GoFunction(method, tuple(f["params"]), tuple(results), fails,
+                                               Signature(inputs, record_type(nullable)), variadic=variadic)
         # Explicit post-call copies. A fixed array parameter is passed by
         # value in Go, so writing its elements cannot update the argument.
         mutable = tuple(i for i, wire in enumerate(f["params"])
@@ -254,7 +277,7 @@ def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
             fields.extend((f"a{i}", inputs[i]) for i in mutable)
             method = "outputs." + name
             functions[method] = GoFunction(method, tuple(f["params"]), tuple(results), fails,
-                                           Signature(inputs, record_type(fields)), mutable)
+                                           Signature(inputs, record_type(fields)), mutable, variadic)
     _described[key] = (digest, functions)
     return functions
 
@@ -300,6 +323,10 @@ func wireByteLists(v reflect.Value) any {
 def _result_text_checks(t: Type, value="value", depth=0) -> list[str]:
     """Visit only Text leaves. Go JSON silently replaces invalid UTF-8, even in keys."""
     indent = "\t" * (depth + 2)
+    # Ranging over a nil Go slice/map is safe. Validate every present
+    # text leaf, even inside optional collections, before JSON encoding.
+    if t.name == "Option" and t.args[0].name in ("List", "Dict"):
+        t = t.args[0]
     if t.name == "Text" or (t.name == "Option" and t.args[0].name == "Text"):
         condition = (f"!beeUTF8.ValidString({value})" if t.name == "Text" else
                      f"{value} != nil && !beeUTF8.ValidString(*{value})")
@@ -358,7 +385,9 @@ def _host_source(packages: dict[str, dict[str, GoFunction]]) -> str:
             lines.append(f"\t\tvar a{i} {t}")
             lines.append(f"\t\tif err := json.Unmarshal(q.Args[{i}], &a{i}); err != nil {{ return nil, err }}")
         args = ", ".join(f"a{i}" for i in range(len(f.params)))
-        method = f.name.removeprefix("outputs.")
+        if f.variadic:
+            args += "..."
+        method = f.name.rsplit(".", 1)[-1]
         invocation = f"{aliases[path]}.{method}({args})"
         names = [f"v{i}" for i in range(len(f.results))]
         lhs = ", ".join(names + (["callErr"] if f.fails else []))
@@ -370,7 +399,7 @@ def _host_source(packages: dict[str, dict[str, GoFunction]]) -> str:
         # Record fields sort lexically. Field v10 must not take v2's type.
         names.extend(f"a{i}" for i in f.outputs)
         wires = f.results + tuple(f.params[i] for i in f.outputs)
-        field_types = record_fields(f.signature.result) if f.outputs or len(names) > 1 else {}
+        field_types = record_fields(f.signature.result) if f.signature.result.name == "Record" else {}
         values = []
         for i, (name, wire) in enumerate(zip(names, wires, strict=True)):
             typ = field_types[name] if field_types else f.signature.result
@@ -625,7 +654,11 @@ class GoModule:
 
     @property
     def outputs(self):
-        return _GoOutputs(self)
+        return _GoView(self, "outputs")
+
+    @property
+    def nullable(self):
+        return _GoView(self, "nullable")
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
@@ -638,15 +671,16 @@ class GoModule:
         return invoke
 
 
-class _GoOutputs:
+class _GoView:
     """Share the package session with ordinary calls, including Go globals."""
-    def __init__(self, module: GoModule):
+    def __init__(self, module: GoModule, view: str):
         self._module = module
+        self._view = view
 
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
-        return getattr(self._module, "outputs." + name)
+        return getattr(self._module, self._view + "." + name)
 
 
 def go_module(path: str) -> GoModule:

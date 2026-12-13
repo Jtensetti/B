@@ -134,3 +134,42 @@ without PyInstaller, and both Go 1.24.12 and Go 1.27.4 were exercised on
 Apple Silicon. See tests/test_go_native_preview.py for a migration check
 that replays an approved hosted Hive before accepting a new native one,
 then rejects an intentional change without replacing either delivery.
+
+## Comparison with direct Go calls for missing and empty values
+
+The [Bee client](collections.bee) and an [independent Go program](collections.go)
+run the same batch. The Go program calls the packages directly and uses
+no adapter code. The comparison preserves null, empty lists, numeric
+types, record fields and boolean values. It includes all 259 byte strings
+of length zero through three over 0, 32, 58, 165, 195 and 255. Each string
+is paired with five separators and five split limits. Five URL tails
+rotate through the requests. They are repeated, so the 6,475 requests
+are not 6,475 distinct URL tests.
+
+| Darwin arm64 | Direct Go results | Hosted matches | Relocated native Hive matches |
+| --- | ---: | ---: | ---: |
+| [Go 1.24.12](collections-go1.24.12-darwin-arm64.json) | 25,900 | 25,900 | 25,900 |
+| [Go 1.27.4](collections-go1.27.4-darwin-arm64.json) | 25,900 | 25,900 | 25,900 |
+
+Both Go versions gave identical canonical answers. There were 596 distinct
+Cut results, 822 SplitN results, 181 TrimSpace results and 5 JoinPath
+results. The original temporary project was removed before the replay
+in a fresh home with an empty PATH. The test did not block networking
+at the operating system level. It did not measure comparative speed.
+
+The [updated inventory](collections-inventory-darwin-arm64.json) read 178
+packages on Go 1.27.4 and built all 46 affected workers. It found 562
+single-result and 50 multiple-result functions, 179 output-copy forms
+and 94 nullable views. These views refer to existing functions. The
+four recognized variadic signatures include a collision with the curated
+two-argument path.Join. Its list form is available through outputs.Join.
+The inventory counts discovery separately from execution. The original
+51-answer fixture still passes and its contents are unchanged.
+
+Run with the repository's Python dependencies, a compatible local Go SDK
+and a trusted BVM. Use new paths for reports.
+
+```sh
+python -B experiments/toolchain/go_collections.py --engine "$BVM" --out collections.json
+python -I -B experiments/toolchain/go_results.py --out inventory-new.json --probe
+```

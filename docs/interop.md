@@ -218,10 +218,55 @@ A trailing Go `error` stays outside the record. Failure discards partial
 results before conversion and stops execution unless the caller explicitly
 maps the error to `none`. The declared inner signature must match discovery.
 An `on error` clause cannot create an absent Go function in Preview. Every
-value position must be representable. Variadics and non-final errors remain
-unsupported. Values cross a process boundary by copy. An ordinary call
+value position must be representable. Non-final errors remain unsupported.
+Values cross a process boundary by copy. An ordinary call
 does not transfer changes to argument buffers back to Bee. The frozen
 0.38 reader keeps its original rules.
+
+### Variadic functions and aliases
+
+For a generated Go binding, pass the final `...T` as one list of `T`.
+Bee checks a fixed number of arguments. The generated worker expands the
+last list at the Go call site. An empty list passes a non-nil empty slice.
+This form also works with `outputs`. It requires a supported element type,
+so `...any` still has no inferred signature. Existing catalog entries keep
+their signatures, including the two-text form of `path.Join`.
+
+```b
+use go:"net/url" as url
+use go:"path" as paths
+print url.JoinPath("https://example.org/a/", ["old", "..", "book"])
+print paths.Join("docs", "kept")
+print paths.outputs.Join(["docs", "one", "two"]).v0
+```
+
+The reader resolves true Go aliases, including private names nested in
+supported containers, fixed arrays and scalar pointers. A declaration
+such as `type Label = string` preserves the underlying identity. A new
+defined type such as `type Label string` still needs its own mapping.
+
+### Distinguishing missing and empty results
+
+Use the `nullable` view when an ordinary Go result contains a slice or
+map that can be nil. Every value gets a field, including a single `v0`.
+A nil collection becomes `none`. An empty collection remains present.
+
+```b
+use go:"bytes" as octets
+let missing = octets.nullable.Cut([65, 66], [58])
+let empty = octets.nullable.Cut([65, 58], [58])
+let suffix: Option[List[Int]] = missing.v1
+print write_typed_json(suffix)
+print write_typed_json(empty.v1)
+```
+
+These print `null` and `[]`. For `[][]byte` the field type is
+`Option[List[Option[List[Int]]]]`. A fixed array itself cannot be nil.
+A successful record with `v0 = none` is distinct from a failed call
+mapped to `none` by an outer `on error`. The [Go tests](../tests/test_go_nullable_preview.py)
+exercise the distinction. The view changes result types only. Input
+collections, special HTTP and URL map contracts and ordinary result
+guards keep their previous rules. The two views cannot be chained.
 
 ### Reading Go output buffers in Preview
 
@@ -274,8 +319,8 @@ bvm run app.hive
 
 The option forces strict checking. The runner validates the import, worker
 route, function, arity, argument and result guards before the archive is
-published. It supports the positional fields, output copies and trailing
-Go error handling above. It starts workers on demand. Ordinary BIR loading
+published. It supports positional fields, both result views, typed
+variadic arguments and trailing Go errors. It starts workers on demand. Ordinary BIR loading
 still rejects foreign operations. The option rejects mixed backends,
 module aliases that escape into variables, multiple imports of one package,
 linked modules, unsupported types and unrecognized operations. There is no

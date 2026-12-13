@@ -1134,7 +1134,10 @@ class Compiler:
             if path and path.startswith("js:"):
                 raise BError("E_FOREIGN", f"Unregistered Node export {path}; declare its foreign signature")
             declared_below = path and any(key.startswith(path + ".") for key in self.registry.symbols)
-            if path and path.startswith(("go:", "rust:", "cs:")) and not declared_below:
+            if path and path.startswith("go:") and not declared_below:
+                raise BError("E_FOREIGN", f"{path} is not a function B can type: check the exported name, "
+                             "generic arguments and supported types. Typed variadics take one final List.")
+            if path and path.startswith(("rust:", "cs:")) and not declared_below:
                 raise BError("E_FOREIGN", f"{path} is not a function B can type: it is missing, overloaded, generic, "
                              "variadic, or uses types B does not map (structs, pointers, channels)")
             if path and path.startswith("net:"):

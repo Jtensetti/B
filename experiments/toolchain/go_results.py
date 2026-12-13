@@ -71,13 +71,15 @@ def main():
             stage = "metadata"
             try:
                 functions = goadapter.describe(name)
-                ordinary = [f for f in functions.values() if not f.outputs]
+                ordinary = [f for f in functions.values() if "." not in f.name]
                 extra = [f for f in ordinary if len(f.results) > 1]
                 row.update(single=len(ordinary) - len(extra),
-                           copy_forms=len(functions) - len(ordinary),
+                           copy_forms=sum(bool(f.outputs) for f in functions.values()),
+                           variadic=[f.name for f in ordinary if f.variadic],
+                           nullable=[name for name in functions if name.startswith("nullable.")],
                            copy_only=[f.name for f in functions.values() if f.outputs and not f.results],
                            added=[dict(name=f.name, results=list(f.results), error=f.fails) for f in extra])
-                if extra or row["copy_forms"]:
+                if extra or row["copy_forms"] or row["nullable"] or row["variadic"]:
                     stage = "compile"
                     image = goadapter.host_for_snapshot(name)
                     row["host_sha256"] = sha256(image.read_bytes()).hexdigest()
@@ -89,7 +91,9 @@ def main():
             rows.append(row)
         summary = dict(listed=len(packages), attempted=len(rows),
                        failed=sum("failed" in r for r in rows),
-                       formerly_representable=sum(r.get("single", 0) for r in rows),
+                       single_results=sum(r.get("single", 0) for r in rows),
+                       variadic=sum(len(r.get("variadic", [])) for r in rows),
+                       nullable_views=sum(len(r.get("nullable", [])) for r in rows),
                        copies=sum(r.get("copy_forms", 0) for r in rows),
                        previously_void=sum(len(r.get("copy_only", [])) for r in rows),
                        added=sum(len(r.get("added", [])) for r in rows),

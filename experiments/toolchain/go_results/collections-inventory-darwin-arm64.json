@@ -1,0 +1,2536 @@
+{
+  "go": "go version go1.27.4 darwin/arm64",
+  "scope": "go list std, public packages, CGO disabled",
+  "excluded": [
+    "crypto/internal/boring",
+    "crypto/internal/boring/bbig",
+    "crypto/internal/boring/bcache",
+    "crypto/internal/boring/sig",
+    "crypto/internal/constanttime",
+    "crypto/internal/cryptotest",
+    "crypto/internal/cryptotest/wycheproof",
+    "crypto/internal/cryptotest/x509limbo",
+    "crypto/internal/entropy",
+    "crypto/internal/entropy/v1.0.0",
+    "crypto/internal/fips140",
+    "crypto/internal/fips140/aes",
+    "crypto/internal/fips140/aes/gcm",
+    "crypto/internal/fips140/alias",
+    "crypto/internal/fips140/bigmod",
+    "crypto/internal/fips140/check",
+    "crypto/internal/fips140/check/checktest",
+    "crypto/internal/fips140/drbg",
+    "crypto/internal/fips140/ecdh",
+    "crypto/internal/fips140/ecdsa",
+    "crypto/internal/fips140/ed25519",
+    "crypto/internal/fips140/edwards25519",
+    "crypto/internal/fips140/edwards25519/field",
+    "crypto/internal/fips140/hkdf",
+    "crypto/internal/fips140/hmac",
+    "crypto/internal/fips140/mldsa",
+    "crypto/internal/fips140/mlkem",
+    "crypto/internal/fips140/nistec",
+    "crypto/internal/fips140/nistec/fiat",
+    "crypto/internal/fips140/pbkdf2",
+    "crypto/internal/fips140/rsa",
+    "crypto/internal/fips140/sha256",
+    "crypto/internal/fips140/sha3",
+    "crypto/internal/fips140/sha512",
+    "crypto/internal/fips140/ssh",
+    "crypto/internal/fips140/subtle",
+    "crypto/internal/fips140/tls12",
+    "crypto/internal/fips140/tls13",
+    "crypto/internal/fips140cache",
+    "crypto/internal/fips140deps",
+    "crypto/internal/fips140deps/byteorder",
+    "crypto/internal/fips140deps/cpu",
+    "crypto/internal/fips140deps/godebug",
+    "crypto/internal/fips140deps/time",
+    "crypto/internal/fips140hash",
+    "crypto/internal/fips140only",
+    "crypto/internal/fips140test",
+    "crypto/internal/impl",
+    "crypto/internal/rand",
+    "crypto/internal/randutil",
+    "crypto/internal/sysrand",
+    "crypto/internal/sysrand/internal/seccomp",
+    "crypto/tls/internal/fips140tls",
+    "crypto/x509/internal/macos",
+    "database/sql/internal",
+    "embed/internal/embedtest",
+    "encoding/json/internal",
+    "encoding/json/internal/jsonflags",
+    "encoding/json/internal/jsonopts",
+    "encoding/json/internal/jsontest",
+    "encoding/json/internal/jsonwire",
+    "go/internal/gccgoimporter",
+    "go/internal/gcimporter",
+    "go/internal/srcimporter",
+    "image/internal/imageutil",
+    "internal/abi",
+    "internal/asan",
+    "internal/bisect",
+    "internal/buildcfg",
+    "internal/bytealg",
+    "internal/byteorder",
+    "internal/cfg",
+    "internal/chacha8rand",
+    "internal/copyright",
+    "internal/coverage",
+    "internal/coverage/calloc",
+    "internal/coverage/cfile",
+    "internal/coverage/cformat",
+    "internal/coverage/cmerge",
+    "internal/coverage/decodecounter",
+    "internal/coverage/decodemeta",
+    "internal/coverage/encodecounter",
+    "internal/coverage/encodemeta",
+    "internal/coverage/pods",
+    "internal/coverage/rtcov",
+    "internal/coverage/slicereader",
+    "internal/coverage/slicewriter",
+    "internal/coverage/stringtab",
+    "internal/coverage/test",
+    "internal/coverage/uleb128",
+    "internal/cpu",
+    "internal/dag",
+    "internal/diff",
+    "internal/exportdata",
+    "internal/filepathlite",
+    "internal/fmtsort",
+    "internal/fuzz",
+    "internal/gate",
+    "internal/goarch",
+    "internal/godebug",
+    "internal/godebugs",
+    "internal/goexperiment",
+    "internal/goos",
+    "internal/goroot",
+    "internal/gover",
+    "internal/goversion",
+    "internal/lazyregexp",
+    "internal/lazytemplate",
+    "internal/msan",
+    "internal/nettest",
+    "internal/nettrace",
+    "internal/obscuretestdata",
+    "internal/oserror",
+    "internal/pkgbits",
+    "internal/platform",
+    "internal/poll",
+    "internal/profile",
+    "internal/profilerecord",
+    "internal/race",
+    "internal/reflectlite",
+    "internal/routebsd",
+    "internal/runtime/atomic",
+    "internal/runtime/cgroup",
+    "internal/runtime/exithook",
+    "internal/runtime/gc",
+    "internal/runtime/gc/internal/gen",
+    "internal/runtime/gc/scan",
+    "internal/runtime/maps",
+    "internal/runtime/math",
+    "internal/runtime/pprof/label",
+    "internal/runtime/sys",
+    "internal/runtime/wasitest",
+    "internal/saferio",
+    "internal/singleflight",
+    "internal/strconv",
+    "internal/stringslite",
+    "internal/sync",
+    "internal/synctest",
+    "internal/syscall/execenv",
+    "internal/syscall/unix",
+    "internal/sysinfo",
+    "internal/syslist",
+    "internal/testenv",
+    "internal/testhash",
+    "internal/testlog",
+    "internal/testpty",
+    "internal/trace",
+    "internal/trace/internal/testgen",
+    "internal/trace/internal/tracev1",
+    "internal/trace/raw",
+    "internal/trace/testtrace",
+    "internal/trace/tracev2",
+    "internal/trace/traceviewer",
+    "internal/trace/traceviewer/format",
+    "internal/trace/version",
+    "internal/txtar",
+    "internal/types/errors",
+    "internal/unsafeheader",
+    "internal/xcoff",
+    "internal/zstd",
+    "log/internal",
+    "log/slog/internal",
+    "log/slog/internal/benchmarks",
+    "log/slog/internal/buffer",
+    "math/big/internal/asmgen",
+    "net/http/internal",
+    "net/http/internal/ascii",
+    "net/http/internal/http2",
+    "net/http/internal/httpcommon",
+    "net/http/internal/httpsfv",
+    "net/http/internal/testcert",
+    "net/internal/cgotest",
+    "net/internal/socktest",
+    "os/exec/internal/fdtest",
+    "reflect/internal/example1",
+    "reflect/internal/example2",
+    "testing/internal/testdeps",
+    "unsafe",
+    "vendor/golang.org/x/crypto/chacha20",
+    "vendor/golang.org/x/crypto/chacha20poly1305",
+    "vendor/golang.org/x/crypto/cryptobyte",
+    "vendor/golang.org/x/crypto/cryptobyte/asn1",
+    "vendor/golang.org/x/crypto/hkdf",
+    "vendor/golang.org/x/crypto/internal/alias",
+    "vendor/golang.org/x/crypto/internal/poly1305",
+    "vendor/golang.org/x/net/dns/dnsmessage",
+    "vendor/golang.org/x/net/http/httpguts",
+    "vendor/golang.org/x/net/http/httpproxy",
+    "vendor/golang.org/x/net/http2/hpack",
+    "vendor/golang.org/x/net/http3",
+    "vendor/golang.org/x/net/idna",
+    "vendor/golang.org/x/net/internal/http3",
+    "vendor/golang.org/x/net/internal/httpcommon",
+    "vendor/golang.org/x/net/internal/quic/quicwire",
+    "vendor/golang.org/x/net/nettest",
+    "vendor/golang.org/x/net/quic",
+    "vendor/golang.org/x/sys/cpu",
+    "vendor/golang.org/x/text/secure/bidirule",
+    "vendor/golang.org/x/text/transform",
+    "vendor/golang.org/x/text/unicode/bidi",
+    "vendor/golang.org/x/text/unicode/norm"
+  ],
+  "summary": {
+    "listed": 379,
+    "attempted": 178,
+    "failed": 0,
+    "single_results": 562,
+    "variadic": 4,
+    "nullable_views": 94,
+    "copies": 179,
+    "previously_void": 22,
+    "added": 50,
+    "hosts": 46,
+    "call_sites": 51,
+    "distinct_sites": 50,
+    "missing": [],
+    "unexpected": [],
+    "mismatched": 0
+  },
+  "rows": [
+    {
+      "package": "archive/tar",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "archive/zip",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "bufio",
+      "single": 0,
+      "copy_forms": 4,
+      "variadic": [],
+      "nullable": [
+        "nullable.ScanBytes",
+        "nullable.ScanLines",
+        "nullable.ScanRunes",
+        "nullable.ScanWords"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "ScanBytes",
+          "results": [
+            "int",
+            "[]byte"
+          ],
+          "error": true
+        },
+        {
+          "name": "ScanLines",
+          "results": [
+            "int",
+            "[]byte"
+          ],
+          "error": true
+        },
+        {
+          "name": "ScanRunes",
+          "results": [
+            "int",
+            "[]byte"
+          ],
+          "error": true
+        },
+        {
+          "name": "ScanWords",
+          "results": [
+            "int",
+            "[]byte"
+          ],
+          "error": true
+        }
+      ],
+      "host_sha256": "cb26864253e32495a3327b23137af7491f65f0cc9781ee8625e628214fb2c53f"
+    },
+    {
+      "package": "bytes",
+      "single": 38,
+      "copy_forms": 42,
+      "variadic": [],
+      "nullable": [
+        "nullable.Clone",
+        "nullable.Cut",
+        "nullable.CutLast",
+        "nullable.CutPrefix",
+        "nullable.CutSuffix",
+        "nullable.Fields",
+        "nullable.Join",
+        "nullable.Repeat",
+        "nullable.Replace",
+        "nullable.ReplaceAll",
+        "nullable.Runes",
+        "nullable.Split",
+        "nullable.SplitAfter",
+        "nullable.SplitAfterN",
+        "nullable.SplitN",
+        "nullable.Title",
+        "nullable.ToLower",
+        "nullable.ToTitle",
+        "nullable.ToUpper",
+        "nullable.ToValidUTF8",
+        "nullable.Trim",
+        "nullable.TrimLeft",
+        "nullable.TrimPrefix",
+        "nullable.TrimRight",
+        "nullable.TrimSpace",
+        "nullable.TrimSuffix"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Cut",
+          "results": [
+            "[]byte",
+            "[]byte",
+            "bool"
+          ],
+          "error": false
+        },
+        {
+          "name": "CutLast",
+          "results": [
+            "[]byte",
+            "[]byte",
+            "bool"
+          ],
+          "error": false
+        },
+        {
+          "name": "CutPrefix",
+          "results": [
+            "[]byte",
+            "bool"
+          ],
+          "error": false
+        },
+        {
+          "name": "CutSuffix",
+          "results": [
+            "[]byte",
+            "bool"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "982a7bdb6bd81dfeac69c8b0425107eddd20d3d1c92f1b73bdbffb14ffc56669"
+    },
+    {
+      "package": "cmp",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "compress/bzip2",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "compress/flate",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "compress/gzip",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "compress/lzw",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "compress/zlib",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "container/heap",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "container/list",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "container/ring",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "context",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/aes",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/cipher",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/des",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/dsa",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/ecdh",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/ecdsa",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/ed25519",
+      "single": 3,
+      "copy_forms": 3,
+      "variadic": [],
+      "nullable": [
+        "nullable.NewKeyFromSeed",
+        "nullable.Sign"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "963b3e436d39d7c06a56174fb3f67b387ef0f05cb8b9c7b53a0d6ce60b53142a"
+    },
+    {
+      "package": "crypto/elliptic",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/fips140",
+      "single": 3,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/hkdf",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/hmac",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "6d45d9751ee3d152dd1670a173dce55e3a0ab50fbad35d224d019cb48e80aecd"
+    },
+    {
+      "package": "crypto/hpke",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/md5",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "7cf0bd696949c87d16725b62a39e1d53157086694f16d77e7cd37161f2774f1e"
+    },
+    {
+      "package": "crypto/mldsa",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/mlkem",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/mlkem/mlkemtest",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/pbkdf2",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/rand",
+      "single": 2,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "10fc06e119400b3bc5071f1e3584ac80b2afb518a1abf942d751e5d74e0f4ef6"
+    },
+    {
+      "package": "crypto/rc4",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/rsa",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/sha1",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "d6e0df491e9bfdd3c74a377a9b8c0966c55ca9591116d6f57c343eb1344a9fd6"
+    },
+    {
+      "package": "crypto/sha256",
+      "single": 2,
+      "copy_forms": 2,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "07e7b5ea7e9ab171074d65a13bb51ceac9199c7e1740bf0549bcf7382807e33e"
+    },
+    {
+      "package": "crypto/sha3",
+      "single": 6,
+      "copy_forms": 6,
+      "variadic": [],
+      "nullable": [
+        "nullable.SumSHAKE128",
+        "nullable.SumSHAKE256"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "2b6eaa393f94d4a72d4e15a00b40b782f50aa8bc80e83a6d34c31f4fcfb7854b"
+    },
+    {
+      "package": "crypto/sha512",
+      "single": 4,
+      "copy_forms": 4,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "b3a0a1d6d8ca7bbe534c79f1fd34068b77316c447ad55591a2a0776b596be146"
+    },
+    {
+      "package": "crypto/subtle",
+      "single": 6,
+      "copy_forms": 3,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [
+        "outputs.ConstantTimeCopy"
+      ],
+      "added": [],
+      "host_sha256": "5faee0fa52cb988cccba6f9c47771232c8077061ed52fc8748f309d51f06536c"
+    },
+    {
+      "package": "crypto/tls",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/x509",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "crypto/x509/pkix",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "database/sql",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [
+        "nullable.Drivers"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "674a9b05cd4c30a2559911649f41395942f4166be2a22fcef1bec40208040f96"
+    },
+    {
+      "package": "database/sql/driver",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "debug/buildinfo",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "debug/dwarf",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "debug/elf",
+      "single": 6,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "debug/gosym",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "debug/macho",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "debug/pe",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "debug/plan9obj",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "embed",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/ascii85",
+      "single": 2,
+      "copy_forms": 2,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Decode",
+          "results": [
+            "int",
+            "int"
+          ],
+          "error": true
+        }
+      ],
+      "host_sha256": "7b375fdc2c1a5911f1b23501773158b5684c4525d2c33a21a13b5dadf4027ab0"
+    },
+    {
+      "package": "encoding/asn1",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/base32",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/base64",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/binary",
+      "single": 4,
+      "copy_forms": 6,
+      "variadic": [],
+      "nullable": [
+        "nullable.AppendUvarint",
+        "nullable.AppendVarint"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Uvarint",
+          "results": [
+            "uint64",
+            "int"
+          ],
+          "error": false
+        },
+        {
+          "name": "Varint",
+          "results": [
+            "int64",
+            "int"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "8fe98c1b2e3f75e666aebd63909e642f7235deb74fc5f647238600c9bb6f4fac"
+    },
+    {
+      "package": "encoding/csv",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/gob",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/hex",
+      "single": 9,
+      "copy_forms": 6,
+      "variadic": [],
+      "nullable": [
+        "nullable.AppendDecode",
+        "nullable.AppendEncode",
+        "nullable.DecodeString"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "b4ff9c01d1814a60dd9e0c7e7020fc5f2e7dc1a3e50ecc56aff6c97cd142074d"
+    },
+    {
+      "package": "encoding/json",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "56652d37f7fbc3aa6d5d58c4c7bd7042c4a5b463b85b7ca3ce821c79d8d78012"
+    },
+    {
+      "package": "encoding/json/jsontext",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [
+        "nullable.AppendFloat"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "32234a167f65f5836dae853979aa900df09a3bd0318abeeb811bbf2c3e8e4f94"
+    },
+    {
+      "package": "encoding/json/v2",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/pem",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "encoding/xml",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "errors",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "expvar",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "flag",
+      "single": 12,
+      "copy_forms": 7,
+      "variadic": [],
+      "nullable": [
+        "nullable.Args"
+      ],
+      "copy_only": [
+        "outputs.BoolVar",
+        "outputs.Float64Var",
+        "outputs.Int64Var",
+        "outputs.IntVar",
+        "outputs.StringVar",
+        "outputs.Uint64Var",
+        "outputs.UintVar"
+      ],
+      "added": [],
+      "host_sha256": "0150b61d7e9e8d975a67fcec236d96a93182cb2c5d4a148e12bce538e16f5851"
+    },
+    {
+      "package": "fmt",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/ast",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/build",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/build/constraint",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/constant",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/doc",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/doc/comment",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "DefaultLookupPackage",
+          "results": [
+            "string",
+            "bool"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "f8bdc03bae3a4ef0d616d89181cfebe18dd58b5cf01d7635537d007b9118136a"
+    },
+    {
+      "package": "go/format",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [
+        "nullable.Source"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "08ef8b9f0616e6990ced286e9be28cc106117c43ac7e358cabb8f27845ba087f"
+    },
+    {
+      "package": "go/importer",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/parser",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/printer",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/scanner",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/token",
+      "single": 3,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/types",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "go/version",
+      "single": 3,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "hash",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "hash/adler32",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "eb8f0f30be5b69b1aaafdd3f1c95c1a4137a46e4866fbcfba6809089e7c758e1"
+    },
+    {
+      "package": "hash/crc32",
+      "single": 1,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "c565620e280973d2b9d345aacb3764a1d1f3d1931f140b443e8a6e7d84eea965"
+    },
+    {
+      "package": "hash/crc64",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "hash/fnv",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "hash/maphash",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "html",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "html/template",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "image",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "image/color",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "CMYKToRGB",
+          "results": [
+            "uint8",
+            "uint8",
+            "uint8"
+          ],
+          "error": false
+        },
+        {
+          "name": "RGBToCMYK",
+          "results": [
+            "uint8",
+            "uint8",
+            "uint8",
+            "uint8"
+          ],
+          "error": false
+        },
+        {
+          "name": "RGBToYCbCr",
+          "results": [
+            "uint8",
+            "uint8",
+            "uint8"
+          ],
+          "error": false
+        },
+        {
+          "name": "YCbCrToRGB",
+          "results": [
+            "uint8",
+            "uint8",
+            "uint8"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "1c5e55fa503c08ac39a755a33d7b4d71b9386e4d7d38cccbfb73ee486300e554"
+    },
+    {
+      "package": "image/color/palette",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "image/draw",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "image/gif",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "image/jpeg",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "image/png",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "index/suffixarray",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "io",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "io/fs",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "io/ioutil",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [
+        "nullable.ReadFile"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "f738ae1e0d8fb1f4acc677544a007f0935ddebe2717de441ffda1e0b8bead179"
+    },
+    {
+      "package": "iter",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "log",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "log/slog",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "log/syslog",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "maps",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "math",
+      "single": 63,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Frexp",
+          "results": [
+            "float64",
+            "int"
+          ],
+          "error": false
+        },
+        {
+          "name": "Lgamma",
+          "results": [
+            "float64",
+            "int"
+          ],
+          "error": false
+        },
+        {
+          "name": "Modf",
+          "results": [
+            "float64",
+            "float64"
+          ],
+          "error": false
+        },
+        {
+          "name": "Sincos",
+          "results": [
+            "float64",
+            "float64"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "c0534a630362a4e1f000f491c9a5ae4ebefaf866d02515c8cfd7450ea2bba115"
+    },
+    {
+      "package": "math/big",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "math/bits",
+      "single": 37,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Add",
+          "results": [
+            "uint",
+            "uint"
+          ],
+          "error": false
+        },
+        {
+          "name": "Add32",
+          "results": [
+            "uint32",
+            "uint32"
+          ],
+          "error": false
+        },
+        {
+          "name": "Add64",
+          "results": [
+            "uint64",
+            "uint64"
+          ],
+          "error": false
+        },
+        {
+          "name": "Div",
+          "results": [
+            "uint",
+            "uint"
+          ],
+          "error": false
+        },
+        {
+          "name": "Div32",
+          "results": [
+            "uint32",
+            "uint32"
+          ],
+          "error": false
+        },
+        {
+          "name": "Div64",
+          "results": [
+            "uint64",
+            "uint64"
+          ],
+          "error": false
+        },
+        {
+          "name": "Mul",
+          "results": [
+            "uint",
+            "uint"
+          ],
+          "error": false
+        },
+        {
+          "name": "Mul32",
+          "results": [
+            "uint32",
+            "uint32"
+          ],
+          "error": false
+        },
+        {
+          "name": "Mul64",
+          "results": [
+            "uint64",
+            "uint64"
+          ],
+          "error": false
+        },
+        {
+          "name": "Sub",
+          "results": [
+            "uint",
+            "uint"
+          ],
+          "error": false
+        },
+        {
+          "name": "Sub32",
+          "results": [
+            "uint32",
+            "uint32"
+          ],
+          "error": false
+        },
+        {
+          "name": "Sub64",
+          "results": [
+            "uint64",
+            "uint64"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "486f4508bc4e68f10ffb3283022d566640c35be5d5dd15fe3c9b3c041e583cf1"
+    },
+    {
+      "package": "math/cmplx",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "math/rand",
+      "single": 14,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [
+        "nullable.Perm"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "ff40205ac0c88948e265aca389e6e25526176f332e79868637bf2793b100a164"
+    },
+    {
+      "package": "math/rand/v2",
+      "single": 17,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [
+        "nullable.Perm"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "cc10d91fad282cba4753e1500c1075a54c1ef62da5a925be650cf09aaf8e2845"
+    },
+    {
+      "package": "mime",
+      "single": 3,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [
+        "nullable.ExtensionsByType",
+        "nullable.ParseMediaType"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "ParseMediaType",
+          "results": [
+            "string",
+            "map[string]string"
+          ],
+          "error": true
+        }
+      ],
+      "host_sha256": "adf6a4d78e5c4a5896145479c13b8a5c4151f268c43041ab0d60874af68923f2"
+    },
+    {
+      "package": "mime/multipart",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "mime/quotedprintable",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net",
+      "single": 11,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [
+        "nullable.CIDRMask",
+        "nullable.IPv4",
+        "nullable.IPv4Mask",
+        "nullable.LookupAddr",
+        "nullable.LookupHost",
+        "nullable.LookupTXT",
+        "nullable.ParseIP",
+        "nullable.ParseMAC"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "SplitHostPort",
+          "results": [
+            "string",
+            "string"
+          ],
+          "error": true
+        }
+      ],
+      "host_sha256": "0bf31a3387ca72e75415d5ce8d01dd666bf355cd7bf2e11033e9810458230a16"
+    },
+    {
+      "package": "net/http",
+      "single": 4,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "ParseHTTPVersion",
+          "results": [
+            "int",
+            "int",
+            "bool"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "0e9dddf926a665af099ab02dbbe9cd247bb1977c7d89216458ba5f592e2b9dc3"
+    },
+    {
+      "package": "net/http/cgi",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/http/cookiejar",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/http/fcgi",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/http/httptest",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/http/httptrace",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/http/httputil",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/http/pprof",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/mail",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/netip",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/rpc",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/rpc/jsonrpc",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/smtp",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "net/textproto",
+      "single": 3,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [
+        "nullable.TrimBytes"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "2513d3e9646391f2b621165c3e1b654cd272b6458189a0b25ebb68f98a355c25"
+    },
+    {
+      "package": "net/url",
+      "single": 6,
+      "copy_forms": 1,
+      "variadic": [
+        "JoinPath"
+      ],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "f75336380675db0f344397e74477c30d5daf879aeda24824717533dff5f00dea"
+    },
+    {
+      "package": "os",
+      "single": 22,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [
+        "nullable.Environ",
+        "nullable.Getgroups",
+        "nullable.ReadFile"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "LookupEnv",
+          "results": [
+            "string",
+            "bool"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "237df1de9d654fc6d49095e1ae36d2fcca97fc5fce79feb9413b8fa995819a28"
+    },
+    {
+      "package": "os/exec",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "os/signal",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "os/user",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "path",
+      "single": 7,
+      "copy_forms": 1,
+      "variadic": [
+        "Join"
+      ],
+      "nullable": [],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Split",
+          "results": [
+            "string",
+            "string"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "6e883a5bd3839b67455630f7e393f456e04332b3d928b68cdb514ba64371e022"
+    },
+    {
+      "package": "path/filepath",
+      "single": 18,
+      "copy_forms": 1,
+      "variadic": [
+        "Join"
+      ],
+      "nullable": [
+        "nullable.Glob",
+        "nullable.SplitList"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Split",
+          "results": [
+            "string",
+            "string"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "44baa753006f5d745405453d67e1e86a1c73decef0ad5470425c04ae1f3466e9"
+    },
+    {
+      "package": "plugin",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "reflect",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "regexp",
+      "single": 3,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "d8ce2086297eb1a2ef1806c5a11506b7d46b48dd2bb9ccd92cbc85dcae5858e0"
+    },
+    {
+      "package": "regexp/syntax",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "runtime",
+      "single": 10,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [
+        "nullable.CPUProfile",
+        "nullable.ReadTrace"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "3a021826e930c0b82653e61ff132b0b9b552f529d4dcb70a1a258caeb9be422c"
+    },
+    {
+      "package": "runtime/coverage",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "runtime/debug",
+      "single": 6,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [
+        "nullable.Stack"
+      ],
+      "copy_only": [],
+      "added": [],
+      "host_sha256": "e21f0e6774258fec66e94db3296931ab8e9989c2f9df33a5f3012993e932f4bb"
+    },
+    {
+      "package": "runtime/metrics",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "runtime/pprof",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "runtime/race",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "runtime/trace",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "slices",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "sort",
+      "single": 6,
+      "copy_forms": 9,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [
+        "outputs.Float64s",
+        "outputs.Ints",
+        "outputs.Strings"
+      ],
+      "added": [],
+      "host_sha256": "20d8107e882532996d23d4a63ba896bf34738d9bdf74f0b0d0db3b83494c6677"
+    },
+    {
+      "package": "strconv",
+      "single": 31,
+      "copy_forms": 10,
+      "variadic": [],
+      "nullable": [
+        "nullable.AppendBool",
+        "nullable.AppendFloat",
+        "nullable.AppendInt",
+        "nullable.AppendQuote",
+        "nullable.AppendQuoteRune",
+        "nullable.AppendQuoteRuneToASCII",
+        "nullable.AppendQuoteRuneToGraphic",
+        "nullable.AppendQuoteToASCII",
+        "nullable.AppendQuoteToGraphic",
+        "nullable.AppendUint"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "UnquoteChar",
+          "results": [
+            "rune",
+            "bool",
+            "string"
+          ],
+          "error": true
+        }
+      ],
+      "host_sha256": "c45bcaefd9d89dd791c10c2b5a9ede10637df44ce2897154c25269d7e14314aa"
+    },
+    {
+      "package": "strings",
+      "single": 36,
+      "copy_forms": 1,
+      "variadic": [],
+      "nullable": [
+        "nullable.Fields",
+        "nullable.Split",
+        "nullable.SplitAfter",
+        "nullable.SplitAfterN",
+        "nullable.SplitN"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "Cut",
+          "results": [
+            "string",
+            "string",
+            "bool"
+          ],
+          "error": false
+        },
+        {
+          "name": "CutLast",
+          "results": [
+            "string",
+            "string",
+            "bool"
+          ],
+          "error": false
+        },
+        {
+          "name": "CutPrefix",
+          "results": [
+            "string",
+            "bool"
+          ],
+          "error": false
+        },
+        {
+          "name": "CutSuffix",
+          "results": [
+            "string",
+            "bool"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "e0f815eb0d4439d52d4e27a620f4c9c51af318495bde4562bf84dd82b08746e3"
+    },
+    {
+      "package": "structs",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "sync",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "sync/atomic",
+      "single": 24,
+      "copy_forms": 28,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [
+        "outputs.StoreInt32",
+        "outputs.StoreInt64",
+        "outputs.StoreUint32",
+        "outputs.StoreUint64"
+      ],
+      "added": [],
+      "host_sha256": "35324fd0b82c3326a0f5f6d322e8ec59f8ef7fbc45ddb360be5c824c0f26fb0b"
+    },
+    {
+      "package": "syscall",
+      "single": 55,
+      "copy_forms": 18,
+      "variadic": [
+        "UnixRights"
+      ],
+      "nullable": [
+        "nullable.ByteSliceFromString",
+        "nullable.Environ",
+        "nullable.Getgroups",
+        "nullable.Mmap",
+        "nullable.ParseDirent",
+        "nullable.RouteRIB",
+        "nullable.SlicePtrFromStrings",
+        "nullable.StringByteSlice",
+        "nullable.StringSlicePtr",
+        "nullable.UnixRights"
+      ],
+      "copy_only": [
+        "outputs.Exec",
+        "outputs.Mlock",
+        "outputs.Mprotect",
+        "outputs.Munlock",
+        "outputs.Munmap",
+        "outputs.Pipe",
+        "outputs.Setgroups"
+      ],
+      "added": [
+        {
+          "name": "Getenv",
+          "results": [
+            "string",
+            "bool"
+          ],
+          "error": false
+        },
+        {
+          "name": "ParseDirent",
+          "results": [
+            "int",
+            "int",
+            "[]string"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "332d53900a8fa56c0a59ccd63e97bee963666943e736413c00897cfc180b8141"
+    },
+    {
+      "package": "testing",
+      "single": 5,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "testing/cryptotest",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "testing/fstest",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "testing/iotest",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "testing/quick",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "testing/slogtest",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "testing/synctest",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "text/scanner",
+      "single": 1,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "text/tabwriter",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "text/template",
+      "single": 2,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "text/template/parse",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "time",
+      "single": 8,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "time/tzdata",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "unicode",
+      "single": 18,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "unicode/utf16",
+      "single": 6,
+      "copy_forms": 3,
+      "variadic": [],
+      "nullable": [
+        "nullable.AppendRune",
+        "nullable.Decode",
+        "nullable.Encode"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "EncodeRune",
+          "results": [
+            "rune",
+            "rune"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "0dbe5abd35ba278a3d68ecf8ba4c8df57402b751e82d988cd498eecb79a72282"
+    },
+    {
+      "package": "unicode/utf8",
+      "single": 11,
+      "copy_forms": 7,
+      "variadic": [],
+      "nullable": [
+        "nullable.AppendRune"
+      ],
+      "copy_only": [],
+      "added": [
+        {
+          "name": "DecodeLastRune",
+          "results": [
+            "rune",
+            "int"
+          ],
+          "error": false
+        },
+        {
+          "name": "DecodeLastRuneInString",
+          "results": [
+            "rune",
+            "int"
+          ],
+          "error": false
+        },
+        {
+          "name": "DecodeRune",
+          "results": [
+            "rune",
+            "int"
+          ],
+          "error": false
+        },
+        {
+          "name": "DecodeRuneInString",
+          "results": [
+            "rune",
+            "int"
+          ],
+          "error": false
+        }
+      ],
+      "host_sha256": "a6d7bfbcb5b1e977145e6175516f132eeba35d8aaea22214ce1682b0b0c7c44c"
+    },
+    {
+      "package": "unique",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "uuid",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    },
+    {
+      "package": "weak",
+      "single": 0,
+      "copy_forms": 0,
+      "variadic": [],
+      "nullable": [],
+      "copy_only": [],
+      "added": []
+    }
+  ],
+  "fixtures": [
+    {
+      "source": "numeric.bee",
+      "sites": [
+        "encoding/binary.Uvarint",
+        "encoding/binary.Varint",
+        "image/color.CMYKToRGB",
+        "image/color.RGBToCMYK",
+        "image/color.RGBToYCbCr",
+        "image/color.YCbCrToRGB",
+        "math.Frexp",
+        "math.Lgamma",
+        "math.Modf",
+        "math.Sincos",
+        "math/bits.Add",
+        "math/bits.Add32",
+        "math/bits.Add64",
+        "math/bits.Div",
+        "math/bits.Div32",
+        "math/bits.Div64",
+        "math/bits.Mul",
+        "math/bits.Mul32",
+        "math/bits.Mul64",
+        "math/bits.Sub",
+        "math/bits.Sub32",
+        "math/bits.Sub64",
+        "unicode/utf16.EncodeRune",
+        "unicode/utf8.DecodeLastRune",
+        "unicode/utf8.DecodeLastRuneInString",
+        "unicode/utf8.DecodeRune",
+        "unicode/utf8.DecodeRuneInString"
+      ],
+      "expected": 27,
+      "received": 27,
+      "matched": true
+    },
+    {
+      "source": "text.bee",
+      "sites": [
+        "bytes.Cut",
+        "bytes.CutLast",
+        "bytes.CutPrefix",
+        "bytes.CutSuffix",
+        "bufio.ScanBytes",
+        "bufio.ScanLines",
+        "bufio.ScanRunes",
+        "bufio.ScanWords",
+        "strings.Cut",
+        "strings.CutLast",
+        "strings.CutPrefix",
+        "strings.CutSuffix",
+        "encoding/ascii85.Decode",
+        "strconv.UnquoteChar",
+        "go/doc/comment.DefaultLookupPackage"
+      ],
+      "expected": 15,
+      "received": 15,
+      "matched": true
+    },
+    {
+      "source": "system.bee",
+      "sites": [
+        "net.SplitHostPort",
+        "net.SplitHostPort",
+        "mime.ParseMediaType",
+        "net/http.ParseHTTPVersion",
+        "path.Split",
+        "path/filepath.Split",
+        "os.LookupEnv",
+        "syscall.Getenv",
+        "syscall.ParseDirent"
+      ],
+      "expected": 9,
+      "received": 9,
+      "matched": true
+    }
+  ]
+}

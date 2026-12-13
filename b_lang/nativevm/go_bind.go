@@ -172,8 +172,11 @@ func (b *goBindings) bindCall(e *expr, catching bool) {
 	require(target.Type == "Function" && ok && gotoken.IsIdentifier(method) && gotoken.IsExported(method), "invalid Go method")
 	base := target.Operands[0]
 	if base != nil && base.Op == "attr" {
-		require(base.Value == "outputs" && len(base.Operands) == 1 && base.Foreign == strings.TrimSuffix(e.Foreign, "."+method), "invalid Go output reference")
-		method = "outputs." + method
+		view, ok := base.Value.(string)
+		require(ok && (view == "outputs" || view == "nullable") && len(base.Operands) == 1 &&
+			base.Foreign == strings.TrimSuffix(e.Foreign, "."+method) && item.Provenance == "go-metadata",
+			"invalid Go result view")
+		method = view + "." + method
 		base = base.Operands[0]
 	}
 	require(base != nil && base.Op == "name" && base.Type == "Module" && len(base.Operands) == 0 && base.Foreign == "", "invalid Go package reference")
