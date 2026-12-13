@@ -167,3 +167,25 @@ def test_chained_go_aliases_retain_the_discovered_signature(tmp_path):
                       'print first.ToUpper(tail)\n', encoding="utf-8")
     result = editions.invoke(source, "0.39-preview", "cli", ["run", str(source), "--strict"], capture=True)
     assert not result.returncode and result.stdout.splitlines() == [b"RIGHT"]
+
+
+@pytest.mark.skipif(not shutil.which("go"), reason="requires Go")
+def test_reader_metadata_and_live_host_use_the_same_toolchain_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(goadapter, "_CACHE", tmp_path / "cache")
+    monkeypatch.setattr(goadapter, "_described", {})
+    # The fixture has a single Go installation. Vary the reported compiler
+    # identity, retain one cache, and exercise both real generated workers.
+    identity = goadapter._toolchain_key()
+    seen = {}
+    for key in (identity, "different-release", identity, "different-release"):
+        monkeypatch.setattr(goadapter, "_toolchain_key", lambda: key)
+        functions = goadapter.describe("strings")
+        reader = goadapter._describe_tool(key)
+        host = goadapter.host("strings")
+        assert "Cut" in functions
+        if key in seen:
+            assert functions is seen[key][0] and (reader, host) == seen[key][1:]
+        else:
+            seen[key] = (functions, reader, host)
+    one, two = seen.values()
+    assert one[0] is not two[0] and one[1] != two[1] and one[2] != two[2]

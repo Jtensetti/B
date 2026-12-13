@@ -3,15 +3,14 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
-from statistics import median
 import subprocess
 import sys
 import tempfile
 import time
 import zipfile
-
+from pathlib import Path
+from statistics import median
 
 HERE = Path(__file__).resolve().parent
 EDITION = "0.39-preview"

@@ -75,9 +75,23 @@ def resolve(path: str) -> str:
     return path
 
 
-def _describe_tool() -> Path:
+def _toolchain_key() -> str:
+    # A cached reader uses the GOROOT it was compiled against. Its view
+    # of the standard library must match the compiler building this host.
+    keys = ("GOVERSION", "GOROOT", "GOOS", "GOARCH", "GOEXPERIMENT",
+            "GOAMD64", "GOARM64", "GOARM", "GO386", "GOMIPS", "GOMIPS64",
+            "GOPPC64", "GORISCV64", "GOWASM")
+    done = subprocess.run([_go(), "env", "-json", *keys], env={**_env(), "GOWORK": "off"},
+                          capture_output=True, timeout=30)
+    if done.returncode:
+        reason = done.stderr.decode("utf-8", "replace")[-500:]
+        raise BError("E_IMPORT", f"Could not identify Go toolchain: {reason}")
+    return hashlib.sha256(done.stdout).hexdigest()
+
+
+def _describe_tool(toolchain: str) -> Path:
     source = (_HERE / "describe.go").read_bytes()
-    folder = _CACHE / ("describe-" + hashlib.sha256(source).hexdigest()[:16])
+    folder = _CACHE / ("describe-" + hashlib.sha256(toolchain.encode() + source).hexdigest()[:24])
     exe = folder / ("describe.exe" if os.name == "nt" else "describe")
     if not exe.is_file():
         folder.mkdir(parents=True, exist_ok=True)
@@ -196,17 +210,18 @@ def describe(path: str) -> dict[str, GoFunction]:
     local = Path(target).is_absolute()
     replacements = _local_replacements(target) if local else ()
     digest = _provider_digest(target, replacements) if local else ""
-    return _describe(path, target, replacements, digest)
+    return _describe(path, target, replacements, digest, _toolchain_key())
 
 
 def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
-              digest: str) -> dict[str, GoFunction]:
-    cached = _described.get(target)
+              digest: str, toolchain: str) -> dict[str, GoFunction]:
+    key = toolchain + ":" + target
+    cached = _described.get(key)
     if cached is not None and cached[0] == digest:
         return cached[1]
     mode = ["--module-export"] if replacements else []
     env = {**_env(), "GOWORK": "off"} if replacements else _env()
-    done = subprocess.run([str(_describe_tool()), target, *mode], capture_output=True, text=True,
+    done = subprocess.run([str(_describe_tool(toolchain)), target, *mode], capture_output=True, text=True,
                           env=env, timeout=120)
     if done.returncode:
         raise BError("E_IMPORT", f"Go package {path} could not be read: {done.stderr.strip()[-500:]}")
@@ -240,7 +255,7 @@ def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
             method = "outputs." + name
             functions[method] = GoFunction(method, tuple(f["params"]), tuple(results), fails,
                                            Signature(inputs, record_type(fields)), mutable)
-    _described[target] = (digest, functions)
+    _described[key] = (digest, functions)
     return functions
 
 
@@ -541,7 +556,8 @@ def host(path: str, *, snapshot: bool = False, members: frozenset[str] | None = 
     local = Path(target).is_absolute()
     replacements = _local_replacements(target) if local else ()
     digest = _provider_digest(target, replacements) if local else ""
-    functions = _describe(path, target, replacements, digest)
+    toolchain = _toolchain_key()
+    functions = _describe(path, target, replacements, digest, toolchain)
     if local and not replacements:
         # The host can otherwise survive changes to source that is not .go,
         # such as an embedded template or assembly selected for this platform.
@@ -560,7 +576,7 @@ def host(path: str, *, snapshot: bool = False, members: frozenset[str] | None = 
         f"replace {original} => {json.dumps(Path(replacement).as_posix(), ensure_ascii=False)}\n"
         for original, replacement in links
     )
-    key = hashlib.sha256((main + gomod + digest).encode()).hexdigest()[:20]
+    key = hashlib.sha256((toolchain + main + gomod + digest).encode()).hexdigest()[:20]
     folder = _CACHE / f"host-{key}"
     exe = folder / ("host.exe" if os.name == "nt" else "host")
     if not exe.is_file():

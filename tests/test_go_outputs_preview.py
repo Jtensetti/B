@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_go_multi_result_preview import cli, rejected, success
 
 from b_lang import native
 from scripts.release_interop import replay
-from test_go_multi_result_preview import cli, rejected, success
 
 pytestmark = pytest.mark.skipif(shutil.which("go") is None, reason="Go toolchain required")
 
