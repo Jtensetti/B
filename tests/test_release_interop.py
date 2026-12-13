@@ -42,8 +42,8 @@ def digest(hive):
 
 
 def test_resolve_release_from_encoded_catalog(tmp_path):
-    require(sys.platform == "linux" and shutil.which("go") and shutil.which("node")
-            and importlib.util.find_spec("PyInstaller"), "Linux, Go, Node and the bpack extra required")
+    require(sys.platform in ("linux", "darwin") and shutil.which("go") and shutil.which("node")
+            and importlib.util.find_spec("PyInstaller"), "Linux or macOS, Go, Node and the bpack extra required")
     fixture = ROOT / "experiments/node-interop"
     require((fixture / "node_modules/semver").is_dir(), "npm ci --prefix experiments/node-interop")
     project = tmp_path / "source"
@@ -89,7 +89,11 @@ def test_resolve_release_from_encoded_catalog(tmp_path):
         files = {f["path"]: f["sha256"] for f in manifest["targets"][0]["files"]}
         assert manifest["edition"] == EDITION
         assert any(p.startswith("hosts/go-") for p in files)
-        assert any(p.startswith("python/_internal/libpython") for p in files)
+        if sys.platform == "darwin":
+            assert ("python/_internal/Python" in files or
+                    any(p.startswith("python/_internal/libpython") and p.endswith(".dylib") for p in files))
+        else:
+            assert any(p.startswith("python/_internal/libpython") for p in files)
         assert files["node/bin/node"] == digest(Path(shutil.which("node")))
         path = "node_modules/semver/package.json"
         assert files[f"node/app/{path}"] == digest(project / path)

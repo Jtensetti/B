@@ -190,7 +190,8 @@ def main():
         if action == 'bpack':
             if '--host-stage' in flags:
                 helper = runpy.run_path(str(Path(__file__).with_name('bpack_host_build.py')))
-                helper['seal_hosts'](artifact, stage, preview=edition == '0.39-preview')
+                helper['seal_hosts'](artifact, stage, preview=edition == '0.39-preview',
+                                     go_native='--go-native' in flags, go_linked='--go-linked' in flags)
             code = result.source
             if '--bindings' in flags:
                 names = json.loads(flags[flags.index('--bindings') + 1])

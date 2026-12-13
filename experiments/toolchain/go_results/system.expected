@@ -1,0 +1,9 @@
+{"v0":"::1","v1":"8042"}
+null
+{"v0":"text/plain","v1":{"charset":"UTF-8"}}
+{"v0":2,"v1":0,"v2":true}
+{"v0":"a/b/","v1":"ö"}
+{"v0":"","v1":"document.txt"}
+{"v0":"Öresund","v1":true}
+{"v0":"Öresund","v1":true}
+{"v0":0,"v1":0,"v2":["existing"]}

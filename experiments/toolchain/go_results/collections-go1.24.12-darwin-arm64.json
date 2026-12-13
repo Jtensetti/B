@@ -1,0 +1,36 @@
+{
+  "go": "go version go1.24.12 darwin/arm64",
+  "engine": "f693d1ca657f97a2ec6151e2a5ff8d52f41cf19ffef9ede4a182d8cc5deaa413",
+  "direct": "5238bf014e28b687acbd6b915aa0bde1c3ce38616d7594de0c9ad7e3d418e25b",
+  "bee": "ba13d7f83b9e5858114e9723f40fd18826ad47acfcb23abf8592de8775fdb3a5",
+  "inputs": "6bbdaab37689d3edaa711f61583ad06e9715fa959fd814adaff7cf71b28b47e5",
+  "reference": "8ccc42b066f41bccdfbc1db6190dfea6c5ebf0cc1fae1896b87c1ef3804399a8",
+  "requests": 6475,
+  "operations": [
+    "bytes.Cut",
+    "bytes.SplitN",
+    "bytes.TrimSpace",
+    "net/url.JoinPath"
+  ],
+  "distinct": [
+    596,
+    822,
+    181,
+    5
+  ],
+  "live": 25900,
+  "archive": {
+    "sha256": "0a592a137e47eb8f25b2728d2cc84bbe2157bff3fe8e492992fff69237c8e5d2",
+    "bytes": 7450205,
+    "os": "darwin",
+    "arch": "arm64",
+    "host_bytes": 4238718,
+    "hosts": {
+      "hosts/go-0": 2124482,
+      "hosts/go-1": 2114194,
+      "hosts/hosts.json": 42
+    }
+  },
+  "native": 25900,
+  "recipient": "relocated"
+}

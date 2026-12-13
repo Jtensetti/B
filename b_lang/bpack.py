@@ -192,13 +192,17 @@ def _platform():
 
 def build(source, output, edition=None, *, modules=(), node_modules=(), external_requirements=(),
           strict=False, delta=None, storage="fast-start", jvm_runtime=None, self_contained=False,
-          workflow_cases=None, include_workflow_receipt=False, workflow_baseline=None):
+          workflow_cases=None, include_workflow_receipt=False, workflow_baseline=None,
+          go_native=False, go_linked=False):
     """Build on this host. Portable pure BIR requires only bvm at its destination."""
     if storage not in ("compact", "fast-start", "zstd", "zstd-small-window"):
         raise BError("E_BPACK", f"Unknown storage mode {storage!r}")
     source = Path(source).resolve(strict=True)
     selected = editions.declared(source, edition) or editions.LIVE_EDITION
-    suffix = ".hive" if selected == "0.38" else ".bpack"
+    if go_native and go_linked:
+        raise BError("E_GO_LINKED", "--go-native and --go-linked are mutually exclusive")
+    go_flag = "--go-linked" if go_linked else "--go-native" if go_native else None
+    suffix = ".hive" if selected == "0.38" or go_flag else ".bpack"
     if self_contained:
         suffix = ".exe" if os.name == "nt" else ""
         if modules or node_modules or jvm_runtime is not None or external_requirements or storage != "fast-start":
@@ -207,6 +211,13 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
     if not self_contained and output.suffix.lower() not in (".bpack", ".hive"):
         raise BError("E_OUTPUT", "Use a .hive or .bpack filename for the sealed delivery")
     cfg = package_link.manifest_data(source)
+    if go_flag:
+        from . import bpack_go_native
+        if (self_contained or delta is not None or modules or node_modules
+                or jvm_runtime is not None or external_requirements):
+            raise BError("E_GO_NATIVE", f"{go_flag} requires a hosted Hive without deltas or dependency overrides")
+        bpack_go_native.check_project(selected, output, cfg, flag=go_flag)
+        strict = True
     lock = qualification.sidecar(source)
     inputs = [source, lock, *cfg.get("libraries", {}).values(), *cfg.get("adapters", {}).values()]
     if cfg:
@@ -222,8 +233,8 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         flags += ["--bindings", json.dumps(list(cfg["bindings"]))]
     cases = None
     if workflow_cases is not None:
-        if sys.platform != "linux" or selected != "0.39-preview" or self_contained or delta is not None:
-            raise BError("E_WORKFLOW_CASES", "Ordinary workflow checks require Preview Hive on Linux without --with")
+        if sys.platform not in {"linux", "darwin"} or selected != "0.39-preview" or self_contained or delta is not None:
+            raise BError("E_WORKFLOW_CASES", "Ordinary workflow checks require Preview Hive on Linux or macOS without --with")
         if output.suffix.lower() != ".hive":
             raise BError("E_WORKFLOW_CASES", "Workflow checks need a .hive output")
         from .bpack_workflow import approved_digest, load_workflow, verify_archive
@@ -270,12 +281,17 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         stage = work / "payload"
         stage.mkdir()
         stage_flags = [] if self_contained else ["--host-stage", str(stage)]
+        if go_flag:
+            stage_flags.append(go_flag)
         result = editions.invoke(source, selected, "bpack", [*flags, *stage_flags], capture=True)
         if result.returncode:
-            raise BError("E_BPACK", f"The {selected} compiler rejected {source.name}")
+            code = "E_GO_LINKED" if go_linked else "E_GO_NATIVE" if go_native else "E_BPACK"
+            raise BError(code, f"The {selected} compiler rejected {source.name}")
         compiled = json.loads(result.stdout)
         ir = compiled["bir"]
         imports = [(s["backend"], s["target"]) for s in ir["statements"] if s["op"] == "import"]
+        if go_flag:
+            bpack_go_native.check_imports(ir, imports, flag=go_flag)
         unsupported = sorted({backend for backend, _ in imports} - {"py", "js", "go", "rust", "cs", "rs", "net"})
         if unsupported:
             raise BError("E_BPACK_HOST", "Unavailable snapshot hosts: " + ", ".join(unsupported))
@@ -302,7 +318,11 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         bir.write_bytes(_json(ir) + b"\n")
         shutil.copyfile(bir, stage / bir.name)
         requirements = list(external_requirements)
-        if hosted:
+        if go_flag:
+            os_name, arch = _platform()
+            entry, args = bpack_go_native.snapshot(stage, ir=ir) if go_linked else bpack_go_native.snapshot(stage)
+            requirements.append(f"A compatible {os_name}/{arch} system ABI")
+        elif hosted:
             from . import bpack_python
             os_name, arch = _platform()
             py = sorted({path for backend, path in imports if backend == "py"} | set(modules))

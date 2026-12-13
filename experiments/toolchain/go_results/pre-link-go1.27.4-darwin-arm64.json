@@ -1,0 +1,263 @@
+{
+  "files": {
+    "collections.hive": {
+      "bytes": 9114812,
+      "sha256": "93f953c73ad5b6068036f94285ed61d679fbce629e9b996885fb16961fa25d26"
+    },
+    "direct": {
+      "bytes": 2686226,
+      "sha256": "7fdd6f92a36b799b8f49c0e897efdfc6d426bcd098b4ae6e1520fc7141807f10"
+    },
+    "bvm": {
+      "bytes": 5683986,
+      "sha256": "f693d1ca657f97a2ec6151e2a5ff8d52f41cf19ffef9ede4a182d8cc5deaa413"
+    },
+    "requests.json": {
+      "bytes": 384276,
+      "sha256": "6bbdaab37689d3edaa711f61583ad06e9715fa959fd814adaff7cf71b28b47e5"
+    },
+    "collections.go": {
+      "bytes": 1405,
+      "sha256": "5238bf014e28b687acbd6b915aa0bde1c3ce38616d7594de0c9ad7e3d418e25b"
+    }
+  },
+  "samples": [
+    {
+      "iteration": 0,
+      "condition": "fresh",
+      "first": "Go",
+      "elapsed": {
+        "Go": 31.405,
+        "Bee": 798.647542
+      }
+    },
+    {
+      "iteration": 0,
+      "condition": "reuse",
+      "first": "Go",
+      "elapsed": {
+        "Go": 30.594292,
+        "Bee": 773.733958
+      }
+    },
+    {
+      "iteration": 1,
+      "condition": "fresh",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 786.567625,
+        "Go": 30.760958
+      }
+    },
+    {
+      "iteration": 1,
+      "condition": "reuse",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 801.731042,
+        "Go": 30.38275
+      }
+    },
+    {
+      "iteration": 2,
+      "condition": "fresh",
+      "first": "Go",
+      "elapsed": {
+        "Go": 31.368292,
+        "Bee": 776.006916
+      }
+    },
+    {
+      "iteration": 2,
+      "condition": "reuse",
+      "first": "Go",
+      "elapsed": {
+        "Go": 30.449916,
+        "Bee": 853.985666
+      }
+    },
+    {
+      "iteration": 3,
+      "condition": "fresh",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 1026.841125,
+        "Go": 35.776417
+      }
+    },
+    {
+      "iteration": 3,
+      "condition": "reuse",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 932.578334,
+        "Go": 32.884917
+      }
+    },
+    {
+      "iteration": 4,
+      "condition": "fresh",
+      "first": "Go",
+      "elapsed": {
+        "Go": 33.30125,
+        "Bee": 866.414
+      }
+    },
+    {
+      "iteration": 4,
+      "condition": "reuse",
+      "first": "Go",
+      "elapsed": {
+        "Go": 45.046209,
+        "Bee": 851.318041
+      }
+    },
+    {
+      "iteration": 5,
+      "condition": "fresh",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 921.608875,
+        "Go": 33.492584
+      }
+    },
+    {
+      "iteration": 5,
+      "condition": "reuse",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 927.253459,
+        "Go": 32.413042
+      }
+    },
+    {
+      "iteration": 6,
+      "condition": "fresh",
+      "first": "Go",
+      "elapsed": {
+        "Go": 33.906709,
+        "Bee": 908.960667
+      }
+    },
+    {
+      "iteration": 6,
+      "condition": "reuse",
+      "first": "Go",
+      "elapsed": {
+        "Go": 34.763458,
+        "Bee": 951.523208
+      }
+    },
+    {
+      "iteration": 7,
+      "condition": "fresh",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 506.072209,
+        "Go": 27.41825
+      }
+    },
+    {
+      "iteration": 7,
+      "condition": "reuse",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 516.010334,
+        "Go": 28.010916
+      }
+    },
+    {
+      "iteration": 8,
+      "condition": "fresh",
+      "first": "Go",
+      "elapsed": {
+        "Go": 25.549917,
+        "Bee": 518.9125
+      }
+    },
+    {
+      "iteration": 8,
+      "condition": "reuse",
+      "first": "Go",
+      "elapsed": {
+        "Go": 28.272042,
+        "Bee": 602.649417
+      }
+    },
+    {
+      "iteration": 9,
+      "condition": "fresh",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 486.116875,
+        "Go": 26.711084
+      }
+    },
+    {
+      "iteration": 9,
+      "condition": "reuse",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 483.314417,
+        "Go": 27.179458
+      }
+    },
+    {
+      "iteration": 10,
+      "condition": "fresh",
+      "first": "Go",
+      "elapsed": {
+        "Go": 25.482916,
+        "Bee": 597.747209
+      }
+    },
+    {
+      "iteration": 10,
+      "condition": "reuse",
+      "first": "Go",
+      "elapsed": {
+        "Go": 29.185666,
+        "Bee": 786.610291
+      }
+    },
+    {
+      "iteration": 11,
+      "condition": "fresh",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 776.456083,
+        "Go": 32.543417
+      }
+    },
+    {
+      "iteration": 11,
+      "condition": "reuse",
+      "first": "Bee",
+      "elapsed": {
+        "Bee": 807.597166,
+        "Go": 31.8865
+      }
+    }
+  ],
+  "output": {
+    "Go": {
+      "bytes": 670746,
+      "sha256": "f79254a4c10e1d946b06bdd707db5b26deb5672b336d0f5326f66d88971a2b3a"
+    },
+    "Bee": {
+      "bytes": 770042,
+      "sha256": "7922ae4cec288b43902015f0f999dd50c6e59467a9c2ab9dc1ae5733a0d37408"
+    }
+  },
+  "medians": {
+    "fresh": {
+      "Go": 31.386646,
+      "Bee": 781.5118540000001
+    },
+    "reuse": {
+      "Go": 30.522104,
+      "Bee": 804.664104
+    }
+  },
+  "bee_faster": 0
+}
