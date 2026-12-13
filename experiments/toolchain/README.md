@@ -29,6 +29,31 @@ generation on an application. Use only a trusted compiler source with
 `rebuild`. This operation executes the new compiler before publishing it.
 It cannot bootstrap a new VM from source.
 
+## Link the compiler before signing
+
+The development build above appends a replaceable compiler to the runner.
+This changes previously signed executable bytes. For distribution, embed
+the approved compiler before linking. Read the expected hash from a trusted
+build record. For a local test, use the toolchain receipt from the preceding
+commands.
+
+```sh
+pin=$(python3 -I -c 'import json; print(json.load(open("build/toolchain.json"))["compiler_hive_sha256"])')
+python3 -I packaging/link_bee.py --compiler build/compiler.hive --expect-sha256 "$pin" -o build/linked-bee
+build/linked-bee --version
+```
+
+The linked executable is a single file. Its Preview compiler is inside
+the signed image on macOS, with a local ad hoc signature and no Apple
+notarization. The build checks the signature, removes the staged compiler
+and tests successful compilation and error reporting with an empty PATH.
+Use `freeze` to capture a project with this exact tool. The development
+footer format is still used for `rebuild` and `build --target native`.
+These local outputs do not inherit platform signatures. Rebuilding the
+linked tool from source with `rebuild` creates a development binary with
+an appended compiler. Use the linking command for a new release. The
+footer-based snapshot recovery test above applies to development builds.
+
 ## Work with Bee
 
 ```sh

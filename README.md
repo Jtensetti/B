@@ -13,6 +13,10 @@ Preview builds. Both front ends declined the other 329 inputs.
 built 117 of those separately. These measurements cover selected build
 modes. They do not measure complete language or library compatibility.
 
+The [execution report](experiments/toolchain/execution.md) distinguishes
+existing expected outputs from new probes. The [BIR reader written in Bee](bootstrap/bir/README.md)
+builds an index of calls, names, contracts and effects for agents inspecting a program.
+
 **New source edition:** [Bee 0.38 uses .bee, Comb and Hive](docs/vocabulary-038.md). The reference below also documents the frozen 0.37 release.
 
 **Web design:** [Bee Pollen](design/pollen/README.md) is Bee’s expressive design language, with typed colour roles and a runnable component gallery.

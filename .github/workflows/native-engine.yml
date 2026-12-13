@@ -100,6 +100,15 @@ jobs:
             --runner "$RUNNER_TEMP/bee-runner$suffix" --bee "$RUNNER_TEMP/permanence/bee$suffix"
           python -I experiments/toolchain/freeze.py --engine "./${{ matrix.binary }}" \
             --bee "$RUNNER_TEMP/permanence/bee$suffix"
+      - name: Link the compiler into the platform executable before signing
+        shell: bash
+        run: |
+          suffix="${{ runner.os == 'Windows' && '.exe' || '' }}"
+          location="$RUNNER_TEMP/permanence"
+          pin=$(python -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["compiler_hive_sha256"])' "$location/toolchain.json")
+          python -I packaging/link_bee.py --compiler "$location/compiler.hive" --expect-sha256 "$pin" \
+            -o "$location/linked-bee$suffix" > "$location/linked-bee.json"
+          python -I experiments/toolchain/freeze.py --engine "./${{ matrix.binary }}" --bee "$location/linked-bee$suffix"
       - uses: actions/checkout@v4
         if: matrix.platform == 'linux-amd64'
         with:
@@ -121,6 +130,7 @@ jobs:
             --bee "$RUNNER_TEMP/permanence/bee" --queens .coverage-reference/queens-hive \
             --out "$RUNNER_TEMP/permanence/execution.json"
           python -I experiments/toolchain/clients/replay.py --bee "$RUNNER_TEMP/permanence/bee"
+          python -I bootstrap/bir/verify.py --seed ./bvm --bee "$RUNNER_TEMP/permanence/linked-bee"
       - name: Check the downloadable pure Bee runner and write its receipt
         shell: bash
         env:

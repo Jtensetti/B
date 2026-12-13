@@ -97,7 +97,14 @@ func beeCheckJSON(exe *os.File, args []string, frontend sourceFrontend, diag *be
 func dispatch(exe *os.File) int {
 	raw, trim, ok := readToolPayload(exe)
 	if !ok {
-		fail("E_TOOLCHAIN: install a compiler using bvm toolchain")
+		if len(releaseCompiler) == 0 {
+			fail("E_TOOLCHAIN: install a compiler using bvm toolchain")
+		}
+		var err error
+		raw, err = decodeCompact(bytes.NewReader(releaseCompiler), int64(len(releaseCompiler)))
+		if err != nil {
+			fail("E_TOOLCHAIN: invalid linked compiler: %v", err)
+		}
 	}
 
 	args := os.Args[1:]
