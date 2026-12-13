@@ -1,0 +1,42 @@
+record Field { name: Text, type: Text }
+record Schema { name: Text, fields: List[Field] }
+record Variant { name: Text, fields: Option[List[Field]] }
+record Enum { name: Text, variants: List[Variant] }
+record Entry { index: Int, op: Text, name: Text, type: Text, parameters: List[Field], api_types: List[Text], requires: Option[Any], ensures: Option[Any], calls: List[Text], reads: List[Text], direct: List[Text], effects: List[Text] }
+record Index { schema: Text, version: Int, bir_version: Int, language_edition: Text, execution_rules: Int, records: List[Schema], enums: Option[List[Enum]], statements: List[Entry] }
+record Legacy { schema: Text, version: Int, bir_version: Int, language_edition: Text, execution_rules: Int, records: List[Schema], statements: List[Entry] }
+
+fn empty() -> List[Text] = ["" for i in steps(0)]
+fn pairs(xs: List[Field]) -> Text = write_json([[x.name,x.type] for x in xs])
+fn schemaRow(s: Schema) -> Text = "[" + write_json(s.name) + "," + pairs(s.fields) + "]"
+fn part(key: Text, value: Text, keep: Bool) -> Text = if keep then write_json(key) + ":" + value else ""
+fn details(s: Entry, i: Int) -> Text =
+    let api = if s.op == "fn" then [s.type] + [p.type for p in s.parameters] else empty()
+    let identity = [part("index", write_json(s.index), s.index != i), part("api_types", write_json(s.api_types), s.api_types != api)]
+    let contracts = [part("requires", write_json(s.requires), s.requires != none), part("ensures", write_json(s.ensures), s.ensures != none)]
+    let edges = [part("calls", write_json(s.calls), tally(s.calls) > 0), part("reads", write_json(s.reads), tally(s.reads) > 0)]
+    let checks = [part("direct", write_json(s.direct), tally(s.direct) > 0), part("effects", write_json(s.effects), s.effects != s.direct)]
+    let body = stitch([p for p in identity + contracts + edges + checks where p != ""], ",")
+    if body == "" then "" else ",{" + body + "}"
+fn row(s: Entry, i: Int) -> Text =
+    let params = if s.op == "fn" then "," + pairs(s.parameters) else ""
+    let suffix = details(s, i)
+    let typ = if s.type == "" and suffix == "" and s.op != "fn" then "" else "," + write_json(s.type)
+    "[" + write_json(s.op) + "," + write_json(s.name) + typ + params + suffix + "]"
+fn missing() -> Entry = read_json("null")
+fn compact(doc: Index, present: Bool) -> Text =
+    let enums = if present then ",\"enums\":" + write_json(doc.enums) else ""
+    let records = if tally(doc.records) == 0 then "" else ",\"records\":[" + stitch([schemaRow(r) for r in doc.records], ",") + "]"
+    let items = [row(doc.statements[i] ?? missing(), i) for i in steps(tally(doc.statements))]
+    "{\"schema\":\"bir.rows/1\",\"edition\":" + write_json(doc.language_edition) + records + enums + ",\"statements\":[" + stitch(items, ",") + "]}"
+fn canonical(doc: Index, present: Bool) -> Text =
+    if present then write_json(doc) else write_json(Legacy { schema = doc.schema, version = doc.version, bir_version = doc.bir_version, language_edition = doc.language_edition, execution_rules = doc.execution_rules, records = doc.records, statements = doc.statements })
+let source = read_input()
+let keys: Dict[Text, Any] = read_json(source)
+let doc: Index = read_json(source)
+assert doc.schema == "bir.index" and doc.version == 1 and doc.bir_version == 2 and doc.execution_rules == 1
+assert doc.language_edition in ["0.38","0.39-preview"]
+assert tally([s for s in doc.statements where s.op != "fn" and tally(s.parameters) != 0]) == 0
+let expected: Dict[Text,Any] = read_json(canonical(doc, "enums" in keys))
+assert expected == keys
+print compact(doc, "enums" in keys)
