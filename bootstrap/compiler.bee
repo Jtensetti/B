@@ -1,0 +1,268 @@
+fn lexChars(s: Text) -> List[Text] = [c for c in cut_text(swap_text(s, "", "|:"), "|:") where c != ""]
+fn ident(word: Text) -> Bool =
+    let alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+    let chars = lexChars(word)
+    tally(chars) > 0 and has_text(alphabet, chars[0] ?? "") and tally([c for c in chars where not has_text(alphabet + "0123456789", c)]) == 0
+fn decimal(word: Text) -> Bool =
+    word == "0" or (word != "" and not begins_with(word, "0") and tally([c for c in lexChars(word) where not has_text("0123456789", c)]) == 0)
+fn lexMask(s: Text) -> Text = swap_text(swap_text(s, "\\\\", "\nS"), "\\\"", "\nQ")
+fn lexRestore(s: Text) -> Text = swap_text(swap_text(s, "\nQ", "\\\""), "\nS", "\\\\")
+fn quoted(word: Text) -> Bool =
+    let masked = swap_text(swap_text(lexMask(word), "\nS", "s"), "\nQ", "q")
+    let parts = cut_text(masked, "\"")
+    let body = swap_text(swap_text(swap_text(parts[1] ?? "", "\\n", "n"), "\\t", "t"), "\\r", "r")
+    not has_text(word, "\n") and tally(parts) == 3 and begins_with(masked, "\"") and finishes_with(masked, "\"") and write_json(body) == "\"" + body + "\""
+fn lexSpace(s: Text, marks: List[Text], i: Int) -> Text =
+    let mark = marks[i] ?? ""
+    if mark == "" then s else lexSpace(swap_text(s, mark, "\t" + mark + "\t"), marks, i + 1)
+fn lexCode(s: Text) -> Text =
+    let spaced = lexSpace(swap_text(swap_text(s, " ", "\t"), "\r", "\t"), ["(", ")", "[", "]", "{", "}", ",", ".", "=", ":", "?", "!", "<", ">", "+", "-", "*"], 0)
+    let arrows = swap_text(swap_text(spaced, "-\t\t>", "\nA"), "?\t\t?", "??")
+    let tests = swap_text(swap_text(swap_text(arrows, "!\t\t=", "\nB"), "<\t\t=", "\nC"), ">\t\t=", "\nD")
+    let equals = swap_text(tests, "=\t\t=", "==")
+    swap_text(swap_text(swap_text(swap_text(equals, "\nA", "->"), "\nB", "!="), "\nC", "<="), "\nD", ">=")
+fn lexGroup(parts: List[Text], idx: Int) -> Text =
+    let code = lexCode(parts[idx] ?? "")
+    let literal = "\"" + lexRestore(parts[idx + 1] ?? "") + "\""
+    if idx + 1 >= tally(parts) then code else if quoted(literal) then code + "\t" + literal else "!"
+fn lexValid(word: Text) -> Bool =
+    if begins_with(word, "\"") then true else if tally(word) == 1 and has_text("()[]{},.=:<>+-*", word) then true else word == "->" or word == "??" or word == "==" or word == "!=" or word == "<=" or word == ">=" or ident(word) or decimal(word)
+fn tokenize(line: Text) -> List[Text] =
+    let parts = cut_text(lexMask(line), "\"")
+    let even = [i * 2 for i in steps(tally(parts)) where i * 2 < tally(parts)]
+    let flat = stitch([lexGroup(parts, j) for j in even], "\t")
+    let words = [token for token in cut_text(flat, "\t") where token != ""]
+    if has_text(line, "\n") or tally(even) * 2 != tally(parts) + 1 or tally([bad for bad in words where not lexValid(bad)]) > 0 then ["!"] else words
+
+fn tokens() -> List[Text] = ["" for i in steps(0)]
+fn at(xs: List[Text], i: Int) -> Text = if i < 0 then "" else xs[i] ?? ""
+fn span(xs: List[Text], a: Int, b: Int) -> List[Text] = [at(xs, a + i) for i in steps(pick_high(0, b - a))]
+fn rest(xs: List[Text], a: Int) -> List[Text] = span(xs, a, tally(xs))
+fn legal(s: Text) -> Bool = ident(s) and not begins_with(s, "_b_") and not (s in ["let","print","fn","record","assert","if","then","else","true","false","none","and","or","not","for","in","where"])
+fn opening(s: Text) -> Bool = s in ["(","[","{"]
+fn closing(s: Text) -> Bool = s in [")","]","}"]
+fn pair(a: Text, b: Text) -> Bool = (a == "(" and b == ")") or (a == "[" and b == "]") or (a == "{" and b == "}")
+fn surface(xs: List[Text], i: Int, depth: Int) -> List[Int] =
+    let token = at(xs, i)
+    let change = if opening(token) then 1 else if closing(token) then -1 else 0
+    let here = if depth == 0 then [i] else steps(0)
+    if depth < 0 or i == tally(xs) then (if depth == 0 then steps(0) else [-1]) else here + surface(xs, i + 1, depth + change)
+fn locate(xs: List[Text], top: List[Int], token: Text) -> Int = [j for j in top where at(xs, j) == token][0] ?? tally(xs)
+fn pieces(xs: List[Text]) -> List[List[Text]] =
+    let bounds = [-1] + [j for j in surface(xs, 0, 0) where at(xs, j) == ","] + [tally(xs)]
+    [span(xs, (bounds[i] ?? 0) + 1, bounds[i + 1] ?? 0) for i in steps(tally(bounds) - 1) where tally(xs) > 0]
+fn precedence(s: Text) -> Int =
+    if s == "??" then 2 else if s == "or" then 3 else if s == "and" then 4 else if s in ["==","!=","<",">","<=",">=","in"] then 5 else if s == "+" or s == "-" then 7 else if s == "*" then 8 else 99
+fn weakest(xs: List[Text], top: List[Int], j: Int, best: Int, rank: Int) -> Int =
+    let pos = top[j] ?? -1
+    let op = at(xs, pos)
+    let prior = at(xs, pos - 1)
+    let level = precedence(op)
+    let unary = op == "-" and (pos == 0 or prior == "not" or precedence(prior) != 99)
+    let take = level < 99 and not unary and (level < rank or (level == rank and op != "??"))
+    if pos < 0 then best else if take then weakest(xs, top, j + 1, pos, level) else weakest(xs, top, j + 1, best, rank)
+
+record Form { op: Text, key: Text, args: List[List[Text]], fields: List[Text] }
+fn form(op: Text, key: Text, args: List[List[Text]]) -> Form = Form { op = op, key = key, args = args, fields = tokens() }
+fn invalid() -> Form = form("invalid", "", pieces(tokens()))
+fn conditional(xs: List[Text], top: List[Int]) -> Form =
+    let t = locate(xs, top, "then")
+    let e = locate(xs, top, "else")
+    if t >= e or e >= tally(xs) then invalid() else form("conditional", "", [span(xs, 1, t), span(xs, t + 1, e), rest(xs, e + 1)])
+fn collection(xs: List[Text]) -> Form =
+    let top = surface(xs, 0, 0)
+    let f = locate(xs, top, "for")
+    let w = locate(xs, top, "where")
+    let binder = at(xs, f + 1)
+    let tail = if w == tally(xs) then pieces(tokens()) else [rest(xs, w + 1)]
+    if f == tally(xs) then form("list", "", pieces(xs)) else if f >= w or not legal(binder) or at(xs, f + 2) != "in" then invalid() else form("each", binder, [span(xs, f + 3, w), span(xs, 0, f)] + tail)
+fn construct(key: Text, groups: List[List[Text]]) -> Form =
+    let keys = [at(g, 0) for g in groups]
+    let bad = [g for g in groups where not legal(at(g, 0)) or at(g, 1) != "="]
+    if tally(bad) > 0 then invalid() else Form { op = "record", key = key, args = [rest(g, 2) for g in groups], fields = keys }
+fn delimited(xs: List[Text], p: Int) -> Form =
+    let key = at(xs, 0)
+    let left = at(xs, p)
+    let inside = span(xs, p + 1, tally(xs) - 1)
+    if not pair(left, at(xs, tally(xs) - 1)) then invalid() else if left == "[" and p == 0 then collection(inside) else if left == "[" then form("index", "", [span(xs, 0, p), inside]) else if left == "(" and p == 0 then form("group", "", [inside]) else if p != 1 or not legal(key) then invalid() else if left == "(" then form("call", key, pieces(inside)) else construct(key, pieces(inside))
+fn decompose(xs: List[Text], top: List[Int]) -> Form =
+    let n = tally(xs)
+    let first = at(xs, 0)
+    let last = top[tally(top) - 1] ?? -1
+    let cut = weakest(xs, top, 0, -1, 99)
+    if n == 0 or last < 0 then invalid() else if first == "if" then conditional(xs, top) else if cut >= 0 then form("binary", at(xs, cut), [span(xs, 0, cut), rest(xs, cut + 1)]) else if first == "not" or first == "-" then form("unary", first, [rest(xs, 1)]) else if opening(at(xs, last)) then delimited(xs, last) else if n >= 3 and at(xs, n - 2) == "." and legal(at(xs, n - 1)) then form("field", at(xs, n - 1), [span(xs, 0, n - 2)]) else if n == 1 then form("atom", first, pieces(tokens())) else invalid()
+
+
+fn entry(key: Text, value: Text) -> Text = ";" + key + ":" + value + ";"
+fn lookup(env: Text, key: Text) -> Text =
+    let tail = at(cut_text(env, ";" + key + ":"), 1)
+    at(cut_text(tail, ";"), 0)
+fn occupied(env: Text, key: Text) -> Bool = lookup(env, key) != "" or lookup(env, "@" + key) != "" or lookup(env, "#" + key) != ""
+fn listOf(kind: Text) -> Text = "List[" + kind + "]"
+fn inner(kind: Text) -> Text =
+    let names = cut_text(swap_text(kind, "]", ""), "[")
+    stitch(rest(names, 1), "[") + stitch(["]" for i in steps(pick_high(0, tally(names) - 2))], "")
+fn wordSpec(key: Text) -> Text =
+    if key == "read_input" then "stdin_text_preview:Text:" else if key == "write_json" then "json_encode:Text:*" else if key == "spell" then "to_text:Text:*" else if key == "tally" then "len:Int:collection" else if key == "steps" then "range:List[Int]:Int" else if key == "total" then "sum:Int:List[Int]" else if key == "stitch" then "join:Text:List[Text],Text" else if key == "strip" then "trim:Text:Text" else ""
+fn moreWords(key: Text) -> Text =
+    if key == "as_integer" then "to_int:Int:number" else if key == "pick_low" then "min:Int:Int,Int" else if key == "pick_high" then "max:Int:Int,Int" else if key == "swap_text" then "str_replace:Text:Text,Text,Text" else if key == "cut_text" then "str_split:List[Text]:Text,Text" else if key == "begins_with" then "str_starts:Bool:Text,Text" else if key == "finishes_with" then "str_ends:Bool:Text,Text" else if key == "has_text" then "str_contains:Bool:Text,Text" else ""
+fn coreSpec(key: Text) -> Text = wordSpec(key) + moreWords(key)
+fn accepts(expected: Text, actual: Text) -> Bool =
+    expected == actual or (expected == "*" and actual != "" and not has_text(actual, ",")) or (expected == "collection" and not has_text(actual, ",") and (actual == "Text" or begins_with(actual, "List["))) or (expected == "number" and (actual == "Text" or actual == "Int"))
+record Term { kind: Text, code: Text, error: Text }
+fn fail(code: Text) -> Term = Term { kind = "", code = "", error = code }
+fn noTerms() -> List[Term] = [fail("") for i in steps(0)]
+fn termAt(args: List[Term], i: Int) -> Term = args[i] ?? fail("E_SYNTAX")
+fn kindAt(args: List[Term], i: Int) -> Text = termAt(args, i).kind
+fn node(op: Text, kind: Text, value: Text, args: List[Term]) -> Term =
+    let val = if value == "" then "" else ",\"value\":" + value
+    let operands = if tally(args) == 0 then "" else ",\"operands\":[" + stitch([arg.code for arg in args], ",") + "]"
+    let raw = "{\"op\":" + write_json(op) + ",\"type\":" + write_json(kind) + val + operands + "}"
+    if kind == "" then fail("E_TYPE") else Term { kind = kind, code = raw, error = "" }
+fn atom(key: Text, env: Text) -> Term =
+    let literal = if begins_with(key, "\"") then "Text" else if key == "true" or key == "false" then "Bool" else if decimal(key) then "Int" else ""
+    let kind = lookup(env, key)
+    if literal != "" then node("literal", literal, key, noTerms()) else if not legal(key) then fail("E_SYNTAX") else if kind == "" then fail("E_NAME") else node("name", kind, write_json(key), noTerms())
+fn call(key: Text, args: List[Term], env: Text) -> Term =
+    let signature = lookup(env, "@" + key)
+    let spec = if signature == "" then coreSpec(key) else "call:" + signature
+    let parts = cut_text(spec, ":")
+    let target = at(parts, 0)
+    let resultType = at(parts, 1)
+    let actual = stitch([arg.kind for arg in args], ",")
+    let callee = node("name", "Function", write_json(key), noTerms())
+    if spec == "" or lookup(env, key) != "" then fail("E_NAME") else if not accepts(at(parts, 2), actual) then fail("E_TYPE") else if target == "call" then node("call", resultType, "", [callee] + args) else node("core", resultType, write_json(target), args)
+fn makeRecord(key: Text, fields: List[Text], args: List[Term], env: Text) -> Term =
+    let names = lookup(env, "#" + key)
+    let types = [lookup(env, key + "." + f) for f in fields]
+    let data = node("record", key, write_json(fields), args)
+    if names == "" then fail("E_NAME") else if stitch(fields, ",") != names or types != [arg.kind for arg in args] then fail("E_TYPE") else node("guard", key, "", [data])
+fn binaryName(key: Text) -> Text =
+    if key == "+" then "add" else if key == "-" then "sub" else if key == "*" then "mul" else if key == "??" then "coalesce" else if key == "in" then "contains" else if key == "and" or key == "or" then key else "cmp"
+fn binaryType(key: Text, a: Text, b: Text) -> Text =
+    let member = (b == "Text" and a == "Text") or b == listOf(a)
+    let ordered = a == "Int" or a == "Text" or a == "Bool"
+    let plus = key == "+" and (a == "Text" or begins_with(a, "List["))
+    if key == "in" and member then "Bool" else if key == "??" and a == "Option[" + b + "]" then b else if a != b then "" else if key == "==" or key == "!=" or (precedence(key) == 5 and key != "in" and ordered) then "Bool" else if (key == "and" or key == "or") and a == "Bool" then a else if plus or (a == "Int" and key in ["+","-","*"]) then a else ""
+fn operator(op: Text, key: Text, args: List[Term]) -> Term =
+    let a = kindAt(args, 0)
+    let b = kindAt(args, 1)
+    let code = binaryName(key)
+    let value = if code == "cmp" then write_json(key) else ""
+    if op == "binary" then node(code, binaryType(key, a, b), value, args) else if op == "unary" and key == "not" and a == "Bool" then node("not", a, "", args) else if op == "unary" and key == "-" and a == "Int" then node("neg", a, "", args) else if op == "conditional" and a == "Bool" and b == kindAt(args, 2) then node(op, b, "", args) else fail("E_TYPE")
+fn sequence(op: Text, key: Text, args: List[Term]) -> Term =
+    let a = kindAt(args, 0)
+    let b = kindAt(args, 1)
+    let binder = "{\"binders\":[" + write_json(key) + "],\"shape\":\"list\"}"
+    let uniform = tally([arg for arg in args where arg.kind != a]) == 0
+    if op == "list" and a != "" and uniform then node(op, listOf(a), "", args) else if op == "index" and begins_with(a, "List[") and b == "Int" then node(op, "Option[" + inner(a) + "]", "", args) else if op == "each" and (tally(args) == 2 or kindAt(args, 2) == "Bool") then node(op, listOf(b), binder, args) else fail("E_TYPE")
+fn lower(shape: Form, args: List[Term], env: Text) -> Term =
+    let op = shape.op
+    let key = shape.key
+    let error = at([arg.error for arg in args where arg.error != ""], 0)
+    let fieldType = lookup(env, kindAt(args, 0) + "." + key)
+    if error != "" then fail(error) else if op == "invalid" then fail("E_SYNTAX") else if op == "atom" then atom(key, env) else if op == "group" then termAt(args, 0) else if op == "call" then call(key, args, env) else if op == "record" then makeRecord(key, shape.fields, args, env) else if op == "field" then node(op, fieldType, write_json(key), args) else if op == "list" or op == "each" or op == "index" then sequence(op, key, args) else operator(op, key, args)
+fn expression(xs: List[Text], env: Text) -> Term =
+    let shape = decompose(xs, surface(xs, 0, 0))
+    let each = shape.op == "each"
+    let source = if each then expression(shape.args[0] ?? tokens(), env) else fail("")
+    let scope = if each then entry(shape.key, inner(source.kind)) + env else env
+    let prefix = if each then [source] else noTerms()
+    let inputs = [shape.args[i] ?? tokens() for i in steps(tally(shape.args)) where i != 0 or not each]
+    if source.error != "" then source else if each and not begins_with(source.kind, "List[") then fail("E_TYPE") else lower(shape, prefix + [expression(group, scope) for group in inputs], env)
+
+
+fn scalar(kind: Text) -> Bool = kind == "Int" or kind == "Text" or kind == "Bool"
+fn typeOf(xs: List[Text], env: Text) -> Text =
+    let key = at(xs, 0)
+    let n = tally(xs)
+    let nested = n > 3 and key == "List" and at(xs, 1) == "[" and at(xs, n - 1) == "]"
+    let item = if nested then typeOf(span(xs, 2, n - 1), env) else ""
+    if n == 1 and (scalar(key) or lookup(env, "#" + key) != "") then key else if item != "" then listOf(item) else ""
+record Param { name: Text, type: Text }
+fn param(xs: List[Text], env: Text) -> Param =
+    let name = if legal(at(xs, 0)) and at(xs, 1) == ":" then at(xs, 0) else ""
+    Param { name = name, type = typeOf(rest(xs, 2), env) }
+fn declarations(xs: List[Text], env: Text) -> List[Param] = [param(g, env) for g in pieces(xs)]
+fn parametersError(params: List[Param], env: Text) -> Text =
+    let syntax = tally([p for p in params where p.name == ""]) > 0
+    let badType = tally([p for p in params where p.type == ""]) > 0
+    let badName = tally([p for p in params where occupied(env, p.name) or tally([q for q in params where p.name == q.name]) > 1]) > 0
+    if syntax then "E_SYNTAX" else if badName then "E_NAME" else if badType then "E_TYPE" else ""
+fn bindingError(xs: List[Text], env: Text) -> Text =
+    let key = at(xs, 1)
+    if not legal(key) or at(xs, 2) != "=" then "E_SYNTAX" else if occupied(env, key) then "E_NAME" else ""
+fn skip(lines: List[Text], i: Int) -> Int = if i < tally(lines) and strip(at(lines, i)) == "" then skip(lines, i + 1) else i
+record Body { value: Term, row: Int }
+fn body(lines: List[Text], i: Int, env: Text) -> Body =
+    let row = skip(lines, i)
+    let xs = tokenize(at(lines, row))
+    let local = at(xs, 0) == "let"
+    let key = at(xs, 1)
+    let error = if local then bindingError(xs, env) else ""
+    let value = if error != "" then fail(error) else if local then expression(rest(xs, 3), env) else expression(xs, env)
+    let more = local and value.error == ""
+    let next = if more then body(lines, row + 1, entry(key, value.kind) + env) else Body { value = value, row = row }
+    let bound = if more and next.value.error == "" then node("bind", next.value.kind, write_json(key), [value, next.value]) else next.value
+    Body { value = bound, row = next.row }
+
+record Statement { code: Text, schema: Text, scope: Text, row: Int, error: Text }
+fn problem(row: Int, error: Text) -> Statement = Statement { code = "", schema = "", scope = "", row = row, error = error }
+fn defineRecord(xs: List[Text], row: Int, env: Text) -> Statement =
+    let key = at(xs, 1)
+    let params = declarations(span(xs, 3, tally(xs) - 1), env)
+    let names = stitch([p.name for p in params], ",")
+    let extras = stitch([entry(key + "." + p.name, p.type) for p in params], "")
+    let schema = "{\"name\":" + write_json(key) + ",\"fields\":" + write_json(params) + "}"
+    let code = "{\"op\":\"record\",\"name\":" + write_json(key) + "}"
+    let error = parametersError(params, "")
+    let bad = not legal(key) or not has_text("ABCDEFGHIJKLMNOPQRSTUVWXYZ", at(lexChars(key), 0)) or at(xs, 2) != "{" or at(xs, tally(xs) - 1) != "}" or tally(params) == 0
+    if bad then problem(row, "E_SYNTAX") else if occupied(env, key) or scalar(key) or key == "List" then problem(row, "E_NAME") else if error != "" then problem(row, error) else Statement { code = code, schema = schema, scope = entry("#" + key, names) + extras + env, row = row, error = "" }
+fn functionCode(key: Text, kind: Text, params: List[Param], value: Term) -> Text =
+    let api = write_json([kind] + [p.type for p in params])
+    "{\"api_types\":" + api + ",\"op\":\"fn\",\"name\":" + write_json(key) + ",\"type\":" + write_json(kind) + ",\"parameters\":" + write_json(params) + ",\"expression\":" + value.code + "}"
+fn defineFunction(xs: List[Text], lines: List[Text], row: Int, env: Text) -> Statement =
+    let key = at(xs, 1)
+    let top = surface(xs, 0, 0)
+    let arrow = locate(xs, top, "->")
+    let eq = locate(xs, top, "=")
+    let params = declarations(span(xs, 3, arrow - 1), env)
+    let kind = typeOf(span(xs, arrow + 1, eq), env)
+    let signature = kind + ":" + stitch([p.type for p in params], ",")
+    let scope = entry("@" + key, signature) + env
+    let inside = stitch([entry(p.name, p.type) for p in params], "") + scope
+    let bad = not legal(key) or at(xs, 2) != "(" or at(xs, arrow - 1) != ")" or arrow < 4 or eq <= arrow or eq >= tally(xs)
+    let error = if bad then "E_SYNTAX" else if occupied(env, key) then "E_NAME" else if kind == "" then "E_TYPE" else parametersError(params, scope)
+    let result = if error != "" then Body { value = fail(error), row = row } else if eq + 1 == tally(xs) then body(lines, row + 1, inside) else Body { value = expression(rest(xs, eq + 1), inside), row = row }
+    let value = result.value
+    if value.error != "" then problem(result.row, value.error) else if value.kind != kind then problem(result.row, "E_TYPE") else Statement { code = functionCode(key, kind, params, value), schema = "", scope = scope, row = result.row, error = "" }
+fn simple(xs: List[Text], row: Int, env: Text) -> Statement =
+    let op = at(xs, 0)
+    let key = at(xs, 1)
+    let binding = op == "let"
+    let error = if binding then bindingError(xs, env) else if op == "print" or op == "assert" then "" else "E_SYNTAX"
+    let value = if error == "" then expression(rest(xs, if binding then 3 else 1), env) else fail(error)
+    let info = if binding then ",\"name\":" + write_json(key) + ",\"type\":" + write_json(value.kind) else ""
+    let code = "{\"op\":" + write_json(op) + info + ",\"expression\":" + value.code + "}"
+    let scope = if binding then entry(key, value.kind) + env else env
+    if value.error != "" then problem(row, value.error) else if op == "assert" and value.kind != "Bool" then problem(row, "E_TYPE") else Statement { code = code, schema = "", scope = scope, row = row, error = "" }
+fn statement(xs: List[Text], lines: List[Text], row: Int, env: Text) -> Statement =
+    let op = at(xs, 0)
+    if op == "record" then defineRecord(xs, row, env) else if op == "fn" then defineFunction(xs, lines, row, env) else simple(xs, row, env)
+record Program { statements: List[Text], records: List[Text], error: Text, line: Int }
+fn program(lines: List[Text], i: Int, env: Text) -> Program =
+    let row = skip(lines, i)
+    let end = row >= tally(lines)
+    let step = if end then problem(row, "") else statement(tokenize(at(lines, row)), lines, row, env)
+    let done = end or step.error != ""
+    let tail = if done then Program { statements = tokens(), records = tokens(), error = step.error, line = pick_low(tally(lines), step.row + 1) } else program(lines, step.row + 1, step.scope)
+    let schemas = if step.schema == "" then tail.records else [step.schema] + tail.records
+    if done or tail.error != "" then tail else Program { statements = [step.code] + tail.statements, records = schemas, error = "", line = 0 }
+fn compile(source: Text) -> Text =
+    let output = program(cut_text(source, "\n"), 0, "")
+    let records = if tally(output.records) == 0 then "" else ",\"records\":[" + stitch(output.records, ",") + "]"
+    let header = "{\"schema\":\"bir\",\"version\":2,\"execution_rules\":1,\"language_edition\":\"0.39-preview\",\"statements\":["
+    let error = if output.error != "" then output.error else if tally(output.statements) == 0 then "E_SYNTAX" else ""
+    if error != "" then "{\"error\":" + write_json(error) + ",\"line\":" + spell(output.line) + "}" else header + stitch(output.statements, ",") + "]" + records + "}"
+print compile(read_input())
+
