@@ -223,6 +223,44 @@ unsupported. Values cross a process boundary by copy. An ordinary call
 does not transfer changes to argument buffers back to Bee. The frozen
 0.38 reader keeps its original rules.
 
+### Reading Go output buffers in Preview
+
+Use `outputs` to receive the state of supported slices, maps and scalar
+pointers after one call. The result always has an `aN` field for each
+such argument at its zero-based position. Value results keep their `vN`
+positions, even when there is just one. This also exposes procedures with
+no value result, including procedures with only a trailing error.
+
+```b
+use go:"encoding/ascii85" as ascii85
+use go:"sort" as order
+let buffer = [1, 2, 3, 4]
+let result = ascii85.outputs.Decode(buffer, [122], true)
+print write_typed_json(result.a0)
+print result.v0
+print result.v1
+print write_typed_json(buffer)
+let ranked = order.outputs.Ints([5, 1, 4])
+print write_typed_json(ranked.a0)
+```
+
+The decoded bytes are four zeros. The counts are 4 and 1, the original
+buffer still contains 1 through 4, and the final output is `[1, 4, 5]`.
+Go receives independent copies of arguments. Equal arguments do not
+alias, a fixed array is passed by value, and a callee cannot replace
+the caller's slice header. Post-call snapshots convey no pointer identity
+or subsequent asynchronous changes. Nil lists and maps still fail Bee's
+ordinary type guards. A Go error suppresses all partial values.
+
+A Preview Hive keeps the statically referenced generated methods. If a
+package reference escapes static analysis, packaging retains its full
+workers. Eligible standard packages operating on values can share a Go
+worker. Dispatch includes the package path, so `bytes.Cut` and
+`strings.Cut` remain distinct. Local modules and process-dependent APIs
+keep their own generated workers. The smaller sealed workers omit Go
+debug sections. These choices do not sandbox foreign code.
+
+
 
 
 ```b

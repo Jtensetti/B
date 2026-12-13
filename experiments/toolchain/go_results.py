@@ -71,10 +71,13 @@ def main():
             stage = "metadata"
             try:
                 functions = goadapter.describe(name)
-                extra = [f for f in functions.values() if len(f.results) > 1]
-                row.update(single=len(functions) - len(extra),
+                ordinary = [f for f in functions.values() if not f.outputs]
+                extra = [f for f in ordinary if len(f.results) > 1]
+                row.update(single=len(ordinary) - len(extra),
+                           copy_forms=len(functions) - len(ordinary),
+                           copy_only=[f.name for f in functions.values() if f.outputs and not f.results],
                            added=[dict(name=f.name, results=list(f.results), error=f.fails) for f in extra])
-                if extra:
+                if extra or row["copy_forms"]:
                     stage = "compile"
                     image = goadapter.host_for_snapshot(name)
                     row["host_sha256"] = sha256(image.read_bytes()).hexdigest()
@@ -87,6 +90,8 @@ def main():
         summary = dict(listed=len(packages), attempted=len(rows),
                        failed=sum("failed" in r for r in rows),
                        formerly_representable=sum(r.get("single", 0) for r in rows),
+                       copies=sum(r.get("copy_forms", 0) for r in rows),
+                       previously_void=sum(len(r.get("copy_only", [])) for r in rows),
                        added=sum(len(r.get("added", [])) for r in rows),
                        hosts=sum("host_sha256" in r for r in rows))
         data = dict(go=go("version"), scope="go list std, public packages, CGO disabled",

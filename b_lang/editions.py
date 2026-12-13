@@ -512,6 +512,10 @@ def _preview_go_declarations(root):
     marker = b"            if any(t in (NONE, MODULE) for t in (*inner.params, inner.result)):"
     if source.count(marker) != 1:
         raise BError("E_EDITION", "Invalid preview Go declaration hook")
+    alias = b'foreign=alias if alias and alias.startswith("js:") else None,'
+    if source.count(alias) != 1:
+        raise BError("E_EDITION", "Invalid preview Go alias hook")
+    source = source.replace(alias, alias.replace(b'"js:"', b'("js:", "go:")'))
     path.write_bytes(source.replace(marker, (
         b'            if fullname.startswith("go:"):\n'
         b'                raise BError("E_FOREIGN", f"{path} has no supported Go signature")\n'
