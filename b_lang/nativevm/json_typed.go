@@ -159,29 +159,32 @@ func (m *machine) tryCanonicalJSONSuffix(suffix, typ string) (rows []any, ok boo
 	return rows, len(rows) != 0
 }
 
-func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) {
-	return m.scanTypedJSONRecordsWith(input, typ, nil)
+// Use the same type resolution for retained and streamed schemas.
+// A record name in an archive must not shadow a builtin or an enum.
+func (m *machine) typedRecordFields(name string) []field {
+	switch name {
+	case "Any", "None", "Int", "Float", "Bool", "Text", "Option", "List", "Dict", "Record":
+		return nil
+	case "Color":
+		if m.preview {
+			return nil
+		}
+	}
+	if strings.ContainsRune(name, '[') {
+		return nil
+	}
+	if _, isEnum := m.enums[name]; isEnum {
+		return nil
+	}
+	return m.records[name]
 }
 
-// Scope of borrowed row values is limited to the synchronous callback.
-func (m *machine) scanTypedJSONRecordsWith(input, typ string, visit func(*object) bool) ([]any, string, bool) {
-
+func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) {
 	base, args := descriptor(typ)
 	if base != "List" || len(args) != 1 {
 		return nil, "", false
 	}
-	name := args[0]
-	switch name {
-	case "Any", "None", "Int", "Float", "Bool", "Text", "Option", "List", "Dict", "Record":
-		return nil, "", false
-	}
-	if strings.ContainsRune(name, '[') {
-		return nil, "", false
-	}
-	if _, isEnum := m.enums[name]; isEnum {
-		return nil, "", false
-	}
-	fields := m.records[name]
+	fields := m.typedRecordFields(args[0])
 	if len(fields) == 0 || len(fields) > 32 {
 		return nil, "", false
 	}
@@ -215,12 +218,7 @@ func (m *machine) scanTypedJSONRecordsWith(input, typ string, visit func(*object
 	var lastKey [32][2]fieldToken
 	var blocks typedJSONRowBlocks
 	var integers typedJSONIntBlocks
-	useBlocks := visit == nil && len(input) >= typedJSONBlockThreshold && len(fields) <= 4
-	var scratch *object
-	var scratchInts [32]big.Int
-	if visit != nil {
-		scratch = newTypedObject(keys)
-	}
+	useBlocks := len(input) >= typedJSONBlockThreshold && len(fields) <= 4
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -232,13 +230,11 @@ func (m *machine) scanTypedJSONRecordsWith(input, typ string, visit func(*object
 		// As in the canonical typed guard, object order follows the schema
 		// rather than the input. Reject duplicates here by falling back.
 		// Medium arrays also benefit from blocks after a confirmed prefix.
-		if visit == nil && len(rows) == 64 && len(fields) <= 4 {
+		if len(rows) == 64 && len(fields) <= 4 {
 			useBlocks = true
 		}
 		var obj *object
-		if visit != nil {
-			obj = scratch
-		} else if useBlocks {
+		if useBlocks {
 			obj = blocks.newRow(keys)
 		} else {
 			obj = newTypedObject(keys)
@@ -295,9 +291,7 @@ func (m *machine) scanTypedJSONRecordsWith(input, typ string, visit func(*object
 					obj.setTyped(index, wide)
 					continue
 				}
-				if visit != nil {
-					obj.setTyped(index, scratchInts[index].SetInt64(value))
-				} else if useBlocks {
+				if useBlocks {
 					obj.setTyped(index, integers.next(value))
 				} else {
 					obj.setTyped(index, big.NewInt(value))
@@ -319,13 +313,7 @@ func (m *machine) scanTypedJSONRecordsWith(input, typ string, visit func(*object
 		if !p.take('}') {
 			return rows, rowStart, false
 		}
-		if visit != nil {
-			if !visit(obj) {
-				return nil, "", false
-			}
-		} else {
-			rows = append(rows, obj)
-		}
+		rows = append(rows, obj)
 		// A smaller bounded reservation also avoids copying the row
 		// index repeatedly for medium arrays. The later hint retains
 		// the original large-array limit and validation threshold.

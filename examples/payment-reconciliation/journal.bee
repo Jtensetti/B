@@ -1,0 +1,29 @@
+record Posting { kind: Text, amount_ore: Int, control_ore: Int, manual: Bool }
+let rows: List[Posting] = read_json(read_input())
+assert tally(rows) <= 10000000
+let s = summarize r in rows {
+  rows: count
+  bad_kind: count where r.kind != "sale" and r.kind != "refund"
+  bad_amount: count where r.amount_ore < 1 or r.amount_ore > 1000000000000
+  bad_control: count where (r.kind == "sale" and r.control_ore != r.amount_ore) or (r.kind == "refund" and r.control_ore != -r.amount_ore)
+  sale_count: count where r.kind == "sale"
+  sale_ore: sum r.amount_ore where r.kind == "sale"
+  refund_count: count where r.kind == "refund"
+  refund_ore: sum r.amount_ore where r.kind == "refund"
+  manual_count: count where r.manual
+  control_ore: sum r.control_ore
+}
+assert s.bad_kind == 0
+assert s.bad_amount == 0
+assert s.bad_control == 0
+let net = s.sale_ore - s.refund_ore
+assert net == s.control_ore
+print write_typed_json({
+  "rows": s.rows,
+  "sale_count": s.sale_count,
+  "sale_ore": s.sale_ore,
+  "refund_count": s.refund_count,
+  "refund_ore": s.refund_ore,
+  "manual_count": s.manual_count,
+  "net_ore": net
+})

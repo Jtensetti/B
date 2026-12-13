@@ -10,6 +10,10 @@
 
 ## Execution and libraries
 
+[Reconcile a payment journal](examples/payment-reconciliation/README.md) with
+exact integer amounts and per-payment checks. The standalone engine can
+summarize a typed JSON array in one pass from a pipe.
+
 The standalone B compiler and engine is one executable (`bvm`, written in Go). `bvm build app.bee -o app` reads pure B source — including `enum` sum types with exhaustive `match`, multi-module `.bee` imports, exact decimal `Money[...]` arithmetic (`big.Rat`), contracts, units, and linked BIR v3 libraries — and produces a self-contained native executable, offline, with no Python, Node or Go at either end. `b seal app.bee -o app.bcapsule.json --native app` seals the program's edition, checked BIR, embedded libraries and consumer contracts into an offline-runnable immortal capsule; when an upstream library publishes a breaking v2 release, `b upgrade` refuses breaking upgrades without touching the working artifact and lets you attach a checked pure-B compatibility adapter (`[adapters]` in `b.toml` / `--adapter`) with **0 bytes edited** in the legacy client. [Downloads, editions, immortal capsules and adapters](docs/compatibility.md).
 
 Use `b build app.bee --target bpack -o app.bpack` to archive a program with its supported Python and npm dependencies, then run it with `bvm run app.bpack`. Pure B can also be sealed directly with `bvm build`. [Sealed packages, platform requirements and storage](docs/bpack.md).

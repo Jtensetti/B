@@ -57,6 +57,12 @@ func (r *previewTextReader) Read(dst []byte) (int, error) {
 		}
 		raw := block[:end]
 		if !utf8.Valid(raw) {
+			// A reader can return data and its terminal error together.
+			// read_input reports an I/O failure before checking UTF-8.
+			if err != nil && err != io.EOF {
+				r.err = err
+				return 0, err
+			}
 			r.err = errInputUTF8
 			return 0, r.err
 		}
