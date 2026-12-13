@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"math/big"
+	"strings"
 	"testing"
 )
 
@@ -38,4 +39,28 @@ func TestJSONCollectionRenderingKeepsNonfinitePolicy(t *testing.T) {
 		}
 	}()
 	render(values, "compact")
+}
+
+func TestLargeRecordArrayKeepsJSONBytes(t *testing.T) {
+	items := make([]any, 257)
+	for i := range items {
+		o := newTypedObject([]string{"index", "items"})
+		o.setTyped(0, integer(i))
+		o.setTyped(1, []any{true, "långa\nsträngar", nil})
+		items[i] = o
+	}
+	for mode, sep := range map[string]string{"compact": ",", "json": ", "} {
+		var want strings.Builder
+		want.WriteByte('[')
+		for i, v := range items {
+			if i != 0 {
+				want.WriteString(sep)
+			}
+			want.WriteString(render(v, mode))
+		}
+		want.WriteByte(']')
+		if render(items, mode) != want.String() {
+			t.Fatal(mode, "array rendering changed")
+		}
+	}
 }

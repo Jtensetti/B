@@ -93,6 +93,7 @@ func (o *object) set(k string, v any) {
 		for i, key := range o.keys {
 			data[key] = cells[i]
 		}
+		clear(cells) // an inline row can outlive a later replacement in the map
 		o.storage = data
 	}
 	if _, ok := data[k]; !ok {

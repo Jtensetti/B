@@ -53,7 +53,7 @@ func (m *machine) documentPlan(typ string, depth int, budget *int) *documentType
 		return &documentType{kind: "List", item: item}
 	}
 	fields := m.typedRecordFields(typ)
-	if typ == "" || strings.ContainsAny(typ, "[],") || len(fields) == 0 || len(fields) > 32 {
+	if typ == "" || strings.ContainsAny(typ, "[],") || len(fields) == 0 || len(fields) > maxDenseFields {
 		return nil
 	}
 	r := &documentType{kind: "Record", keys: make([]string, len(fields)), fields: make([]*documentType, len(fields))}
@@ -74,6 +74,9 @@ type documentCursor struct {
 	orderedJSONCursor
 	rows typedJSONRowBlocks
 	ints typedJSONIntBlocks
+	// Repeated small integers are common in nested lists. The integers
+	// are immutable. Never share a list slot or retain a previous document.
+	small [128]*big.Int
 }
 
 func (p *documentCursor) read(t *documentType) (any, bool) {
@@ -81,6 +84,12 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 	case "Int":
 		start := p.rest
 		if n, ok := p.recordInt(); ok {
+			if n >= 0 && n < int64(len(p.small)) {
+				if p.small[n] == nil {
+					p.small[n] = big.NewInt(n)
+				}
+				return p.small[n], true
+			}
 			return p.ints.next(n), true
 		}
 		// recordInt consumes a syntactically valid integer even on overflow.

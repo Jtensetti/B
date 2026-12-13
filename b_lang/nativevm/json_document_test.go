@@ -115,3 +115,25 @@ func BenchmarkNestedDocument(b *testing.B) {
 		}
 	})
 }
+
+func TestDocumentRepeatedIntegersAreLocalImmutableValues(t *testing.T) {
+	m := documentTestMachine()
+	m.records["Codes"] = []field{{"xs", "List[Int]"}}
+	const input = `{"xs":[127,0,127,-1,128,0,9223372036854775808]}`
+	read := func() []any {
+		doc, ok := m.scanTypedJSONDocument(input, "Codes")
+		if !ok {
+			t.Fatal("expected document plan")
+		}
+		return doc.(*object).value(0).([]any)
+	}
+	first, second := read(), read()
+	if first[0] != first[2] || first[1] != first[5] || first[0] == second[0] {
+		t.Fatal("integer sharing must be local to this document")
+	}
+	first[0] = integer(0)
+	if render(first[2], "compact") != "127" || render(total(second), "compact") != "9223372036854776189" ||
+		render(second, "compact") != "[127,0,127,-1,128,0,9223372036854775808]" {
+		t.Fatal("list replacement or reduction changed a shared integer")
+	}
+}
