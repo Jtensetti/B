@@ -38,6 +38,11 @@ For pure Preview programs, `b build app.bee --edition 0.39-preview --target js-e
 
 ## What the measurements show
 
+[Queen’s Hive browser layout](experiments/browser-layout/README.md) ran
+2.39× as fast as the previous Bee engine on four fixed documents on one
+Apple Silicon runner. Median peak memory fell 31–59% with identical drawing
+commands. The comparison covers the standalone layout process.
+
 | Experiment | Result on its own protocol |
 | --- | --- |
 | 100-task blind first-try benchmark (Study E, B 0.37) | Pure Attempt #1 (zero compiler runs) under a `1,990`-token guide: **98/100 (98.0%)** on `0.37.0-rc1` → **100/100 (100.0%)** compile & behavior on `0.37.0` after fixing 2 Python-vs-Go-`bvm` compiler parity bugs on the untouched submissions. Matched 15 CLI tasks: B **15/15 (0 errors, 918 tokens)** vs Python **15/15 (2,069, 2.25×)**, Go **14/15 (2,072, 2.26×)**, TypeScript **14/15 (2,861, 3.12×)**, Rust **14/15 (2,920, 3.18×)**. Matched 5 Chromium Web tasks: B **5/5 (1,122 tokens)** vs TS+HTML+CSS **5/5 (6,546, 5.83×)**. [Study E & preregistration](experiments/first-try-100/README.md) |
