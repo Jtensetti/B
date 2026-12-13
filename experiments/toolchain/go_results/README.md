@@ -239,3 +239,19 @@ establish behavioral compatibility or completeness of the rules.
 ```sh
 python -B experiments/toolchain/go_link_inventory.py --out link-inventory.json
 ```
+
+### Rebuilding from the installed Python package
+
+The first installed-package comparison at `4a71868` failed. On macOS ARM64
+with Go 1.27.4, both builds had identical BIR and routes, but 119 bytes
+differed in the runner. The Go build input hashes showed that the installed
+wheel omitted `direct_zlib_loader.h`. Even with C interoperability disabled,
+Go included this header in the package input hash for the checkout.
+
+After including native VM headers in the wheel, the checkout and the
+non-editable installation produced identical archives for both build
+profiles on each of Go 1.24.12 and 1.27.4. All four SHA-256 values matched
+the corresponding link comparison reports. The installed environment had
+the wheel and Lark without PyInstaller. The Linux native-engine workflow
+also compares both profiles explicitly. This is a within-SDK comparison.
+Different Go versions produced different executables.

@@ -202,6 +202,15 @@ jobs:
           cd "$RUNNER_TEMP"
           b build "$GITHUB_WORKSPACE/tests/native_fixtures/scale.bee" --edition 0.20.1 --target native -o installed-app
           test "$(env -i PATH=/no-hosts ./installed-app)" = '2.0'
+          export BVM="$GITHUB_WORKSPACE/bvm"
+          cp "$GITHUB_WORKSPACE/experiments/toolchain/go_results/collections.bee" .
+          for profile in go-native go-linked; do
+            PYTHONPATH="$GITHUB_WORKSPACE" python -m b_lang.cli build collections.bee --strict \
+              --edition 0.39-preview --target hive "--$profile" -o "checkout-$profile.hive"
+            env -u PYTHONPATH b build collections.bee --strict --edition 0.39-preview \
+              --target hive "--$profile" -o "installed-$profile.hive"
+            cmp "checkout-$profile.hive" "installed-$profile.hive"
+          done
       - name: Run inside an empty filesystem
         if: runner.os == 'Linux'
         shell: bash
