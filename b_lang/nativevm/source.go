@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"text/scanner"
 	"unicode"
 )
@@ -70,7 +71,19 @@ type sourceParser struct {
 	readImport    func(string) ([]byte, error)
 }
 
-var decimalLiteral = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+// A pure runner never parses source. Keep regexp compilation reachable
+// only from source readers so the linker can omit it from those binaries.
+var sourceDecimal struct {
+	once    sync.Once
+	pattern *regexp.Regexp
+}
+
+func decimalLiteral(text string) bool {
+	sourceDecimal.once.Do(func() {
+		sourceDecimal.pattern = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]+)?$`)
+	})
+	return sourceDecimal.pattern.MatchString(text)
+}
 
 func lex(source, file, edition string) []token {
 	var s scanner.Scanner
@@ -117,7 +130,7 @@ func lex(source, file, edition string) []token {
 					t += string(s.Next())
 				}
 			}
-			if !decimalLiteral.MatchString(t) {
+			if !decimalLiteral(t) {
 				fail("E_SYNTAX: %s:%d: invalid decimal %s", file, line, t)
 			}
 		} else if strings.Contains("-> == != <= >= ?? |> =>", t+string(s.Peek())) && strings.Contains("-=!<>?|", t) && s.Peek() != ' ' {
@@ -365,7 +378,7 @@ func (p *sourceParser) primary(noIn bool) *expr {
 			p.problem("invalid string")
 		}
 		e = literal(v)
-	case decimalLiteral.MatchString(t):
+	case decimalLiteral(t):
 		e = literal(json.Number(t))
 		if _, ok := p.units[p.peek()]; ok {
 			p.feature("quantity")
