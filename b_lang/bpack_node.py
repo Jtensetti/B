@@ -63,6 +63,13 @@ def _packages(start, names, *, allow_subpaths=False):
         if root is None:
             raise _error(f"Invalid installed npm target {name!r}")
         pending.append((start, root, False))
+        if allow_subpaths:
+            # An independently installed @types package can supply the checked
+            # interface. Preserve that exact package for the staged recheck,
+            # without copying unrelated @types siblings.
+            selected = jsmeta.preview_declaration(name, start)
+            if selected and selected[0] != root:
+                pending.append((start, selected[0], False))
     packages = {}
     while pending:
         parent, name, optional = pending.pop()
