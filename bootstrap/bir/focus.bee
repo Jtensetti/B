@@ -1,0 +1,47 @@
+record Impact { schema: Text, changed: List[Text], affected: List[List[Any]] }
+record Request { source: Text, source_sha256: Text, spans: List[List[Int]], impact: Impact }
+record Selected { index: Int, op: Text, name: Text }
+fn raw(item: Option[Any]) -> Any = item ?? read_json("null")
+fn asPos(value: Int) -> Int = value
+fn asText(value: Text) -> Text = value
+fn selectRow(row: List[Any]) -> Selected =
+    Selected { index = asPos(raw(row[0])), op = asText(raw(row[1])), name = asText(raw(row[2])) }
+fn digest(hash: Text) -> Bool =
+    tally(hash) == 64 and tally([c for c in cut_text(swap_text(hash, "", "|:"), "|:") where c != "" and not has_text("0123456789abcdef", c)]) == 0
+fn bound(pair: List[Int], i: Int) -> Int = pair[i] ?? 0
+fn validPair(pair: List[Int], previous: Int, limit: Int) -> Bool =
+    let lo = bound(pair, 0)
+    let hi = bound(pair, 1)
+    tally(pair) == 2 and lo > previous and hi >= lo and hi <= limit
+fn ordered(spans: List[List[Int]], limit: Int) -> Bool =
+    let bad = [i for i in steps(tally(spans)) where not validPair(spans[i] ?? steps(0), if i == 0 then 0 else bound(spans[i - 1] ?? steps(0), 1), limit)]
+    tally(bad) == 0
+fn declaration(s: Selected) -> Bool = s.op == "fn" or s.op == "let"
+fn validRow(s: Selected) -> Bool =
+    if declaration(s) or s.op == "example_check" then strip(s.name) != "" else (s.op == "assert" or s.op == "print") and s.name == ""
+fn validSelection(rows: List[Selected], roots: List[Text], size: Int) -> Bool =
+    let ids = [s.index for s in rows]
+    let names = [s.name for s in rows where declaration(s)]
+    let bad = [i for i in steps(tally(ids)) where (ids[i] ?? -1) < 0 or (ids[i] ?? -1) >= size or (i > 0 and (ids[i] ?? -1) <= (ids[i - 1] ?? -1))]
+    let valid = tally([s for s in rows where not validRow(s)]) == 0 and tally({name: true for name in names}) == tally(names)
+    valid and tally(bad) == 0 and tally(roots) > 0 and tally({name: true for name in roots}) == tally(roots) and tally([name for name in roots where not (name in names)]) == 0
+fn extract(s: Selected, pair: List[Int], lines: List[Text]) -> Text =
+    let lo = bound(pair, 0)
+    let hi = bound(pair, 1)
+    let block = stitch([lines[lo - 1 + i] ?? "" for i in steps(hi - lo + 1)], "\n") + (if hi < tally(lines) then "\n" else "")
+    "[" + stitch([spell(s.index), write_json(s.op), write_json(s.name), spell(lo), spell(hi), write_json(block)], ",") + "]"
+fn validSpans(ok: Bool) -> Bool pure requires ok = ok
+fn validImpact(ok: Bool) -> Bool pure requires ok = ok
+
+let request: Request = read_json(read_input())
+let impact = request.impact
+assert validImpact(impact.schema == "bir.impact/1" and digest(request.source_sha256))
+let lines = cut_text(request.source, "\n")
+let last = tally(lines) - (if finishes_with(request.source, "\n") then 1 else 0)
+let spans = request.spans
+assert validSpans(request.source != "" and ordered(spans, last))
+assert validImpact(tally([r for r in impact.affected where tally(r) != 3]) == 0)
+let selected = [selectRow(r) for r in impact.affected]
+assert validImpact(validSelection(selected, impact.changed, tally(spans)))
+let blocks = [extract(s, spans[s.index] ?? steps(0), lines) for s in selected]
+print "{\"schema\":\"bir.focus/1\",\"source_sha256\":" + write_json(request.source_sha256) + ",\"changed\":" + write_json(impact.changed) + ",\"statements\":[" + stitch(blocks, ",") + "]}"

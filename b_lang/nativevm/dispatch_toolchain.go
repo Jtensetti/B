@@ -60,6 +60,9 @@ func (c beeCompiler) rebuild(exe *os.File, trim int64, source, output string) in
 	// The operator is explicitly choosing to execute this compiler source.
 	// Read it once and use the exact same bytes for both passes.
 	text := strings.TrimPrefix(string(readFile(source)), "\ufeff")
+	if reservedCompilerInput(text) {
+		fail("E_SOURCE: invalid compiler source")
+	}
 	next, raw := c.translate(source, text)
 	_, again := (beeCompiler{program: next}).translate(source, text)
 	if !bytes.Equal(raw, again) {

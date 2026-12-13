@@ -202,39 +202,88 @@ def test_codecs(compact, expand, temp):
 
     # Exercise nonstandard values and explicit overrides separately from
     # the structural validation performed by the upstream index reader.
-    field = {"name":"x🚲å,\n\"","type":"List[Int]"}
-    schema = {"name":"Box","fields":[field]}
-    stmt = dict(index=-1, op="fn", name="f", type="Text", parameters=[field],
-                api_types=[], requires={"op":"lit","value":"Å🐝\n\""}, ensures=False,
-                calls=["f","f"], reads=["aa"], direct=["write"], effects=[])
-    doc = dict(schema="bir.index", version=1, bir_version=2, language_edition="0.38",
-               execution_rules=1, records=[schema], statements=[stmt])
-    pair = [field["name"],field["type"]]
-    expect = {"schema":"bir.rows/1","edition":"0.38","records":[["Box",[pair]]],
-              "statements":[["fn","f","Text",[pair],{k:v for k,v in stmt.items()
-                             if k not in ("op","name","type","parameters")}]]}
+    field = {"name": 'x🚲å,\n"', "type": "List[Int]"}
+    schema = {"name": "Box", "fields": [field]}
+    stmt = dict(
+        index=-1,
+        op="fn",
+        name="f",
+        type="Text",
+        parameters=[field],
+        api_types=[],
+        requires={"op": "lit", "value": 'Å🐝\n"'},
+        ensures=False,
+        calls=["f", "f"],
+        reads=["aa"],
+        direct=["write"],
+        effects=[],
+    )
+    doc = dict(
+        schema="bir.index",
+        version=1,
+        bir_version=2,
+        language_edition="0.38",
+        execution_rules=1,
+        records=[schema],
+        statements=[stmt],
+    )
+    pair = [field["name"], field["type"]]
+    expect = {
+        "schema": "bir.rows/1",
+        "edition": "0.38",
+        "records": [["Box", [pair]]],
+        "statements": [
+            [
+                "fn",
+                "f",
+                "Text",
+                [pair],
+                {k: v for k, v in stmt.items() if k not in ("op", "name", "type", "parameters")},
+            ]
+        ],
+    }
     require(verify(doc) == expect)
     rows = doc.pop("statements")
-    for enums in (None, [], [{"name":"Choice","variants":[schema,{"name":"Other","fields":None}]}]):
-        doc.update(enums=enums,statements=rows)
-        require(verify(doc) == dict(expect,enums=enums))
-    doc.update(language_edition="0.39-preview",records=[],statements=[])
+    for enums in (None, [], [{"name": "Choice", "variants": [schema, {"name": "Other", "fields": None}]}]):
+        doc.update(enums=enums, statements=rows)
+        require(verify(doc) == dict(expect, enums=enums))
+    doc.update(language_edition="0.39-preview", records=[], statements=[])
     require(verify(doc)["statements"] == [])
     doc.pop("enums")
-    stmt.update(index=0,api_types=["Text","List[Int]"],requires=None,ensures=None,
-                calls=[],reads=[],effects=["write"])
+    stmt.update(
+        index=0,
+        api_types=["Text", "List[Int]"],
+        requires=None,
+        ensures=None,
+        calls=[],
+        reads=[],
+        effects=["write"],
+    )
     doc.update(statements=[stmt])
-    require(verify(doc)["statements"] == [["fn","f","Text",[pair],{"direct":["write"]}]])
-    for key in ("version","bir_version","execution_rules","schema","language_edition"):
-        invoke(compact,canonical(dict(doc, **{key: 99 if isinstance(doc[key],int) else "unknown"})),False)
-    invoke(compact,canonical(dict(doc, statements=[dict(stmt,op="let")])),False)
-    for invalid in ([],[1],["fn","f","Int"],["fn","f","Int",[["x"]]],["fn","f","Int",[],{},{}],["let","x",1]):
-        invoke(expand,canonical(dict(expect,statements=[invalid])),False)
-    invoke(compact, canonical(dict(doc, extra=True)),False)
-    invoke(compact, canonical(dict(doc, statements=[dict(stmt,extra=True)])),False)
-    invoke(expand,canonical(dict(expect,extra=True)),False)
-    invoke(expand,canonical(dict(expect,statements=[["fn","f","Bool",[],{"extra":False}]])),False)
-    invoke(expand,canonical(dict(expect,enums=[{"name":"Q","variants":[{"name":"x","fields":None,"extra":False}]}])),False)
+    require(verify(doc)["statements"] == [["fn", "f", "Text", [pair], {"direct": ["write"]}]])
+    for key in ("version", "bir_version", "execution_rules", "schema", "language_edition"):
+        invoke(compact, canonical(dict(doc, **{key: 99 if isinstance(doc[key], int) else "unknown"})), False)
+    invoke(compact, canonical(dict(doc, statements=[dict(stmt, op="let")])), False)
+    for invalid in (
+        [],
+        [1],
+        ["fn", "f", "Int"],
+        ["fn", "f", "Int", [["x"]]],
+        ["fn", "f", "Int", [], {}, {}],
+        ["let", "x", 1],
+    ):
+        invoke(expand, canonical(dict(expect, statements=[invalid])), False)
+    invoke(compact, canonical(dict(doc, extra=True)), False)
+    invoke(compact, canonical(dict(doc, statements=[dict(stmt, extra=True)])), False)
+    invoke(expand, canonical(dict(expect, extra=True)), False)
+    invoke(expand, canonical(dict(expect, statements=[["fn", "f", "Bool", [], {"extra": False}]])), False)
+    invoke(
+        expand,
+        canonical(
+            dict(expect, enums=[{"name": "Q", "variants": [{"name": "x", "fields": None, "extra": False}]}])
+        ),
+        False,
+    )
 
 
 def main():

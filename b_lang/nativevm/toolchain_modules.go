@@ -130,6 +130,16 @@ type moduleGraph struct {
 	expanded  int
 }
 
+// Only the driver may initiate compiler requests with metadata framing.
+func reservedCompilerInput(source string) bool {
+	first, _, _ := strings.Cut(source, "\n")
+	switch strings.TrimSuffix(first, "\r") {
+	case "@bee-modules/1", "@bee-spans/1":
+		return true
+	}
+	return false
+}
+
 func (g *moduleGraph) unit(file, source string, libs map[string]*program) (*program, map[string]string) {
 	canonical, err := filepath.EvalSymlinks(file)
 	if err == nil {
@@ -148,7 +158,7 @@ func (g *moduleGraph) unit(file, source string, libs map[string]*program) (*prog
 	g.active[canonical] = true
 	defer delete(g.active, canonical)
 	source = strings.TrimPrefix(source, "\ufeff")
-	if strings.HasPrefix(source, "@bee-modules/1\n") {
+	if reservedCompilerInput(source) {
 		fail("E_SOURCE: invalid module source")
 	}
 	raw := g.invoke(source)

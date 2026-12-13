@@ -52,7 +52,7 @@ def link(compiler, expected, output, with_bir=False):
             build_driver(source, builder, tags, expected)
             stage = source / "linked-bir"
             stage.mkdir()
-            for name in ("index", "compact", "expand", "impact"):
+            for name in ("index", "compact", "expand", "impact", "focus", "edit"):
                 text = (ROOT / "bootstrap/bir" / f"{name}.bee").read_bytes()
                 src = work / f"{name}.bee"
                 src.write_bytes(text)
@@ -84,6 +84,17 @@ def link(compiler, expected, output, with_bir=False):
                 raise ValueError("linked BIR codec mismatch")
             if json.loads(inspect("impact", app, "x"))["affected"] != [[0, "let", "x"], [1, "assert", ""]]:
                 raise ValueError("linked BIR impact mismatch")
+            focus = json.loads(inspect("focus", app, "x"))
+            if (focus["source_sha256"] != sha256(app.read_bytes()).hexdigest()
+                    or "".join(row[-1] for row in focus["statements"]).encode() != app.read_bytes()):
+                raise ValueError("linked BIR source map mismatch")
+            patch = work / "change.json"
+            patch.write_text(json.dumps(dict(schema="bir.edit/1", source_sha256=focus["source_sha256"],
+                                             edits=[dict(index=0, source="let x = strip(read_input())")])),
+                             encoding="utf-8")
+            candidate = app.read_bytes().replace(b"read_input()", b"strip(read_input())")
+            if inspect("edit", app, patch) != candidate:
+                raise ValueError("linked BIR edit mismatch")
         app.write_bytes(b'print missing\n')
         probe = subprocess.run([exe, "check", "--json", app], cwd=work, env=env,
                                capture_output=True, timeout=30)
