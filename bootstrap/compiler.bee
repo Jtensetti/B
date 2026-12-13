@@ -10,10 +10,8 @@ fn digitsOnly(word: Text) -> Bool =
 fn floating(word: Text) -> Bool =
     let halves = if has_text(word, ".") then cut_text(word, ".") else [""]
     tally(halves) == 2 and decimal(halves[0] ?? "") and digitsOnly(halves[1] ?? "")
-fn joinDecimals(parts: List[Text], line: Text) -> List[Text] =
-    let positions = steps(tally(parts))
-    let decimals = [i for i in positions where (parts[i + 1] ?? "") == "." and decimal(parts[i] ?? "") and digitsOnly(parts[i + 2] ?? "") and has_text(line, (parts[i] ?? "") + "." + (parts[i + 2] ?? ""))]
-    if tally(decimals) == 0 then parts else [if i in decimals then (parts[i] ?? "") + "." + (parts[i + 2] ?? "") else parts[i] ?? "" for i in positions where not ((i - 1) in decimals) and not ((i - 2) in decimals)]
+fn lexDots(s: Text) -> Text =
+    if not has_text(s, ".") or begins_with(s, "\"") or floating(s) then s else swap_text(s, ".", "\t.\t")
 fn lexMask(s: Text) -> Text = swap_text(swap_text(s, "\\\\", "\nS"), "\\\"", "\nQ")
 fn lexRestore(s: Text) -> Text = swap_text(swap_text(s, "\nQ", "\\\""), "\nS", "\\\\")
 fn quoted(word: Text) -> Bool =
@@ -25,7 +23,7 @@ fn lexSpace(s: Text, marks: List[Text], i: Int) -> Text =
     let mark = marks[i] ?? ""
     if mark == "" then s else lexSpace(swap_text(s, mark, "\t" + mark + "\t"), marks, i + 1)
 fn lexCode(s: Text) -> Text =
-    let spaced = lexSpace(swap_text(swap_text(s, " ", "\t"), "\r", "\t"), ["(", ")", "[", "]", "{", "}", ",", ";", ".", "=", ":", "?", "!", "<", ">", "+", "-", "*", "%", "/"], 0)
+    let spaced = lexSpace(swap_text(swap_text(s, " ", "\t"), "\r", "\t"), ["(", ")", "[", "]", "{", "}", ",", ";", "=", ":", "?", "!", "<", ">", "+", "-", "*", "%", "/"], 0)
     let arrows = swap_text(swap_text(spaced, "-\t\t>", "\nA"), "?\t\t?", "??")
     let tests = swap_text(swap_text(swap_text(arrows, "!\t\t=", "\nB"), "<\t\t=", "\nC"), ">\t\t=", "\nD")
     let equals = swap_text(swap_text(tests, "=\t\t=", "=="), "=\t\t>", "=>")
@@ -41,7 +39,7 @@ fn tokenize(line: Text) -> List[Text] =
     let even = [i * 2 for i in steps(tally(parts)) where i * 2 < tally(parts)]
     let flat = stitch([lexGroup(parts, j) for j in even], "\t")
     let segments = [token for token in cut_text(flat, "\t") where token != ""]
-    let words = if has_text(line, ".") then joinDecimals(segments, line) else segments
+    let words = if has_text(line, ".") then [word for word in cut_text(stitch([lexDots(seg) for seg in segments], "\t"), "\t") where word != ""] else segments
     if has_text(line, "\n") or tally(even) * 2 != tally(parts) + 1 or tally([bad for bad in words where not lexValid(bad)]) > 0 then ["!"] else words
 
 fn tokens() -> List[Text] = ["" for i in steps(0)]

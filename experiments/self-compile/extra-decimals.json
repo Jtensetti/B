@@ -1,0 +1,28 @@
+[
+  {
+    "name": "decimal-neighbor",
+    "source": "print [1.2, 1 . 2]\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "decimal-shared-prefix",
+    "source": "print [1.25, 1 .2]\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "decimal-in-unrelated-string",
+    "source": "print [\"1.2\", spell(1 . 2)]\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "decimal-repeated-dot",
+    "source": "print 1.2.3\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "decimal-field-and-string",
+    "source": "record Price { value: Float }\nlet p = Price(1.25)\nprint p.value + 0.25\nprint \"1 . 2\"\n",
+    "stdin": "",
+    "stdout": "1.5\n1 . 2\n"
+  }
+]
