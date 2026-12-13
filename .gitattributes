@@ -7,3 +7,5 @@
 /experiments/toolchain/clients/*.bee text eol=lf
 /experiments/toolchain/clients/*.py text eol=lf
 /experiments/toolchain/clients/first.sha256 text eol=lf
+/experiments/levenshtein/*.bee text eol=lf
+/experiments/levenshtein/checksum.patch text eol=lf
