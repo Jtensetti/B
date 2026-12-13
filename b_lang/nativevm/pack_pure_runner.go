@@ -38,13 +38,9 @@ func stageTaggedRunner(runner, digest, tag string) (*os.File, error) {
 	return staged, nil
 }
 
-func verifyPureRunner(file *os.File) error {
-	return verifyTaggedRunner(file, "bee_pure_runner")
-}
-
 func verifyTaggedRunner(file *os.File, tag string) error {
 	description := "expected an unbundled CGO-free Bee pure runner"
-	if tag == "bee_toolchain" {
+	if tag == "bee_toolchain_v2" {
 		description = "expected an unbundled CGO-free Bee toolchain runner"
 	}
 	stat, err := file.Stat()
@@ -70,10 +66,15 @@ func verifyTaggedRunner(file *os.File, tag string) error {
 	for _, entry := range info.Settings {
 		settings[entry.Key] = entry.Value
 	}
-	if settings["GOOS"] != host || settings["GOARCH"] != arch ||
-		settings["CGO_ENABLED"] != "0" || settings["-tags"] != tag ||
-		(settings["-buildmode"] != "" && settings["-buildmode"] != "exe") {
+	if settings["GOOS"] != host || settings["GOARCH"] != arch || !runnerSettings(settings, tag) {
 		return errors.New(description)
 	}
 	return nil
+}
+
+// The build tag is part of the driver ABI. A raw-only runner cannot load
+// a compact compiler even when its platform and module identity match.
+func runnerSettings(settings map[string]string, tag string) bool {
+	return settings["CGO_ENABLED"] == "0" && settings["-tags"] == tag &&
+		(settings["-buildmode"] == "" || settings["-buildmode"] == "exe")
 }

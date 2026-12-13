@@ -67,14 +67,14 @@ jobs:
           if [[ '${{ matrix.binary }}' == *.exe ]]; then pure+=".exe"; fi
           CGO_ENABLED=0 go build -trimpath -tags bee_pure_runner -ldflags '-s -w' -o "${GITHUB_WORKSPACE}/$pure" .
           suffix="${{ runner.os == 'Windows' && '.exe' || '' }}"
-          CGO_ENABLED=0 go build -trimpath -tags bee_toolchain -o "$RUNNER_TEMP/driver$suffix" .
+          CGO_ENABLED=0 go build -trimpath -tags bee_toolchain_v2 -o "$RUNNER_TEMP/driver$suffix" .
           go tool nm "${GITHUB_WORKSPACE}/${{ matrix.binary }}" > "$RUNNER_TEMP/seed.nm"
           go tool nm "$RUNNER_TEMP/driver$suffix" > "$RUNNER_TEMP/driver.nm"
           symbols=' main\.(compileSource|compileWithReader|\(\*sourceParser\)|\(\*checker\))'
           grep -Eq "$symbols" "$RUNNER_TEMP/seed.nm"
           grep -Fq 'main.run' "$RUNNER_TEMP/driver.nm"
           if grep -E "$symbols" "$RUNNER_TEMP/driver.nm"; then exit 1; fi
-          CGO_ENABLED=0 go build -trimpath -tags bee_toolchain -ldflags '-s -w' -o "$RUNNER_TEMP/bee-runner$suffix" .
+          CGO_ENABLED=0 go build -trimpath -tags bee_toolchain_v2 -ldflags '-s -w' -o "$RUNNER_TEMP/bee-runner$suffix" .
       - name: Rebuild the Bee compiler in Bee and restore it from an executable snapshot
         shell: bash
         env:
@@ -96,6 +96,8 @@ jobs:
             --out "$RUNNER_TEMP/permanence"
           python -I experiments/toolchain/modules.py --engine "./${{ matrix.binary }}" \
             --bee "$RUNNER_TEMP/permanence/bee$suffix"
+          python -I experiments/toolchain/continuity.py --engine "./${{ matrix.binary }}" \
+            --runner "$RUNNER_TEMP/bee-runner$suffix" --bee "$RUNNER_TEMP/permanence/bee$suffix"
       - uses: actions/checkout@v4
         if: matrix.platform == 'linux-amd64'
         with:
@@ -150,7 +152,7 @@ jobs:
         run: >-
           python -m pytest -q
           tests/test_bpack_compact.py::test_exact_platform_snapshot_keeps_the_older_engine_and_program
-          tests/test_hive_library_replacement.py tests/test_hive_renewal.py tests/test_module_binding_preview.py
+          tests/test_hive_library_replacement.py tests/test_hive_renewal.py tests/test_pollen_compiler.py tests/test_module_binding_preview.py
           tests/test_preview_source_import_scope.py tests/test_module_units_preview.py
       - name: Restore both approved Hive versions offline and roll back
         shell: bash

@@ -105,7 +105,7 @@ generated applications.
 ## Verify the standalone compiler
 
 Use the current branch's `bvm` with the `toolchain` command, a matching
-runner built with the `bee_toolchain` Go build tag, and trusted compiler
+runner built with the `bee_toolchain_v2` Go build tag, and trusted compiler
 source. On Windows append `.exe` to executable filenames.
 
 ```sh

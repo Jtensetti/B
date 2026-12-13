@@ -53,6 +53,26 @@ func readPayload(exe *os.File, limit uint64, tag string) ([]byte, bool) {
 	require(bytes.Equal(sum[:], footer[8:8+sha256.Size]), "embedded program checksum mismatch")
 	return raw, true
 }
+
+// An installed compiler keeps its own compact Hive. Keep the executable
+// prefix independent of the expansion size and read early uncompressed builds.
+func readToolPayload(exe *os.File) ([]byte, int64, bool) {
+	body, ok := readPayload(exe, 2*maxCompactBIR, toolMagic)
+	if !ok {
+		return nil, 0, false
+	}
+	trim := int64(len(body) + footerSize)
+	if bytes.HasPrefix(body, []byte(compactMagic)) {
+		raw, err := decodeCompact(bytes.NewReader(body), int64(len(body)))
+		if err != nil {
+			fail("E_TOOLCHAIN: %v", err)
+		}
+		return raw, trim, true
+	}
+	require(len(body) <= maxCompactBIR, "oversized compiler")
+	return body, trim, true
+}
+
 func pack(exe *os.File, raw []byte, path string) error {
 	return packWithOutputMode(exe, raw, path, false)
 }
@@ -66,7 +86,16 @@ func packWithOutputMode(exe *os.File, raw []byte, path string, newOnly bool) err
 // and footer, zero for an unbundled runner.
 func packImage(exe *os.File, raw []byte, path string, newOnly bool, tag string, trim int64) error {
 	// Finish validation before touching the destination. Never overwrite the engine itself.
-	loadProgram(raw)
+	if tag == toolMagic {
+		compilerProgram(raw)
+		var err error
+		raw, err = encodeCompact(raw)
+		if err != nil {
+			return err
+		}
+	} else {
+		loadProgram(raw)
+	}
 	if target, err := os.Stat(path); err == nil {
 		src, err := exe.Stat()
 		if err != nil {

@@ -349,7 +349,7 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 		frontend.adapters(manifest.adapterPaths, libs, root, output)
 	}
 	var p *program
-	if ext := filepath.Ext(file); ext == ".bir" || ext == ".comb" {
+	if combPath(file) {
 		p = loadProgram(readFile(file))
 	} else {
 		var imports map[string]string
@@ -401,8 +401,10 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 		}
 	}
 	protectInput(file, output)
+	protectInput(file+".api-lock.json", output)
 	for path := range frontend.inputs {
 		protectInput(path, output)
+		protectInput(path+".api-lock.json", output)
 	}
 	protectInput(filepath.Join(root, "b.toml"), output)
 	protectInput(examples, output)
@@ -440,6 +442,10 @@ func buildProject(exe *os.File, action string, args []string, frontend sourceFro
 		writeProduct(output, raw)
 	}
 	return 0
+}
+func combPath(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	return ext == ".bir" || ext == ".comb"
 }
 func sourcePath(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {

@@ -133,6 +133,10 @@ func inspectHivePrograms(file *os.File, verify, standalone, publishing bool) (*b
 		if !native {
 			raw, ok := readEmbedded(file, maxCompactBIR)
 			if !ok {
+				if _, _, tool := readToolPayload(file); tool {
+					m, err := verifiedArchivedExecutable(file)
+					return m, 1, err
+				}
 				return nil, 0, errors.New("not a supported standalone Bee executable")
 			}
 			return compactManifest(raw, loadProgram(raw)), 1, nil

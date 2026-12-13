@@ -52,7 +52,11 @@ func readCompactBIRFile(f *os.File) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	reader := bufio.NewReader(io.NewSectionReader(f, 0, info.Size()))
+	return decodeCompact(io.NewSectionReader(f, 0, info.Size()), info.Size())
+}
+
+func decodeCompact(r io.Reader, size int64) ([]byte, error) {
+	reader := bufio.NewReader(r)
 	head, err := reader.Peek(len(legacyCompactMagic))
 	if err != nil && len(head) < len(compactMagic) {
 		return nil, nil
@@ -68,7 +72,7 @@ func readCompactBIRFile(f *os.File) ([]byte, error) {
 	default:
 		return nil, nil
 	}
-	if info.Size() > int64(2*maxCompactBIR+len(legacyCompactMagic)+sha256.Size) {
+	if size > int64(2*maxCompactBIR+len(legacyCompactMagic)+sha256.Size) {
 		return nil, errors.New("oversized compact bpack")
 	}
 	digest := make([]byte, check.Size())

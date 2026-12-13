@@ -1,4 +1,4 @@
-//go:build bee_toolchain && !bee_pure_runner
+//go:build bee_toolchain_v2 && !bee_pure_runner
 
 package main
 
@@ -147,6 +147,7 @@ func (g *moduleGraph) unit(file, source string, libs map[string]*program) (*prog
 	}
 	g.active[canonical] = true
 	defer delete(g.active, canonical)
+	source = strings.TrimPrefix(source, "\ufeff")
 	if strings.HasPrefix(source, "@bee-modules/1\n") {
 		fail("E_SOURCE: invalid module source")
 	}

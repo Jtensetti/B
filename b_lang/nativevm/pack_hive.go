@@ -20,7 +20,7 @@ func packPinnedHiveAs(exe *os.File, digest, name, output string, requireEdition 
 const beeCompilerEdition = "0.39-preview"
 
 func packPinnedToolchain(digest, name, output, runnerDigest, runner string) error {
-	staged, err := stageTaggedRunner(runner, runnerDigest, "bee_toolchain")
+	staged, err := stageTaggedRunner(runner, runnerDigest, "bee_toolchain_v2")
 	if err != nil {
 		return err
 	}
@@ -56,15 +56,17 @@ func packPinnedImage(exe *os.File, digest, name, output string, requireEdition b
 	if err != nil {
 		return err
 	}
-	if tag == toolMagic {
-		compilerProgram(raw)
-	} else if requireEdition && strings.TrimSpace(loadProgram(raw).Edition) == "" {
+	if tag != toolMagic && requireEdition && strings.TrimSpace(loadProgram(raw).Edition) == "" {
 		return errors.New("a pure runner requires an explicit Bee edition for exact Hive recovery")
 	}
 	return packImage(exe, raw, output, true, tag, 0)
 }
 
 func standaloneHiveComb(name string) ([]byte, error) {
+	return portableComb(name, false)
+}
+
+func portableComb(name string, running bool) ([]byte, error) {
 	st, err := os.Stat(name)
 	if err != nil {
 		return nil, err
@@ -77,10 +79,14 @@ func standaloneHiveComb(name string) ([]byte, error) {
 		return nil, err
 	}
 	defer file.Close()
-	return standaloneHiveCombFile(file)
+	return portableCombFile(file, running)
 }
 
 func standaloneHiveCombFile(file *os.File) ([]byte, error) {
+	return portableCombFile(file, false)
+}
+
+func portableCombFile(file *os.File, running bool) ([]byte, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -103,7 +109,7 @@ func standaloneHiveCombFile(file *os.File) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(archive.manifest.ExternalRequirements) != 0 {
+	if !running && len(archive.manifest.ExternalRequirements) != 0 {
 		return nil, errors.New("Hive declares external requirements")
 	}
 	if len(archive.manifest.Targets) != 1 {

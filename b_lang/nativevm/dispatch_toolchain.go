@@ -1,4 +1,4 @@
-//go:build bee_toolchain && !bee_pure_runner
+//go:build bee_toolchain_v2 && !bee_pure_runner
 
 package main
 
@@ -56,7 +56,7 @@ func (c beeCompiler) decode(file, source string, raw []byte) (*program, []byte) 
 func (c beeCompiler) rebuild(exe *os.File, trim int64, source, output string) int {
 	// The operator is explicitly choosing to execute this compiler source.
 	// Read it once and use the exact same bytes for both passes.
-	text := string(readFile(source))
+	text := strings.TrimPrefix(string(readFile(source)), "\ufeff")
 	next, raw := c.translate(source, text)
 	_, again := (beeCompiler{program: next}).translate(source, text)
 	if !bytes.Equal(raw, again) {
@@ -84,17 +84,21 @@ func beeCheckJSON(exe *os.File, args []string, frontend sourceFrontend, diag *be
 			status = 1
 		}
 	}()
-	buildProject(exe, "check", args, frontend)
+	if len(args) == 1 && combPath(args[0]) {
+		loadProgram(readFile(args[0]))
+	} else {
+		buildProject(exe, "check", args, frontend)
+	}
 	fmt.Println(`{"ok":true}`)
 	return 0
 }
 
 func dispatch(exe *os.File) int {
-	raw, ok := readPayload(exe, maxCompactBIR, toolMagic)
+	raw, trim, ok := readToolPayload(exe)
 	if !ok {
 		fail("E_TOOLCHAIN: install a compiler using bvm toolchain")
 	}
-	trim := int64(len(raw) + footerSize)
+
 	args := os.Args[1:]
 	if len(args) == 0 || args[0] == "--help" {
 		fmt.Println(beeUsage)
@@ -123,7 +127,7 @@ func dispatch(exe *os.File) int {
 			var comb []byte
 			var err error
 			if len(args) == 1 {
-				comb, err = standaloneHiveComb(name)
+				comb, err = portableComb(name, true)
 			} else {
 				_, digest, ok := verifyOptions(args[:len(args)-1])
 				if !ok || len(args) != 3 || digest == "" {
@@ -135,7 +139,7 @@ func dispatch(exe *os.File) int {
 				}
 				defer os.Remove(stage.Name())
 				defer stage.Close()
-				comb, err = standaloneHiveCombFile(stage)
+				comb, err = portableCombFile(stage, true)
 			}
 			if err != nil {
 				fail("E_BPACK: %v", err)
@@ -146,6 +150,13 @@ func dispatch(exe *os.File) int {
 	case "rebuild", "check", "build":
 	default:
 		fail("E_USAGE: %s", beeUsage)
+	}
+	if (action == "run" || action == "check") && len(args) == 1 && combPath(args[0]) {
+		p := loadProgram(readFile(args[0]))
+		if action == "run" {
+			execute(p, os.Stdin, os.Stdout)
+		}
+		return 0
 	}
 	var diagnostic beeDiagnostic
 	c := beeCompiler{program: compilerProgram(raw), diagnostic: &diagnostic, inputs: map[string]bool{}}

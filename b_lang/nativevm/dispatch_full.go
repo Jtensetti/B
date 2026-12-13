@@ -1,4 +1,4 @@
-//go:build !bee_pure_runner && !bee_toolchain
+//go:build !bee_pure_runner && !bee_toolchain_v2
 
 package main
 

@@ -345,7 +345,9 @@ def test_standalone_renewal_replaces_a_native_provider_and_checks_its_launcher(t
         return target, lib_digest
 
     old, withdrawn = build_native("former", "x + x")
-    fixed, replacement = build_native("patched", "x > 0 ? x * 2 : x + x")
+    # Keep a real behavioral change outside the approved domain. Optimizers
+    # can reduce x * 2 and x + x to the very same shared object at -O0.
+    fixed, replacement = build_native("patched", "x > INT64_MAX / 2 ? INT64_MAX : (x < INT64_MIN / 2 ? INT64_MIN : x + x)")
     wrong, _ = build_native("drift", "x * 3")
     assert withdrawn != replacement
     proof, cases, release = seed(vm, tmp_path, old, old, [{"stdin": "", "stdout": "82\n"}])
