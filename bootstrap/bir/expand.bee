@@ -1,0 +1,44 @@
+record Field { name: Text, type: Text }
+record Schema { name: Text, fields: List[Field] }
+record Variant { name: Text, fields: Option[List[Field]] }
+record Enum { name: Text, variants: List[Variant] }
+record Entry { index: Int, op: Text, name: Text, type: Text, parameters: List[Field], api_types: List[Text], requires: Option[Any], ensures: Option[Any], calls: List[Text], reads: List[Text], direct: List[Text], effects: List[Text] }
+record Index { schema: Text, version: Int, bir_version: Int, language_edition: Text, execution_rules: Int, records: List[Schema], enums: Option[List[Enum]], statements: List[Entry] }
+record Options { index: Option[Int], api_types: Option[List[Text]], requires: Option[Any], ensures: Option[Any], calls: Option[List[Text]], reads: Option[List[Text]], direct: Option[List[Text]], effects: Option[List[Text]] }
+record Rows { schema: Text, edition: Text, records: Option[List[List[Any]]], enums: Option[List[Enum]], statements: List[List[Any]] }
+
+fn empty() -> List[Text] = ["" for i in steps(0)]
+fn fields() -> List[Field] = [Field { name = "", type = "" } for i in steps(0)]
+fn noRows() -> List[List[Any]] = [[] for i in steps(0)]
+fn options() -> Options = read_json("{}")
+fn asOptions(x: Options) -> Options = x
+fn exact(x: Dict[Text,Any], names: List[Text]) -> Bool = tally([k for k in labels(x) where not (k in names)]) == 0
+fn strict(ok: Bool, y: Any) -> Options pure requires ok = asOptions(y)
+fn checked(x: Dict[Text,Any], y: Any) -> Options = strict(exact(x, ["index","api_types","requires","ensures","calls","reads","direct","effects"]), y)
+fn asText(x: Text) -> Text = x
+fn cell(xs: List[Any], i: Int) -> Any = xs[i] ?? read_json("null")
+fn fieldPair(xs: List[Text], n: Int) -> Field pure requires n == 2 = Field { name = xs[0] ?? "", type = xs[1] ?? "" }
+fn pairs(xs: List[List[Text]]) -> List[Field] = [fieldPair(p, tally(p)) for p in xs]
+fn schemaRow(xs: List[Any], n: Int) -> Schema pure requires n == 2 = Schema { name = asText(cell(xs, 0)), fields = pairs(cell(xs, 1)) }
+fn metadata(xs: List[Any], n: Int, start: Int) -> Options pure requires n <= start + 1 = if tally(xs) <= start then options() else checked(cell(xs, start), cell(xs, start))
+fn row(xs: List[Any], i: Int) -> Entry =
+    let op = asText(cell(xs, 0))
+    let name = asText(cell(xs, 1))
+    let kind = if tally(xs) == 2 then "" else asText(cell(xs, 2))
+    let parameters = if op == "fn" then pairs(cell(xs, 3)) else fields()
+    let meta = metadata(xs, tally(xs), if op == "fn" then 4 else 3)
+    let api = if op == "fn" then [kind] + [p.type for p in parameters] else empty()
+    let direct = meta.direct ?? empty()
+    Entry { index = meta.index ?? i, op = op, name = name, type = kind, parameters = parameters, api_types = meta.api_types ?? api, requires = meta.requires, ensures = meta.ensures, calls = meta.calls ?? empty(), reads = meta.reads ?? empty(), direct = direct, effects = meta.effects ?? direct }
+fn expand(doc: Rows, present: Bool) -> Text =
+    let records = [schemaRow(r, tally(r)) for r in doc.records ?? noRows()]
+    let statements = [row(doc.statements[i] ?? [], i) for i in steps(tally(doc.statements))]
+    let enums = if present then ",\"enums\":" + write_json(doc.enums) else ""
+    "{\"schema\":\"bir.index\",\"version\":1,\"bir_version\":2,\"language_edition\":" + write_json(doc.edition) + ",\"execution_rules\":1,\"records\":" + write_json(records) + enums + ",\"statements\":" + write_json(statements) + "}"
+let source = read_input()
+let raw: Dict[Text, Any] = read_json(source)
+let doc: Rows = read_json(source)
+assert doc.schema == "bir.rows/1" and doc.edition in ["0.38","0.39-preview"]
+assert exact(raw, ["schema","edition","records","enums","statements"])
+assert write_json(raw["enums"] ?? read_json("null")) == write_json(doc.enums)
+print expand(doc, "enums" in raw)

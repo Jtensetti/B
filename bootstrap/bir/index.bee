@@ -1,7 +1,9 @@
 record Field { name: Text, type: Text }
 record Schema { name: Text, fields: List[Field] }
+record Variant { name: Text, fields: Option[List[Field]] }
+record Enumeration { name: Text, variants: List[Variant] }
 record Statement { op: Text, name: Option[Text], target: Option[Text], type: Option[Text], parameters: Option[List[Field]], api_types: Option[List[Text]], expression: Option[Any], requires: Option[Any], ensures: Option[Any] }
-record Program { schema: Text, version: Int, execution_rules: Int, language_edition: Text, statements: List[Statement], records: Option[List[Schema]], enums: Option[Any], modules: Option[Any], links: Option[Any], consumer_examples: Option[Any], foreign_symbols: Option[Any], legacy_parameter_rules: Option[Bool] }
+record Program { schema: Text, version: Int, execution_rules: Int, language_edition: Text, statements: List[Statement], records: Option[List[Schema]], enums: Option[List[Enumeration]], modules: Option[Any], links: Option[Any], consumer_examples: Option[Any], foreign_symbols: Option[Any], legacy_parameter_rules: Option[Bool] }
 record Node { op: Text, type: Text, value: Option[Any], operands: Option[List[Any]], foreign: Option[Text] }
 record Each { binders: List[Text], shape: Text }
 record Fold { binder: Text, fields: List[List[Any]] }
@@ -12,9 +14,12 @@ record Reach { effect: Text, names: List[Text] }
 record Entry { index: Int, op: Text, name: Text, type: Text, parameters: List[Field], api_types: List[Text], requires: Option[Any], ensures: Option[Any], calls: List[Text], reads: List[Text], direct: List[Text], effects: List[Text] }
 record Index { schema: Text, version: Int, bir_version: Int, language_edition: Text, execution_rules: Int, records: List[Schema], statements: List[Entry] }
 
+record EnumIndex { schema: Text, version: Int, bir_version: Int, language_edition: Text, execution_rules: Int, records: List[Schema], enums: List[Enumeration], statements: List[Entry] }
+
 fn empty() -> List[Text] = ["" for i in steps(0)]
 fn fields() -> List[Field] = [Field { name = "", type = "" } for i in steps(0)]
 fn schemas() -> List[Schema] = [Schema { name = "", fields = fields() } for i in steps(0)]
+fn emptyEnums() -> List[Enumeration] = read_json("[]")
 fn labels(xs: List[Field]) -> List[Text] = [x.name for x in xs]
 fn unique(xs: List[Text], i: Int, seen: List[Text]) -> List[Text] =
     let current = xs[i] ?? ""
@@ -22,11 +27,16 @@ fn unique(xs: List[Text], i: Int, seen: List[Text]) -> List[Text] =
 fn distinct(xs: List[Text]) -> Bool = not ("" in xs) and tally(unique(xs, 0, empty())) == tally(xs)
 fn typed(xs: List[Field]) -> Bool = distinct(labels(xs)) and tally([f for f in xs where f.type == ""]) == 0
 fn v2(p: Program) -> Bool =
-    let plain = p.enums == none and p.modules == none and p.links == none and p.consumer_examples == none and p.foreign_symbols == none and p.legacy_parameter_rules == none
+    let plain = (p.enums == none or tally(p.enums ?? emptyEnums()) > 0) and p.modules == none and p.links == none and p.consumer_examples == none and p.foreign_symbols == none and p.legacy_parameter_rules == none
     p.schema == "bir" and p.version == 2 and p.execution_rules == 1 and p.language_edition in ["0.38","0.39-preview"] and plain
 fn envelope(ok: Bool) -> Bool pure requires ok = ok
 fn declarations(ok: Bool) -> Bool pure requires ok = ok
 fn expressions(ok: Bool) -> Bool pure requires ok = ok
+
+let program: Program = read_json(read_input())
+assert envelope(v2(program) and tally(program.statements) <= 1024)
+let records = program.records ?? schemas()
+let enums = program.enums ?? emptyEnums()
 
 fn raw(value: Option[Any]) -> Any = value ?? read_json("null")
 fn asText(value: Text) -> Text = value
@@ -65,10 +75,38 @@ fn foldEnd(rows: List[List[Any]], i: Int, start: Int) -> Int =
 fn foldOK(meta: Fold, size: Int) -> Bool =
     let keys = [asText(raw(row[0])) for row in meta.fields]
     tally(keys) > 0 and tally(keys) <= 256 and distinct(keys) and foldEnd(meta.fields, 0, 1) == size
+fn metadata(x: Dict[Text,Any]) -> Dict[Text,Any] = x
+fn enumName(data: Dict[Text,Any]) -> Text = asText(raw(data["enum"]))
+fn makeRecord(data: Dict[Text,Any], kind: Text, size: Int) -> Bool =
+    let names = asNames(raw(data["fields"]))
+    asText(raw(data["record"])) == kind and tally(names) == size and tally([r for r in records where r.name == kind and labels(r.fields) == names]) == 1
+fn variants(kind: Text) -> List[Variant] =
+    let found = [e for e in enums where e.name == kind]
+    let fallback: List[Variant] = read_json("[]")
+    (found[0] ?? Enumeration { name = "", variants = fallback }).variants
+fn payload(options: List[Variant], label: Text, count: Int) -> Bool =
+    tally([v for v in options where v.name == label and tally(v.fields ?? fields()) == count]) == 1
+fn makeVariant(data: Dict[Text,Any], kind: Text, size: Int) -> Bool =
+    enumName(data) == kind and payload(variants(kind), asText(raw(data["variant"])), size)
+fn branches(data: Dict[Text,Any]) -> List[List[Any]] = raw(data["arms"])
+fn armNames(arm: List[Any]) -> List[Text] = asNames(raw(arm[1]))
+fn armOK(arm: List[Any], options: List[Variant], last: Bool) -> Bool =
+    let names = armNames(arm)
+    let named = [name for name in names where name != "@discard"]
+    let correct = if arm[0] == none then last and tally(names) == 0 else payload(options, asText(raw(arm[0])), tally(names))
+    tally(arm) == 2 and distinct(named) and correct
+fn matchOK(data: Dict[Text,Any], kind: Text, args: List[Any]) -> Bool =
+    let arms = branches(data)
+    let options = variants(enumName(data))
+    let tags = [asText(raw(arm[0])) for arm in arms where arm[0] != none]
+    let complete = tally(tags) < tally(arms) or tally(tags) == tally(options)
+    let invalid = [i for i in steps(tally(arms)) where not armOK(arms[i] ?? [], options, i + 1 == tally(arms))]
+    let validTypes = asNode(raw(args[0])).type == enumName(data) and tally([i for i in steps(tally(args)) where i > 0 and asNode(raw(args[i])).type != kind]) == 0
+    tally(options) > 0 and distinct(tags) and complete and tally(invalid) == 0 and validTypes and tally(args) == tally(arms) + 1
 fn aggregate(n: Node, size: Int) -> Bool =
     let op = n.op
     let meta = raw(n.value)
-    if op == "each" then eachOK(asEach(meta), size) else if op == "summarize" then size > 0 and foldOK(asFold(meta), size) else if op in ["record","record_with"] then size == tally(asNames(meta)) + (if op == "record" then 0 else 1) and distinct(asNames(meta)) else op == "list"
+    if op == "record_make" then makeRecord(metadata(meta), n.type, size) else if op == "enum_make" then makeVariant(metadata(meta), n.type, size) else if op == "match" then matchOK(metadata(meta), n.type, n.operands ?? []) else if op == "each" then eachOK(asEach(meta), size) else if op == "summarize" then size > 0 and foldOK(asFold(meta), size) else if op in ["record","record_with"] then size == tally(asNames(meta)) + (if op == "record" then 0 else 1) and distinct(asNames(meta)) else op == "list"
 fn shape(n: Node, size: Int) -> Bool =
     let op = n.op
     let simple = ["guard","neg","not"]
@@ -87,13 +125,15 @@ fn target(n: Node, size: Int, bound: List[Text], kind: Text) -> Text =
     if n.op != "name" or n.type != "Function" or n.operands != none or n.foreign != none or key in bound then emit("error", "call", 0) else typedHit("call", key, size - 1, kind)
 fn inspect(n: Node, args: List[Any], bound: List[Text]) -> Text =
     let key = if n.op in ["name","core","builtin"] then asText(raw(n.value)) else ""
-    if n.op == "call" then target(args[0] ?? read_json("null"), tally(args), bound, n.type) else if n.op == "name" and not (key in bound) then typedHit("read", key, 0, n.type) else if n.op in ["core","builtin"] then effect(key) else ""
+    if n.op == "record_make" then emit("record", n.type, 0) else if n.op == "enum_make" then emit("enum", n.type, 0) else if n.op == "match" then emit("enum", enumName(metadata(raw(n.value))), 0) else if n.op == "call" then target(args[0] ?? read_json("null"), tally(args), bound, n.type) else if n.op == "name" and not (key in bound) then typedHit("read", key, 0, n.type) else if n.op in ["core","builtin"] then effect(key) else ""
+fn armScope(n: Node, i: Int, bound: List[Text]) -> List[Text] =
+    if n.op == "match" then bound + armNames(branches(metadata(raw(n.value)))[i - 1] ?? []) else bound
 fn scan(n: Node, bound: List[Text], depth: Int) -> Text =
     let args = n.operands ?? []
     let good = depth <= 128 and shape(n, tally(args))
     let extra = if good then locals(n) else empty()
     let nested = if tally(extra) == 0 then bound else bound + extra
-    if not good or not distinct(extra) then emit("error", n.op, 0) else inspect(n, args, bound) + stitch([scan(args[i] ?? read_json("null"), if i == 0 then bound else nested, depth + 1) for i in steps(tally(args)) where n.op != "call" or i > 0], "")
+    if not good or not distinct(extra) then emit("error", n.op, 0) else inspect(n, args, bound) + stitch([scan(args[i] ?? read_json("null"), if i == 0 then bound else armScope(n, i, nested), depth + 1) for i in steps(tally(args)) where n.op != "call" or i > 0], "")
 fn contract(v: Option[Any], bound: List[Text], role: Text) -> Text =
     let missing = v == none
     if missing then "" else if asNode(raw(v)).type != "Bool" then emit("error", role, 0) else emit("effect", role, 0) + scan(raw(v), bound, 0)
@@ -109,7 +149,7 @@ fn events(s: Statement) -> List[Hit] =
 record Symbol { index: Int, op: Text, name: Text, count: Int, type: Text }
 fn symbol(i: Int, s: Statement) -> Symbol = Symbol { index = i, op = s.op, name = s.name ?? "", count = tally(s.parameters ?? fields()), type = s.type ?? "" }
 fn declared(s: Statement) -> Bool =
-    let named = (s.op in ["fn","let","record"])
+    let named = (s.op in ["fn","let","record","enum"])
     let body = (s.op in ["fn","let","assert","print","example_check"])
     let function = s.op == "fn"
     let signature = s.parameters ?? fields()
@@ -119,16 +159,19 @@ fn declared(s: Statement) -> Bool =
     let parameters = if function then typed(signature) and (s.api_types == none or tally(api) == 1 + tally(signature)) else s.parameters == none and s.api_types == none and s.requires == none and s.ensures == none
     let resultOK = if s.op in ["let","fn"] then annotation != "" and annotation == actual else if s.op in ["assert","example_check"] then actual == "Bool" else true
     let targetOK = if s.op == "example_check" then (s.target ?? "") != "" else s.target == none
-    resultOK and targetOK and (body or s.op in ["record","permit","currency","unit"]) and body == (s.expression != none) and named == ((s.name ?? "") != "") and parameters
-fn headers(p: Program, records: List[Schema], symbols: List[Symbol]) -> Bool =
-    let names = [s.name for s in symbols where s.op in ["fn","let","record"]]
+    resultOK and targetOK and (body or s.op in ["record","enum","permit","currency","unit"]) and body == (s.expression != none) and named == ((s.name ?? "") != "") and parameters
+fn enumOK(e: Enumeration) -> Bool =
+    tally(e.variants) > 0 and distinct([v.name for v in e.variants]) and tally([v for v in e.variants where not typed(v.fields ?? fields())]) == 0
+fn headers(p: Program, symbols: List[Symbol]) -> Bool =
+    let names = [s.name for s in symbols where s.op in ["fn","let","record","enum"]]
     let declaredRecords = [s.name for s in symbols where s.op == "record"]
     let schemasOK = [r.name for r in records] == declaredRecords and tally([r for r in records where not typed(r.fields)]) == 0
-    distinct(names) and schemasOK and tally([s for s in p.statements where not declared(s)]) == 0
+    let choicesOK = [e.name for e in enums] == [s.name for s in symbols where s.op == "enum"] and tally([e for e in enums where not enumOK(e)]) == 0
+    distinct(names) and choicesOK and schemasOK and tally([s for s in p.statements where not declared(s)]) == 0
 
 fn pick(hits: List[Hit], tag: Text) -> List[Text] = unique([h.name for h in hits where h.tag == tag], 0, empty())
 fn resolved(i: Int, h: Hit, symbols: List[Symbol]) -> Bool =
-    if h.tag == "call" then tally([s for s in symbols where s.op == "fn" and s.name == h.name and s.count == h.count and s.type == h.type and s.index <= i]) == 1 else if h.tag == "read" then tally([s for s in symbols where s.op == "let" and s.name == h.name and s.type == h.type and s.index < i]) == 1 else h.tag != "error"
+    if h.tag in ["enum","record"] then tally([s for s in symbols where s.op == h.tag and s.name == h.name and s.index < i]) == 1 else if h.tag == "call" then tally([s for s in symbols where s.op == "fn" and s.name == h.name and s.count == h.count and s.type == h.type and s.index <= i]) == 1 else if h.tag == "read" then tally([s for s in symbols where s.op == "let" and s.name == h.name and s.type == h.type and s.index < i]) == 1 else h.tag != "error"
 fn describe(i: Int, s: Statement, symbols: List[Symbol]) -> Direct =
     let hits = events(s)
     let invalid = tally([h for h in hits where not resolved(i, h, symbols)]) > 0
@@ -144,7 +187,7 @@ fn entry(i: Int, s: Statement, d: Direct, closure: List[Reach]) -> Entry =
     let effects = [r.effect for r in closure where r.effect in d.effects or intersects(d.calls, r.names)]
     let valueType = if s.expression == none then "" else asNode(raw(s.expression)).type
     Entry { index = i, op = s.op, name = s.name ?? (s.target ?? ""), type = s.type ?? valueType, parameters = s.parameters ?? fields(), api_types = s.api_types ?? empty(), requires = s.requires, ensures = s.ensures, calls = d.calls, reads = d.reads, direct = d.effects, effects = effects }
-fn report(p: Program, records: List[Schema], rows: List[Direct]) -> Index =
+fn report(p: Program, rows: List[Direct]) -> Index =
     let vocabulary = ["stdin.text","stdin.bytes","stdin.line","stdout","assert","example_check","requires","ensures"]
     let fns = [r for r in rows where r.name != ""]
     let closure = [reach(fns, word) for word in vocabulary]
@@ -152,12 +195,10 @@ fn report(p: Program, records: List[Schema], rows: List[Direct]) -> Index =
     let items = [entry(i, p.statements[i] ?? Statement { op = "missing" }, rows[i] ?? missing, closure) for i in steps(tally(rows))]
     Index { schema = "bir.index", version = 1, bir_version = p.version, language_edition = p.language_edition, execution_rules = p.execution_rules, records = records, statements = items }
 
-let program: Program = read_json(read_input())
-assert envelope(v2(program) and tally(program.statements) <= 1024)
-let records = program.records ?? schemas()
 let positions = steps(tally(program.statements))
 let symbols = [symbol(i, program.statements[i] ?? Statement { op = "missing" }) for i in positions]
-assert declarations(headers(program, records, symbols))
+assert declarations(headers(program, symbols))
 let rows = [describe(i, program.statements[i] ?? Statement { op = "missing" }, symbols) for i in positions]
 assert expressions(tally([r for r in rows where r.issue != ""]) == 0)
-print write_json(report(program, records, rows))
+let index = report(program, rows)
+print if tally(enums) == 0 then write_json(index) else write_json(EnumIndex { schema = index.schema, version = index.version, bir_version = index.bir_version, language_edition = index.language_edition, execution_rules = index.execution_rules, records = records, enums = enums, statements = index.statements })

@@ -18,7 +18,17 @@ def checked(command, **kw):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, timeout=300, **kw).stdout
 
 
-def link(compiler, expected, output):
+def build_driver(source, exe, tags, expected):
+    checked(["go", "build", "-buildvcs=false", "-trimpath", "-tags",
+             tags, "-ldflags", f"-s -w -X main.releaseCompilerSHA256={expected}", "-o", exe, "."],
+            cwd=source, env=dict(os.environ, CGO_ENABLED="0", GOWORK="off"))
+    if sys.platform == "darwin":
+        if platform.machine() != "arm64":
+            checked(["codesign", "--force", "--sign", "-", exe])
+        checked(["codesign", "--verify", "--strict", exe])
+
+
+def link(compiler, expected, output, with_bir=False):
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     payload = compiler.read_bytes()
@@ -30,16 +40,31 @@ def link(compiler, expected, output):
         work = Path(tmp).resolve()
         source = work / "nativevm"
         shutil.copytree(VM, source, ignore=shutil.ignore_patterns(
-            ".git", "*.exe", "bvm", "linked-compiler.hive", "__pycache__"))
+            ".git", "*.exe", "bvm", "linked-compiler.hive", "linked-bir", "__pycache__"))
         (source / "linked-compiler.hive").write_bytes(payload)
         exe = work / ("bee.exe" if os.name == "nt" else "bee")
-        checked(["go", "build", "-buildvcs=false", "-trimpath", "-tags",
-                 "bee_toolchain_v2,bee_linked", "-ldflags", "-s -w", "-o", exe, "."],
-                cwd=source, env=dict(os.environ, CGO_ENABLED="0", GOWORK="off"))
-        if sys.platform == "darwin":
-            if platform.machine() != "arm64":
-                checked(["codesign", "--force", "--sign", "-", exe])
-            checked(["codesign", "--verify", "--strict", exe])
+        tags = "bee_toolchain_v2,bee_linked"
+        tools = {}
+        if with_bir:
+            # Bootstrap from the very same approved compiler. Embed verified
+            # program bytes so runtime lookup never depends on PATH or cwd.
+            builder = work / ("builder" + exe.suffix)
+            build_driver(source, builder, tags, expected)
+            stage = source / "linked-bir"
+            stage.mkdir()
+            for name in ("index", "compact", "expand", "impact"):
+                text = (ROOT / "bootstrap/bir" / f"{name}.bee").read_bytes()
+                src = work / f"{name}.bee"
+                src.write_bytes(text)
+                hive = stage / f"{name}.hive"
+                checked([builder, "build", src, "--edition", "0.39-preview",
+                         "--target", "hive", "-o", hive], cwd=work, env=dict(os.environ, PATH=""))
+                tools[name] = dict(source_sha256=sha256(text).hexdigest(),
+                                   hive_sha256=sha256(hive.read_bytes()).hexdigest())
+                src.unlink()
+            builder.unlink()
+            tags += ",bee_bir"
+        build_driver(source, exe, tags, expected)
         # Do not let the probe find an ambient compiler or a mutable source.
         shutil.rmtree(source)
         env = dict(os.environ, PATH="")
@@ -48,6 +73,17 @@ def link(compiler, expected, output):
         app.write_bytes(b'print 7 * 6\n')
         if checked([exe, "run", app], env=env, cwd=work) != b"42\n":
             raise ValueError("unexpected linked compiler result")
+        if with_bir:
+            app.write_bytes(b'let x = read_input()\nassert x == "unread"\n')
+            def inspect(*args):
+                return checked([exe, "bir", *args], env=env, cwd=work)
+            index = inspect("index", app)
+            rows = work / "index.rows"
+            rows.write_bytes(inspect("rows", app))
+            if inspect("expand", rows) != index:
+                raise ValueError("linked BIR codec mismatch")
+            if json.loads(inspect("impact", app, "x"))["affected"] != [[0, "let", "x"], [1, "assert", ""]]:
+                raise ValueError("linked BIR impact mismatch")
         app.write_bytes(b'print missing\n')
         probe = subprocess.run([exe, "check", "--json", app], cwd=work, env=env,
                                capture_output=True, timeout=30)
@@ -55,7 +91,8 @@ def link(compiler, expected, output):
             raise ValueError("linked compiler failed to reject an unknown name")
         digest = sha256(exe.read_bytes()).hexdigest()
         os.link(exe, output)
-    return dict(compiler_hive_sha256=expected, version=version, sha256=digest, bytes=output.stat().st_size)
+    return dict(compiler_hive_sha256=expected, version=version, sha256=digest, bytes=output.stat().st_size,
+                **({"bir": tools} if with_bir else {}))
 
 
 def main():
@@ -63,8 +100,9 @@ def main():
     parser.add_argument("--compiler", type=Path, required=True)
     parser.add_argument("--expect-sha256", required=True)
     parser.add_argument("-o", type=Path, required=True)
+    parser.add_argument("--with-bir", action="store_true", help="embed the Bee index, codecs and impact query")
     args = parser.parse_args()
-    print(json.dumps(link(args.compiler, args.expect_sha256, args.o), indent=2))
+    print(json.dumps(link(args.compiler, args.expect_sha256, args.o, args.with_bir), indent=2))
 
 
 if __name__ == "__main__":
