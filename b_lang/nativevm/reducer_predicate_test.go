@@ -26,7 +26,7 @@ func TestRowPredicateMatchesInterpreter(t *testing.T) {
 			for _, digits := range []string{"-99999999999999999999", "9007199254740992", "9007199254740993", "99999999999999999999"} {
 				for _, obj := range []*object{newObject(), newTypedObject([]string{"state", "amount"})} {
 					number, _ := new(big.Int).SetString(digits, 10)
-					if obj.small == nil {
+					if obj.slots() == nil {
 						obj.set("amount", number)
 						obj.set("state", state)
 					} else {

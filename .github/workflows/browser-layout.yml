@@ -1,0 +1,61 @@
+name: Queen's Hive layout
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['experiments/browser-layout/candidate.txt']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Jtensetti/queens-hive
+          ref: 96b9c32af1e0c5e665a083ce814eba40c9c1d4be
+          path: browser
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.15'
+      - name: Confirm the registered target and measurement facilities
+        run: |
+          test "$(uname -m)" = arm64
+          /usr/bin/time -l /usr/bin/true
+          revision=$(cat experiments/browser-layout/candidate.txt)
+          git merge-base --is-ancestor "$revision" HEAD
+          git diff --exit-code "$revision" HEAD -- b_lang/nativevm
+      - name: Compare complete layout processes
+        run: |
+          python experiments/browser-layout/measure.py browser layout.json \
+            --candidate "$(cat experiments/browser-layout/candidate.txt)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-layout
+          path: layout.json
+          if-no-files-found: error
+      - name: Check the browser and compare exact commands and rejection diagnostics
+        run: |
+          for ref in d1deca2fa9d23661400fc7b8a7c1c0e52924102f 26aab2a7eae6e48ab71b17f88c6d69058df1fa21 "$(cat experiments/browser-layout/candidate.txt)"; do
+            dir="$RUNNER_TEMP/$ref"
+            mkdir -p "$dir"
+            git archive "$ref" b_lang/nativevm | tar -xf - -C "$dir"
+            (cd "$dir/b_lang/nativevm" && CGO_ENABLED=0 go build -mod=vendor -trimpath -buildvcs=false -o "$dir/bvm" .)
+            (cd browser && "$dir/bvm" build engine/page.bee --edition 0.38 -o "$dir/hive-page")
+            engines+=("$dir/hive-page")
+          done
+          python experiments/browser-layout/verify.py browser "${engines[@]}"
+          cd browser
+          BVM="$dir/bvm" sh scripts/build-engine
+          OPENSSL_BIN="$(brew --prefix openssl@3)/bin/openssl" python -m unittest discover -s tests -v

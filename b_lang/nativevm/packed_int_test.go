@@ -112,7 +112,7 @@ func TestPackedBindingIsLazyAndFallsBackExactly(t *testing.T) {
 		t.Fatal("unchecked integer overflow")
 	}
 	got := m.summarize(e, s).(*object)
-	if got.data["sum"].(*big.Int).String() != "9223372036854776319" {
+	if sum, _ := got.lookup("sum"); sum.(*big.Int).String() != "9223372036854776319" {
 		t.Fatal(got)
 	}
 	if xs.boxed == nil {

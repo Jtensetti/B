@@ -1,0 +1,139 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func documentTestMachine() *machine {
+	return &machine{rules: 1, records: map[string][]field{
+		"Batch": {{"items", "List[Item]"}, {"title", "Text"}},
+		"Item":  {{"n", "Int"}, {"path", "List[Int]"}, {"active", "Bool"}, {"tags", "List[Text]"}, {"meta", "Meta"}},
+		"Meta":  {{"value", "Text"}, {"flags", "List[List[Bool]]"}},
+	}}
+}
+
+func checkDocumentJSON(t *testing.T, m *machine, input string) {
+	t.Helper()
+	got, err := jsonObservation(func() any { return m.decodeTypedJSON(input, "Batch") })
+	want, wantErr := jsonObservation(func() any { return m.guardOwnedJSON(parseJSON(input), "Batch") })
+	if got != want || err != wantErr {
+		t.Errorf("input %q: got %q / %q, wanted %q / %q", input, got, err, want, wantErr)
+	}
+}
+
+const documentRow = `{"n":-9223372036854775809,"path":[1,-0,18446744073709551616],"active":true,"tags":["å","\ud83d\udc1d"],"meta":{"value":"a\nb","flags":[[],[true,false]]}}`
+
+func TestDocumentJSON(t *testing.T) {
+	m := documentTestMachine()
+	for _, input := range []string{
+		`{"title":"","items":[]}`,
+		`{"items":[` + strings.Repeat(documentRow+",", 200) + documentRow + `],"title":"🐝"}`,
+		`{"titl\u0065":"\ud800", "items": [ {"tags":[],"active":false,"path":[],"meta":{"flags":[],"value":"ä"},"n":0} ] }`,
+	} {
+		if _, ok := m.scanTypedJSONDocument(input, "Batch"); !ok {
+			t.Fatalf("missed eligible document %.120s", input)
+		}
+		checkDocumentJSON(t, m, input)
+	}
+	prefix := `{"items":[` + documentRow + ","
+	for _, row := range []string{
+		`{}`, `null`, `{"unknown":0}`, `{"n":1,"\u006e":2}`,
+		strings.Replace(documentRow, `"n":`, `"n":1,"n":`, 1),
+		strings.Replace(documentRow, `"n":`, `"extra":1,"n":`, 1),
+		strings.Replace(documentRow, "1,-0", "01,-0", 1),
+		strings.Replace(documentRow, "1,-0", "1.0,-0", 1),
+		strings.Replace(documentRow, "1,-0", "1e2,-0", 1),
+		strings.Replace(documentRow, "1,-0", "1,", 1),
+		strings.Replace(documentRow, `"å"`, `"\q"`, 1),
+		strings.Replace(documentRow, "true", "truefalse", 1),
+		strings.Replace(documentRow, "true", "null", 1),
+		strings.Replace(documentRow, "false", "0", 1),
+		strings.Replace(documentRow, "false", "false,", 1),
+	} {
+		input := prefix + row + `],"title":"test"}`
+		if _, ok := m.scanTypedJSONDocument(input, "Batch"); ok {
+			t.Errorf("should defer to canonical reader for %q", row)
+		}
+		checkDocumentJSON(t, m, input)
+		checkDocumentJSON(t, m, input+"!") // trailing syntax errors take precedence over bad field types
+	}
+}
+
+func TestDocumentJSONSchemaLimits(t *testing.T) {
+	m := documentTestMachine()
+	names := []string{"Int", "Any", "Float", "Color", "Enum", "Loop", "Repeated", "Broken", "Huge", "BadList"}
+	for _, name := range names {
+		m.records[name] = []field{{"value", "Int"}}
+	}
+	m.preview = true
+	m.enums = map[string]map[string][]field{"Enum": {}}
+	m.records["Loop"] = []field{{"nodes", "List[Loop]"}}
+	m.records["Repeated"] = []field{{"n", "Int"}, {"n", "Int"}}
+	m.records["Broken"] = []field{{"n", "List[Int"}}
+	m.records["BadList"] = []field{{"n", "List[Int,Text]"}}
+	m.records["Huge"] = make([]field, 33)
+	for _, name := range names {
+		m.records["Batch"] = []field{{"items", "List[" + name + "]"}}
+		if name == "Int" {
+			// A real scalar still wins even when an archive provides a matching record.
+			checkDocumentJSON(t, m, `{"items":[1,2]}`)
+			checkDocumentJSON(t, m, `{"items":[{"value":1}]}`)
+			continue
+		}
+		input := `{"items":[]}`
+		if _, ok := m.scanTypedJSONDocument(input, "Batch"); ok {
+			t.Errorf("unexpected plan for %s", name)
+		}
+		checkDocumentJSON(t, m, input)
+	}
+}
+
+func FuzzDocumentJSON(f *testing.F) {
+	for _, row := range []string{documentRow, `{}`, `{"n":true}`, documentRow + "," + documentRow} {
+		f.Add(row)
+	}
+	m := documentTestMachine()
+	f.Fuzz(func(t *testing.T, row string) {
+		checkDocumentJSON(t, m, `{"items":[`+row+`],"title":"ok"}`)
+	})
+}
+
+func BenchmarkNestedDocument(b *testing.B) {
+	m := documentTestMachine()
+	input := `{"items":[` + strings.Repeat(documentRow+",", 999) + documentRow + `],"title":"🐝"}`
+	b.Run("canonical", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			m.guardOwnedJSON(parseJSON(input), "Batch")
+		}
+	})
+	b.Run("typed", func(b *testing.B) {
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			m.decodeTypedJSON(input, "Batch")
+		}
+	})
+}
+
+func TestDocumentRepeatedIntegersAreLocalImmutableValues(t *testing.T) {
+	m := documentTestMachine()
+	m.records["Codes"] = []field{{"xs", "List[Int]"}}
+	const input = `{"xs":[127,0,127,-1,128,0,9223372036854775808]}`
+	read := func() []any {
+		doc, ok := m.scanTypedJSONDocument(input, "Codes")
+		if !ok {
+			t.Fatal("expected document plan")
+		}
+		return doc.(*object).value(0).([]any)
+	}
+	first, second := read(), read()
+	if first[0] != first[2] || first[1] != first[5] || first[0] == second[0] {
+		t.Fatal("integer sharing must be local to this document")
+	}
+	first[0] = integer(0)
+	if render(first[2], "compact") != "127" || render(total(second), "compact") != "9223372036854776189" ||
+		render(second, "compact") != "[127,0,127,-1,128,0,9223372036854775808]" {
+		t.Fatal("list replacement or reduction changed a shared integer")
+	}
+}

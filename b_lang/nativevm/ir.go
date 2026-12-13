@@ -11,7 +11,7 @@ import (
 
 type expr struct {
 	selection *packedSummaryPlan // Preview-only shape, no input values or results
-	record    *recordLayout      // private ordered layout for a small named record
+	record    *recordLayout      // private ordered layout for a record
 	delete    *asciiDeletePlan   // private execution plan, never serialized
 	site      *callSite          // source-only; never serialized in Comb
 	exact     *big.Rat           // compile-time value of a folded physical quantity
