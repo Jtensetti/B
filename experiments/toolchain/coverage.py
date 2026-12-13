@@ -153,11 +153,32 @@ def summarize(rows):
                             for side in ("reference", "candidate")})
 
 
+def live_inventory(plan):
+    """Measure committed sources outside the old study without changing its inputs."""
+    def git(*args):
+        return subprocess.check_output(["git", "-C", REPO, "-c", "core.autocrlf=false", *args])
+
+    commit = git("rev-parse", "HEAD").decode().strip()
+    tree = git("rev-parse", commit + "^{tree}").decode().strip()
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", commit))) as tar:
+        for member in tar:
+            if member.name.endswith(".bee") or Path(member.name).name == "b.toml":
+                if not member.isfile():
+                    raise ValueError(f"non-regular input {member.name}")
+                files[member.name] = digest(tar.extractfile(member).read())
+    source = dict(repository=plan["sources"][0]["repository"], commit=commit, tree=tree, files=files)
+    return {**plan, "sources": [source]}
+
+
 def measure(args):
     raw = PLAN.read_bytes().replace(b"\r\n", b"\n")
     if digest(raw) != PLAN_SHA256:
         raise ValueError("the frozen corpus changed")
     plan = json.loads(raw)
+    if args.current:
+        plan = live_inventory(plan)
+        raw = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode()
     engine = args.engine.resolve(strict=True)
     candidate = args.bee_engine.resolve(strict=True) if args.bee_engine else engine
     hive = args.compiler.resolve(strict=True) if args.compiler else None
@@ -165,11 +186,11 @@ def measure(args):
                   timeout_seconds=plan["timeout_seconds"], reference_sha256=digest(engine.read_bytes()),
                   candidate_sha256=digest(candidate.read_bytes()), mode="hive" if hive else "bee",
                   compiler_sha256=digest(hive.read_bytes()) if hive else None,
-                  scope="Bee only" if args.bee_only else "full", sources=[])
+                  scope="current Bee HEAD" if args.current else "Bee only" if args.bee_only else "full", sources=[])
     with tempfile.TemporaryDirectory() as work:
         if any((p / "b.toml").exists() for p in Path(work).parents):
             raise ValueError("choose a temporary directory outside a Bee project")
-        roots = [REPO] if args.bee_only else [REPO, args.queens]
+        roots = [REPO] if args.bee_only or args.current else [REPO, args.queens]
         for i, repo in enumerate(roots):
             extract(repo, plan["sources"][i], Path(work) / str(i))
         for i in range(len(roots)):
@@ -257,6 +278,7 @@ def main():
     corpus = parser.add_mutually_exclusive_group()
     corpus.add_argument("--queens", type=Path, default=REPO.parent / "queens-hive")
     corpus.add_argument("--bee-only", action="store_true", help="explicit partial run for Bee CI")
+    corpus.add_argument("--current", action="store_true", help="separate inventory of all Bee sources at HEAD")
     parser.add_argument("--out", type=Path, required=True, help="new report file")
     parser.add_argument("--against", type=Path, help="gate regressions against a full or compact report")
     parser.add_argument("--baseline-out", type=Path, help="also save a compact baseline on success")

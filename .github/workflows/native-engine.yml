@@ -114,6 +114,12 @@ jobs:
           python -I experiments/toolchain/coverage.py --engine ./bvm \
             --bee-engine "$RUNNER_TEMP/permanence/bee" --queens .coverage-reference/queens-hive \
             --against experiments/toolchain/checkpoint.json --require-parity --out "$RUNNER_TEMP/permanence/coverage.json"
+          python -I experiments/toolchain/coverage.py --engine ./bvm \
+            --bee-engine "$RUNNER_TEMP/permanence/bee" --current --require-parity \
+            --out "$RUNNER_TEMP/permanence/current.json"
+          python -I -B experiments/toolchain/executable_behavior.py --engine ./bvm \
+            --bee "$RUNNER_TEMP/permanence/bee" --queens .coverage-reference/queens-hive \
+            --out "$RUNNER_TEMP/permanence/execution.json"
           python -I experiments/toolchain/clients/replay.py --bee "$RUNNER_TEMP/permanence/bee"
       - name: Check the downloadable pure Bee runner and write its receipt
         shell: bash
