@@ -1,6 +1,6 @@
 fn lexChars(s: Text) -> List[Text] = [c for c in cut_text(swap_text(s, "", "|:"), "|:") where c != ""]
 fn ident(word: Text) -> Bool =
-    let alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+    let alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_åäöÅÄÖæøÆØ"
     let chars = lexChars(word)
     tally(chars) > 0 and has_text(alphabet, chars[0] ?? "") and tally([c for c in chars where not has_text(alphabet + "0123456789", c)]) == 0
 fn decimal(word: Text) -> Bool =
@@ -62,7 +62,7 @@ fn divided(xs: List[Text], mark: Text) -> List[List[Text]] =
     [span(xs, (bounds[i] ?? 0) + 1, bounds[i + 1] ?? 0) for i in steps(tally(bounds) - 1) where tally(xs) > 0 and (bounds[i] ?? -1) != tally(xs) - 1]
 fn pieces(xs: List[Text]) -> List[List[Text]] = divided(xs, ",")
 fn precedence(s: Text) -> Int =
-    if s == "??" then 2 else if s == "or" then 3 else if s == "and" then 4 else if s in ["==","!=","<",">","<=",">=","in"] then 5 else if s == "+" or s == "-" then 7 else if s == "*" or s == "%" or s == "/" then 8 else 99
+    if s == "??" then 2 else if s == "or" then 3 else if s == "and" then 4 else if s in ["==","!=","<",">","<=",">=","in"] then 5 else if s == "as" then 6 else if s == "+" or s == "-" then 7 else if s == "*" or s == "%" or s == "/" then 8 else 99
 fn weakest(xs: List[Text], top: List[Int], j: Int, best: Int, rank: Int) -> Int =
     let pos = top[j] ?? -1
     let op = at(xs, pos)
@@ -111,11 +111,15 @@ fn dictionary(xs: List[Text]) -> Form =
     let binder = at(xs, f + 1)
     let tail = if w == tally(xs) then pieces(tokens()) else [rest(xs, w + 1)]
     if f == tally(xs) then form("dict", "", dictionaryPairs(pieces(xs), 0)) else if f >= w or colon >= f or not legal(binder) or at(xs, f + 2) != "in" then invalid() else form("eachDict", binder, [span(xs, f + 3, w), span(xs, 0, colon), span(xs, colon + 1, f)] + tail)
+fn updateForm(base: List[Text], groups: List[List[Text]]) -> Form =
+    let fields = [at(g, 0) for g in groups]
+    let bad = [g for g in groups where not legal(at(g, 0)) or at(g, 1) != ":"]
+    if tally(bad) != 0 or tally(groups) == 0 then invalid() else Form { op = "record_with", key = "", fields = fields, args = [base] + [rest(g, 2) for g in groups] }
 fn delimited(xs: List[Text], p: Int) -> Form =
     let key = at(xs, 0)
     let left = at(xs, p)
     let inside = span(xs, p + 1, tally(xs) - 1)
-    if not pair(left, at(xs, tally(xs) - 1)) then invalid() else if left == "{" and p == 0 then dictionary(inside) else if left == "[" and p == 0 then collection(inside) else if left == "[" then form("index", "", [span(xs, 0, p), inside]) else if left == "(" and p == 0 then form("group", "", [inside]) else if p != 1 or not legal(key) then invalid() else if left == "(" then invocation(key, pieces(inside)) else construct(key, pieces(inside))
+    if not pair(left, at(xs, tally(xs) - 1)) then invalid() else if left == "(" and p == 3 and at(xs, 1) == "." and legal(key) and legal(at(xs, 2)) then Form { op = "variant", key = key, fields = [at(xs, 2)], args = pieces(inside) } else if left == "{" and p >= 2 and at(xs, p - 1) == "with" then updateForm(span(xs, 0, p - 1), pieces(inside)) else if left == "{" and p == 0 and at(inside, 1) == "=" then construct("", pieces(inside)) else if left == "{" and p == 0 then dictionary(inside) else if left == "[" and p == 0 then collection(inside) else if left == "[" then form("index", "", [span(xs, 0, p), inside]) else if left == "(" and p == 0 then form("group", "", [inside]) else if p != 1 or not legal(key) then invalid() else if left == "(" then invocation(key, pieces(inside)) else construct(key, pieces(inside))
 fn reductionRows(rhs: List[Text]) -> List[List[Text]] =
     let brace = locate(rhs, surface(rhs, 0, 0), "{")
     divided(span(rhs, brace + 1, tally(rhs) - 1), ";")
@@ -171,19 +175,32 @@ fn casesForm(xs: List[Text]) -> Form =
     let pivot = at(xs, 1)
     let rows = divided(span(xs, 3, tally(xs) - 1), ";")
     if not legal(pivot) or at(xs, tally(xs) - 1) != "}" then invalid() else form("group", "", [caseRows(pivot, rows, 0)])
+fn measureForm(op: Text, value: List[Text], spec: List[Text]) -> Form =
+    let single = tally(spec) == 1
+    let ratio = tally(spec) == 3 and at(spec, 1) == "per"
+    let good = legal(at(spec, 0))
+    if not good or not (single or ratio) then invalid() else Form { op = op, key = at(spec, 0), args = [value], fields = [at(spec, 2)] }
+fn alternatives(xs: List[Text]) -> List[List[Text]] =
+    let top = surface(xs, 0, 0)
+    let marks = [-1] + [j for j in top where at(xs, j) == "," or at(xs, j) == ";"] + [tally(xs)]
+    [span(xs, (marks[i] ?? 0) + 1, marks[i + 1] ?? 0) for i in steps(tally(marks) - 1) where (marks[i] ?? -1) != tally(xs) - 1]
+fn matchForm(xs: List[Text], top: List[Int]) -> Form =
+    let brace = locate(xs, top, "{")
+    let choices = alternatives(span(xs, brace + 1, tally(xs) - 1))
+    if tally(choices) == 0 or at(xs, tally(xs) - 1) != "}" then invalid() else form("match", "", [span(xs, 1, brace)] + choices)
 fn decompose(xs: List[Text], top: List[Int]) -> Form =
     let n = tally(xs)
     let first = at(xs, 0)
     let last = top[tally(top) - 1] ?? -1
     let cut = if first == "if" or tally(top) == 1 then -1 else weakest(xs, top, 0, -1, 99)
-    if n == 0 or last < 0 then invalid() else if first == "cases" and at(xs, 2) == "{" then casesForm(xs) else if first == "let" then inlineLet(xs, top) else if first == "summarize" then summaryForm(xs, top) else if first == "count" and (at(xs, 1) in ["adjacent","earlier"]) then historyForm(xs, top) else if first == "if" then conditional(xs, top) else if cut >= 0 then form("binary", at(xs, cut), [span(xs, 0, cut), rest(xs, cut + 1)]) else if first == "not" or first == "-" then form("unary", first, [rest(xs, 1)]) else if opening(at(xs, last)) then delimited(xs, last) else if n >= 3 and at(xs, n - 2) == "." and legal(at(xs, n - 1)) then form("field", at(xs, n - 1), [span(xs, 0, n - 2)]) else if n == 1 then form("atom", first, pieces(tokens())) else invalid()
+    if n == 0 or last < 0 then invalid() else if first == "cases" and at(xs, 2) == "{" then casesForm(xs) else if first == "let" then inlineLet(xs, top) else if first == "summarize" then summaryForm(xs, top) else if first == "match" then matchForm(xs, top) else if first == "count" and (at(xs, 1) in ["adjacent","earlier"]) then historyForm(xs, top) else if first == "if" then conditional(xs, top) else if cut >= 0 and at(xs, cut) == "as" then measureForm("convert", span(xs, 0, cut), rest(xs, cut + 1)) else if cut >= 0 then form("binary", at(xs, cut), [span(xs, 0, cut), rest(xs, cut + 1)]) else if first == "not" or first == "-" then form("unary", first, [rest(xs, 1)]) else if opening(at(xs, last)) then delimited(xs, last) else if n >= 3 and at(xs, n - 2) == "." and legal(at(xs, n - 1)) then form("field", at(xs, n - 1), [span(xs, 0, n - 2)]) else if n == 1 then form("atom", first, pieces(tokens())) else if decimal(first) or floating(first) then measureForm("measure", [first], rest(xs, 1)) else invalid()
 
 
 fn entry(key: Text, value: Text) -> Text = ";" + key + ":" + value + ";"
 fn lookup(env: Text, key: Text) -> Text =
     let tag = ";" + key + ":"
     if has_text(env, tag) then (cut_text(cut_text(env, tag)[1] ?? "", ";")[0] ?? "") else ""
-fn occupied(env: Text, key: Text) -> Bool = lookup(env, "%alias" + key) != "" or lookup(env, key) != "" or lookup(env, "@" + key) != "" or lookup(env, "#" + key) != ""
+fn occupied(env: Text, key: Text) -> Bool = lookup(env, "%enum." + key) != "" or lookup(env, "%alias" + key) != "" or lookup(env, key) != "" or lookup(env, "@" + key) != "" or lookup(env, "#" + key) != ""
 fn listOf(kind: Text) -> Text = "List[" + kind + "]"
 fn dictionaryOf(kind: Text) -> Text = "Dict[Text, " + kind + "]"
 fn inner(kind: Text) -> Text =
@@ -202,7 +219,7 @@ fn scalar(kind: Text) -> Bool = numeric(kind) or kind == "Text" or kind == "Bool
 fn wordSpec(key: Text) -> Text =
     if key == "read_input" then "stdin_text_preview:Text:" else if key == "write_json" then "json_encode:Text:*" else if key == "spell" then "to_text:Text:*" else if key == "tally" then "len:Int:collection" else if key == "steps" then "range:List[Int]:Int" else if key == "total" then "sum:Int:List[Int]" else if key == "stitch" then "join:Text:List[Text],Text" else if key == "strip" then "trim:Text:Text" else ""
 fn moreWords(key: Text) -> Text =
-    if key == "as_integer" then "to_int:Int:number" else if key == "pick_low" then "min:Int:Int,Int" else if key == "pick_high" then "max:Int:Int,Int" else if key == "swap_text" then "str_replace:Text:Text,Text,Text" else if key == "cut_text" then "str_split:List[Text]:Text,Text" else if key == "begins_with" then "str_starts:Bool:Text,Text" else if key == "finishes_with" then "str_ends:Bool:Text,Text" else if key == "has_text" then "str_contains:Bool:Text,Text" else ""
+    if key == "as_integer" then "to_int:Int:number" else if key == "swap_text" then "str_replace:Text:Text,Text,Text" else if key == "cut_text" then "str_split:List[Text]:Text,Text" else if key == "begins_with" then "str_starts:Bool:Text,Text" else if key == "finishes_with" then "str_ends:Bool:Text,Text" else if key == "has_text" then "str_contains:Bool:Text,Text" else ""
 fn textWords(key: Text) -> Text =
     if key == "quiet" then "lower:Text:Text" else if key == "loud" then "upper:Text:Text" else if key == "quiet_text" then "str_lower:Text:Text" else if key == "loud_text" then "str_upper:Text:Text" else if key == "strip_edges" then "str_trim:Text:Text" else if key == "stitch_text" then "str_join:Text:List[Text],Text" else if key == "spell_value" then "text:Text:scalar" else if key == "write_typed_json" then "to_json:Text:typed" else if key == "next_line" then "read_line:Text:" else ""
 fn integerWords(key: Text) -> Text =
@@ -210,8 +227,52 @@ fn integerWords(key: Text) -> Text =
 fn coreSpec(key: Text) -> Text = wordSpec(key) + moreWords(key) + textWords(key) + integerWords(key)
 fn accepts(expected: Text, actual: Text, count: Int) -> Bool =
     if expected == actual then true else if count != 1 then false else if expected == "collection" then actual == "Text" or begins_with(actual, "List[") or begins_with(actual, "Dict[") else if expected == "number" then actual == "Text" or numeric(actual) or actual == "Any" else if expected == "scalar" then scalar(actual) or actual == "Any" else if expected == "typed" then actual != "Any" else expected == "*"
-record Term { kind: Text, code: Text, error: Text, effect: Bool }
-fn fail(code: Text) -> Term = Term { kind = "", code = "", error = code, effect = false }
+fn currency(name: Text) -> Bool = name in ["AUD","BRL","CAD","CHF","CNY","CZK","DKK","EUR","GBP","HKD","HUF","INR","ISK","JPY","KRW","MXN","NOK","NZD","PLN","SEK","SGD","TRY","USD","ZAR"]
+fn unitData(name: Text) -> List[Text] = cut_text(lookup(";A:Float[A^1]|1|0;;AUD:Float[AUD^1]|1|0;;B:Float[bit^1]|8|0;;BRL:Float[BRL^1]|1|0;;C:Float[A^1*s^1]|1|0;;CAD:Float[CAD^1]|1|0;;CHF:Float[CHF^1]|1|0;;CNY:Float[CNY^1]|1|0;;CZK:Float[CZK^1]|1|0;;DKK:Float[DKK^1]|1|0;;EUR:Float[EUR^1]|1|0;;GB:Float[bit^1]|8000000000|0;;GBP:Float[GBP^1]|1|0;;GHz:Float[s^-1]|1000000000|0;;Gbit:Float[bit^1]|1000000000|0;;GiB:Float[bit^1]|8589934592|0;;HKD:Float[HKD^1]|1|0;;HUF:Float[HUF^1]|1|0;;Hz:Float[s^-1]|1|0;;INR:Float[INR^1]|1|0;;ISK:Float[ISK^1]|1|0;;J:Float[kg^1*m^2*s^-2]|1|0;;JPY:Float[JPY^1]|1|0;;K:Float[Tabs^1]|1|0;;KRW:Float[KRW^1]|1|0;;KiB:Float[bit^1]|8192|0;;MB:Float[bit^1]|8000000|0;;MHz:Float[s^-1]|1000000|0;;MJ:Float[kg^1*m^2*s^-2]|1000000|0;;MW:Float[kg^1*m^2*s^-3]|1000000|0;;MWh:Float[kg^1*m^2*s^-2]|3600000000|0;;MXN:Float[MXN^1]|1|0;;Mbit:Float[bit^1]|1000000|0;;MiB:Float[bit^1]|8388608|0;;N:Float[kg^1*m^1*s^-2]|1|0;;NOK:Float[NOK^1]|1|0;;NZD:Float[NZD^1]|1|0;;PLN:Float[PLN^1]|1|0;;Pa:Float[kg^1*m^-1*s^-2]|1|0;;SEK:Float[SEK^1]|1|0;;SGD:Float[SGD^1]|1|0;;TB:Float[bit^1]|8000000000000|0;;TRY:Float[TRY^1]|1|0;;TiB:Float[bit^1]|8796093022208|0;;USD:Float[USD^1]|1|0;;V:Float[A^-1*kg^1*m^2*s^-3]|1|0;;W:Float[kg^1*m^2*s^-3]|1|0;;Wh:Float[kg^1*m^2*s^-2]|3600|0;;ZAR:Float[ZAR^1]|1|0;;atm:Float[kg^1*m^-1*s^-2]|101325|0;;au:Float[m^1]|149597870700|0;;bar:Float[kg^1*m^-1*s^-2]|100000|0;;bit:Float[bit^1]|1|0;;cal:Float[kg^1*m^2*s^-2]|523/125|0;;cd:Float[cd^1]|1|0;;cent:Float[EUR^1]|1/100|0;;cl:Float[m^3]|1/100000|0;;cm:Float[m^1]|1/100|0;;cm2:Float[m^2]|1/10000|0;;cm3:Float[m^3]|1/1000000|0;;dC:Float[K^1]|1|0;;dF:Float[K^1]|5/9|0;;dK:Float[K^1]|1|0;;day:Float[s^1]|86400|0;;deg:Float[rad^1]|176855943800711/10133099161583616|0;;degC:Float[Tabs^1]|1|5463/20;;degF:Float[Tabs^1]|5/9|45967/180;;dl:Float[m^3]|1/10000|0;;dm:Float[m^1]|1/10|0;;ft:Float[m^1]|381/1250|0;;ft2:Float[m^2]|145161/1562500|0;;ft3:Float[m^3]|55306341/1953125000|0;;g:Float[kg^1]|1/1000|0;;gal:Float[m^3]|473176473/125000000000|0;;h:Float[s^1]|3600|0;;hPa:Float[kg^1*m^-1*s^-2]|100|0;;ha:Float[m^2]|10000|0;;hg:Float[kg^1]|1/10|0;;hp:Float[kg^1*m^2*s^-3]|588399/800|0;;inch:Float[m^1]|127/5000|0;;inch2:Float[m^2]|16129/25000000|0;;inch3:Float[m^3]|2048383/125000000000|0;;kB:Float[bit^1]|8000|0;;kHz:Float[s^-1]|1000|0;;kJ:Float[kg^1*m^2*s^-2]|1000|0;;kN:Float[kg^1*m^1*s^-2]|1000|0;;kPa:Float[kg^1*m^-1*s^-2]|1000|0;;kV:Float[A^-1*kg^1*m^2*s^-3]|1000|0;;kW:Float[kg^1*m^2*s^-3]|1000|0;;kWh:Float[kg^1*m^2*s^-2]|3600000|0;;kbit:Float[bit^1]|1000|0;;kcal:Float[kg^1*m^2*s^-2]|4184|0;;kg:Float[kg^1]|1|0;;km:Float[m^1]|1000|0;;km2:Float[m^2]|1000000|0;;knot:Float[m^1*s^-1]|463/900|0;;kr:Float[SEK^1]|1|0;;l:Float[m^3]|1/1000|0;;lb:Float[kg^1]|45359237/100000000|0;;m:Float[m^1]|1|0;;m2:Float[m^2]|1|0;;m3:Float[m^3]|1|0;;mA:Float[A^1]|1/1000|0;;mAh:Float[A^1*s^1]|18/5|0;;mV:Float[A^-1*kg^1*m^2*s^-3]|1/1000|0;;mg:Float[kg^1]|1/1000000|0;;mi:Float[m^1]|201168/125|0;;mil:Float[m^1]|10000|0;;min:Float[s^1]|60|0;;ml:Float[m^3]|1/1000000|0;;mm:Float[m^1]|1/1000|0;;mm2:Float[m^2]|1/1000000|0;;mol:Float[mol^1]|1|0;;mph:Float[m^1*s^-1]|1397/3125|0;;ms:Float[s^1]|1/1000|0;;nm:Float[m^1]|1/1000000000|0;;nmi:Float[m^1]|1852|0;;ns:Float[s^1]|1/1000000000|0;;ohm:Float[A^-2*kg^1*m^2*s^-3]|1|0;;oz:Float[kg^1]|45359237/1600000000|0;;rad:Float[rad^1]|1|0;;rpm:Float[s^-1]|1/60|0;;s:Float[s^1]|1|0;;t:Float[kg^1]|1000|0;;turn:Float[rad^1]|884279719003555/140737488355328|0;;ug:Float[kg^1]|1/1000000000|0;;um:Float[m^1]|1/1000000|0;;us:Float[s^1]|1/1000000|0;;week:Float[s^1]|604800|0;;yd:Float[m^1]|1143/1250|0;;öre:Float[SEK^1]|1/100|0;", name), "|")
+fn unitType(name: Text) -> Text = lookup(";Acceleration:Float[m^1*s^-2];;Amount:Float[mol^1];;Angle:Float[rad^1];;Area:Float[m^2];;Charge:Float[A^1*s^1];;Current:Float[A^1];;Data:Float[bit^1];;DataRate:Float[bit^1*s^-1];;Density:Float[kg^1*m^-3];;Duration:Float[s^1];;Effekt:Float[kg^1*m^2*s^-3];;Energi:Float[kg^1*m^2*s^-2];;Energy:Float[kg^1*m^2*s^-2];;Force:Float[kg^1*m^1*s^-2];;Frequency:Float[s^-1];;Hastighet:Float[m^1*s^-1];;Length:Float[m^1];;Längd:Float[m^1];;Mass:Float[kg^1];;Massa:Float[kg^1];;Power:Float[kg^1*m^2*s^-3];;Pressure:Float[kg^1*m^-1*s^-2];;Resistance:Float[A^-2*kg^1*m^2*s^-3];;Speed:Float[m^1*s^-1];;Sträcka:Float[m^1];;Temperatur:Float[Tabs^1];;Temperature:Float[Tabs^1];;TemperatureDifference:Float[K^1];;Tid:Float[s^1];;Tryck:Float[kg^1*m^-1*s^-2];;Vikt:Float[kg^1];;Voltage:Float[A^-1*kg^1*m^2*s^-3];;Volume:Float[m^3];;Volym:Float[m^3];;Yta:Float[m^2];", name)
+fn dimensionParts(kind: Text) -> List[Text] =
+    if begins_with(kind, "Float[") and has_text(kind, "^") then cut_text(inner(kind), "*") else tokens()
+fn exponent(parts: List[Text], key: Text) -> Int =
+    let values = [as_integer(at(cut_text(p, "^"), 1)) for p in parts where begins_with(p, key + "^")]
+    values[0] ?? 0
+fn dimensionProduct(a: Text, b: Text, sign: Int) -> Text =
+    let left = dimensionParts(a)
+    let right = dimensionParts(b)
+    let known = [at(cut_text(p, "^"), 0) for p in left]
+    let other = [at(cut_text(p, "^"), 0) for p in right]
+    let keys = line_up(known + [k for k in other where not (k in known)])
+    let powers = [exponent(left, k) + sign * exponent(right, k) for k in keys]
+    let kept = [at(keys, i) + "^" + spell(powers[i] ?? 0) for i in steps(tally(keys)) where (powers[i] ?? 0) != 0]
+    if tally(kept) == 0 then "Float" else "Float[" + stitch(kept, "*") + "]"
+fn dimensionType(xs: List[Text]) -> Text =
+    let key = at(xs, 0)
+    let dim = unitType(key)
+    let a = at(xs, 2)
+    let b = at(xs, 4)
+    let n = tally(xs)
+    let brackets = at(xs, 1) == "[" and at(xs, n - 1) == "]"
+    if n == 1 then dim else if not brackets then "" else if n == 4 and dim != "" and at(unitData(a), 0) == dim then dim else if n == 4 and (key == "Money" or key == "Pengar") and currency(a) then at(unitData(a), 0) else if n == 6 and (key == "Rate" or key == "Kurs") and at(xs, 3) == "," and currency(a) and currency(b) then dimensionProduct(at(unitData(a), 0), at(unitData(b), 0), -1) else ""
+record Ratio { n: Int, d: Int }
+fn ratioValue(raw: Text) -> Ratio =
+    let parts = cut_text(raw, "/")
+    let fraction = at(cut_text(raw, "."), 1)
+    let digits = swap_text(at(parts, 0), ".", "")
+    let scale = if fraction == "" then 1 else as_integer("1" + stitch(["0" for i in steps(tally(fraction))], ""))
+    if raw == "" then Ratio { n = 0, d = 0 } else Ratio { n = as_integer(digits), d = if tally(parts) == 2 then as_integer(at(parts, 1)) else scale }
+fn ratioApply(op: Text, a: Ratio, b: Ratio) -> Ratio =
+    let numerator = if op == "add" then a.n * b.d + b.n * a.d else if op == "sub" then a.n * b.d - b.n * a.d else if op == "mul" then a.n * b.n else a.n * b.d
+    Ratio { n = numerator, d = a.d * (if op == "div" then b.n else b.d) }
+fn significant(chars: List[Text], n: Int) -> Text =
+    if n > 0 and at(chars, n - 1) == "0" then significant(chars, n - 1) else if n > 0 then "." + stitch(span(chars, 0, n), "") else ""
+fn floatWire(r: Ratio) -> Text =
+    let value = write_json(r.n / r.d)
+    let raw = swap_text(value, "-", "")
+    let power = tally(at(cut_text(raw, "."), 0)) - 1
+    let digits = lexChars(swap_text(raw, ".", ""))
+    let sign = if begins_with(value, "-") then "-" else ""
+    if power < 6 or has_text(value, "e") then value else sign + at(digits, 0) + significant(rest(digits, 1), tally(digits) - 1) + "e+" + (if power < 10 then "0" else "") + spell(power)
+record Term { kind: Text, code: Text, error: Text, effect: Bool, exact: Text }
+fn fail(code: Text) -> Term = Term { kind = "", code = "", error = code, effect = false, exact = "" }
 fn noTerms() -> List[Term] = [fail("") for i in steps(0)]
 fn termAt(args: List[Term], i: Int) -> Term = args[i] ?? fail("E_SYNTAX")
 fn kindAt(args: List[Term], i: Int) -> Text = termAt(args, i).kind
@@ -219,11 +280,59 @@ fn node(op: Text, kind: Text, value: Text, args: List[Term]) -> Term =
     let val = if value == "" then "" else ",\"value\":" + value
     let operands = if tally(args) == 0 then "" else ",\"operands\":[" + stitch([arg.code for arg in args], ",") + "]"
     let raw = "{\"op\":" + write_json(op) + ",\"type\":" + write_json(kind) + val + operands + "}"
-    if kind == "" then fail("E_TYPE") else Term { kind = kind, code = raw, error = "", effect = tally([true for arg in args where arg.effect]) > 0 }
+    if kind == "" then fail("E_TYPE") else Term { kind = kind, code = raw, error = "", effect = tally([true for arg in args where arg.effect]) > 0, exact = if op == "literal" and numeric(kind) then value else "" }
+fn ratioNode(kind: Text, amount: Ratio) -> Term =
+    let value = node("literal", kind, floatWire(amount), noTerms())
+    Term { kind = kind, code = value.code, error = "", effect = false, exact = spell(amount.n) + "/" + spell(amount.d) }
+fn resolveUnit(name: Text, env: Text) -> List[Text] =
+    let local = lookup(env, "^unit." + name)
+    if local == "" then unitData(name) else cut_text(local, "|")
+fn measured(shape: Form, value: Term, env: Text) -> Term =
+    let first = resolveUnit(shape.key, env)
+    let per = at(shape.fields, 0)
+    let second = if per == "" then ["Float","1","0"] else resolveUnit(per, env)
+    let a = at(first, 0)
+    let b = at(second, 0)
+    let invalidUnit = a == "" or b == "" or (per != "" and (a == "Float[Tabs^1]" or b == "Float[Tabs^1]"))
+    let kind = if per == "" then a else dimensionProduct(a, b, -1)
+    let scale = ratioApply("div", ratioValue(at(first, 1)), ratioValue(at(second, 1)))
+    let offset = ratioValue(at(first, 2))
+    let source = ratioValue(value.exact)
+    let direct = shape.op == "measure"
+    let adjusted = if direct then ratioApply("add", ratioApply("mul", source, scale), offset) else ratioApply("div", ratioApply("sub", source, offset), scale)
+    let shift = if offset.n == 0 or invalidUnit then "" else "{\"op\":\"sub\",\"operands\":[" + value.code + "," + ratioNode("Float", offset).code + "]}"
+    let shifted = if shift == "" then value else Term { kind = "Float", code = shift, error = "", effect = value.effect, exact = "" }
+    if invalidUnit then fail("E_UNIT") else if direct and numeric(value.kind) then ratioNode(kind, adjusted) else if direct or value.kind != kind then fail("E_UNIT") else if value.exact != "" then ratioNode("Float", adjusted) else node("div", "Float", "", [shifted, ratioNode("Float", scale)])
+fn dimensionResult(op: Text, a: Text, b: Text) -> Text =
+    let absolute = "Float[Tabs^1]"
+    let difference = "Float[K^1]"
+    let product = op == "mul" or op == "div"
+    let aNum = numeric(a) or tally(dimensionParts(a)) > 0
+    let bNum = numeric(b) or tally(dimensionParts(b)) > 0
+    if not aNum or not bNum then "" else if product and (a == absolute or b == absolute) then "" else if product then dimensionProduct(a, b, if op == "mul" then 1 else -1) else if op == "cmp" and a == b then "Bool" else if a == absolute and b == absolute and op == "sub" then difference else if a == absolute and b == difference and (op == "add" or op == "sub") then absolute else if a == difference and b == absolute and op == "add" then absolute else if a == b and a != absolute and (op in ["add","sub","mod"]) then a else ""
+fn dimensionNode(op: Text, value: Text, args: List[Term]) -> Term =
+    let left = termAt(args, 0)
+    let right = termAt(args, 1)
+    let kind = dimensionResult(op, left.kind, right.kind)
+    let units = dimensionParts(kind)
+    let cash = tally(units) == 1 and currency(at(cut_text(at(units, 0), "^"), 0)) and finishes_with(at(units, 0), "^1")
+    let known = left.exact != "" and right.exact != "" and (op in ["add","sub","mul","div"])
+    if kind == "" then fail("E_UNIT") else if op == "div" and right.exact != "" and ratioValue(right.exact).n == 0 then fail("E_DIV_ZERO") else if known then ratioNode(kind, ratioApply(op, ratioValue(left.exact), ratioValue(right.exact))) else if cash and (op in ["add","sub","mul"]) then node("core", kind, write_json("money_" + op), args) else node(op, kind, value, args)
+fn encodedValues(values: List[Text]) -> Text =
+    swap_text(swap_text(stitch(values, "\t"), "%", "%25"), ";", "%3B")
+fn decodedValues(data: Text) -> List[Text] =
+    cut_text(swap_text(swap_text(data, "%3B", ";"), "%25", "%"), "\t")
+fn domainKind(value: Text) -> Text =
+    if begins_with(value, "\"") then "Text" else if value == "true" or value == "false" then "Bool" else "Int"
+fn groupLiteral(data: Text) -> Term =
+    let values = decodedValues(data)
+    let kind = domainKind(at(values, 0))
+    node("list", listOf(kind), "", [node("literal", kind, value, noTerms()) for value in values])
 fn atom(key: Text, env: Text) -> Term =
     let literal = if begins_with(key, "\"") then "Text" else if key == "true" or key == "false" then "Bool" else if decimal(key) then "Int" else if floating(key) then "Float" else ""
     let kind = if literal == "" then lookup(env, key) else ""
-    if key == "none" then node("literal", "None", "", noTerms()) else if literal != "" then node("literal", literal, key, noTerms()) else if kind != "" and lookup(env, "%pure") != "" and lookup(env, "^" + key) != "" then fail("E_EFFECT") else if kind != "" then node("name", kind, write_json(key), noTerms()) else if legal(key) then fail("E_NAME") else fail("E_SYNTAX")
+    let group = if literal == "" and kind == "" then lookup(env, "^group." + key) else ""
+    if group != "" then groupLiteral(group) else if key == "none" then node("literal", "None", "", noTerms()) else if literal != "" then node("literal", literal, key, noTerms()) else if kind != "" and lookup(env, "%pure") != "" and lookup(env, "^" + key) != "" then fail("E_EFFECT") else if kind != "" then node("name", kind, write_json(key), noTerms()) else if legal(key) then fail("E_NAME") else fail("E_SYNTAX")
 fn numberFact(op: Text, a: Int, b: Int) -> Text =
     if op == "+" then spell(a + b) else if op == "-" then spell(a - b) else if op == "*" then spell(a * b) else if op == "<" then write_json(a < b) else if op == ">" then write_json(a > b) else if op == "<=" then write_json(a <= b) else if op == ">=" then write_json(a >= b) else ""
 fn combineFact(op: Text, a: Text, b: Text) -> Text =
@@ -289,8 +398,9 @@ fn call(shape: Form, args: List[Term], env: Text, hint: Text) -> Term =
     let key = shape.key
     let signature = lookup(env, "@" + key)
     let effect = if signature == "" then key == "read_input" or key == "next_line" else lookup(env, "$" + key) != ""
-    let value = if lookup(env, key) != "" then fail("E_NAME") else if tally(shape.fields) > 0 then fail("E_TYPE") else if signature == "" then builtin(shape, args, env, hint) else if violates(shape, env) then fail("E_PRECONDITION") else userCall(key, args, signature)
-    if not effect or value.error != "" then value else if lookup(env, "%pure") != "" or lookup(env, "%permit") == "restricted" then fail("E_EFFECT") else Term { kind = value.kind, code = value.code, error = "", effect = true }
+    let owner = if begins_with(key, "__m_") then lookup(env, "%owner" + key) else ""
+    let value = if owner != "" and lookup(env, owner) != "" then fail("E_TYPE") else if lookup(env, key) != "" then fail("E_NAME") else if tally(shape.fields) > 0 then fail("E_TYPE") else if signature == "" then builtin(shape, args, env, hint) else if violates(shape, env) then fail("E_PRECONDITION") else userCall(key, args, signature)
+    if not effect or value.error != "" then value else if lookup(env, "%pure") != "" or lookup(env, "%permit") == "restricted" then fail("E_EFFECT") else Term { kind = value.kind, code = value.code, error = "", effect = true, exact = "" }
 fn namedArg(fields: List[Text], args: List[Term], name: Text) -> Term =
     let position = locate(fields, steps(tally(fields)), name)
     termAt(args, position)
@@ -311,6 +421,15 @@ fn constructor(shape: Form, args: List[Term], env: Text) -> Term =
     let data = "{\"fields\":" + write_json(fields) + ",\"record\":" + write_json(key) + "}"
     let bad = [i for i in steps(tally(fields)) where not assignable(lookup(env, key + "." + at(fields, i)), kindAt(values, i))]
     if tally(args) != tally(fields) then fail("E_ARITY") else if named and line_up(fields) != line_up(shape.fields) then fail("E_NAME") else if tally(bad) > 0 then fail("E_TYPE") else node("record_make", key, data, values)
+fn updatedRecord(shape: Form, args: List[Term], env: Text) -> Term =
+    let kind = kindAt(args, 0)
+    let names = shape.fields
+    let types = [lookup(env, kind + "." + f) for f in names]
+    let bad = [f for f in names where tally([g for g in names where g == f]) != 1]
+    let values = [termAt(args, i + 1) for i in steps(tally(types))]
+    let wrong = [i for i in steps(tally(types)) where not assignable(at(types, i), kindAt(values, i))]
+    let widened = [if carriesFloat(at(types, i), env) and kindAt(values, i) == "Int" then guarded(termAt(values, i), at(types, i)) else termAt(values, i) for i in steps(tally(types))]
+    if lookup(env, "#" + kind) == "" then fail("E_TYPE") else if tally(bad) > 0 or ("" in types) then fail("E_NAME") else if tally(wrong) != 0 then fail("E_TYPE") else node("record_with", kind, write_json(names), [termAt(args, 0)] + widened)
 fn binaryName(key: Text) -> Text =
     if key == "+" then "add" else if key == "-" then "sub" else if key == "*" then "mul" else if key == "%" then "mod" else if key == "/" then "div" else if key == "??" then "coalesce" else if key == "in" then "contains" else if key == "and" or key == "or" then key else "cmp"
 
@@ -329,7 +448,7 @@ fn operator(op: Text, key: Text, args: List[Term]) -> Term =
     let b = kindAt(args, 1)
     let code = binaryName(key)
     let value = if code == "cmp" then write_json(key) else ""
-    if op == "binary" and key == "in" and (a == "Text" or a == "Any") and begins_with(b, "Dict[") then node("dict_key_contains_preview", "Bool", "", args) else if op == "binary" and key == "??" and not begins_with(a, "Option[") and optional(a) == optional(b) then termAt(args, 0) else if op == "binary" then node(code, binaryType(key, a, b), value, args) else if op == "unary" and key == "not" and a == "Bool" then node("not", a, "", args) else if op == "unary" and key == "-" and numeric(a) then node("neg", a, "", args) else if op == "conditional" and a == "Bool" then conditionalNode(args) else fail("E_TYPE")
+    if op == "binary" and (begins_with(a, "Float[") or begins_with(b, "Float[")) then dimensionNode(code, value, args) else if op == "binary" and key == "in" and (a == "Text" or a == "Any") and begins_with(b, "Dict[") then node("dict_key_contains_preview", "Bool", "", args) else if op == "binary" and key == "??" and not begins_with(a, "Option[") and optional(a) == optional(b) then termAt(args, 0) else if op == "binary" then node(code, binaryType(key, a, b), value, args) else if op == "unary" and key == "not" and a == "Bool" then node("not", a, "", args) else if op == "unary" and key == "-" and numeric(a) then node("neg", a, "", args) else if op == "conditional" and a == "Bool" then conditionalNode(args) else fail("E_TYPE")
 fn dictionaryValue(args: List[Term]) -> Term =
     let kind = if tally(args) == 0 then "Any" else kindAt(args, 1)
     let bad = [i for i in steps(tally(args)) where i * 2 < tally(args) and (kindAt(args, i * 2) != "Text" or kindAt(args, i * 2 + 1) != kind)]
@@ -340,7 +459,7 @@ fn sequence(op: Text, key: Text, args: List[Term]) -> Term =
     let shape = if op == "eachDict" then "dict" else "list"
     let binder = "{\"binders\":[" + write_json(key) + "],\"shape\":" + write_json(shape) + "}"
     let uniform = tally([arg for arg in args where arg.kind != a]) == 0
-    if op == "list" and uniform then node(op, listOf(if a == "" then "Any" else a), "", args) else if op == "list" and tally([v for v in args where not numeric(v.kind)]) == 0 then node("list", "List[Float]", "", [guarded(v, "Float") for v in args]) else if op == "dict" then dictionaryValue(args) else if op == "index" and begins_with(a, "List[") and (b == "Int" or b == "Any") then node(op, optional(inner(a)), "", [termAt(args, 0), guarded(termAt(args, 1), "Int")]) else if op == "index" and begins_with(a, "Dict[") and (b == "Text" or b == "Any") then node("lookup", optional(inner(a)), "", [termAt(args, 0), guarded(termAt(args, 1), "Text")]) else if op == "each" and (tally(args) == 2 or kindAt(args, 2) == "Bool") then node(op, listOf(b), binder, args) else if op == "eachDict" and b == "Text" and (tally(args) == 3 or kindAt(args, 3) == "Bool") then node("each", dictionaryOf(kindAt(args, 2)), binder, args) else fail("E_TYPE")
+    if op == "list" and has_text(a, "^") then fail("E_UNIT") else if op == "list" and uniform then node(op, listOf(if a == "" then "Any" else a), "", args) else if op == "list" and tally([v for v in args where not numeric(v.kind)]) == 0 then node("list", "List[Float]", "", [guarded(v, "Float") for v in args]) else if op == "dict" then dictionaryValue(args) else if op == "index" and begins_with(a, "List[") and (b == "Int" or b == "Any") then node(op, optional(inner(a)), "", [termAt(args, 0), guarded(termAt(args, 1), "Int")]) else if op == "index" and begins_with(a, "Dict[") and (b == "Text" or b == "Any") then node("lookup", optional(inner(a)), "", [termAt(args, 0), guarded(termAt(args, 1), "Text")]) else if op == "each" and (tally(args) == 2 or kindAt(args, 2) == "Bool") then node(op, listOf(b), binder, args) else if op == "eachDict" and b == "Text" and (tally(args) == 3 or kindAt(args, 3) == "Bool") then node("each", dictionaryOf(kindAt(args, 2)), binder, args) else fail("E_TYPE")
 fn fieldKind(shape: Form, kind: Text, env: Text) -> Text =
     let source = shape.args[0] ?? tokens()
     let prefix = if begins_with(kind, "Dict[") and tally(source) == 1 then "." + at(source, 0) else kind
@@ -351,38 +470,82 @@ fn summaryNode(shape: Form, args: List[Term]) -> Term =
 fn historyNode(shape: Form, args: List[Term]) -> Term =
     let data = "{\"current\":" + write_json(at(shape.fields, 0)) + ",\"mode\":" + write_json(at(shape.fields, 1)) + ",\"past\":" + write_json(shape.key) + "}"
     if kindAt(args, 1) != "Bool" then fail("E_TYPE") else node("history_count", "Int", data, args)
+fn variantTypes(kind: Text, label: Text, env: Text) -> List[Text] =
+    rest(cut_text(lookup(env, "%variant." + kind + "." + label), "|"), 1)
+fn variantNode(shape: Form, args: List[Term], env: Text) -> Term =
+    let kind = shape.key
+    let label = at(shape.fields, 0)
+    let types = variantTypes(kind, label, env)
+    let values = [guarded(termAt(args, i), at(types, i)) for i in steps(tally(types))]
+    let data = "{\"enum\":" + write_json(kind) + ",\"variant\":" + write_json(label) + "}"
+    if lookup(env, "%variant." + kind + "." + label) == "" then fail("E_NAME") else if tally(args) != tally(types) then fail("E_ARITY") else if tally([v for v in values where v.error != ""]) > 0 then fail("E_TYPE") else node("enum_make", kind, data, values)
+record MatchArm { label: Text, data: Text, env: Text, rhs: List[Text], error: Text }
+fn armBinding(name: Text, kind: Text) -> Text = if name == "_" then "" else entry(name, kind) + entry("^" + name, "") + entry("!" + name, "")
+fn matchArm(xs: List[Text], kind: Text, env: Text) -> MatchArm =
+    let mark = locate(xs, surface(xs, 0, 0), "=>")
+    let tag = at(xs, 0)
+    let wild = tag == "_" and mark == 1
+    let label = if wild then "" else at(xs, 2)
+    let params = if mark > 3 then pieces(span(xs, 4, mark - 1)) else pieces(tokens())
+    let names = [at(g, 0) for g in params]
+    let types = variantTypes(kind, label, env)
+    let bindings = stitch([armBinding(at(names, i), at(types, i)) for i in steps(tally(names))], "")
+    let encoded = [if n == "_" then "@discard" else n for n in names]
+    let bad = not wild and (tag != kind or at(xs, 1) != "." or lookup(env, "%variant." + kind + "." + label) == "" or (mark != 3 and (at(xs, 3) != "(" or at(xs, mark - 1) != ")")))
+    let clashes = [g for g in params where tally(g) != 1 or not legal(at(g, 0)) or tally([name for name in names where name == at(g, 0)]) > 1]
+    let issue = if bad or mark == tally(xs) then "E_MATCH" else if tally(names) != tally(types) then "E_MATCH_ARITY" else if tally(clashes) > 0 then "E_NAME" else ""
+    let data = "[" + (if wild then "null" else write_json(label)) + "," + write_json(encoded) + "]"
+    MatchArm { label = label, data = data, env = bindings + env, rhs = rest(xs, mark + 1), error = issue }
+fn armError(arms: List[MatchArm], kind: Text, env: Text) -> Text =
+    let variants = lookup(env, "%enum." + kind)
+    let names = [a.label for a in arms]
+    let issue = at([a.error for a in arms where a.error != ""], 0)
+    let duplicates = [k for k in names where tally([s for s in names where s == k]) > 1]
+    let missing = [v for v in cut_text(variants, ",") where not (v in names)]
+    if issue != "" then issue else if variants == "" then "E_MATCH" else if tally(duplicates) > 0 then "E_MATCH_DUPLICATE" else if ("" in names) and at(names, tally(names) - 1) != "" then "E_MATCH" else if not ("" in names) and tally(missing) > 0 then "E_EXHAUSTIVE" else ""
+fn matchNode(source: Term, arms: List[MatchArm], values: List[Term]) -> Term =
+    let kind = kindAt(values, 0)
+    let error = at([v.error for v in values where v.error != ""], 0)
+    let data = "{\"arms\":[" + stitch([a.data for a in arms], ",") + "],\"enum\":" + write_json(source.kind) + "}"
+    if error != "" then fail(error) else if tally([v for v in values where v.kind != kind]) != 0 then fail("E_TYPE") else node("match", kind, data, [source] + values)
 fn lower(shape: Form, args: List[Term], env: Text, hint: Text) -> Term =
     let op = shape.op
     let key = shape.key
     let error = at([arg.error for arg in args where arg.error != ""], 0)
-    if error != "" then fail(error) else if op == "binary" and (key == "%" or key == "/") and fact(shape.args[1] ?? tokens(), env) == "0" then fail("E_DIV_ZERO") else if op == "invalid" then fail("E_SYNTAX") else if op == "typeError" then fail("E_TYPE") else if op == "summarize" then summaryNode(shape, args) else if op == "history_count" then historyNode(shape, args) else if op == "bind" then node("bind", kindAt(args, 1), write_json(key), args) else if op == "atom" then atom(key, env) else if op == "group" then termAt(args, 0) else if op == "call" and lookup(env, "#" + key) != "" then constructor(shape, args, env) else if op == "call" then call(shape, args, env, hint) else if op == "record" then makeRecord(key, shape.fields, args, env) else if op == "field" then node(op, fieldKind(shape, kindAt(args, 0), env), write_json(key), args) else if op in ["list","dict","each","eachDict","index"] then sequence(op, key, args) else operator(op, key, args)
+    if error != "" then fail(error) else if op == "variant" then variantNode(shape, args, env) else if op == "measure" or op == "convert" then measured(shape, termAt(args, 0), env) else if op == "binary" and (key == "%" or key == "/") and fact(shape.args[1] ?? tokens(), env) == "0" then fail("E_DIV_ZERO") else if op == "invalid" then fail("E_SYNTAX") else if op == "typeError" then fail("E_TYPE") else if op == "summarize" then summaryNode(shape, args) else if op == "history_count" then historyNode(shape, args) else if op == "bind" then node("bind", kindAt(args, 1), write_json(key), args) else if op == "atom" then atom(key, env) else if op == "group" then termAt(args, 0) else if op == "call" and lookup(env, "#" + key) != "" then constructor(shape, args, env) else if op == "call" then call(shape, args, env, hint) else if op == "record_with" then updatedRecord(shape, args, env) else if op == "record" then makeRecord(if key == "" then hint else key, shape.fields, args, env) else if op == "field" then node(op, fieldKind(shape, kindAt(args, 0), env), write_json(key), args) else if op in ["list","dict","each","eachDict","index"] then sequence(op, key, args) else operator(op, key, args)
 fn argumentHint(shape: Form, i: Int, env: Text, hint: Text) -> Text =
     let op = shape.op
     let key = shape.key
     let signature = if op == "call" then lookup(env, "@" + key) else ""
-    if op == "group" or op == "bind" then hint else if op == "summarize" and at(shape.fields, i + 1) == "Bool" then "Bool" else if op == "history_count" then "Bool" else if op == "conditional" then (if i == 0 then "Bool" else hint) else if op == "list" and begins_with(hint, "List[") then inner(hint) else if op == "each" then (if i == 1 then "Bool" else if begins_with(hint, "List[") then inner(hint) else "") else if op == "call" and signature != "" then at(cut_text(at(cut_text(signature, ":"), 1), "|"), i) else if op == "call" and tally(shape.fields) > 0 then lookup(env, key + "." + at(shape.fields, i)) else if op == "call" and key == "read_json" then "Text" else ""
+    if op == "variant" then at(variantTypes(key, at(shape.fields, 0), env), i) else if op == "group" or op == "bind" then hint else if op == "summarize" and at(shape.fields, i + 1) == "Bool" then "Bool" else if op == "history_count" then "Bool" else if op == "conditional" then (if i == 0 then "Bool" else hint) else if op == "list" and begins_with(hint, "List[") then inner(hint) else if op == "each" then (if i == 1 then "Bool" else if begins_with(hint, "List[") then inner(hint) else "") else if op == "call" and signature != "" then at(cut_text(at(cut_text(signature, ":"), 1), "|"), i) else if op == "call" and tally(shape.fields) > 0 then lookup(env, key + "." + at(shape.fields, i)) else if op == "call" and key == "read_json" then "Text" else ""
 fn expression(xs: List[Text], env: Text, hint: Text) -> Term =
-    let shape = decompose(xs, surface(xs, 0, 0))
+    let parsed = decompose(xs, surface(xs, 0, 0))
+    let bare = parsed.op == "field" and tally(xs) == 3 and lookup(env, "%enum." + at(xs, 0)) != ""
+    let shape = if bare then Form { op = "variant", key = at(xs, 0), fields = [parsed.key], args = pieces(tokens()) } else parsed
     let local = shape.op == "bind"
+    let update = shape.op == "record_with"
     let history = shape.op == "history_count"
-    let each = local or history or shape.op == "each" or shape.op == "eachDict" or shape.op == "summarize"
-    let source = if each then expression(shape.args[0] ?? tokens(), env, "") else fail("")
+    let each = update or local or history or shape.op == "each" or shape.op == "eachDict" or shape.op == "summarize"
+    let matching = shape.op == "match"
+    let source = if each or matching then expression(shape.args[0] ?? tokens(), env, "") else fail("")
     let item = if local then source.kind else if each then inner(source.kind) else ""
     let current = if history then at(shape.fields, 0) else ""
     let second = if history then entry(current, item) else ""
     let shadow = if local then entry("^" + shape.key, "") + entry("!" + shape.key, "") else ""
-    let scope = if each then entry(shape.key, item) + shadow + second + env else env
+    let scope = if update then env else if each then entry(shape.key, item) + shadow + second + env else env
     let prefix = if each then [source] else noTerms()
     let inputs = if each then [shape.args[i] ?? tokens() for i in steps(tally(shape.args)) where i != 0] else shape.args
-    let collision = if local then lookup(env, "@" + shape.key) != "" else if each then occupied(env, shape.key) or (history and occupied(env, current)) else false
-    if source.error != "" then source else if local and lookup(env, "%alias" + shape.key) != "" then fail("E_TYPE") else if collision then fail("E_NAME") else if each and not local and not begins_with(source.kind, "List[") then fail("E_TYPE") else lower(shape, prefix + [if tally(inputs[i] ?? tokens()) == 1 then atom(at(inputs[i] ?? tokens(), 0), scope) else expression(inputs[i] ?? tokens(), scope, argumentHint(shape, i, env, hint)) for i in steps(tally(inputs))], env, hint)
+    let collision = if local then lookup(env, "@" + shape.key) != "" else if each and not update then occupied(env, shape.key) or (history and occupied(env, current)) else false
+    let arms = [matchArm(shape.args[i] ?? tokens(), source.kind, env) for i in steps(if matching then tally(shape.args) else 0) where i != 0]
+    let issue = if matching then armError(arms, source.kind, env) else ""
+    if source.error != "" then source else if issue != "" then fail(issue) else if matching then matchNode(source, arms, [expression(arm.rhs, arm.env, hint) for arm in arms]) else if collision then fail("E_NAME") else if each and not local and not update and not begins_with(source.kind, "List[") then fail("E_TYPE") else lower(shape, prefix + [if tally(inputs[i] ?? tokens()) == 1 then atom(at(inputs[i] ?? tokens(), 0), scope) else expression(inputs[i] ?? tokens(), scope, if update then lookup(env, source.kind + "." + at(shape.fields, i)) else argumentHint(shape, i, env, hint)) for i in steps(tally(inputs))], env, hint)
 fn typeOf(xs: List[Text], env: Text) -> Text =
     let key = at(xs, 0)
     let n = tally(xs)
     let dict = key == "Dict" and at(xs, 2) == "Text" and at(xs, 3) == ","
     let nested = n > 3 and (key == "List" or key == "Option" or dict) and at(xs, 1) == "[" and at(xs, n - 1) == "]"
     let item = if nested then typeOf(span(xs, if dict then 4 else 2, n - 1), env) else ""
-    if n == 1 and (scalar(key) or key == "Any" or lookup(env, "#" + key) != "") then key else if item == "" then "" else if dict then dictionaryOf(item) else key + "[" + item + "]"
+    if n == 1 and (scalar(key) or key == "Any" or lookup(env, "#" + key) != "" or lookup(env, "%enum." + key) != "") then key else if item == "" then dimensionType(xs) else if dict then dictionaryOf(item) else key + "[" + item + "]"
 record Param { name: Text, type: Text }
 fn param(xs: List[Text], env: Text) -> Param =
     let name = if legal(at(xs, 0)) and at(xs, 1) == ":" then at(xs, 0) else ""
@@ -502,7 +665,7 @@ fn contracts(key: Text, params: List[Param], kind: Text, before: List[Text], aft
     let first = if pre.code == "" then "" else ",\"requires\":" + pre.code
     let second = if post.code == "" then "" else ",\"ensures\":" + post.code
     let save = pre.code != "" and tally([w for w in before where begins_with(w, "\"")]) == 0
-    let scope = if save then entry("?" + key, stitch(before, "\t")) + entry("~" + key, stitch(names, ",")) else ""
+    let scope = if save then entry("?" + key, stitch(before, "\t")) else ""
     Contracts { code = first + second, scope = scope, error = issue }
 fn functionCode(key: Text, kind: Text, params: List[Param], value: Term, clauses: Text) -> Text =
     let api = write_json([kind] + [p.type for p in params])
@@ -531,7 +694,8 @@ fn defineFunction(xs: List[Text], lines: List[Text], row: Int, env: Text) -> Sta
     let value = annotated(result.value, kind, inside)
     let clauses = if clausesAt < eq and value.error == "" then contracts(key, params, kind, before, after, rest(xs, eq + 1)) else Contracts { code = "", scope = "", error = "" }
     let effects = if value.effect then entry("$" + key, "console") else ""
-    if value.error != "" then problem(result.row, value.error) else if clauses.error != "" then problem(row, clauses.error) else Statement { code = functionCode(key, kind, params, value, clauses.code), schema = "", scope = clauses.scope + effects + scope, row = result.row, error = "" }
+    let argNames = entry("~" + key, stitch([p.name for p in params], ","))
+    if value.error != "" then problem(result.row, value.error) else if clauses.error != "" then problem(row, clauses.error) else Statement { code = functionCode(key, kind, params, value, clauses.code), schema = "", scope = clauses.scope + argNames + effects + scope, row = result.row, error = "" }
 fn simple(xs: List[Text], row: Int, env: Text) -> Statement =
     let op = at(xs, 0)
     let key = at(xs, 1)
@@ -545,7 +709,7 @@ fn simple(xs: List[Text], row: Int, env: Text) -> Statement =
     let info = if binding then ",\"name\":" + write_json(key) + ",\"type\":" + write_json(value.kind) else ""
     let code = "{\"op\":" + write_json(op) + info + ",\"expression\":" + value.code + "}"
     let scope = if binding then entry(key, value.kind) + summaryScope(key, rhs) + captured + proof + env else env
-    if value.error != "" then problem(row, value.error) else if (op == "assert" or op == "probe") and value.kind != "Bool" and value.kind != "Any" then problem(row, "E_TYPE") else if op == "assert" and known == "false" then problem(row, "E_ASSERT") else Statement { code = code, schema = "", scope = scope, row = row, error = "" }
+    if value.error != "" then problem(row, value.error) else if (op == "assert" or op == "probe") and value.kind != "Bool" and value.kind != "Any" then problem(row, "E_TYPE") else if op == "print" and has_text(value.kind, "^") then problem(row, "E_UNIT") else if op == "assert" and known == "false" then problem(row, "E_ASSERT") else Statement { code = code, schema = "", scope = scope, row = row, error = "" }
 fn exampleStatement(xs: List[Text], row: Int, env: Text) -> Statement =
     let key = at(xs, 1)
     let eq = locate(xs, surface(xs, 0, 0), "==")
@@ -563,10 +727,64 @@ fn permitStatement(xs: List[Text], row: Int, env: Text) -> Statement =
     let duplicate = [w for w in words where tally([v for v in words where w == v]) > 1]
     let scope = if "console" in words then entry("%permit", "console") else entry("%permit", "restricted")
     if at(xs, 1) != "[" or at(xs, tally(xs) - 1) != "]" then problem(row, "E_SYNTAX") else if env != "" or tally(bad) > 0 or tally(duplicate) > 0 then problem(row, "E_EFFECT") else Statement { code = "{\"op\":\"permit\"}", schema = "", scope = scope, row = row, error = "" }
+record Variant { name: Text, data: Text, scope: Text, error: Text }
+fn variantDefinition(xs: List[Text], kind: Text, env: Text) -> Variant =
+    let name = at(xs, 0)
+    let entries = pieces(span(xs, 2, tally(xs) - 1))
+    let params = [if at(entries[i] ?? tokens(), 1) == ":" then param(entries[i] ?? tokens(), env) else Param { name = "_" + spell(i), type = typeOf(entries[i] ?? tokens(), env) } for i in steps(tally(entries))]
+    let fields = if tally(params) == 0 then "null" else write_json(params)
+    let signature = stitch(["variant"] + [p.type for p in params], "|")
+    let data = "{\"name\":" + write_json(name) + ",\"fields\":" + fields + "}"
+    let bad = not legal(name) or (tally(xs) != 1 and (at(xs, 1) != "(" or at(xs, tally(xs) - 1) != ")"))
+    let error = if bad then "E_SYNTAX" else parametersError(params, "")
+    Variant { name = name, data = data, scope = entry("%variant." + kind + "." + name, signature), error = error }
+fn defineEnum(xs: List[Text], row: Int, env: Text) -> Statement =
+    let key = at(xs, 1)
+    let choices = [variantDefinition(g, key, env) for g in alternatives(span(xs, 3, tally(xs) - 1))]
+    let problemCode = at([v.error for v in choices where v.error != ""], 0)
+    let duplicates = [v for v in choices where tally([w for w in choices where w.name == v.name]) != 1]
+    let schema = "{\"name\":" + write_json(key) + ",\"variants\":[" + stitch([v.data for v in choices], ",") + "]}"
+    let code = "{\"op\":\"enum\",\"name\":" + write_json(key) + "}"
+    let scope = entry("%enum." + key, stitch([v.name for v in choices], ",")) + stitch([v.scope for v in choices], "") + env
+    if not legal(key) or at(xs, 2) != "{" or at(xs, tally(xs) - 1) != "}" or tally(choices) == 0 then problem(row, "E_SYNTAX") else if occupied(env, key) or reservedType(key) or scalar(key) or tally(duplicates) > 0 then problem(row, "E_NAME") else if problemCode != "" then problem(row, problemCode) else Statement { code = code, schema = schema, scope = scope, row = row, error = "" }
+fn defineUnit(xs: List[Text], row: Int, env: Text) -> Statement =
+    let name = at(xs, 1)
+    let raw = at(xs, 3)
+    let base = at(xs, 4)
+    let source = resolveUnit(base, env)
+    let valid = tally(xs) == 5 and at(xs, 2) == "=" and legal(name) and (decimal(raw) or floating(raw)) and at(source, 0) != ""
+    let scale = if valid then ratioApply("mul", ratioValue(raw), ratioValue(at(source, 1))) else ratioValue("")
+    let data = at(source, 0) + "|" + spell(scale.n) + "/" + spell(scale.d) + "|" + at(source, 2)
+    if not valid then problem(row, "E_SYNTAX") else if at(resolveUnit(name, env), 0) != "" or scale.n <= 0 or currency(base) then problem(row, "E_UNIT") else Statement { code = "{\"op\":\"unit\"}", schema = "", scope = entry("^unit." + name, data) + env, row = row, error = "" }
+fn domainValue(xs: List[Text]) -> Text =
+    let first = at(xs, 0)
+    if tally(xs) == 1 and (quoted(first) or first == "true" or first == "false" or decimal(first)) then first else if tally(xs) == 2 and first == "-" and decimal(at(xs, 1)) then "-" + at(xs, 1) else ""
+fn defineDomain(xs: List[Text], row: Int, env: Text) -> Statement =
+    let group = at(xs, 0) == "group"
+    let offset = if group then 4 else 2
+    let name = at(xs, 1)
+    let key = (if group then "^group." else "^domain.") + name
+    let domain = if group then lookup(env, "^domain." + at(xs, 3)) else ""
+    let values = [domainValue(g) for g in pieces(rest(xs, offset + 1))]
+    let kind = domainKind(at(values, 0))
+    let bad = [v for v in values where v == "" or domainKind(v) != kind or tally([w for w in values where v == w]) > 1 or (group and not (v in decodedValues(domain)))]
+    if not legal(name) or at(xs, offset) != ":" or (group and at(xs, 2) != "of") or at(xs, tally(xs) - 1) == "," then problem(row, "E_SYNTAX") else if tally(values) == 0 or tally(bad) > 0 or lookup(env, key) != "" then problem(row, "E_DOMAIN") else Statement { code = "{\"op\":\"permit\"}", schema = "", scope = entry(key, encodedValues(values)) + env, row = row, error = "" }
+fn handoff(xs: List[Text], row: Int, env: Text) -> Statement =
+    let key = at(xs, 1)
+    let mark = locate(xs, surface(xs, 0, 0), "=>")
+    let signature = lookup(env, "@" + key)
+    let parts = cut_text(signature, ":")
+    let names = if lookup(env, "~" + key) == "" then tokens() else cut_text(lookup(env, "~" + key), ",")
+    let types = cut_text(at(parts, 1), "|")
+    let local = stitch([entry(at(names, i), at(types, i)) for i in steps(tally(names))], "") + env
+    let allowed = [at(names, i) for i in steps(tally(names)) where at(types, i) != "Any"]
+    let condition = contractTerm(span(xs, 3, mark), local, allowed)
+    let replacement = guarded(expression(rest(xs, mark + 1), local, at(parts, 0)), at(parts, 0))
+    if at(xs, 2) != "when" or mark >= tally(xs) - 1 or mark <= 3 then problem(row, "E_SYNTAX") else if signature == "" then problem(row, "E_HANDOFF") else if condition.error != "" then problem(row, condition.error) else if replacement.error != "" then problem(row, replacement.error) else Statement { code = "{\"op\":\"permit\"}", schema = "", scope = env, row = row, error = "" }
 fn statement(xs: List[Text], lines: List[Text], row: Int, env: Text) -> Statement =
     let op = at(xs, 0)
-    if op == "import" and tally(xs) == 4 and lookup(env, "%alias" + at(xs, 3)) == "yes" then Statement { code = "{\"op\":\"permit\"}", schema = "", scope = env, row = row, error = "" } else if op == "permit" then permitStatement(xs, row, env) else if op == "print" and lookup(env, "%permit") == "restricted" then problem(row, "E_EFFECT") else if op == "record" then defineRecord(xs, row, env) else if op == "fn" then defineFunction(xs, lines, row, env) else if op == "example" then exampleStatement(xs, row, env) else simple(xs, row, env)
-record Program { statements: List[Text], records: List[Text], error: Text, line: Int }
+    if op == "next" then handoff(xs, row, env) else if op == "enum" then defineEnum(xs, row, env) else if op == "unit" then defineUnit(xs, row, env) else if op == "domain" or op == "group" then defineDomain(xs, row, env) else if op == "import" and tally(xs) == 4 and lookup(env, "%alias" + at(xs, 3)) == "yes" then Statement { code = "{\"op\":\"permit\"}", schema = "", scope = env, row = row, error = "" } else if op == "permit" then permitStatement(xs, row, env) else if op == "print" and lookup(env, "%permit") == "restricted" then problem(row, "E_EFFECT") else if op == "record" then defineRecord(xs, row, env) else if op == "fn" then defineFunction(xs, lines, row, env) else if op == "example" then exampleStatement(xs, row, env) else simple(xs, row, env)
+record Program { statements: List[Text], records: List[Text], enums: List[Text], error: Text, line: Int }
 fn program(lines: List[Text], i: Int, env: Text) -> Program =
     let row = skip(lines, i)
     let end = row >= tally(lines)
@@ -574,16 +792,18 @@ fn program(lines: List[Text], i: Int, env: Text) -> Program =
     let line = if end then Logical { words = tokens(), row = row } else continuation(lines, row, words)
     let step = if end then problem(row, "") else statement(line.words, lines, line.row, env)
     let done = end or step.error != ""
-    let tail = if done then Program { statements = tokens(), records = tokens(), error = step.error, line = pick_low(tally(lines), step.row + 1) } else program(lines, step.row + 1, if step.scope == "" then entry("%started", "yes") else step.scope)
-    let schemas = if step.schema == "" then tail.records else [step.schema] + tail.records
-    if done or tail.error != "" then tail else Program { statements = [step.code] + tail.statements, records = schemas, error = "", line = 0 }
+    let tail = if done then Program { statements = tokens(), records = tokens(), enums = tokens(), error = step.error, line = pick_low(tally(lines), step.row + 1) } else program(lines, step.row + 1, if step.scope == "" then entry("%started", "yes") else step.scope)
+    let schemas = if at(words, 0) == "record" then [step.schema] + tail.records else tail.records
+    let variants = if at(words, 0) == "enum" then [step.schema] + tail.enums else tail.enums
+    if done or tail.error != "" then tail else Program { statements = [step.code] + tail.statements, records = schemas, enums = variants, error = "", line = 0 }
 fn wire(raw: Text) -> Text = swap_text(swap_text(swap_text(raw, "<", "\\u003c"), ">", "\\u003e"), "&", "\\u0026")
 fn compileLines(lines: List[Text], env: Text) -> Text =
     let output = program(lines, 0, env)
     let records = if tally(output.records) == 0 then "" else ",\"records\":[" + stitch(output.records, ",") + "]"
+    let enums = if tally(output.enums) == 0 then "" else ",\"enums\":[" + stitch(output.enums, ",") + "]"
     let header = "{\"schema\":\"bir\",\"version\":2,\"execution_rules\":1,\"language_edition\":\"0.39-preview\",\"statements\":["
     let error = if output.error != "" then output.error else if tally(output.statements) == 0 then "E_SYNTAX" else ""
-    if error != "" then "{\"error\":" + write_json(error) + ",\"line\":" + spell(pick_high(1, output.line)) + "}" else wire(header + stitch(output.statements, ",") + "]" + records + "}")
+    if error != "" then "{\"error\":" + write_json(error) + ",\"line\":" + spell(pick_high(1, output.line)) + "}" else wire(header + stitch(output.statements, ",") + "]" + records + enums + "}")
 record ModuleRef { alias: Text, path: Text, line: Int }
 fn moduleRef(xs: List[Text], i: Int) -> ModuleRef =
     let good = tally(xs) == 4 and quoted(at(xs, 1)) and at(xs, 2) == "as" and legal(at(xs, 3))
@@ -597,7 +817,7 @@ fn importedName(owner: Text, name: Text) -> Text = "__m_" + owner + "__" + name
 fn moduleEntry(item: ModuleFunction) -> Text =
     let key = importedName(item.owner, item.name)
     let signature = item.result + ":" + stitch(item.args, "|")
-    entry("@" + key, signature) + (if item.effect then entry("$" + key, "console") else "")
+    entry("%owner" + key, item.owner) + entry("@" + key, signature) + (if item.effect then entry("$" + key, "console") else "")
 fn qualifyTokens(xs: List[Text], aliases: List[Text], i: Int) -> List[Text] =
     let key = at(xs, i)
     let member = at(xs, i + 2)

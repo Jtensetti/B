@@ -2,8 +2,8 @@
 
 [compiler.bee](compiler.bee) reads a single UTF-8 Bee program from standard
 input and writes one JSON line. On success that line is a **Comb** with
-the BIR v2 schema. On rejection it contains an error code and a one-based
-source line. The compiler runs on the same virtual machine as the program
+the BIR v2 schema. Modules can request local imports. A rejection includes
+an error code and a one-based source line. The compiler runs on the same virtual machine as the program
 it emits. It can rebuild itself with the original source compiler removed
 from the execution path.
 
@@ -38,60 +38,110 @@ The example uses `bvm check` to validate the wire format before execution.
 Stream into a fresh destination so a rejection cannot replace a working
 artifact. Run only trusted programs.
 
+## Compile a reconciliation job
+
+The [payment journal](../examples/payment-reconciliation/journal.bee)
+decodes typed records, checks the amount and control columns, computes
+filtered reductions and exports a typed dictionary. Run the existing
+source through the frozen compiler without translating it.
+
+```sh
+bvm run compiler.hive < examples/payment-reconciliation/journal.bee > journal.comb
+bvm check journal.comb && bvm run journal.comb <<'JSON'
+[
+  {"kind":"sale","amount_ore":2500,"control_ore":2500,"manual":true},
+  {"kind":"refund","amount_ore":750,"control_ore":-750,"manual":false}
+]
+JSON
+```
+
+The report should show two rows, one manual transaction and a net
+amount of 1750 öre. The guards in the Comb still run on new input.
+
 ## Contract for code generators
 
-Use one expression per physical line, ASCII identifiers, UTF-8 strings and
-no comments. Declare names before use. A function can call itself. Every
-parameter and result has an explicit type. A function header ending with
-`=` can be followed by local `let` lines and one final expression.
-Use fresh names for parameters, locals and comprehension variables.
+Use UTF-8, omit comments and declare names before use. A function can
+call itself. Give parameters and results explicit types. Prefer ASCII
+identifiers. The lexer also accepts `åäöÅÄÖæøÆØ`. Use a capital ASCII
+letter to start a record name. Use fresh parameter, local and binder names.
 
-| Form | Accepted core |
+Start each statement on its own line. A function header ending with
+`=` can be followed by local `let` lines and one final expression.
+Delimited expressions can span multiple lines. A new line can start
+with `then` or `else`. Separate match arms and enum variants with commas.
+
+| Form | Supported subset |
 | --- | --- |
-| Types | `Int`, `Bool`, `Text`, declared records and nested `List[T]` |
-| Statements | `record`, `fn`, inferred `let`, `assert`, `print` |
-| Data | Decimal integers, strings, `true`, `false`, nonempty homogeneous lists, named record literals with all fields, field access |
-| Control | `if … then … else …`, `and`, `or`, `not`, comparisons, membership, indexing with `??`, `[expr for x in xs where test]` with optional filter |
-| Arithmetic | Integer `+`, `-`, `*` and unary minus. Text and lists also support `+` |
-| Input and conversion | `read_input()`, `write_json`, `spell`, `as_integer` |
-| Text and collections | `cut_text`, `swap_text`, `stitch`, `begins_with`, `finishes_with`, `has_text`, `strip`, `tally`, `steps`, `line_up` on text lists |
-| Numeric helpers | `total` on integer lists, `pick_low` and `pick_high` on two integers |
+| Types | `Int`, `Float`, `Bool`, `Text`, `Any`, declared records and enums, `Option[T]`, `List[T]`, `Dict[Text,T]` |
+| Declarations | `record`, `enum`, `fn`, inferred or annotated `let`, `permit`, `domain`, `group`, scaled `unit` |
+| Data | Decimal integers and fixed-point literals, strings, booleans, `none`, homogeneous lists and dictionaries, record constructors, field access and `with` updates |
+| Control | Conditionals, comparisons, Boolean operators, membership, indexing with `??`, `cases`, enum `match`, local `let … in` |
+| Collections | Filtered list and dictionary comprehensions, `count adjacent`, `count earlier`, integer `summarize` with `count`, `sum`, `min`, `max`, filters and defaults |
+| Arithmetic | `+`, `-`, `*`, `/`, `%`, unary minus, unit conversions, money and currency rates. Text and lists support `+` |
+| Checks | `assert`, `example`, `probe`, `pure`, scalar `requires` and `ensures`, `next` declarations for previously defined functions |
+| Input and conversion | `read_input`, `next_line`, `read_json`, `write_json`, `write_typed_json`, `spell`, `spell_value`, `as_integer`, `as_decimal`, `show_decimals` |
+| Text and collections | Split, join, replacement, case conversion, trimming, string tests, `tally`, `steps`, `line_up`, `labels`, `contents` |
+| Numeric helpers | `total`, `pick_low`, `pick_high`, `magnitude`, `keep_between`, rounding, Euclidean division and signed remainders |
 
 Use literal Unicode and the string escapes `\\`, `\"`, `\n`, `\r`, `\t`.
 Parenthesize a membership expression in a local binding to keep the full
-Preview reader from treating `in` as a binding separator. A named record
-literal evaluates its fields in name order, then the type guard restores
-declaration order. Optional indexing produces an inferred optional value.
-Use a fallback of the element type before arithmetic.
+Preview reader from treating `in` as a binding separator.
+
+An annotation supplies the schema for a decoder, as in
+`let rows: List[Entry] = read_json(read_input())`. Without a context the
+decoder returns `Any`. Dictionary and list lookups return optional values.
+Use a fallback of the element type before arithmetic. Constructors with
+parentheses evaluate arguments in declaration order. A record literal
+using equals signs evaluates its fields in name order, then its type guard
+restores declaration order.
 
 | JSON field | Meaning |
 | --- | --- |
 | `schema` equal to `"bir"` | Comb. Expect `version` 2, `execution_rules` 1 and `language_edition` equal to `"0.39-preview"` |
-| `error` | `E_SYNTAX`, `E_NAME`, `E_TYPE` or `E_ASSERT` |
-| `line` | One-based physical line associated with the failure |
+| `imports` | Local module requests for the driver. Each includes the alias, relative path and source line |
+| `error` | Diagnostic code such as `E_NAME`, `E_TYPE`, `E_ASSERT`, `E_EFFECT`, `E_UNIT` or `E_EXHAUSTIVE` |
+| `line` | One-based physical line associated with a diagnostic. Multiline expressions can point to the final line |
 
-The compiler checks known integer and Boolean expressions in assertions,
-including earlier constant bindings and short circuit decisions. It leaves
-other assertions to the runtime. In particular, the full front end can
-reject more constant text and list assertions before earlier I/O. Use the
-full checker for production. The subset omits imports, host libraries,
-modules, explicit Option annotations, floats, units, enums, general
-contracts and web views. It uses recursive parsing and intermediate lists,
-so very large, deeply nested or untrusted inputs need separate resource
-controls. An empty PATH does not isolate a process from the operating system.
+The stdin compiler requests module resolution through its driver.
+Use the driver's Bee frontend for programs that import functions.
+The linked input format `@bee-modules/1` is internal to the driver.
+It contains trusted names, signatures and effect declarations.
+
+## Limits
+
+The supported subset still differs from the full Preview checker.
+The compiler proves some integer and Boolean assertions, detects
+contradictory integer bounds and checks known precondition failures.
+General proofs, option narrowing, numeric widening across all nested
+types and example validation remain incomplete. The full checker can
+reject a program before I/O where this compiler leaves a runtime check.
+Use the full checker for production.
+
+The compiler currently omits example-based synthesis, `also`, `know`,
+foreign library declarations, web views, tagged conversions and some
+numeric literal formats. Recursive parsing, integer arithmetic and
+intermediate lists require resource controls for large or untrusted
+inputs. An empty PATH does not isolate a process from the operating system.
 
 ## How to change the compiler
 
-The lexer emits tokens per line. `surface` identifies positions outside
-nested delimiters. `decompose` finds the outer operation and its operands.
-`expression` applies lexical scope, including the source-first rule for
-comprehensions. `lower` checks the resulting types and emits Comb nodes.
-`statement` and `program` build the module in declaration order. Names,
-function signatures and record layouts have separate entries in the
-symbol table. Only identifier and type tokens and numeric or Boolean
-facts go into that table.
+`tokenize` and `continuation` turn physical lines into statements.
+`surface` identifies positions outside nested delimiters.
+`decompose` finds the outer operation and its operands.
+`expression` applies lexical scope and passes expected types into
+contextual decoders. `lower` checks the resulting types and emits Comb
+nodes. `statement` and `program` build the module in declaration order.
 
-Keep the implementation inside the subset it compiles. A language extension
-must reach the previous generation before the compiler source can rely on
-it. Use the [verification instructions](../experiments/self-compile/README.md)
-to check each transition.
+The symbol table keeps names, function signatures, record layouts,
+variants, effect information and constant facts in separate entries.
+Text values in domain and group entries escape delimiters.
+The currency, dimension and scale tables in `compiler.bee` mirror the
+[Preview data](../b_lang/nativevm/source-units.json). Keep them in sync.
+Literal quantities retain integer numerators and denominators through
+scaling and conversion before emission.
+
+Keep the implementation inside the subset it compiles. Use the
+[verification instructions](../experiments/self-compile/README.md)
+to test each transition. The [extended cases](../experiments/self-compile/extra-data.json)
+include both executable programs and required rejections. Accepted cases
+must match the seed Comb byte for byte and produce the expected output.
