@@ -391,11 +391,11 @@ fn builtin(shape: Form, args: List[Term], env: Text, hint: Text) -> Term =
     let actual = stitch([arg.kind for arg in args], ",")
     let decoded = if hint == "" then "Any" else hint
     let zero = (target in ["div_euclid","rem_euclid","rem_trunc"]) and fact(shape.args[1] ?? tokens(), env) == "0"
-    if key == "read_json" then (if count != 1 then fail("E_ARITY") else if not assignable("Text", a) then fail("E_TYPE") else node("builtin_from_json_preview", decoded, write_json(decoded), args)) else if key == "pick_low" or key == "pick_high" then extrema(key, args) else if key == "line_up" then (if count == 1 and begins_with(a, "List[") and orderedType(a) then node("core", a, write_json("sorted"), args) else fail("E_TYPE")) else if key == "labels" or key == "contents" then (if count != 1 or not begins_with(a, "Dict[") then fail("E_TYPE") else if key == "labels" then node("core", "List[Text]", write_json("keys"), args) else node("core", listOf(inner(a)), write_json("values"), args)) else if spec == "" then fail("E_NAME") else if not accepts(at(parts, 2), actual, count) then fail("E_TYPE") else if outside then fail("E_TYPE") else if zero then fail("E_DIV_ZERO") else node("core", at(parts, 1), write_json(target), args)
+    if key == "read_bytes" then (if count != 0 then fail("E_ARITY") else node("core", "List[Int]", write_json("stdin_bytes"), args)) else if key == "read_json" then (if count != 1 then fail("E_ARITY") else if not assignable("Text", a) then fail("E_TYPE") else node("builtin_from_json_preview", decoded, write_json(decoded), args)) else if key == "pick_low" or key == "pick_high" then extrema(key, args) else if key == "line_up" then (if count == 1 and begins_with(a, "List[") and orderedType(a) then node("core", a, write_json("sorted"), args) else fail("E_TYPE")) else if key == "labels" or key == "contents" then (if count != 1 or not begins_with(a, "Dict[") then fail("E_TYPE") else if key == "labels" then node("core", "List[Text]", write_json("keys"), args) else node("core", listOf(inner(a)), write_json("values"), args)) else if spec == "" then fail("E_NAME") else if not accepts(at(parts, 2), actual, count) then fail("E_TYPE") else if outside then fail("E_TYPE") else if zero then fail("E_DIV_ZERO") else node("core", at(parts, 1), write_json(target), args)
 fn call(shape: Form, args: List[Term], env: Text, hint: Text) -> Term =
     let key = shape.key
     let signature = lookup(env, "@" + key)
-    let effect = if signature == "" then key == "read_input" or key == "next_line" else lookup(env, "$" + key) != ""
+    let effect = if signature == "" then (key in ["read_input","next_line","read_bytes"]) else lookup(env, "$" + key) != ""
     let owner = if begins_with(key, "__m_") then lookup(env, "%owner" + key) else ""
     let value = if owner != "" and lookup(env, owner) != "" then fail("E_TYPE") else if lookup(env, key) != "" then fail("E_NAME") else if tally(shape.fields) > 0 then fail("E_TYPE") else if signature == "" then builtin(shape, args, env, hint) else if violates(shape, env) then fail("E_PRECONDITION") else userCall(key, args, signature)
     if not effect or value.error != "" then value else if lookup(env, "%pure") != "" or lookup(env, "%permit") == "restricted" then fail("E_EFFECT") else Term { kind = value.kind, code = value.code, error = "", effect = true, exact = "" }
@@ -439,14 +439,21 @@ fn binaryType(key: Text, a: Text, b: Text) -> Text =
 fn conditionalNode(args: List[Term]) -> Term =
     let yes = kindAt(args, 1)
     let no = kindAt(args, 2)
-    let kind = if yes == no then yes else if yes == "None" then optional(no) else if no == "None" then optional(yes) else if yes == optional(no) then yes else if no == optional(yes) then no else ""
+    let openList = (yes == "List[Any]" and begins_with(no, "List[")) or (no == "List[Any]" and begins_with(yes, "List["))
+    let kind = if yes == no then yes else if openList then "List[Any]" else if yes == "None" then optional(no) else if no == "None" then optional(yes) else if yes == optional(no) then yes else if no == optional(yes) then no else ""
     if numeric(yes) and numeric(no) and yes != no then node("conditional", "Float", "", [termAt(args, 0), guarded(termAt(args, 1), "Float"), guarded(termAt(args, 2), "Float")]) else node("conditional", kind, "", args)
+fn coalescedList(args: List[Term]) -> Term =
+    let kind = inner(kindAt(args, 0))
+    let fallback = termAt(args, 1)
+    let empty = fallback.code == node("list", "List[Any]", "", noTerms()).code
+    let value = if empty then node("list", kind, "", noTerms()) else fallback
+    node("coalesce", binaryType("??", kindAt(args, 0), value.kind), "", [termAt(args, 0), value])
 fn operator(op: Text, key: Text, args: List[Term]) -> Term =
     let a = kindAt(args, 0)
     let b = kindAt(args, 1)
     let code = binaryName(key)
     let value = if code == "cmp" then write_json(key) else ""
-    if op == "binary" and (begins_with(a, "Float[") or begins_with(b, "Float[")) then dimensionNode(code, value, args) else if op == "binary" and key == "in" and (a == "Text" or a == "Any") and begins_with(b, "Dict[") then node("dict_key_contains_preview", "Bool", "", args) else if op == "binary" and key == "??" and not begins_with(a, "Option[") and optional(a) == optional(b) then termAt(args, 0) else if op == "binary" then node(code, binaryType(key, a, b), value, args) else if op == "unary" and key == "not" and a == "Bool" then node("not", a, "", args) else if op == "unary" and key == "-" and numeric(a) then node("neg", a, "", args) else if op == "conditional" and a == "Bool" then conditionalNode(args) else fail("E_TYPE")
+    if op == "binary" and (begins_with(a, "Float[") or begins_with(b, "Float[")) then dimensionNode(code, value, args) else if op == "binary" and key == "in" and (a == "Text" or a == "Any") and begins_with(b, "Dict[") then node("dict_key_contains_preview", "Bool", "", args) else if op == "binary" and key == "??" and begins_with(a, "Option[List[") then coalescedList(args) else if op == "binary" and key == "??" and not begins_with(a, "Option[") and optional(a) == optional(b) then termAt(args, 0) else if op == "binary" then node(code, binaryType(key, a, b), value, args) else if op == "unary" and key == "not" and a == "Bool" then node("not", a, "", args) else if op == "unary" and key == "-" and numeric(a) then node("neg", a, "", args) else if op == "conditional" and a == "Bool" then conditionalNode(args) else fail("E_TYPE")
 fn dictionaryValue(args: List[Term]) -> Term =
     let kind = if tally(args) == 0 then "Any" else kindAt(args, 1)
     let bad = [i for i in steps(tally(args)) where i * 2 < tally(args) and (kindAt(args, i * 2) != "Text" or kindAt(args, i * 2 + 1) != kind)]
@@ -560,8 +567,8 @@ fn continuation(lines: List[Text], i: Int, xs: List[Text]) -> Logical =
     let next = skip(lines, i + 1)
     let tail = strip(at(lines, next))
     let unclosed = tally([c for c in xs where opening(c)]) > tally([c for c in xs where closing(c)])
-    let more = unclosed or begins_with(tail, "then ") or begins_with(tail, "else ")
     let last = at(xs, tally(xs) - 1)
+    let more = unclosed or (last == "in" and "let" in xs) or begins_with(tail, "then ") or begins_with(tail, "else ")
     let split = (("summarize" in xs) or ("cases" in xs)) and not (last in ["{",";","where","=>"]) and not begins_with(tail, "}")
     let sep = if split then [";"] else tokens()
     if more and next < tally(lines) then continuation(lines, next, xs + sep + tokenize(tail)) else Logical { words = xs, row = i }
@@ -576,9 +583,11 @@ fn proofEntry(key: Text, known: Text) -> Text = if known == "" or tally(known) >
 record Body { value: Term, row: Int }
 fn body(lines: List[Text], i: Int, env: Text, hint: Text) -> Body =
     let start = skip(lines, i)
-    let line = continuation(lines, start, tokenize(at(lines, start)))
+    let first = tokenize(at(lines, start))
+    let line = continuation(lines, start, first)
     let xs = line.words
-    let local = at(xs, 0) == "let"
+    let inline = at(first, tally(first) - 1) == "in" and locate(first, surface(first, 0, 0), "in") == tally(first) - 1
+    let local = at(xs, 0) == "let" and not inline
     let key = at(xs, 1)
     let eq = if local then bindingOffset(xs) else 0
     let value = if local then checkBinding(xs, env, eq) else expression(xs, env, hint)

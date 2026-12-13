@@ -1,0 +1,35 @@
+[
+  {
+    "name": "nested-inline-let-branches-and-empty-list",
+    "source": "fn tail(xs: List[Int], start: Int) -> List[Int] pure =\n    if start >= tally(xs) then []\n    else let v = xs[start] ?? 0 in\n    let next = start + 1 in\n    [v] + tail(xs, next)\nprint write_json(tail(read_bytes(), 1))\n",
+    "stdin": "Aé",
+    "stdout": "[195,169]\n"
+  },
+  {
+    "name": "inline-let-block-with-coalesced-list",
+    "source": "fn select(rows: List[List[Text]], i: Int) -> List[Text] pure =\n    let xs = rows[i] ?? [] in\n    if i >= 0 then xs else []\nprint write_json(select([[\"a\"]], 0))\nprint write_json(select([[\"b\"]], 1))\n",
+    "stdin": "",
+    "stdout": "[\"a\"]\n[]\n"
+  },
+  {
+    "name": "local-byte-reader-shadows-word",
+    "source": "fn read_bytes(n: Int) -> Int pure = n + 4\nprint read_bytes(3)\n",
+    "stdin": "",
+    "stdout": "7\n"
+  },
+  {
+    "name": "reject-byte-reader-argument",
+    "source": "print read_bytes(0)\n",
+    "error": "E_ARITY"
+  },
+  {
+    "name": "reject-indirect-byte-read-in-pure-function",
+    "source": "fn acquire_bytes() -> List[Int] = read_bytes()\nfn inspect() -> List[Int] pure = acquire_bytes()\n",
+    "error": "E_EFFECT"
+  },
+  {
+    "name": "reject-byte-read-without-console",
+    "source": "permit []\nlet raw = read_bytes()\n",
+    "error": "E_EFFECT"
+  }
+]
