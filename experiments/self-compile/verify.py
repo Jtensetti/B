@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 COMPILER = HERE.parents[1] / "bootstrap" / "compiler.bee"
 CASES = HERE / "cases.json"
 REGRESSIONS = HERE / "regressions.json"
+GENERATOR = HERE / "generate.bee"
 CASES_SHA256 = "fdf6ac0791e293ce2d55e1fb9b0bb190643d4a2f390aa0500baf99dae8582026"
 EDITION = "0.39-preview"
 
@@ -99,6 +100,31 @@ def check_case(engine, compiler, hive, case):
             result = invoke(engine, comb, stdin=case["stdin"].encode())
             require(result == case["stdout"].encode(), f"wrong {label} stdout: {result[:250]!r}")
     return receipt(output)
+
+
+def compare_generated(engine, compiler, report):
+    """The self-compiled Bee generator exercises every ordered pair of eight expressions."""
+    source = GENERATOR.read_bytes()
+    generator = invoke(engine, compiler, stdin=source)
+    require(generator == invoke(engine, source, target="comb"), "generator Comb differs")
+    batches = []
+    statements = set()
+    for i in range(8):
+        batch = invoke(engine, generator, stdin=str(i).encode())
+        lines = batch.splitlines()
+        require(len(lines) == 128 and all(line.startswith(b"print ") for line in lines),
+                f"generator batch {i} is incomplete")
+        statements.update(lines)
+        result = invoke(engine, compiler, stdin=batch)
+        reference = invoke(engine, batch, target="comb")
+        require(result == reference, f"generated Comb differs in batch {i}")
+        output = invoke(engine, result)
+        require(len(output.splitlines()) == len(lines) and output == invoke(engine, reference),
+                f"wrong generated output in batch {i}")
+        batches.append(dict(source=receipt(batch), comb=receipt(result), stdout=receipt(output)))
+    report["generated"] = dict(generator=receipt(generator), expressions=8 * 128,
+                               distinct=len(statements), batches=batches)
+    require(len(statements) == 1024, "generator repeated a test expression")
 
 
 def standalone(engine, runner, hive, source, expected, report):
@@ -194,6 +220,7 @@ def verify(engine, report, runner=None):
             row["failure"] = str(exc)
     failures = sum("failure" in row for row in checks)
     require(not failures, f"{failures}/{len(checks)} programs failed")
+    compare_generated(engine, second, report)
 
 
 def main():
@@ -204,7 +231,7 @@ def main():
     args = parser.parse_args()
     engine = args.engine.resolve(strict=True)
     runner = args.runner.resolve(strict=True) if args.runner else None
-    if args.out and args.out.resolve() in (engine, runner, COMPILER, CASES, REGRESSIONS, Path(__file__).resolve()):
+    if args.out and args.out.resolve() in (engine, runner, COMPILER, CASES, REGRESSIONS, GENERATOR, Path(__file__).resolve()):
         parser.error("--out must be separate from verification inputs")
     start = time.perf_counter()
     report = {"edition": EDITION, "system": platform.system(), "machine": platform.machine(),

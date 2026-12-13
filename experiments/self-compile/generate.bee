@@ -1,0 +1,17 @@
+fn values() -> List[Text] = ["0","-3","27","123456789012345678901","total([3,5])","tally(\"Å🐝\")","(steps(2)[2] ?? -4)","(if true then 5 else 6)"]
+fn variants(a: Text, b: Text) -> List[Text] =
+    let pair = "[" + a + "," + b + "]"
+    let cond = a + " < " + b
+    let choice = "if " + cond + " then " + a + " else " + b
+    let filtered = "[i * 3 for i in " + pair + " where i > 0]"
+    let optional = pair + "[3] ?? " + pair + "[1] ?? " + a
+    let arithmetic = [a + " - " + b + " - 1",a + " * " + choice + " + 4","- " + choice + " * 3","pick_low(" + a + "," + b + ")"]
+    let logic = ["not (" + cond + ")","true or false and " + cond,"false and if " + cond + " then false else true or true",a + " in " + pair]
+    let lists = [optional, "total(" + filtered + ")", "write_json(" + filtered + ")", pair + " < [1,2]"]
+    let branches = [choice, "if " + cond + " then if false then 4 else " + b + " else 7", "spell(" + choice + ")", "write_json([" + choice + ",7])"]
+    arithmetic + logic + lists + branches
+fn row(a: Text, b: Text) -> Text = stitch(["print " + expr for expr in variants(a,b)], "\n")
+fn batch(a: Text) -> Text = stitch([row(a,b) for b in values()], "\n")
+let i = as_integer(strip(read_input()))
+assert i >= 0 and i < tally(values())
+print batch(values()[i] ?? "")
