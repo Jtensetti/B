@@ -25,3 +25,21 @@ from correctness. No claim about total AI tokens, price or human effort can
 follow from source length. This is a small diagnostic exercise by the same
 system that developed the compiler. It does not replace an independent
 multi-repository study with multiple models.
+
+## Results
+
+At the first evaluation both languages passed **3 of 3** tasks, with
+all 14 inputs correct for every program. Neither language showed a
+correctness advantage. Those are three attempts per language. The 42
+checks per language are repeated measurements on those three drafts.
+The [original results](results-macos.json) include the UTF-8 byte counts.
+Bee used 766 bytes and Python 914. The Python author chose a main function
+and an entry-point guard on every task. Source length is sensitive to
+that choice. Python 3.14.6 ran the drafts locally, targeting the requested
+standard-library Python 3.12 interface. The six submissions and their
+SHA-256 hashes were committed at 5f683dc before evaluation. The contracts
+were committed before running the trials, after the authoring tasks began.
+
+```sh
+python3 -I experiments/toolchain/clients/replay.py --bee build/bee
+```

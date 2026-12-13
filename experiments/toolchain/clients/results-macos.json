@@ -1,0 +1,32 @@
+{
+  "ledger.bee": {
+    "bytes": 321,
+    "passed": 14,
+    "failed": []
+  },
+  "quota.bee": {
+    "bytes": 185,
+    "passed": 14,
+    "failed": []
+  },
+  "route.bee": {
+    "bytes": 260,
+    "passed": 14,
+    "failed": []
+  },
+  "ledger.py": {
+    "bytes": 362,
+    "passed": 14,
+    "failed": []
+  },
+  "quota.py": {
+    "bytes": 220,
+    "passed": 14,
+    "failed": []
+  },
+  "route.py": {
+    "bytes": 332,
+    "passed": 14,
+    "failed": []
+  }
+}

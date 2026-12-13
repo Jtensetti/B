@@ -58,6 +58,33 @@ JSON
 The report should show two rows, one manual transaction and a net
 amount of 1750 öre. The guards in the Comb still run on new input.
 
+## Compile decisions from examples
+
+The compiler derives a conditional expression from scalar input and output
+examples. It can reuse named groups and domains, resolve explicit corrections
+with `was`, and extend an existing Boolean function with `also`. Each
+accepted example remains in the Comb as an executable check. Use `know`
+to load one of the bundled source packages `calendar`, `kalender`,
+`currencies` or `physics`. Repeated requests load each package only once.
+
+```sh
+bvm run compiler.hive < examples/learn/biljett.bee > biljett.comb
+bvm check biljett.comb && bvm run biljett.comb
+```
+
+The [ticket program](../examples/learn/biljett.bee) changes a previous
+Sunday price and uses the weekend group from the Swedish calendar.
+It should print `20` and `110` on separate lines.
+
+For `by examples`, use one example per line with literal `Bool`, `Int` or
+`Text` arguments and results. The search considers Boolean predicates,
+text equality and group membership, integer thresholds and equality,
+pairs of predicates and bounded integer intervals. It tries up to four
+branches with a combined cost of ten, charging one point for each branch
+and each predicate. Among solutions at the lowest cost it prefers the
+most frequent fallback value. Multiple rules can satisfy the same finite
+set of examples. Test unseen inputs and boundary cases independently.
+
 ## Contract for code generators
 
 Use UTF-8, omit comments and declare names before use. A function can
@@ -78,6 +105,7 @@ with `then` or `else`. Separate match arms and enum variants with commas.
 | Control | Conditionals, comparisons, Boolean operators, membership, indexing with `??`, `cases`, enum `match`, local `let … in` |
 | Collections | Filtered list and dictionary comprehensions, `count adjacent`, `count earlier`, integer `summarize` with `count`, `sum`, `min`, `max`, filters and defaults |
 | Arithmetic | `+`, `-`, `*`, `/`, `%`, unary minus, unit conversions, money and currency rates. Text and lists support `+` |
+| Decisions | Scalar functions declared with `by examples`, `was` revisions, `also` on Boolean functions and four built-in `know` packages |
 | Checks | `assert`, `example`, `probe`, `pure`, scalar `requires` and `ensures`, `next` declarations for previously defined functions |
 | Input and conversion | `read_input`, `next_line`, `read_json`, `write_json`, `write_typed_json`, `spell`, `spell_value`, `as_integer`, `as_decimal`, `show_decimals` |
 | Text and collections | Split, join, replacement, case conversion, trimming, string tests, `tally`, `steps`, `line_up`, `labels`, `contents` |
@@ -117,11 +145,13 @@ types and example validation remain incomplete. The full checker can
 reject a program before I/O where this compiler leaves a runtime check.
 Use the full checker for production.
 
-The compiler currently omits example-based synthesis, `also`, `know`,
-foreign library declarations, web views, tagged conversions and some
-numeric literal formats. Recursive parsing, integer arithmetic and
-intermediate lists require resource controls for large or untrusted
-inputs. An empty PATH does not isolate a process from the operating system.
+The compiler currently omits foreign library declarations, web views,
+tagged conversions, `also like`, `also keeping` and some numeric literal
+formats. Synthesis uses the supplied scalar examples and earlier declarations.
+The full compiler can also use hints from comparisons elsewhere in the program.
+Error line numbers after a `know` declaration refer to the expanded source.
+Recursive parsing, decision search, integer arithmetic and intermediate lists
+require resource controls for large or untrusted inputs. An empty PATH does not isolate a process from the operating system.
 
 ## How to change the compiler
 
@@ -137,11 +167,13 @@ variants, effect information and constant facts in separate entries.
 Text values in domain and group entries escape delimiters.
 The currency, dimension and scale tables in `compiler.bee` mirror the
 [Preview data](../b_lang/nativevm/source-units.json). Keep them in sync.
+The `knowledge` function embeds the matching [source packages](../b_lang/truths).
 Literal quantities retain integer numerators and denominators through
 scaling and conversion before emission.
 
 Keep the implementation inside the subset it compiles. Use the
 [verification instructions](../experiments/self-compile/README.md)
-to test each transition. The [extended cases](../experiments/self-compile/extra-data.json)
-include both executable programs and required rejections. Accepted cases
+to test each transition. The [data cases](../experiments/self-compile/extra-data.json)
+and [decision cases](../experiments/self-compile/extra-decisions.json) include
+both executable programs and required rejections. Accepted cases
 must match the seed Comb byte for byte and produce the expected output.

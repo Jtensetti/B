@@ -7,6 +7,23 @@ four project manifests. There are 429 distinct source contents across
 libraries, negative fixtures, historical examples, web programs and hosted
 applications. Each file retains its name, contents and relative imports.
 
+## Latest local comparison
+
+On macOS ARM64, the updated Bee compiler reproduced **103 of 103**
+successful reference builds and **103 of 432** input paths overall.
+The remaining 329 paths were rejected by both compilers. Neither side
+produced a unique acceptance, differing Comb, crash or timeout. Edition
+selection still matters. The [cross-workflow report](cross-workflows.md)
+accounts separately for 117 products built using other routes.
+
+The [checked-in outcomes](checkpoint.json) preserve each path, result and
+hash or error code. Run with both `--against` and `--require-parity`.
+The original four matches, the intermediate 67 and 99 matches and the
+latest 103 all use the same input inventory. Developers saw these programs
+while extending the compiler. This is a regression suite, not a held-out
+language or AI-author benchmark. A byte match also cannot detect a shared
+bug in the VM.
+
 ## Starting measurement
 
 On macOS ARM64, the original self-hosted compiler from `7aed498` matched

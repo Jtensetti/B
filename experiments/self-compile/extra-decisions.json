@@ -1,0 +1,91 @@
+[
+  {
+    "name": "derive-cutoff",
+    "source": "fn bucket(value: Int) -> Text pure by examples\nexample bucket(-4) == \"out\"\nexample bucket(-1) == \"out\"\nexample bucket(0) == \"in\"\nexample bucket(3) == \"in\"\nexample bucket(4) == \"out\"\nprint bucket(-2)\nprint bucket(2)\nprint bucket(8)\n",
+    "stdin": "",
+    "stdout": "out\nin\nout\n"
+  },
+  {
+    "name": "derive-two-rules",
+    "source": "fn charge(rush: Bool, volume: Int) -> Int pure by examples\nexample charge(true, 1) == 12\nexample charge(true, 8) == 12\nexample charge(false, 1) == 3\nexample charge(false, 2) == 3\nexample charge(false, 3) == 5\nexample charge(false, 8) == 5\nprint charge(true, 9)\nprint charge(false, 7)\nprint charge(false, 2)\n",
+    "stdin": "",
+    "stdout": "12\n5\n3\n"
+  },
+  {
+    "name": "derive-decision-groups",
+    "source": "domain section: \"n\", \"s\", \"e\", \"w\"\ngroup coast of section: \"e\", \"w\"\nfn eligible(active: Bool, section: Text) -> Bool pure by examples\nexample eligible(true, \"e\") == true\nexample eligible(true, \"w\") == false\nexample eligible(false, \"e\") == false\nexample eligible(false, \"s\") == false\nexample eligible(true, \"n\") == false\nexample eligible(true, \"w\") == true was false\nprint eligible(true, \"w\")\nprint eligible(false, \"w\")\nprint eligible(true, \"s\")\n",
+    "stdin": "",
+    "stdout": "True\nFalse\nFalse\n"
+  },
+  {
+    "name": "derive-constant",
+    "source": "fn badge(member: Bool) -> Text pure by examples\nexample badge(true) == \"ok\"\nexample badge(false) == \"ok\"\nprint badge(false)\n",
+    "stdin": "",
+    "stdout": "ok\n"
+  },
+  {
+    "name": "add-predicate-points",
+    "source": "fn included(code: Int, urgent: Bool) -> Bool pure = urgent and code == 1\nalso included(5, false)\nalso included(7, true)\nprint included(5, false)\nprint included(1, true)\nprint included(7, false)\n",
+    "stdin": "",
+    "stdout": "True\nTrue\nFalse\n"
+  },
+  {
+    "name": "add-predicate-with-contract",
+    "source": "fn included(n: Int) -> Bool pure requires n >= 0 = n < 3\nalso included(8)\nprint included(8)\nprint included(7)\n",
+    "stdin": "",
+    "stdout": "True\nFalse\n"
+  },
+  {
+    "name": "calendar-knowledge-once",
+    "source": "know calendar\nknow calendar\nprint next_day(\"sat\")\nprint days_in_month(\"feb\", 2000)\n",
+    "stdin": "",
+    "stdout": "sun\n29\n"
+  },
+  {
+    "name": "physics-and-currency-packages",
+    "source": "know physics\nknow currencies\nprint speed_of_light as m per s\nprint currency_name(\"SEK\")\n",
+    "stdin": "",
+    "stdout": "299792458.0\nSwedish krona\n"
+  },
+  {
+    "name": "swedish-calendar-domain",
+    "source": "know kalender\nfn öppet(dag: Text) -> Bool = not (dag in helg)\nprint nästa_dag(\"fredag\")\nprint öppet(\"tisdag\")\n",
+    "stdin": "",
+    "stdout": "lördag\nTrue\n"
+  },
+  {
+    "name": "reject-contradiction",
+    "source": "fn grade(n: Int) -> Int pure by examples\nexample grade(3) == 5\nexample grade(3) == 7\n",
+    "error": "E_EXAMPLE"
+  },
+  {
+    "name": "reject-stale-expectation",
+    "source": "fn grade(n: Int) -> Int pure by examples\nexample grade(3) == 5\nexample grade(3) == 7 was 4\n",
+    "error": "E_EXAMPLE"
+  },
+  {
+    "name": "reject-learn-without-data",
+    "source": "fn cost(n: Int) -> Int pure by examples\n",
+    "error": "E_EXAMPLE"
+  },
+  {
+    "name": "reject-unknown-package",
+    "source": "know imaginary\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "reject-also-result-type",
+    "source": "fn fee(n: Int) -> Int pure = n + 4\nalso fee(2)\n",
+    "error": "E_ALSO"
+  },
+  {
+    "name": "reject-also-contract-violation",
+    "source": "fn included(n: Int) -> Bool pure requires n > 0 = n == 1\nalso included(0)\n",
+    "error": "E_ALSO"
+  },
+  {
+    "name": "reject-duplicate-also",
+    "source": "fn included(n: Int) -> Bool pure = n < 3\nalso included(6)\nalso included(6)\n",
+    "error": "E_ALSO"
+  }
+]
