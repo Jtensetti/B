@@ -3,3 +3,4 @@
 
 /bootstrap/compiler.bee text eol=lf
 /experiments/self-compile/cases.json text eol=lf
+/experiments/toolchain/corpus.json text eol=lf
