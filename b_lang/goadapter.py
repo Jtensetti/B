@@ -5,8 +5,9 @@ module next to the program (a directory with go.mod). B reads every exported, no
 parameter and result types it can represent, and skips the rest; it never invents a signature.
 
 Type mapping: int, sized ints and rune -> Int, float64/float32 -> Float, string -> Text, bool -> Bool,
-[]T -> List[T], map[string]T -> Dict[Text, T]. A result (T, error) becomes T, and a non-nil error stops
-the program with the Go error message.
+[]T -> List[T], map[string]T -> Dict[Text, T]. A single result retains its type. Two or more results
+form a structural record with positional fields v0, v1, ... . A trailing error
+is handled separately, before any result is converted.
 
 Calls cross a JSON-lines process boundary to a host program that B generates for the package, builds
 once with the local Go toolchain (no network: GOPROXY=off) and caches by content hash.
@@ -24,7 +25,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from .types import BError, Signature, Type, parse_descriptor
+from .types import BError, Signature, Type, parse_descriptor, record_fields, record_type
 
 _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
@@ -42,7 +43,7 @@ _INTS = {"byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint
 class GoFunction:
     name: str
     params: tuple[str, ...]  # Go type strings
-    result: str  # Go type string of the value result
+    results: tuple[str, ...]  # ordered Go value results, excluding a trailing error
     fails: bool  # the last Go result is an error
     signature: Signature
 
@@ -214,14 +215,18 @@ def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
         fails = bool(results) and results[-1] == "error"
         if fails:
             results.pop()
-        if f["variadic"] or len(results) != 1:
+        if f["variadic"] or not results:
             continue
         params = [_b_type(t, fixed_array=True) for t in f["params"]]
-        result = _b_type(results[0], fixed_array=True)
-        if result is None or any(p is None for p in params):
+        values = [_b_type(t, fixed_array=True) for t in results]
+        if None in values or None in params:
             continue
-        signature = Signature(tuple(parse_descriptor(p) for p in params), parse_descriptor(result))
-        functions[f["name"]] = GoFunction(f["name"], tuple(f["params"]), results[0], fails, signature)
+        # Result names are optional in Go. Bind by position and let Bee
+        # canonicalize the structural record exactly as for source literals.
+        kinds = [parse_descriptor(v) for v in values]
+        result = kinds[0] if len(kinds) == 1 else record_type((f"v{i}", t) for i, t in enumerate(kinds))
+        signature = Signature(tuple(parse_descriptor(p) for p in params), result)
+        functions[f["name"]] = GoFunction(f["name"], tuple(f["params"]), tuple(results), fails, signature)
     _described[target] = (digest, functions)
     return functions
 
@@ -321,55 +326,56 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
             lines.append(f"\t\tif err := json.Unmarshal(q.Args[{i}], &a{i}); err != nil {{ return nil, err }}")
         args = ", ".join(f"a{i}" for i in range(len(f.params)))
         invocation = f"pkg.{f.name}({args})"
-        if f.result == _TIME_WIRE:
-            if f.fails:
-                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
+        names = [f"v{i}" for i in range(len(f.results))]
+        lhs = ", ".join(names + (["callErr"] if f.fails else []))
+        lines.append(f"\t\t{lhs} := {invocation}")
+        if f.fails:
+            # Go may also return partially populated values. Never expose or
+            # validate those in preference to the provider's error.
+            lines.append("\t\tif callErr != nil { return nil, callErr }")
+        # Record fields sort lexically. Field v10 must not take v2's type.
+        field_types = record_fields(f.signature.result) if len(names) > 1 else {}
+        values = []
+        for i, (name, wire) in enumerate(zip(names, f.results, strict=True)):
+            typ = field_types[name] if field_types else f.signature.result
+            value = name
+            if wire == _TIME_WIRE:
+                # The RFC 3339 text exchange has minute-precision offsets.
+                lines += [
+                    f'\t\tif _, offset := {name}.Zone(); offset%60 != 0 {{ return nil, fmt.Errorf("time.Time offset is not a whole minute") }}',
+                    f"\t\tstamp{i}, timeErrOut{i} := {name}.MarshalText()",
+                    f"\t\tif timeErrOut{i} != nil {{ return nil, timeErrOut{i} }}",
+                ]
+                value = f"string(stamp{i})"
+            elif wire in _TEXT_MULTIMAPS:
+                needs_query_utf8 = True
+                label = wire[1:]
+                if wire != _QUERY_WIRE:
+                    lines.append(f'\t\tif {name} == nil {{ return nil, fmt.Errorf("{label} cannot be nil") }}')
+                lines.append(f'\t\tfor key, items := range {name} {{')
+                if wire != _QUERY_WIRE:
+                    lines.append(f'\t\t\tif items == nil {{ return nil, fmt.Errorf("{label} value list cannot be nil") }}')
+                lines += [
+                    f'\t\t\tif !beeUTF8.ValidString(key) {{ return nil, fmt.Errorf("{label} contains invalid UTF-8") }}',
+                    '\t\t\tfor _, item := range items {',
+                    f'\t\t\t\tif !beeUTF8.ValidString(item) {{ return nil, fmt.Errorf("{label} contains invalid UTF-8") }}',
+                    '\t\t\t}',
+                    '\t\t}',
+                ]
             else:
-                lines.append(f"\t\tvalue := {invocation}")
-            # RFC 3339 offsets are minute-precision: don't silently
-            # change the instant by dropping a historical offset's seconds.
-            # Marshal here so out-of-range values return a protocol error.
-            lines += [
-                '\t\tif _, offset := value.Zone(); offset%60 != 0 { return nil, fmt.Errorf("time.Time offset is not a whole minute") }',
-                "\t\ttext, err := value.MarshalText()", "\t\treturn string(text), err",
-            ]
-        elif f.result in _TEXT_MULTIMAPS:
-            # Go strings can contain arbitrary octets. JSON would silently
-            # replace malformed UTF-8 rather than preserve Bee Text.
-            needs_query_utf8 = True
-            is_query = f.result == _QUERY_WIRE
-            map_label = f.result[1:]
-            if f.fails:
-                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
-            else:
-                lines.append(f"\t\tvalue := {invocation}")
-            if not is_query:
-                lines += [f'\t\tif value == nil {{ return nil, fmt.Errorf("{map_label} cannot be nil") }}']
-            lines += ['\t\tfor key, items := range value {']
-            if not is_query:
-                lines += [f'\t\t\tif items == nil {{ return nil, fmt.Errorf("{map_label} value list cannot be nil") }}']
-            lines += [
-                f'\t\t\tif !beeUTF8.ValidString(key) {{ return nil, fmt.Errorf("{map_label} contains invalid UTF-8") }}',
-                '\t\t\tfor _, item := range items {',
-                f'\t\t\t\tif !beeUTF8.ValidString(item) {{ return nil, fmt.Errorf("{map_label} contains invalid UTF-8") }}',
-                '\t\t\t}',
-                '\t\t}',
-                '\t\treturn value, nil',
-            ]
-        elif (checks := _result_text_checks(f.signature.result)) or f.result.endswith(("[]byte", "[]uint8")):
-            needs_query_utf8 |= bool(checks)
-            if f.fails:
-                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
-            else:
-                lines.append(f"\t\tvalue := {invocation}")
-            lines.extend(checks)
-            if f.result.endswith(("[]byte", "[]uint8")):
-                needs_byte_lists = True
-                lines.append("\t\treturn wireByteLists(reflect.ValueOf(value)), nil")
-            else:
-                lines.append("\t\treturn value, nil")
+                checks = _result_text_checks(typ, name)
+                needs_query_utf8 |= bool(checks)
+                lines.extend(checks)
+                if wire.endswith(("[]byte", "[]uint8")):
+                    needs_byte_lists = True
+                    value = f"wireByteLists(reflect.ValueOf({name}))"
+            values.append(value)
+        if len(values) == 1:
+            result = values[0]
         else:
-            lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
+            fields = ", ".join(f'"{name}": {value}' for name, value in zip(names, values, strict=True))
+            result = "map[string]any{" + fields + "}"
+        lines.append(f"\t\treturn {result}, nil")
         cases.append("\n".join(lines))
     query_import = '\tbeeUTF8 "unicode/utf8"\n' if needs_query_utf8 else ""
     reflect_import = '\t"reflect"\n' if needs_byte_lists else ""
@@ -421,7 +427,11 @@ func main() {{
 		if err != nil {{
 			out.Encode(map[string]any{{"ok": false, "error": err.Error()}})
 		}} else {{
-			out.Encode(map[string]any{{"ok": true, "value": value}})
+			// Unsupported results such as NaN must produce a reply.
+			// Otherwise the caller will wait forever for this line.
+			if err := out.Encode(map[string]any{{"ok": true, "value": value}}); err != nil {{
+				out.Encode(map[string]any{{"ok": false, "error": err.Error()}})
+			}}
 		}}
 		w.Flush()
 	}}
@@ -529,7 +539,9 @@ class _GoProcess:
                 self.proc.stdin.write(json.dumps({"fn": name, "args": list(args)}, allow_nan=False) + "\n")
                 self.proc.stdin.flush()
                 line = self.proc.stdout.readline()
-                reply = json.loads(line)
+                # encoding/json emits a negative floating zero as -0.
+                # Preserve the sign without rounding large integer results.
+                reply = json.loads(line, parse_int=lambda raw: -0.0 if raw == "-0" else int(raw))
             except (OSError, ValueError, TypeError) as exc:
                 raise BBoundaryError(f"Go bridge failed: {exc}") from exc
         if not reply.get("ok"):

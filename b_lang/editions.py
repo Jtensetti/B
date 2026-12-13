@@ -206,6 +206,7 @@ def host_reader(edition):
             _preview_optional_list_context(root)
             _preview_comprehension_context(root)
             _preview_async_python(root)
+            _preview_go_declarations(root)
             worker = (HERE / "node_host.cjs").read_bytes()
             for flag in (b"optionalUndefinedAsNone", b"allowNativePromiseResults",
                          b"allowByteArrayResults", b"allowTypedFloatResults"):
@@ -501,6 +502,20 @@ def _preview_fallback(root):
     if source.count(empty) != 1:
         raise BError("E_EDITION", "Invalid empty fallback in the preview reader")
     path.write_bytes(source.replace(empty, same_shape, 1))
+
+
+def _preview_go_declarations(root):
+    # A Go host only has dispatch cases for discovered signatures. An
+    # unchecked "on error" declaration could turn a missing call into none.
+    path = root / "b_lang/compiler.py"
+    source = path.read_bytes()
+    marker = b"            if any(t in (NONE, MODULE) for t in (*inner.params, inner.result)):"
+    if source.count(marker) != 1:
+        raise BError("E_EDITION", "Invalid preview Go declaration hook")
+    path.write_bytes(source.replace(marker, (
+        b'            if fullname.startswith("go:"):\n'
+        b'                raise BError("E_FOREIGN", f"{path} has no supported Go signature")\n'
+    ) + marker))
 
 
 def _preview_signed_zero_json(root):
