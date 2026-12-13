@@ -1,6 +1,7 @@
 """Conservative, non-evaluating extraction of Python annotations and overloads.
 
 This reads a module's adjacent .pyi when present, otherwise its .py source.
+Preview also accepts sibling stub packages and stubs for compiled extensions.
 Only functions whose entire relevant signatures B understands are registered;
 no annotations are executed. Python's configured import finders are trusted.
 """
@@ -10,7 +11,7 @@ import ast
 import importlib.util
 import sys
 from dataclasses import dataclass
-from importlib.machinery import ModuleSpec, PathFinder
+from importlib.machinery import EXTENSION_SUFFIXES, ModuleSpec, PathFinder
 from pathlib import Path
 
 from .types import ANY, BOOL, FLOAT, INT, TEXT, NONE, Type, Signature, Overloads, Binding, option
@@ -265,6 +266,33 @@ def _annotation(expr: ast.expr | None, env: dict[str, Type] | None = None) -> Ty
 
 ALLOW_ASYNC_PYTHON_DISCOVERY = False
 ALLOW_SCALAR_NEWTYPE_DISCOVERY = False
+ALLOW_PYTHON_STUB_DISCOVERY = False
+
+
+def _parameter_annotation(expr: ast.expr | None, env: dict[str, Type] | None) -> Type | None:
+    parsed = _annotation(expr, env)
+    if parsed is not None or not ALLOW_PYTHON_STUB_DISCOVERY or expr is None:
+        return parsed
+    # A function accepting either text or bytes accepts every Bee Text.
+    # This is sound only for an input parameter, never for a return value
+    # or a mutable container of such values. No implicit encoding occurs.
+    if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+        try:
+            expr = ast.parse(expr.value, mode="eval").body
+        except SyntaxError:
+            return None
+    if (isinstance(expr, ast.Subscript) and _dotted(expr.value) in ("Union", "typing.Union")
+            and isinstance(expr.slice, ast.Tuple)):
+        members = expr.slice.elts
+    else:
+        members = _flatten_union(expr)
+    if members:
+        names = {_dotted(item) for item in members}
+        strings = {"str", "builtins.str"}
+        binary = {"bytes", "builtins.bytes", "bytearray", "builtins.bytearray"}
+        if names & strings and names & binary and names <= strings | binary:
+            return TEXT
+    return None
 
 
 def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef, env: dict[str, Type] | None = None,
@@ -283,7 +311,7 @@ def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef, env: dict[str, Type
         if not params:
             return None
         params = params[1:]
-    types = tuple(_annotation(arg.annotation, env) for arg in params)
+    types = tuple(_parameter_annotation(arg.annotation, env) for arg in params)
     result = _annotation(node.returns, env)
     if result is None or any(t is None or t == NONE for t in types):
         return None
@@ -336,17 +364,60 @@ def _resolve_relative_module(current_module: str, is_pkg: bool, level: int, mod:
     return ".".join(prefix) if prefix else None
 
 
+def _preview_stub(module: str, spec: ModuleSpec, src: Path) -> Path | None:
+    """Resolve declarations from the installation that actually owns the import."""
+    parts = module.split(".")
+    package = spec.submodule_search_locations is not None
+    stem = "__init__" if package else parts[-1]
+    native = any(src.name == stem + suffix for suffix in EXTENSION_SUFFIXES)
+    if not native and src.name not in (stem + ".py", stem + ".pyi"):
+        return None  # Built-in, alias, or a loader with an unknown layout.
+    if native:
+        direct = src.with_name(stem + ".pyi")
+        if direct.is_file():
+            return direct
+    if native and not package:
+        # Some wheels place module.abi3.so beside module/__init__.pyi.
+        nested = src.parent / stem / "__init__.pyi"
+        if nested.is_file():
+            return nested
+
+    # A standalone stub package (e.g. psutil-stubs) must be a sibling
+    # of the resolved library. Never borrow declarations from a second
+    # installation on sys.path, or mistake stubs alone for a runtime.
+    base = src.parent
+    for part in reversed(parts if package else parts[:-1]):
+        if base.name != part:
+            return None
+        base = base.parent
+    tree = base / (parts[0] + "-stubs")
+    if len(parts) == 1:
+        candidate = tree / "__init__.pyi"
+    elif package:
+        candidate = tree.joinpath(*parts[1:], "__init__.pyi")
+    else:
+        candidate = tree.joinpath(*parts[1:]).with_suffix(".pyi")
+    return candidate if candidate.is_file() else None
+
+
 def inspect_python(module_path: str, *, _depth: int = 0) -> Discovery:
     """Extract static declarations without running package initializers."""
     spec = find_module_spec(module_path)
     if spec is None:
         return Discovery({}, None, "unavailable", {})
     origin = spec.origin
-    if not origin or not origin.endswith((".py", ".pyi")):
+    if not origin:
         return Discovery({}, None, "binary-or-namespace", {})
     src = Path(origin)
-    stub = src.with_suffix(".pyi")
-    candidate = stub if stub.is_file() else src
+    source = src.suffix in (".py", ".pyi")
+    adjacent = src.with_suffix(".pyi") if source else None
+    candidate = adjacent if adjacent and adjacent.is_file() else None
+    if candidate is None and ALLOW_PYTHON_STUB_DISCOVERY:
+        candidate = _preview_stub(module_path, spec, src)
+    if candidate is None:
+        if not source:
+            return Discovery({}, None, "binary-or-namespace", {})
+        candidate = src
     try:
         tree = ast.parse(candidate.read_text(encoding="utf-8"), filename=str(candidate))
     except (OSError, SyntaxError, UnicodeError) as e:
@@ -394,6 +465,8 @@ def inspect_python(module_path: str, *, _depth: int = 0) -> Discovery:
     reexports: dict[str, Binding] = {}
     if _depth < 2:
         is_pkg = src.name in ("__init__.py", "__init__.pyi")
+        if ALLOW_PYTHON_STUB_DISCOVERY and not source:
+            is_pkg = spec.submodule_search_locations is not None
         sub_cache: dict[str, Discovery] = {}
         for node in tree.body:
             if not isinstance(node, ast.ImportFrom):
