@@ -1,5 +1,11 @@
 # Bee 🐝
 
+**Bee can rebuild a compiler written in Bee.** The [self-compiling subset](bootstrap/README.md)
+reads source and emits typed Comb. Its first three generations and the
+original compiler produced byte-identical output on its own source.
+The portable compiler Hive is 14,378 bytes on the measured build, plus
+a compatible virtual machine. [Reproduction, timing and limits](experiments/self-compile/README.md)
+
 **New source edition:** [Bee 0.38 uses .bee, Comb and Hive](docs/vocabulary-038.md). The reference below also documents the frozen 0.37 release.
 
 **Web design:** [Bee Pollen](design/pollen/README.md) is Bee’s expressive design language, with typed colour roles and a runnable component gallery.

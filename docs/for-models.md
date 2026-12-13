@@ -1,5 +1,9 @@
 # B for models: everything needed to write a program
 
+For the **self-compiling subset**, use the [generator contract](../bootstrap/README.md#contract-for-code-generators).
+It reads one file, uses the Preview vocabulary and returns Comb or a structured error.
+The examples below cover the wider tools and earlier vocabulary.
+
 For pure B, use `bvm build file.bee --target bir -o file.bir` and `bvm run file.bir`. Both work offline with the standalone engine. For programs that borrow Python, npm, Go, Rust or C# libraries, use `b check --strict file.bee` and `b run file.bee` with the appropriate host installed. Strict checking diagnoses type and contract errors before starting the application. Qualifying a dependency may also run isolated calls.
 
 ## A complete program

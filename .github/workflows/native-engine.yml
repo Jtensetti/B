@@ -72,7 +72,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/permanence"
           python -I experiments/self-compile/verify.py --engine "./${{ matrix.binary }}" \
             --runner "./bvm-pure${{ runner.os == 'Windows' && '.exe' || '' }}" \
-            --out "$RUNNER_TEMP/permanence/self-compile.json"
+            --out "$RUNNER_TEMP/permanence/self-compile.json" \
+            --save-hive "$RUNNER_TEMP/permanence/compiler.hive"
       - name: Check the downloadable pure Bee runner and write its receipt
         shell: bash
         env:

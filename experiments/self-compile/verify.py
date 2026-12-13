@@ -221,6 +221,7 @@ def verify(engine, report, runner=None):
     failures = sum("failure" in row for row in checks)
     require(not failures, f"{failures}/{len(checks)} programs failed")
     compare_generated(engine, second, report)
+    return hive
 
 
 def main():
@@ -228,16 +229,22 @@ def main():
     parser.add_argument("--engine", type=Path, required=True)
     parser.add_argument("--runner", type=Path, help="also restore a compiler with the pure runner")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--save-hive", type=Path, help="write the verified Hive to a new file")
     args = parser.parse_args()
     engine = args.engine.resolve(strict=True)
     runner = args.runner.resolve(strict=True) if args.runner else None
     if args.out and args.out.resolve() in (engine, runner, COMPILER, CASES, REGRESSIONS, GENERATOR, Path(__file__).resolve()):
         parser.error("--out must be separate from verification inputs")
+    if args.save_hive and args.out and args.save_hive.resolve() == args.out.resolve():
+        parser.error("--save-hive and --out must be different files")
     start = time.perf_counter()
     report = {"edition": EDITION, "system": platform.system(), "machine": platform.machine(),
               "passed": False}
     try:
-        verify(engine, report, runner)
+        hive = verify(engine, report, runner)
+        if args.save_hive:
+            with args.save_hive.open("xb") as file:
+                file.write(hive)
         report["passed"] = True
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         report["failure"] = str(exc)
