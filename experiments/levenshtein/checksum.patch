@@ -1,0 +1,109 @@
+--- a/go/main.go
++++ b/go/main.go
+@@ -7,0 +8 @@
++	"strconv"
+@@ -19,2 +20,9 @@
+-	benchmark := func() {
+-		for i := 0; i < 1e4; i++ {
++	iterations := 10000
++	if raw := os.Getenv("ITERATIONS"); raw != "" {
++		var err error
++		iterations, err = strconv.Atoi(raw)
++		if err != nil || iterations < 1 { panic("bad ITERATIONS") }
++	}
++	benchmark := func() uint64 {
++		var checksum uint64
++		for i := 0; i < iterations; i++ {
+@@ -23 +31 @@
+-				LevenshteinDistance(lastValue, line)
++				checksum += uint64(LevenshteinDistance(lastValue, line))
+@@ -26,0 +35 @@
++		return checksum
+@@ -30 +39 @@
+-	benchmark()
++	checksum := benchmark()
+@@ -33,0 +43,4 @@
++
++	fmt.Fprintf(os.Stderr, "checksum=%d\n", checksum)
++
++	if os.Getenv("VERIFY_OUTPUT") == "0" { return }
+--- a/javascript/main.js
++++ b/javascript/main.js
+@@ -4,0 +5,2 @@
++var iterations = Number(process.env.ITERATIONS || 10000);
++if (!Number.isSafeInteger(iterations) || iterations < 1) throw Error("bad ITERATIONS");
+@@ -6 +8 @@
+-benchmark(lines);
++var checksum = benchmark(lines);
+@@ -10,0 +13,2 @@
++console.error(`checksum=${checksum}`);
++
+@@ -11,0 +16 @@
++if (process.env.VERIFY_OUTPUT !== "0") {
+@@ -15,0 +21 @@
++}
+@@ -18 +24,2 @@
+-  for (var i = 0; i < 1e4; i++) {
++  var checksum = 0;
++  for (var i = 0; i < iterations; i++) {
+@@ -21 +28 @@
+-      levenshteinDistance(lastValue, lines[j]);
++      checksum += levenshteinDistance(lastValue, lines[j]);
+@@ -24,0 +32 @@
++  return checksum;
+--- a/python/main.py
++++ b/python/main.py
+@@ -36 +36,3 @@
+-    from datetime import datetime
++    import os
++    import sys
++    import time
+@@ -39,0 +42,2 @@
++    iterations = int(os.environ.get("ITERATIONS", "10000"))
++    assert iterations > 0
+@@ -42 +46,2 @@
+-        for _ in range(10_000):
++        checksum = 0
++        for _ in range(iterations):
+@@ -45 +50 @@
+-                levenshtein_distance(last_value, line)
++                checksum += levenshtein_distance(last_value, line)
+@@ -46,0 +52 @@
++        return checksum
+@@ -48,5 +54,7 @@
+-    start = datetime.now()
+-    benchmark()
+-    duration = datetime.now() - start
+-
+-    print(f"{duration.total_seconds()}s")
++    start = time.perf_counter()
++    checksum = benchmark()
++    duration = time.perf_counter() - start
++    print(duration)
++    print(f"checksum={checksum}", file=sys.stderr)
++    if os.environ.get("VERIFY_OUTPUT") != "0":
++        print(",".join(str(levenshtein_distance(a,b)) for a,b in zip(lines,lines[1:])), file=sys.stderr)
+--- a/rust/src/main.rs
++++ b/rust/src/main.rs
+@@ -7,0 +8,2 @@
++    let iterations: usize = std::env::var("ITERATIONS").map(|v| v.parse().expect("bad ITERATIONS")).unwrap_or(10000);
++    assert!(iterations > 0);
+@@ -9 +11,2 @@
+-        for _ in 0..10000 {
++        let mut checksum: u64 = 0;
++        for _ in 0..iterations {
+@@ -12 +15 @@
+-                levenshtein_distance(last_value, line);
++                checksum += levenshtein_distance(last_value, line) as u64;
+@@ -15,0 +19 @@
++        checksum
+@@ -21,3 +25 @@
+-    {
+-        benchmark();
+-    }
++    let checksum = benchmark();
+@@ -27,0 +30,4 @@
++
++    eprintln!("checksum={}", checksum);
++
++    if std::env::var("VERIFY_OUTPUT").as_deref() == Ok("0") { return; }

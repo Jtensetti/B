@@ -1,0 +1,25 @@
+fn next_cells(previous: List[Int], symbol: Int, right: List[Int], column: Int, left: Int) -> List[Int] pure =
+    if column > tally(right) then []
+    else let substitution = (previous[column - 1] ?? 0) + (if symbol == (right[column - 1] ?? -1) then 0 else 1) in
+    let cell = pick_low((previous[column] ?? 0) + 1, pick_low(left + 1, substitution)) in
+    [cell] + next_cells(previous, symbol, right, column + 1, cell)
+
+fn next_rows(left_word: List[Int], right_word: List[Int], row_index: Int, previous_row: List[Int]) -> Int pure =
+    if row_index > tally(left_word) then previous_row[tally(right_word)] ?? 0
+    else next_rows(left_word, right_word, row_index + 1, [row_index] + next_cells(previous_row, left_word[row_index - 1] ?? -1, right_word, 1, row_index))
+
+fn edit_distance(source: List[Int], target: List[Int]) -> Int pure =
+    if tally(source) == 0 then tally(target)
+    else if tally(target) == 0 then tally(source)
+    else next_rows(source, target, 1, steps(tally(target) + 1))
+
+fn one_pass(word_list: List[List[Int]]) -> Int pure =
+    total([edit_distance(if pair_index == 0 then [] else word_list[pair_index - 1] ?? [], word_list[pair_index] ?? []) for pair_index in steps(tally(word_list))])
+
+let raw_input: List[Int] = read_bytes()
+let newline_indices = [byte_index for byte_index in steps(tally(raw_input)) where (raw_input[byte_index] ?? -1) == 10]
+let starts = [0] + [newline_index + 1 for newline_index in newline_indices]
+let stops = newline_indices + [tally(raw_input)]
+let words = [[raw_input[(starts[word_index] ?? 0) + character_index] ?? 0 for character_index in steps((stops[word_index] ?? 0) - (starts[word_index] ?? 0))] for word_index in steps(tally(starts))]
+
+print write_json([edit_distance(words[check_index] ?? [], words[check_index + 1] ?? []) for check_index in steps(tally(words) - 1)])

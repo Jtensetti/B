@@ -36,7 +36,8 @@ def engine(program=None, *, cabi=False):
         raise BError('E_BACKEND', 'Install bvm on PATH or set BVM to the standalone engine executable.')
     src = Path(__file__).resolve().parent / 'nativevm'
     digest = hashlib.sha256()
-    source_suffixes = ('.go', '.json', '.mod', '.sum', '.c', '.h') if cabi else ('.go', '.json', '.mod', '.sum')
+    # Go also hashes package headers when computing the build ID with cgo disabled.
+    source_suffixes = ('.go', '.s', '.h', '.json', '.mod', '.sum') + (('.c',) if cabi else ())
     for f in sorted(src.rglob("*")):
         if f.is_file() and (f.suffix in source_suffixes or f.name == 'modules.txt') and not f.name.endswith('_test.go'):
             digest.update(f.relative_to(src).as_posix().encode() + b'\0' + f.read_bytes())

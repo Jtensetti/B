@@ -1,0 +1,14 @@
+{
+  "vector_length": 1111,
+  "verified": [
+    "python"
+  ],
+  "timings": {
+    "python": {
+      "median_s": 99.275836084,
+      "samples_s": [
+        99.275836084
+      ]
+    }
+  }
+}

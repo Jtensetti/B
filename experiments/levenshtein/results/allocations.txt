@@ -1,0 +1,9 @@
+goos: linux
+goarch: amd64
+pkg: b-lang/bvm
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkRuntimeProgram 	       1	   9800403 ns/op	 1882424 B/op	   74357 allocs/op
+BenchmarkRuntimeProgram 	       1	   5808476 ns/op	 1882192 B/op	   74354 allocs/op
+BenchmarkRuntimeProgram 	       1	   5022115 ns/op	 1882192 B/op	   74354 allocs/op
+PASS
+ok  	b-lang/bvm	0.028s

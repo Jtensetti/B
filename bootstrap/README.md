@@ -95,7 +95,8 @@ letter to start a record name. Use fresh parameter, local and binder names.
 Start each statement on its own line. A function header ending with
 `=` can be followed by local `let` lines and one final expression.
 Delimited expressions can span multiple lines. A new line can start
-with `then` or `else`. Separate match arms and enum variants with commas.
+with `then` or `else`. An inline `let` can continue on a new line after
+`in`. Separate match arms and enum variants with commas.
 
 | Form | Supported subset |
 | --- | --- |
@@ -107,7 +108,7 @@ with `then` or `else`. Separate match arms and enum variants with commas.
 | Arithmetic | `+`, `-`, `*`, `/`, `%`, unary minus, unit conversions, money and currency rates. Text and lists support `+` |
 | Decisions | Scalar functions declared with `by examples`, `was` revisions, `also` on Boolean functions and four built-in `know` packages |
 | Checks | `assert`, `example`, `probe`, `pure`, scalar `requires` and `ensures`, `next` declarations for previously defined functions |
-| Input and conversion | `read_input`, `next_line`, `read_json`, `write_json`, `write_typed_json`, `spell`, `spell_value`, `as_integer`, `as_decimal`, `show_decimals` |
+| Input and conversion | `read_input`, `read_bytes`, `next_line`, `read_json`, `write_json`, `write_typed_json`, `spell`, `spell_value`, `as_integer`, `as_decimal`, `show_decimals` |
 | Text and collections | Split, join, replacement, case conversion, trimming, string tests, `tally`, `steps`, `line_up`, `labels`, `contents` |
 | Numeric helpers | `total`, `pick_low`, `pick_high`, `magnitude`, `keep_between`, rounding, Euclidean division and signed remainders |
 
