@@ -6,7 +6,7 @@
 
 Build a standalone Bee driver with `packaging/link_bee.py --with-bir`
 and an approved compiler Hive as described in the [linker](../../packaging/link_bee.py).
-The linker compiles four Bee programs with that compiler, embeds their
+The linker compiles six Bee programs with that compiler, embeds their
 compact artifacts, then checks the linked executable before publication.
 The resulting commands do not run the inspected program or load adjacent tool files.
 
@@ -24,6 +24,9 @@ the index including contracts. Both commands also accept standalone Comb.
 The source route uses the project edition and the linked compiler.
 [Cost and coverage](../../experiments/toolchain/index-cost.md) include all
 eligible paths, all declaration queries and the cases where source costs less.
+
+For source changes, use [focus and edit](SOURCE.md) to request the exact
+lines and prepare a checked candidate against the same source digest.
 
 ## Build and use
 

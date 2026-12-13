@@ -74,7 +74,7 @@ example targets, a 1,024-name chain, shuffled inputs and cyclic graphs.
 Another 42 invalid requests must fail in both engines.
 
 On macOS arm64, both compilers emitted a 29,145-byte impact Comb.
-The measured [Bee compiler](../compiler.bee) had 231 statements, a
+The Bee compiler at `8900383` had 231 statements, a
 724,890-byte Comb and a 70,472-byte index. Its Comb SHA-256 was
 `ed96b7f0f3447753593fefa84c097a70f6228b32147a1204d67d483879fd85f2`.
 

@@ -9,7 +9,7 @@ The original reader rejected four of the 103 builds, including both
 eligible Queen’s Hive sources. The revised [reader](../../bootstrap/bir/index.bee)
 handles those constructors and matches. Every index matched a separate
 Python walk. All 103 compact views restored their canonical index bytes.
-The seven contemporary programs below are a separate engineering sample.
+The seven contemporary programs below are a separate engineering sample at `8900383`.
 
 | Programs | Source tokens | Comb tokens | Index tokens | Row tokens | Rows smaller than source |
 | --- | ---: | ---: | ---: | ---: | ---: |

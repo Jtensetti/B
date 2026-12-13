@@ -111,6 +111,7 @@ jobs:
             -o "$location/linked-bee$suffix" > "$location/linked-bee.json"
           python -I experiments/toolchain/freeze.py --engine "./${{ matrix.binary }}" --bee "$location/linked-bee$suffix"
           python -I bootstrap/bir/linked_checks.py --bee "$location/linked-bee$suffix"
+          python -I bootstrap/bir/verify-edits.py --bee "$location/linked-bee$suffix"
       - uses: actions/checkout@v4
         if: matrix.platform == 'linux-amd64'
         with:
@@ -136,6 +137,10 @@ jobs:
           python -I bootstrap/bir/verify-impact.py --seed ./bvm --bee "$RUNNER_TEMP/permanence/linked-bee"
           python -I experiments/toolchain/index_cost.py --bee "$RUNNER_TEMP/permanence/linked-bee" \
             --queens .coverage-reference/queens-hive --out "$RUNNER_TEMP/permanence/index-cost.json"
+          python -I experiments/toolchain/source_focus.py --bee "$RUNNER_TEMP/permanence/linked-bee" \
+            --queens .coverage-reference/queens-hive --out "$RUNNER_TEMP/permanence/source-focus.json"
+          python -I experiments/toolchain/pollen-edit/check.py --bee "$RUNNER_TEMP/permanence/linked-bee" \
+            > "$RUNNER_TEMP/permanence/pollen-edit.json"
       - name: Check the downloadable pure Bee runner and write its receipt
         shell: bash
         env:
