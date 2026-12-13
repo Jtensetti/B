@@ -1,0 +1,12 @@
+record Usage { input: Int, output: Int }
+fn cost(row: Usage) -> Int =
+    let prompt = row.input * 3
+    let response = row.output * 12
+    prompt + response
+fn usage(line: Text) -> Usage =
+    let fields = cut_text(line, ",")
+    Usage { input = as_integer(fields[0] ?? ""), output = as_integer(fields[1] ?? "") }
+let rows = [usage(line) for line in cut_text(read_input(), "\n") where strip(line) != ""]
+let costs = [cost(row) for row in rows]
+print write_json(costs)
+print total(costs)

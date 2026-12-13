@@ -1,0 +1,178 @@
+[
+  {
+    "name": "hive-approval",
+    "source": "record Release { key: Text, trusted: Bool, checks: Int }\nfn allowed(candidate: Release) -> Bool = candidate.trusted and candidate.checks >= 3 and begins_with(candidate.key, \"bee/\")\nlet incoming = Release { key = strip(read_input()), trusted = true, checks = 4 }\nprint if allowed(incoming) then \"approve\" else \"quarantine\"\n",
+    "stdin": "bee/pricing\n",
+    "stdout": "approve\n"
+  },
+  {
+    "name": "model-budget",
+    "source": "fn estimate(inputCount: Int, outputCount: Int) -> Int =\n    let prompt = inputCount * 3\n    let answer = outputCount * 12\n    prompt + answer\nlet prices = [estimate(as_integer(n), 100) for n in cut_text(strip(read_input()), \",\")]\nprint write_json(prices)\nprint total(prices)\n",
+    "stdin": "700,350,1050\n",
+    "stdout": "[3300,2250,4350]\n9900\n"
+  },
+  {
+    "name": "route-diagnostics",
+    "source": "fn errors(lines: List[Text]) -> List[Text] = [strip(line) for line in lines where begins_with(strip(line), \"E_\")]\nlet rejected = errors(cut_text(read_input(), \"\\n\"))\nprint stitch(rejected, \" | \")\n",
+    "stdin": "ok\n E_TYPE x \nW_CAST\nE_NAME y\n",
+    "stdout": "E_TYPE x | E_NAME y\n"
+  },
+  {
+    "name": "retry-delay",
+    "source": "fn delay(attempt: Int) -> Int = if attempt <= 0 then 1 else pick_low(60, 2 * delay(attempt - 1))\nprint write_json([delay(i) for i in steps(9)])\n",
+    "stdin": "",
+    "stdout": "[1,2,4,8,16,32,60,60,60]\n"
+  },
+  {
+    "name": "choose-provider",
+    "source": "fn choose(names: List[Text], slot: Int) -> Text = names[slot] ?? \"builtin\"\nlet providers = cut_text(strip(read_input()), \",\")\nprint choose(providers, 1)\nprint choose(providers, 8)\n",
+    "stdin": "go,python\n",
+    "stdout": "python\nbuiltin\n"
+  },
+  {
+    "name": "unicode-display",
+    "source": "let title = \"Åäö 🐝 東京\"\nprint tally(title)\nprint swap_text(title, \" \", \"→\")\n",
+    "stdin": "",
+    "stdout": "8\nÅäö→🐝→東京\n"
+  },
+  {
+    "name": "quoted-payload",
+    "source": "let text = \"a(b)[x], -> \\\"q\\\" \\\\path\\t{z}\\nnext\"\nprint text\n",
+    "stdin": "",
+    "stdout": "a(b)[x], -> \"q\" \\path\t{z}\nnext\n"
+  },
+  {
+    "name": "compact-tariff",
+    "source": "fn charge(n:Int)->Int=n*4+7-3-1\nlet\tcost=charge(8)\nprint\tcost\n",
+    "stdin": "",
+    "stdout": "35\n"
+  },
+  {
+    "name": "exact-aggregate",
+    "source": "let first = 9223372036854775808\nlet gross = first * 1000000000 + 1\nprint gross\nprint gross - first * 1000000000\n",
+    "stdin": "",
+    "stdout": "9223372036854775808000000001\n1\n"
+  },
+  {
+    "name": "eligibility",
+    "source": "fn access(staff: Bool, owner: Bool, expired: Bool) -> Text = if staff or owner and not expired then \"yes\" else \"no\"\nprint access(true, false, true)\nprint access(false, true, true)\nprint access(false, true, false)\n",
+    "stdin": "",
+    "stdout": "yes\nno\nyes\n"
+  },
+  {
+    "name": "release-channel",
+    "source": "fn channel(v: Text) -> Text = if finishes_with(v, \"-dev\") then \"dev\" else if has_text(v, \"-rc\") then \"test\" else \"stable\"\nprint write_json([channel(tag) for tag in [\"2.0-dev\", \"2.0-rc3\", \"2.0\"]])\n",
+    "stdin": "",
+    "stdout": "[\"dev\",\"test\",\"stable\"]\n"
+  },
+  {
+    "name": "inventory",
+    "source": "record Stock { sku: Text, units: Int }\nlet bins = [Stock { sku = \"A\", units = 7 }, Stock { sku = \"B\", units = 0 }, Stock { sku = \"C\", units = 2 }]\nprint stitch([bin.sku for bin in bins where bin.units > 0], \",\")\nprint total([bin.units for bin in bins])\n",
+    "stdin": "",
+    "stdout": "A,C\n9\n"
+  },
+  {
+    "name": "guarded-input",
+    "source": "fn number(s: Text) -> Int = if s == \"\" then 0 else as_integer(s)\nlet amount = number(strip(read_input()))\nprint pick_high(5, amount)\n",
+    "stdin": " \n",
+    "stdout": "5\n"
+  },
+  {
+    "name": "scoped-functions",
+    "source": "fn increase(n: Int) -> Int =\n    let adjustment = 3\n    n + adjustment\nfn decrease(n: Int) -> Int =\n    let adjustment = 4\n    n - adjustment\nprint decrease(increase(20))\n",
+    "stdin": "",
+    "stdout": "19\n"
+  },
+  {
+    "name": "ordinal-labels",
+    "source": "print stitch([\"#\" + spell(i + 1) for i in steps(4) where i != 2], \" \")\n",
+    "stdin": "",
+    "stdout": "#1 #2 #4\n"
+  },
+  {
+    "name": "checked-balance",
+    "source": "let units = [3, 5, 8]\nassert total(units) == 16\nprint (total(units) - 2) * 10\n",
+    "stdin": "",
+    "stdout": "140\n"
+  },
+  {
+    "name": "unknown-reference",
+    "source": "print missing\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "unknown-helper",
+    "source": "print decode(7)\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "duplicate-binding",
+    "source": "let item = 1\nlet item = 2\nprint item\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "duplicate-parameter",
+    "source": "fn add(x: Int, x: Int) -> Int = x\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "leaked-local",
+    "source": "fn cost(n: Int) -> Int =\n    let fee = n + 4\n    fee\nprint fee\n",
+    "error": "E_NAME"
+  },
+  {
+    "name": "mismatched-return",
+    "source": "fn rate(n: Int) -> Text = n + 1\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "mismatched-argument",
+    "source": "fn times(n: Int) -> Int = n * 2\nprint times(\"2\")\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "non-boolean-condition",
+    "source": "print if 7 then 1 else 0\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "non-boolean-filter",
+    "source": "print [n for n in steps(4) where n + 1]\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "wrong-builtin-input",
+    "source": "print tally(3)\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "wrong-record-field-type",
+    "source": "record Flag { valid: Bool }\nprint Flag { valid = \"yes\" }\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "wrong-index-type",
+    "source": "let names = [\"B\"]\nprint names[\"0\"] ?? \"?\"\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "unterminated-text",
+    "source": "print \"unclosed\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "missing-delimiter",
+    "source": "print tally([\"a\", \"b\"]\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "dangling-operator",
+    "source": "print 1 +\n",
+    "error": "E_SYNTAX"
+  },
+  {
+    "name": "missing-alternative",
+    "source": "print if true then 5\n",
+    "error": "E_SYNTAX"
+  }
+]

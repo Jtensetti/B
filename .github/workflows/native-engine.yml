@@ -64,6 +64,16 @@ jobs:
           pure="bvm-pure"
           if [[ '${{ matrix.binary }}' == *.exe ]]; then pure+=".exe"; fi
           CGO_ENABLED=0 go build -trimpath -tags bee_pure_runner -ldflags '-s -w' -o "${GITHUB_WORKSPACE}/$pure" .
+      - name: Rebuild the Bee compiler in Bee and restore it from an executable snapshot
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/permanence"
+          python -I experiments/self-compile/verify.py --engine "./${{ matrix.binary }}" \
+            --runner "./bvm-pure${{ runner.os == 'Windows' && '.exe' || '' }}" \
+            --out "$RUNNER_TEMP/permanence/self-compile.json" \
+            --save-hive "$RUNNER_TEMP/permanence/compiler.hive"
       - name: Check the downloadable pure Bee runner and write its receipt
         shell: bash
         env:

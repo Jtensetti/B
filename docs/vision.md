@@ -1,5 +1,26 @@
 # B: a sibling of the old languages
 
+## What counts as progress for Bee
+
+The primary author and reader may be a model. A human maintainer still
+needs to understand, verify, change and take ownership of what it ships.
+Report each outcome separately. A win in one row cannot compensate for a
+wrong result, an unsafe update or a missing integration.
+
+| Objective | Evidence worth collecting |
+| --- | --- |
+| AI development | On unseen repositories, measure correct first attempts, wrong accepted changes, input and output tokens including retries, tool time and total cost per correct change. Include different models and handoffs between them. |
+| Human and mixed teams | Give an unfamiliar maintainer an existing app. Measure successful setup, time to diagnose and change it, review mistakes, debugger use and accessibility of the tooling. |
+| Universal library access | Track packages, versions, exported operations, data shapes, callbacks, errors, concurrency and platforms. Test actual calls and failure semantics against the original host. Count unsupported combinations explicitly. Keep coverage of the original host separate from portable, host-free execution. |
+| Preservation and updates | Recreate the approved bytes with an empty cache and absent build tools. Keep the original unchanged. Separately test a patched candidate under the same contracts, with rollback rules and an explicit refusal to execute withdrawn code. Track remaining OS, device and service dependencies and any manual work per upgrade. |
+| Performance and cost | Compare equivalent correct programs under matched resources. Report build time, cold and warm starts, throughput, tail latency, memory, energy and total cost per completed job. Publish fallback paths and slower results. |
+| Small deployments | Count source, Comb, compressed Hive, engine, foreign runtimes, installed footprint and peak working set. Report the first installation and the marginal cost of each additional program. |
+| Independent language and tools | Give each layer a versioned contract and conformance tests. Bootstrapping starts with the [compiler written in Bee](../bootstrap/README.md). Extend coverage to the full grammar, BIR/Comb readers and writers, Hive operations and Pollen tooling. Track the remaining non-Bee implementation and runtime dependencies. |
+| Operational quality | Include deterministic builds, diagnostic precision, portability, isolation, provenance, observability, concurrent use, crash recovery and data migration in release checks. Record regressions and exclusions. |
+
+These are targets for future studies. The registered trials below retain
+their original scopes, populations and thresholds.
+
 ## Long-term goal
 
 B defines its own grammar, rules, type inference, intermediate representation and execution semantics. The aim is to let programs reuse libraries across ecosystems while catching mistakes in dimensions, contracts, decisions and boundary behavior as early as possible. Explicit annotations remain available where an interface needs them. The implementation currently supports subsets of five ecosystems.

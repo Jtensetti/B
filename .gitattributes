@@ -1,2 +1,5 @@
 
 *.bpack binary
+
+/bootstrap/compiler.bee text eol=lf
+/experiments/self-compile/cases.json text eol=lf

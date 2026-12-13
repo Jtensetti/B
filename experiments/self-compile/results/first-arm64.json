@@ -1,0 +1,315 @@
+{
+  "edition": "0.39-preview",
+  "system": "Darwin",
+  "machine": "arm64",
+  "passed": true,
+  "engine": {
+    "bytes": 5633970,
+    "sha256": "189ff3ab4d2459c21a2e7fa9a6f65fabacf266df494302ca476330e53c76d04b"
+  },
+  "source": {
+    "bytes": 22638,
+    "sha256": "299b266164c17c947686dd9672cd5523d0ffc77299b728a0947afa3b369c8bc6"
+  },
+  "fixtures": {
+    "bytes": 6345,
+    "sha256": "fdf6ac0791e293ce2d55e1fb9b0bb190643d4a2f390aa0500baf99dae8582026"
+  },
+  "stages": {
+    "seed_comb": {
+      "bytes": 167190,
+      "sha256": "ceafda190b811aea1f3cc2ccfd969b5fb36dba7c4e63f08114f9d7ebc8469bd9",
+      "seconds": 0.012105
+    },
+    "seed_hive": {
+      "bytes": 12365,
+      "sha256": "27b0be83c40a0e5a965c7a81e4e942dca168da2eaec63f75d619261f9ed08da6",
+      "seconds": 0.010195
+    },
+    "g1": {
+      "bytes": 167013,
+      "sha256": "42a4e10688de2ff559dd525a9ee3b5a0d6762b579bc1f5ee51f260f4c2ae2d53",
+      "seconds": 0.113033
+    },
+    "g1_from_hive": {
+      "bytes": 167013,
+      "sha256": "42a4e10688de2ff559dd525a9ee3b5a0d6762b579bc1f5ee51f260f4c2ae2d53",
+      "seconds": 0.112366
+    },
+    "g2": {
+      "bytes": 167013,
+      "sha256": "42a4e10688de2ff559dd525a9ee3b5a0d6762b579bc1f5ee51f260f4c2ae2d53",
+      "seconds": 0.113229
+    },
+    "g3": {
+      "bytes": 167013,
+      "sha256": "42a4e10688de2ff559dd525a9ee3b5a0d6762b579bc1f5ee51f260f4c2ae2d53",
+      "seconds": 0.111991
+    },
+    "mutant": {
+      "bytes": 167034,
+      "sha256": "57f6b598bc023e6eed61ec2a2fb59d950232475522b64bca60e86216e5198b35",
+      "seconds": 0.124093
+    }
+  },
+  "mutation_probe": "unknown-reference",
+  "checks": [
+    {
+      "name": "hive-approval",
+      "expected": "accept",
+      "output": {
+        "bytes": 1716,
+        "sha256": "2a7342214885e2d2b8fc0cdb65d5dcebe23b0bfe157fa5f289f3c64d5891686e"
+      }
+    },
+    {
+      "name": "model-budget",
+      "expected": "accept",
+      "output": {
+        "bytes": 1643,
+        "sha256": "4b6092c1bbef8e316adc48ef57f78e0c4df334334a23c0b41087d4147877ddca"
+      }
+    },
+    {
+      "name": "route-diagnostics",
+      "expected": "accept",
+      "output": {
+        "bytes": 1206,
+        "sha256": "913d2dfd5bf59c939bd362c13fea8395ff2be0e977dcd6835afb21b878a92e9a"
+      }
+    },
+    {
+      "name": "retry-delay",
+      "expected": "accept",
+      "output": {
+        "bytes": 1242,
+        "sha256": "56daa0cf27be8d2a404b2c5c7a9e3226169bd221a83f5c1fe90acc13de06a752"
+      }
+    },
+    {
+      "name": "choose-provider",
+      "expected": "accept",
+      "output": {
+        "bytes": 1222,
+        "sha256": "7540549ce3fe0ab6b441c3cdf69f3ead72be955259679e59e3cc13e1d3c1f02b"
+      }
+    },
+    {
+      "name": "unicode-display",
+      "expected": "accept",
+      "output": {
+        "bytes": 562,
+        "sha256": "e372c5aa980bbee4aec5762318ca16f7fb8c85aa5415d313b918dab27c6c0627"
+      }
+    },
+    {
+      "name": "quoted-payload",
+      "expected": "accept",
+      "output": {
+        "bytes": 300,
+        "sha256": "8369821a27a2b8f2f6aa0dace8b163c94355741150ed627dcb1697d71766f94c"
+      }
+    },
+    {
+      "name": "compact-tariff",
+      "expected": "accept",
+      "output": {
+        "bytes": 826,
+        "sha256": "c398ca7c815482a5ea91668099ea8903097266c3abe6692d01f4af319cb0cd45"
+      }
+    },
+    {
+      "name": "exact-aggregate",
+      "expected": "accept",
+      "output": {
+        "bytes": 786,
+        "sha256": "bf33651657f406c0bcd2b7f5b846c1f23452dfe6935e04c78685d37b185be26e"
+      }
+    },
+    {
+      "name": "eligibility",
+      "expected": "accept",
+      "output": {
+        "bytes": 1449,
+        "sha256": "605ad60d35ef11c9bbb2a1f68d309b23f50b3f553c7bb63a67caca4a4d448980"
+      }
+    },
+    {
+      "name": "release-channel",
+      "expected": "accept",
+      "output": {
+        "bytes": 1258,
+        "sha256": "0452cdf8eb2fab5c3d42aa4ed9d0d171689d537fa1e4ec1c867c8d8df15f79f7"
+      }
+    },
+    {
+      "name": "inventory",
+      "expected": "accept",
+      "output": {
+        "bytes": 1798,
+        "sha256": "1b6485e85c329d95a3a438e8602879b4402d52ffe34c58951c40743e3d700cda"
+      }
+    },
+    {
+      "name": "guarded-input",
+      "expected": "accept",
+      "output": {
+        "bytes": 963,
+        "sha256": "9fdc703c8ac57b72fad9dcd5559d030b564f2a0dcf969be47f706ba9ec874edf"
+      }
+    },
+    {
+      "name": "scoped-functions",
+      "expected": "accept",
+      "output": {
+        "bytes": 1049,
+        "sha256": "d8fe24e32f805d7ebe2d5e49f1003398ddd393f2e12363b4ae54f6f36ad7a052"
+      }
+    },
+    {
+      "name": "ordinal-labels",
+      "expected": "accept",
+      "output": {
+        "bytes": 807,
+        "sha256": "ff38705fd845c2df9b55435eebe99418e392e56ff292edf45aa4afc8aff7ef07"
+      }
+    },
+    {
+      "name": "checked-balance",
+      "expected": "accept",
+      "output": {
+        "bytes": 840,
+        "sha256": "6bcb21ca6b61c945be027c88692f04aea760169e25885dbd5242240d4bbcbc6b"
+      }
+    },
+    {
+      "name": "unknown-reference",
+      "expected": "E_NAME",
+      "output": {
+        "bytes": 28,
+        "sha256": "31f944d13237c1113f5a10c03330283ec170ac767b78db8733da7b1581daea24"
+      }
+    },
+    {
+      "name": "unknown-helper",
+      "expected": "E_NAME",
+      "output": {
+        "bytes": 28,
+        "sha256": "31f944d13237c1113f5a10c03330283ec170ac767b78db8733da7b1581daea24"
+      }
+    },
+    {
+      "name": "duplicate-binding",
+      "expected": "E_NAME",
+      "output": {
+        "bytes": 28,
+        "sha256": "72233780950cda6ad477e77a3c4815906d27387d95021ff26d78b995bc4cf75d"
+      }
+    },
+    {
+      "name": "duplicate-parameter",
+      "expected": "E_NAME",
+      "output": {
+        "bytes": 28,
+        "sha256": "31f944d13237c1113f5a10c03330283ec170ac767b78db8733da7b1581daea24"
+      }
+    },
+    {
+      "name": "leaked-local",
+      "expected": "E_NAME",
+      "output": {
+        "bytes": 28,
+        "sha256": "1301051af500fe03dc4ea9bfbd4874783ba48e271eed1be180b0bb52afeb9ad9"
+      }
+    },
+    {
+      "name": "mismatched-return",
+      "expected": "E_TYPE",
+      "output": {
+        "bytes": 28,
+        "sha256": "1da7a1b72986c8f915d646aa6398c1ec66e8d83cffddadc8d9670a9eebcee18d"
+      }
+    },
+    {
+      "name": "mismatched-argument",
+      "expected": "E_TYPE",
+      "output": {
+        "bytes": 28,
+        "sha256": "c9c7f057420a28fb2efab7d1e3b410ea90dc51afa717fe9ddf701bbe0e868114"
+      }
+    },
+    {
+      "name": "non-boolean-condition",
+      "expected": "E_TYPE",
+      "output": {
+        "bytes": 28,
+        "sha256": "1da7a1b72986c8f915d646aa6398c1ec66e8d83cffddadc8d9670a9eebcee18d"
+      }
+    },
+    {
+      "name": "non-boolean-filter",
+      "expected": "E_TYPE",
+      "output": {
+        "bytes": 28,
+        "sha256": "1da7a1b72986c8f915d646aa6398c1ec66e8d83cffddadc8d9670a9eebcee18d"
+      }
+    },
+    {
+      "name": "wrong-builtin-input",
+      "expected": "E_TYPE",
+      "output": {
+        "bytes": 28,
+        "sha256": "1da7a1b72986c8f915d646aa6398c1ec66e8d83cffddadc8d9670a9eebcee18d"
+      }
+    },
+    {
+      "name": "wrong-record-field-type",
+      "expected": "E_TYPE",
+      "output": {
+        "bytes": 28,
+        "sha256": "c9c7f057420a28fb2efab7d1e3b410ea90dc51afa717fe9ddf701bbe0e868114"
+      }
+    },
+    {
+      "name": "wrong-index-type",
+      "expected": "E_TYPE",
+      "output": {
+        "bytes": 28,
+        "sha256": "c9c7f057420a28fb2efab7d1e3b410ea90dc51afa717fe9ddf701bbe0e868114"
+      }
+    },
+    {
+      "name": "unterminated-text",
+      "expected": "E_SYNTAX",
+      "output": {
+        "bytes": 30,
+        "sha256": "6863ef693862bb064b79f0a8f9974c4144064b6a1f213c44f15d632f7649654d"
+      }
+    },
+    {
+      "name": "missing-delimiter",
+      "expected": "E_SYNTAX",
+      "output": {
+        "bytes": 30,
+        "sha256": "6863ef693862bb064b79f0a8f9974c4144064b6a1f213c44f15d632f7649654d"
+      }
+    },
+    {
+      "name": "dangling-operator",
+      "expected": "E_SYNTAX",
+      "output": {
+        "bytes": 30,
+        "sha256": "6863ef693862bb064b79f0a8f9974c4144064b6a1f213c44f15d632f7649654d"
+      }
+    },
+    {
+      "name": "missing-alternative",
+      "expected": "E_SYNTAX",
+      "output": {
+        "bytes": 30,
+        "sha256": "6863ef693862bb064b79f0a8f9974c4144064b6a1f213c44f15d632f7649654d"
+      }
+    }
+  ],
+  "seconds": 1.310132
+}
