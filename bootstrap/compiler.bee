@@ -220,6 +220,7 @@ fn body(lines: List[Text], i: Int, env: Text) -> Body =
 
 record Statement { code: Text, schema: Text, scope: Text, row: Int, error: Text }
 fn problem(row: Int, error: Text) -> Statement = Statement { code = "", schema = "", scope = "", row = row, error = error }
+fn reservedType(key: Text) -> Bool = key in ["Color","Acceleration","Amount","Angle","Area","Charge","Current","Data","DataRate","Density","Duration","Effekt","Energi","Energy","Force","Frequency","Hastighet","Length","Mass","Massa","Power","Pressure","Resistance","Speed","Temperatur","Temperature","TemperatureDifference","Tid","Tryck","Vikt","Voltage","Volume","Volym","Yta"]
 fn defineRecord(xs: List[Text], row: Int, env: Text) -> Statement =
     let key = at(xs, 1)
     let params = declarations(span(xs, 3, tally(xs) - 1), env)
@@ -229,7 +230,7 @@ fn defineRecord(xs: List[Text], row: Int, env: Text) -> Statement =
     let code = "{\"op\":\"record\",\"name\":" + write_json(key) + "}"
     let error = parametersError(params, "")
     let bad = not legal(key) or not has_text("ABCDEFGHIJKLMNOPQRSTUVWXYZ", at(lexChars(key), 0)) or at(xs, 2) != "{" or at(xs, tally(xs) - 1) != "}" or tally(params) == 0
-    if bad then problem(row, "E_SYNTAX") else if occupied(env, key) or scalar(key) or key in ["List","Dict","Option","Float","Any","None"] then problem(row, "E_NAME") else if key == "Color" then problem(row, "E_TYPE") else if error != "" then problem(row, error) else Statement { code = code, schema = schema, scope = entry("#" + key, names) + extras + env, row = row, error = "" }
+    if bad then problem(row, "E_SYNTAX") else if occupied(env, key) or scalar(key) or key in ["List","Dict","Option","Float","Any","None"] then problem(row, "E_NAME") else if reservedType(key) then problem(row, "E_TYPE") else if error != "" then problem(row, error) else Statement { code = code, schema = schema, scope = entry("#" + key, names) + extras + env, row = row, error = "" }
 fn functionCode(key: Text, kind: Text, params: List[Param], value: Term) -> Text =
     let api = write_json([kind] + [p.type for p in params])
     let parameters = if tally(params) == 0 then "" else ",\"parameters\":" + write_json(params)
@@ -249,16 +250,36 @@ fn defineFunction(xs: List[Text], lines: List[Text], row: Int, env: Text) -> Sta
     let result = if error != "" then Body { value = fail(error), row = row } else if eq + 1 == tally(xs) then body(lines, row + 1, inside) else Body { value = expression(rest(xs, eq + 1), inside), row = row }
     let value = result.value
     if value.error != "" then problem(result.row, value.error) else if value.kind != kind then problem(result.row, "E_TYPE") else Statement { code = functionCode(key, kind, params, value), schema = "", scope = scope, row = result.row, error = "" }
+fn numberFact(op: Text, a: Int, b: Int) -> Text =
+    if op == "+" then spell(a + b) else if op == "-" then spell(a - b) else if op == "*" then spell(a * b) else if op == "<" then write_json(a < b) else if op == ">" then write_json(a > b) else if op == "<=" then write_json(a <= b) else if op == ">=" then write_json(a >= b) else ""
+fn combineFact(op: Text, a: Text, b: Text) -> Text =
+    let boolean = a == "true" or a == "false"
+    let lazy = (op == "and" and a == "false") or (op == "or" and a == "true") or op == "??"
+    if lazy then a else if a == "" or b == "" then "" else if op == "==" then write_json(a == b) else if op == "!=" then write_json(a != b) else if op == "and" or op == "or" then b else if boolean then "" else numberFact(op, as_integer(a), as_integer(b))
+fn fact(xs: List[Text], env: Text) -> Text =
+    let shape = decompose(xs, surface(xs, 0, 0))
+    let op = shape.op
+    let key = shape.key
+    let simpleOp = (op in ["group","conditional","binary","unary"])
+    let a = if simpleOp then fact(shape.args[0] ?? tokens(), env) else ""
+    let second = if op == "conditional" and a == "false" then 2 else 1
+    let b = if a == "" or op == "group" or op == "unary" then "" else fact(shape.args[second] ?? tokens(), env)
+    let literal = if key == "true" or key == "false" or decimal(key) then key else lookup(env, "!" + key)
+    if op == "atom" then literal else if a == "" or op == "group" then a else if op == "unary" and key == "not" then write_json(a == "false") else if op == "unary" then spell(-as_integer(a)) else if op == "conditional" then b else combineFact(key, a, b)
+
 fn simple(xs: List[Text], row: Int, env: Text) -> Statement =
     let op = at(xs, 0)
     let key = at(xs, 1)
     let binding = op == "let"
     let error = if binding then bindingError(xs, env) else if op == "print" or op == "assert" then "" else "E_SYNTAX"
-    let value = if error == "" then expression(rest(xs, if binding then 3 else 1), env) else fail(error)
+    let rhs = rest(xs, if binding then 3 else 1)
+    let value = if error == "" then expression(rhs, env) else fail(error)
+    let known = if op != "print" and (value.kind == "Int" or value.kind == "Bool") then fact(rhs, env) else ""
+    let proof = if known == "" or tally(known) > 4096 then "" else entry("!" + key, known)
     let info = if binding then ",\"name\":" + write_json(key) + ",\"type\":" + write_json(value.kind) else ""
     let code = "{\"op\":" + write_json(op) + info + ",\"expression\":" + value.code + "}"
-    let scope = if binding then entry(key, value.kind) + env else env
-    if value.error != "" then problem(row, value.error) else if op == "assert" and value.kind != "Bool" then problem(row, "E_TYPE") else Statement { code = code, schema = "", scope = scope, row = row, error = "" }
+    let scope = if binding then entry(key, value.kind) + proof + env else env
+    if value.error != "" then problem(row, value.error) else if op == "assert" and value.kind != "Bool" then problem(row, "E_TYPE") else if op == "assert" and known == "false" then problem(row, "E_ASSERT") else Statement { code = code, schema = "", scope = scope, row = row, error = "" }
 fn statement(xs: List[Text], lines: List[Text], row: Int, env: Text) -> Statement =
     let op = at(xs, 0)
     if op == "record" then defineRecord(xs, row, env) else if op == "fn" then defineFunction(xs, lines, row, env) else simple(xs, row, env)

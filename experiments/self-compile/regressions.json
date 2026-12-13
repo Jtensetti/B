@@ -54,5 +54,31 @@
     "name": "duplicate-record-field",
     "source": "record Item { a: Int, z: Int }\nprint Item { a = 0, a = 1 }\n",
     "error": "E_TYPE"
+  },
+  {
+    "name": "static-false-before-stdout",
+    "source": "print \"before\"\nassert 2 + 2 == 5\n",
+    "error": "E_ASSERT"
+  },
+  {
+    "name": "static-bound-value",
+    "source": "let n = -7\nassert n * n < 42\n",
+    "error": "E_ASSERT"
+  },
+  {
+    "name": "static-lazy-failure",
+    "source": "assert false and as_integer(read_input()) == 1\n",
+    "error": "E_ASSERT"
+  },
+  {
+    "name": "reserved-dimension",
+    "source": "record Data { val: Int }\nfn f(p:Data) -> Int = p.val\nprint f(Data { val = 7 })\n",
+    "error": "E_TYPE"
+  },
+  {
+    "name": "unread-input",
+    "source": "assert true or as_integer(read_input()) == 1\nprint read_input()\n",
+    "stdin": "unread",
+    "stdout": "unread\n"
   }
 ]
