@@ -28,6 +28,9 @@ fragments. Extra products and repeated edition probes do not increase that
 count. A successful build establishes no runtime, browser, performance or
 long-term support result.
 
+The [foreign source follow-up](foreign-workflows.md) records separate
+checks for the 208 inputs left unprobed in this table.
+
 ## How workflows were selected
 
 - The [web study harness](../web-lifecycle-study/harness.py) and

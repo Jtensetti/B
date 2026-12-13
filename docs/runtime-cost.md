@@ -143,3 +143,29 @@ for name, rows in samples.items():
     print(name, *map(statistics.median, zip(*rows)), statistics.median(ratios),
           sum(ratio < 1 for ratio in ratios), "of", len(rows))
 ```
+
+## Smaller standalone deployments
+
+The pure runner previously initialized a regular expression used only to
+read Bee source. Deferring that initialization until the first decimal
+token lets Go remove the matcher from parser-free programs. The source
+reader still uses the identical expression, shared through `sync.Once`.
+
+The following macOS arm64 builds compare the two revisions around this
+change with CGO disabled, Go 1.27.4, `-trimpath`, and `-ldflags '-s -w'`.
+Each application uses the same Comb on both sides. The engine is included.
+
+| Standalone executable | Original bytes | New bytes |
+| --- | ---: | ---: |
+| Invoice summary | 3,798,185 | 3,611,417 |
+| Preview compiler as a stdin to stdout application | 4,518,364 | 4,331,596 |
+| BIR index reader | 3,896,533 | 3,709,765 |
+| Full seed engine | 5,683,986 | 5,683,986 |
+
+The invoice binary shrank by 186,768 bytes (4.92%). It still exceeds the
+[Go comparator](../experiments/toolchain/COMPETITION.md) by 1,099,799 bytes.
+All 11 invoice cases per input size passed before and after the change,
+and 491 executions in the historical corpus had no differences. In a
+three-pair exploratory run under shared load, median one-million-row
+latency rose from 111.299 ms to 125.868 ms. This result warrants a repeat
+on an idle machine. No throughput improvement is established.
