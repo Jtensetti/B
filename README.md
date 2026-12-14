@@ -1,92 +1,47 @@
-# <img src="design/pollen/comb.svg" width="36" height="36" align="absmiddle" alt=""> Bee
+<img align="right" src="design/pollen/flight.svg" width="96" alt="">
 
-Bee is a statically typed programming language for software whose rules change over time.
-Its compiler checks both the change you request and the behavior you want to preserve.
+# Bee
 
-[Language guide](docs/language-tour.md) · [Examples](examples) · [Standalone compiler](experiments/toolchain/README.md) · [Reference](docs/language.md)
+[![Language checks](https://github.com/Jtensetti/B/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jtensetti/B/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-ffca42?labelColor=21182f)](LICENSE)
 
-## A Sunday ticket
+Bee is a statically typed language that lets you specify what changes and what stays the same.
 
-Children travel free on Saturdays. The [booking program](examples/also/booking.bee)
-uses this rule to calculate a ticket price.
+[Guide](docs/language-tour.md) · [Examples](examples) · [Reference](docs/language.md) · [Standalone compiler](experiments/toolchain/README.md)
 
-```bee
-fn free_entry(child: Bool, day: Text) -> Bool pure = child and day == "sat"
-fn price(child: Bool, day: Text) -> Int pure = if free_entry(child, day) then 0 else 100
-```
+## Try Bee
 
-[One line](examples/also/sunday.bee) extends free entry to Sundays.
+Children ride free on Saturdays in the [booking example](examples/also/booking.bee). This [Sunday rule](examples/also/sunday.bee) extends the offer while protecting two other functions.
 
 ```bee
 also free_entry(true, "sun") keeping seats, recipient
 ```
 
-Bee rejects the change if either protected function depends on this rule, even indirectly.
-
-## Install and run
-
-In a checkout of this repository, install the hosted tools with Python 3.11 or later.
+Run both versions from the repository root with Python 3.11+ in a virtual environment.
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
 python -m pip install .
 b run examples/also/booking.bee
 b run examples/also/booking.bee --with examples/also/sunday.bee
 ```
 
-The price drops from **100 to 0**. Both runs leave seven seats and send the receipt to the buyer.
+The fare drops from **100 to 0**. Both runs leave seven seats and send the receipt to the buyer.
 
 ## Levenshtein performance
 
-**Bee finished first in all ten rounds** when we ran
-[Christian Scott’s benchmark](https://github.com/christianscott/levenshtein-distance-benchmarks/tree/8d94524792ac2f5fd6cc6eed0a78160c7e2de815).
-With the original reference binaries, Bee 0.39-preview computed **11.12 million distances
-in 77.79 ms** on one logical CPU (median of five runs).
+Bee 0.39-preview won **10 of 10 rounds** when we ran [Christian Scott’s benchmark](https://github.com/christianscott/levenshtein-distance-benchmarks/tree/8d94524792ac2f5fd6cc6eed0a78160c7e2de815).
+On one logical CPU, Bee computed **11.12 million distances in 77.79 ms** (five-run median with the original reference binaries).
 
 [![Five-run medians with the original reference binaries. Bee 77.79 ms, Rust 1,203.69 ms, Go 1,632.51 ms, Node.js 3,304.12 ms.](experiments/levenshtein/results/main-ee3119e0/timings.svg)](experiments/levenshtein/results/main-ee3119e0/README.md)
 
-On these short ASCII words, Bee used SSE2 to compare up to 16 pairs at once.
-The reference programs compared one pair at a time. By median wall time,
-the Rust program took **14.3× as long** with fresh builds and **15.5× as long**
-with the original reference binaries.
+Bee used SSE2 to compare up to 16 short ASCII word pairs at once. The scalar Rust reference took **15.5× as long** in the series shown.
 
-[Results and raw timings](experiments/levenshtein/results/main-ee3119e0/README.md) · [Bee source](experiments/levenshtein/bench-10000.bee) · [Reproduce the benchmark](experiments/levenshtein/README.md#reproduce)
+[Source](experiments/levenshtein/bench-10000.bee) · [Both series and raw timings](experiments/levenshtein/results/main-ee3119e0/README.md) · [Reproduce](experiments/levenshtein/README.md#reproduce)
 
 ## Execution and libraries
 
-The [standalone Preview compiler](experiments/toolchain/README.md) is written in Bee.
-It compiles a subset of the language, including its own source. Its virtual machine
-and archive tools use Go. A [Hive archive](experiments/toolchain/README.md#preserve-a-project-before-it-changes)
-can keep a program with the compiler that built it.
+The [Preview compiler](bootstrap/README.md) is written in Bee and runs on a Go VM.
+[Hive](experiments/toolchain/README.md#preserve-a-project-before-it-changes) preserves a project with its compiler.
 
-The hosted `b` command can call supported functions from Python, Node.js, Go,
-Rust and .NET. This example declares the units and expected result of a Python call.
-
-```bee
-use py:b_examples.aviation as aviation
-foreign aviation.fuel_burn(Duration[h]) -> Volume[gal]
-example aviation.fuel_burn(2 h) == 19 gal within 0.001 gal
-```
-
-Save this as `flight.bee` and run `b check flight.bee --library-examples` to
-check the installed library after an upgrade.
-
-[Supported imports](docs/language-tour.md#execution-and-libraries) · [Library checks](docs/library-examples.md) · [Units and currencies](docs/units.md)
-
-## Examples
-
-| Project | What to look for |
-| :--- | :--- |
-| [Payment journal](examples/payment-reconciliation/README.md) | Catch two incorrect entries even when the balance is right. |
-| [Subtitle timing](examples/cue-duration-audit.bee) | Count short cues and add up the missing milliseconds in one pass. |
-| [Pollen](design/pollen/README.md) | Build an interactive colour and typography gallery in Bee. |
-| [Compiler](bootstrap/README.md) | Follow a source file from tokens to a checked program. |
-
-## Project
-
-Bee is experimental. [Source editions](docs/compatibility.md) pin the language
-rules a project uses. The [compiler coverage report](experiments/toolchain/COVERAGE.md)
-tracks which programs the Preview compiler can build.
-
-[Architecture](docs/architecture.md) · [Experiments](docs/experiments.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
+The hosted `b` command [calls supported functions](docs/interop.md) from Python, Node.js, Go, Rust and .NET.
+[Library examples](docs/library-examples.md) check their behavior after upgrades.
