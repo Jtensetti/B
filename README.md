@@ -89,4 +89,6 @@ Bee is experimental. [Source editions](docs/compatibility.md) pin the language
 rules a project uses. The [compiler coverage report](experiments/toolchain/COVERAGE.md)
 tracks which programs the Preview compiler can build.
 
-[Architecture](docs/architecture.md) · [Experiments](docs/experiments.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)
+[![Source by language at 9f73c37. Bee accounts for 11.2% of measured source bytes and 6.6% in the toolchain directories.](docs/source-breakdown.svg)](docs/source-breakdown.md)
+
+[Source breakdown](docs/source-breakdown.md) · [Architecture](docs/architecture.md) · [Experiments](docs/experiments.md) · [Roadmap](docs/roadmap.md) · [MIT license](LICENSE)

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="238" viewBox="0 0 1180 238" role="img" aria-labelledby="title description">
+  <title id="title">Source bytes by language at 9f73c37</title>
+  <desc id="description">Bee accounts for 11.2% of the measured source and 6.6% of the toolchain directories. Python and Go account for 90.3% of the toolchain. TypeScript appears only in studies.</desc>
+  <rect width="1180" height="238" rx="18" fill="#191523"/>
+  <g font-family="Inter, Arial, sans-serif" fill="#fefaf6">
+    <text x="36" y="43" font-size="21" font-weight="700" fill="#ffca42" letter-spacing="2">SOURCE BY LANGUAGE</text>
+    <text x="1144" y="43" font-size="21" text-anchor="end" fill="#d2cddd">Share of bytes  ·  9f73c37</text>
+    <text x="36" y="91" font-size="23" font-weight="600">All measured files</text>
+    <text x="36" y="121" font-size="19" fill="#c6bfd1">9,655,517 bytes</text>
+    <rect x="286.000" y="72" width="381.388" height="22" fill="#91B2FF"/>
+    <rect x="667.388" y="72" width="135.394" height="22" fill="#55D6CF"/>
+    <rect x="802.781" y="72" width="101.614" height="22" fill="#C8A3F7"/>
+    <rect x="904.395" y="72" width="96.339" height="22" fill="#FFCA42"/>
+    <rect x="1000.734" y="72" width="143.266" height="22" fill="#736985"/>
+    <text x="286" y="123" font-size="20" fill="#91B2FF">Python 44.5%</text>
+    <text x="469" y="123" font-size="20" fill="#55D6CF">Go 15.8%</text>
+    <text x="614" y="123" font-size="20" fill="#C8A3F7">TypeScript 11.8%</text>
+    <text x="861" y="123" font-size="20" fill="#FFCA42">Bee 11.2%</text>
+    <text x="1008" y="123" font-size="20" fill="#d2cddd">Other 16.7%</text>
+    <text x="36" y="171" font-size="23" font-weight="600">Toolchain</text>
+    <text x="36" y="201" font-size="19" fill="#c6bfd1">2,055,056 bytes</text>
+    <rect x="286.000" y="152" width="472.966" height="22" fill="#91B2FF"/>
+    <rect x="758.966" y="152" width="302.167" height="22" fill="#55D6CF"/>
+    <rect x="1061.133" y="152" width="56.428" height="22" fill="#FFCA42"/>
+    <rect x="1117.561" y="152" width="26.439" height="22" fill="#736985"/>
+    <text x="286" y="203" font-size="20" fill="#91B2FF">Python 55.1%</text>
+    <text x="469" y="203" font-size="20" fill="#55D6CF">Go 35.2%</text>
+    <text x="614" y="203" font-size="20" fill="#C8A3F7">TypeScript 0.0%</text>
+    <text x="861" y="203" font-size="20" fill="#FFCA42">Bee 6.6%</text>
+    <text x="1008" y="203" font-size="20" fill="#d2cddd">Other 3.1%</text>
+  </g>
+</svg>
