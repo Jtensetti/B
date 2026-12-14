@@ -1,4 +1,4 @@
-<img align="right" src="design/pollen/flight.svg" width="96" alt="">
+<img align="right" src="design/pollen/comb.svg" width="64" height="64" alt="">
 
 # Bee
 
