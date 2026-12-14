@@ -9,3 +9,10 @@
 /experiments/toolchain/clients/first.sha256 text eol=lf
 /experiments/levenshtein/*.bee text eol=lf
 /experiments/levenshtein/checksum.patch text eol=lf
+
+# Frozen submissions at successive stages of the two comparison studies.
+/experiments/sibling-study/snapshots/** -linguist-detectable
+/experiments/web-lifecycle-study/runs/snapshots/** -linguist-detectable
+
+# Unmodified Go standard library sources. See internal/zstd/UPSTREAM.md.
+/b_lang/nativevm/internal/zstd/** linguist-vendored

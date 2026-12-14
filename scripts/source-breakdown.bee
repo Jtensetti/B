@@ -1,0 +1,51 @@
+record Source { language: Text, role: Text, size: Int }
+
+fn language(path: Text) -> Text =
+    let parts = cut_text(path, ".")
+    let suffix = parts[tally(parts) - 1] ?? ""
+    let names = {
+        "bee": "Bee", "py": "Python", "go": "Go", "ts": "TypeScript",
+        "cs": "C#", "rs": "Rust", "css": "CSS", "html": "HTML",
+        "js": "JavaScript", "mjs": "JavaScript", "cjs": "JavaScript",
+        "c": "C", "h": "C", "s": "Assembly", "swift": "Swift",
+        "sh": "Shell", "ps1": "PowerShell", "lark": "Lark"
+    }
+    if tally(parts) < 2 then "" else names[suffix] ?? ""
+
+fn role(path: Text) -> Text =
+    let root = cut_text(path, "/")[0] ?? ""
+    if begins_with(path, "experiments/sibling-study/snapshots/") or begins_with(path, "experiments/web-lifecycle-study/runs/snapshots/") then "snapshots"
+    else if root == "experiments" then "experiments"
+    else if begins_with(path, "b_lang/nativevm/vendor/") or begins_with(path, "b_lang/nativevm/internal/zstd/") then "upstream"
+    else if root == "tests" or finishes_with(path, "_test.go") then "tests"
+    else if root in ["b_lang", "bootstrap", "go", "dotnet", "rust"] then "tools"
+    else "other"
+
+fn source(line: Text) -> Source =
+    let fields = cut_text(line, "\t")
+    let path = swap_text(fields[2] ?? "", "\"", "")
+    Source { language = language(path), role = role(path), size = as_integer(fields[1] ?? "") }
+
+fn row(name: Text, files: List[Source]) -> Text =
+    let s = summarize f in files {
+        paths: count
+        tools: sum f.size where f.role == "tools"
+        tests: sum f.size where f.role == "tests"
+        experiments: sum f.size where f.role == "experiments"
+        snapshots: sum f.size where f.role == "snapshots"
+        upstream: sum f.size where f.role == "upstream"
+        other: sum f.size where f.role == "other"
+        bytes: sum f.size
+    }
+    let cells = [s.paths, s.tools, s.tests, s.experiments, s.snapshots, s.upstream, s.other, s.bytes]
+    "| " + name + " | " + stitch([spell(n) for n in cells], " | ") + " |"
+
+let lines = cut_text(swap_text(read_input(), "\r\n", "\n"), "\n")
+let tracked = [source(line) for line in lines where begins_with(line, "100644\t") or begins_with(line, "100755\t")]
+let files = [f for f in tracked where f.language != ""]
+assert tally(files) > 0
+let languages = line_up(labels({f.language: true for f in files}))
+print "| Language | Files | Toolchain | Tests | Studies | Snapshots | Upstream | Other | Total bytes |"
+print "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+print stitch([row(name, [f for f in files where f.language == name]) for name in languages], "\n")
+print row("Total", files)
