@@ -215,8 +215,15 @@ func (m *machine) orderParameter(row *object, fields []field) *object {
 	if cells == nil {
 		return nil
 	}
-	plan := m.parameterOrder
-	if plan == nil || plan.source != &row.keys[0] || plan.target != &fields[0] || len(plan.keys) != len(fields) {
+	var plan *parameterOrder
+	for _, cached := range m.parameterOrders {
+		if cached != nil && cached.source == &row.keys[0] && cached.target == &fields[0] &&
+			len(cached.keys) == len(fields) {
+			plan = cached
+			break
+		}
+	}
+	if plan == nil {
 		plan = &parameterOrder{source: &row.keys[0], target: &fields[0], keys: make([]string, len(fields))}
 		var used [maxDenseFields]bool
 		for i, f := range fields {
@@ -227,7 +234,8 @@ func (m *machine) orderParameter(row *object, fields []field) *object {
 			used[j] = true
 			plan.keys[i], plan.indices[i] = f.Name, uint8(j)
 		}
-		m.parameterOrder = plan
+		m.parameterOrders[m.parameterOrderNext%uint8(len(m.parameterOrders))] = plan
+		m.parameterOrderNext++
 	}
 	out := newTypedObject(plan.keys)
 	ordered := out.slots()

@@ -54,26 +54,27 @@ func (s *scope) lookup(name string) (any, bool) {
 }
 
 type machine struct {
-	scan            *rowScan
-	batch           *rowBatch
-	freeScopes      []*scope
-	integers        *[smallIntegerCount]*big.Int
-	work            *int
-	global          *scope
-	records         map[string][]field
-	recordKeys      map[string][]string
-	parameterOrder  *parameterOrder
-	enums           map[string]map[string][]field
-	in              *bufio.Reader
-	inputFile       *os.File
-	out             io.Writer
-	rules           int
-	preview         bool
-	guardParameters bool
-	native          nativePlanCache
-	rowFilters      map[*expr]rowPredicate
-	literals        map[json.Number]any
-	links           map[string]boundFunction
+	scan               *rowScan
+	batch              *rowBatch
+	freeScopes         []*scope
+	integers           *[smallIntegerCount]*big.Int
+	work               *int
+	global             *scope
+	records            map[string][]field
+	recordKeys         map[string][]string
+	parameterOrders    [4]*parameterOrder
+	parameterOrderNext uint8
+	enums              map[string]map[string][]field
+	in                 *bufio.Reader
+	inputFile          *os.File
+	out                io.Writer
+	rules              int
+	preview            bool
+	guardParameters    bool
+	native             nativePlanCache
+	rowFilters         map[*expr]rowPredicate
+	literals           map[json.Number]any
+	links              map[string]boundFunction
 }
 
 func execute(p *program, input io.Reader, output io.Writer) {

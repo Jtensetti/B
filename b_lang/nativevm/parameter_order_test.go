@@ -102,3 +102,70 @@ func TestParameterOrderFallback(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkAlternatingParameterOrders(b *testing.B) {
+	fields := []field{{"id", "Int"}, {"name", "Text"}, {"open", "Bool"}, {"size", "Int"}}
+	m := &machine{records: map[string][]field{"Item": fields}}
+	orders := [][]string{
+		{"name", "id", "open", "size"},
+		{"open", "size", "name", "id"},
+		{"size", "open", "id", "name"},
+		{"id", "size", "name", "open"},
+	}
+	rows := make([]*object, len(orders))
+	for i, keys := range orders {
+		rows[i] = newTypedObject(keys)
+		for j, key := range keys {
+			switch key {
+			case "id", "size":
+				rows[i].setTyped(j, integer(i+j))
+			case "name":
+				rows[i].setTyped(j, "item")
+			case "open":
+				rows[i].setTyped(j, true)
+			}
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if got := m.guardParameter(rows[i%len(rows)], "Item"); got == nil {
+			b.Fatal("missing projection")
+		}
+	}
+}
+
+func TestAlternatingParameterOrdersReusePlans(t *testing.T) {
+	fields := []field{{"id", "Int"}, {"name", "Text"}, {"open", "Bool"}, {"size", "Int"}}
+	m := &machine{records: map[string][]field{"Item": fields}}
+	orders := [][]string{
+		{"name", "id", "open", "size"},
+		{"open", "size", "name", "id"},
+		{"size", "open", "id", "name"},
+		{"id", "size", "name", "open"},
+	}
+	rows := make([]*object, len(orders))
+	for i, keys := range orders {
+		rows[i] = newTypedObject(keys)
+		for j, key := range keys {
+			switch key {
+			case "id", "size":
+				rows[i].setTyped(j, integer(i+j))
+			case "name":
+				rows[i].setTyped(j, "item")
+			case "open":
+				rows[i].setTyped(j, true)
+			}
+		}
+		if got, want := render(m.guardParameter(rows[i], "Item"), "compact"), render(m.guard(rows[i], "Item"), "compact"); got != want {
+			t.Fatalf("layout %d: %s, want %s", i, got, want)
+		}
+	}
+	index := 0
+	if allocs := testing.AllocsPerRun(25, func() {
+		m.guardParameter(rows[index%len(rows)], "Item")
+		index++
+	}); allocs > 1 {
+		t.Fatalf("cached alternating layouts allocated %.0f objects, want at most the result", allocs)
+	}
+}
