@@ -1,0 +1,8 @@
+use js:"fastest-levenshtein" as words
+use js:semver as releases
+let query = "Trellebog"
+let suggestion = words.closest(query, ["Malmö", "Trelleborg", "Lund"])
+print suggestion
+print words.distance(query, suggestion)
+print releases.valid("v1.2.3") ?? "invalid"
+print releases.valid("broken") ?? "invalid"

@@ -122,3 +122,23 @@ def test_fresh_direct_counts_preparation_and_uses_distinct_cache(tmp_path, monke
     assert [Path(path).name for path in cold] == ["cold-0", "cold-1"]
     assert result["medians"]["fresh_direct"]["prepare_plus_startup_ms"] == 105
     assert result["medians"]["cold_minus_fresh_total_ms"] == 35
+
+
+def test_node_only_split_cold_completion_keeps_wait_residual_separate():
+    from compare_node_only import split_cold_completion
+
+    def trace(phases):
+        return b"".join(f"BEE_HIVE_TIMING\t{phase}\t{i * 1_000_000}\n".encode()
+                        for i, phase in enumerate(phases, start=1))
+
+    for windows in (False, True):
+        marks = (*PHASES, "child_started") if windows else PHASES
+        report = split_cold_completion(trace(marks), 12, windows=windows)
+        assert report == {
+            "archive_and_manifest_ms": 2, "cache_materialization_ms": 4,
+            "payload_extraction_ms": 1, "launch_through_handoff_ms": 2,
+            "windows_process_start_ms": 1 if windows else None,
+            "outside_engine_trace_ms": 3 if windows else 4,
+        }
+    with pytest.raises(RuntimeError, match="Unexpected program stderr"):
+        split_cold_completion(trace(PHASES) + b"bad stderr\n", 12, windows=False)
