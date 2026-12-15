@@ -1,0 +1,1 @@
+{"library":"bridge.so","license":"LICENSE","functions":[{"name":"xor","symbol":"jvm_xor","arity":2,"type":"i64"},{"name":"finish","symbol":"jvm_finish","arity":0,"type":"i64"}]}
