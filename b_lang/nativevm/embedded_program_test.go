@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -25,6 +26,46 @@ func TestStandaloneDecodingMatchesGeneralReader(t *testing.T) {
 			t.Fatalf("different decoded programs for %s", raw)
 		}
 	}
+}
+
+func TestStandaloneNestedMetadataDepth(t *testing.T) {
+	if needsBIRPreflight([]byte(bareProgram + barePrint + "]}")) {
+		t.Fatal("simple program would be scanned twice")
+	}
+	if !needsBIRPreflight(make([]byte, 256<<10+1)) {
+		t.Fatal("missing preflight for oversized input")
+	}
+	// program, statements, statement and expression account for four levels
+	// before the independently decoded value starts.
+	for _, levels := range []int{9996, 9997} {
+		raw := []byte(bareProgram + `{"op":"print","expression":{"op":"literal","value":` +
+			strings.Repeat("[", levels) + "0" + strings.Repeat("]", levels) + `}}]}`)
+		if got, want := decodeStandalone(raw) != nil, json.Valid(raw); got != want {
+			t.Fatalf("depth %d: compact reader accepted=%t, JSON accepted=%t", levels+4, got, want)
+		}
+	}
+}
+
+func FuzzStandaloneValue(f *testing.F) {
+	for _, value := range []string{
+		"01", "-0", "1e+", "1e400", "truee", "null", `"\uD800"`, "\"\xff\"", "\"\n\"",
+		`"\\\""`, `["x",1,false]`, `{"a":[1],"a":2}`, `0,"operands":[{"op":"name","value":"x"}]`,
+	} {
+		f.Add(value)
+	}
+	f.Fuzz(func(t *testing.T, value string) {
+		raw := []byte(bareProgram + `{"op":"print","expression":{"op":"literal","value":` + value + `}}]}`)
+		p := decodeStandalone(raw)
+		if p == nil {
+			return // The general reader handles this case directly.
+		}
+		var want program
+		d := json.NewDecoder(strings.NewReader(string(raw)))
+		d.UseNumber()
+		if !json.Valid(raw) || d.Decode(&want) != nil || !reflect.DeepEqual(p, &want) {
+			t.Fatalf("different compact decoding for %.150q", value)
+		}
+	})
 }
 
 func TestStandaloneOperandsSurviveBlockAndStatementGrowth(t *testing.T) {

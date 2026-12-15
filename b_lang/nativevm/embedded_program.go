@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -45,12 +46,18 @@ func (c *birCursor) match(s string) bool {
 	return true
 }
 
-// Keep the standard scanner's global JSON depth limit, including metadata
-// decoded independently below.
+// The cursor checks tokens and separators, but each metadata decoder starts
+// at depth zero. Counting even quoted openers bounds the whole JSON depth.
+// Keep the full preflight for possible depth overflow and large inputs so a
+// malformed suffix cannot force construction of an arbitrarily large tree.
+func needsBIRPreflight(raw []byte) bool {
+	return len(raw) > 256<<10 || bytes.Count(raw, []byte{'{'})+bytes.Count(raw, []byte{'['}) > 10000
+}
+
 func decodeStandalone(raw []byte) *program {
 	var c birCursor
 	c.rest = string(raw)
-	if !c.match(`{"schema":"bir","version":2,`) || !json.Valid(raw) {
+	if !c.match(`{"schema":"bir","version":2,`) || needsBIRPreflight(raw) && !json.Valid(raw) {
 		return nil
 	}
 	p := &program{Schema: "bir", Version: 2, Statements: []stmt{}}
