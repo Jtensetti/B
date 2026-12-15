@@ -108,3 +108,5 @@ To reproduce with full repository histories, Python 3.12.16 and a C compiler:
 ```sh
 python3 experiments/browser-layout/dictionaries.py ../queens-hive linux-results.json --candidate 628d879f5d884a0b9cd986594250a4cd321f06bc
 ```
+
+[Independent warehouse comparison against Go, CPython and Node](warehouse/README.md) includes all samples and the missed latency and memory targets.
