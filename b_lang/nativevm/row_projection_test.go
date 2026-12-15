@@ -111,3 +111,45 @@ func TestRowFilterPreservesEffectsAndBudget(t *testing.T) {
 		t.Fatalf("metered evaluation skipped work: %s", diag)
 	}
 }
+
+func TestRepeatedRowFilter(t *testing.T) {
+	program, _ := compileSource("zones.bee", `record Event { zone: Text, duration: Int }
+let events: List[Event] = read_json(read_input())
+let count = tally([x for x in events where x.zone == "east" and x.duration >= 5])
+`, "0.38", nil)
+	raw, err := json.Marshal(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program = loadProgram(raw)
+	filter := program.Statements[len(program.Statements)-1].Expression
+	s := (&scope{}).child()
+	m := &machine{rules: program.Rules}
+	first := newTypedObject([]string{"zone", "duration"})
+	first.setTyped(0, "east")
+	first.setTyped(1, integer(5))
+	s.values["events"] = []any{first}
+	want := m.computedInteger(1)
+	if allocs := testing.AllocsPerRun(100, func() {
+		if m.eval(filter, s) != want {
+			t.Fatal("expected one matching row")
+		}
+	}); allocs != 0 {
+		t.Fatalf("warm filter allocated %.1f objects per call", allocs)
+	}
+
+	second := newTypedObject([]string{"duration", "zone"})
+	second.setTyped(0, integer(4))
+	second.setTyped(1, "east")
+	for _, rows := range [][]any{{second}, {first, second}, {parseJSON(`{"zone":"west"}`)}, {parseJSON(`{"zone":"east"}`)}} {
+		s.values["events"] = rows
+		got, diag := jsonObservation(func() any { return m.eval(filter, s) })
+		work := 500
+		m.work = &work
+		expected, err := jsonObservation(func() any { return m.eval(filter, s) })
+		m.work = nil
+		if got != expected || diag != err {
+			t.Fatalf("warm filter %q %q, metered %q %q", got, diag, expected, err)
+		}
+	}
+}

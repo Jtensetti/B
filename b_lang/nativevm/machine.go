@@ -70,6 +70,7 @@ type machine struct {
 	preview         bool
 	guardParameters bool
 	native          nativePlanCache
+	rowFilters      map[*expr]rowPredicate
 	literals        map[json.Number]any
 	links           map[string]boundFunction
 }
@@ -679,7 +680,18 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	var field rowField
 	if rows, list := source.([]any); list && len(rows) > 0 && m.work == nil && key == nil && len(names) == 1 {
 		binder := names[0].(string)
-		predicate = buildRowPredicate(condition, binder, 4)
+		if condition != nil {
+			// Cache the plan, never the rows. A plan's field slots are
+			// mutable, so keep it on this machine, off the shared program.
+			var planned bool
+			if predicate, planned = m.rowFilters[e]; !planned {
+				if m.rowFilters == nil {
+					m.rowFilters = make(map[*expr]rowPredicate)
+				}
+				predicate = buildRowPredicate(condition, binder, 4)
+				m.rowFilters[e] = predicate
+			}
+		}
 		field = planRowField(value, binder)
 	}
 	local := m.localScope(s, len(names))
