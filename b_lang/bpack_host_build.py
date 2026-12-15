@@ -115,7 +115,80 @@ def _publish(project, dest, options):
         raise BError("E_BPACK_HOST", f"Could not publish {project.name}: {(done.stdout + done.stderr)[-1800:]}")
 
 
-def seal_hosts(artifact, stage, *, preview=False):
+def _go_snapshot_members(artifact, calls):
+    """Return exact per-package cases. A missing key retains the old full-host policy."""
+    imports = [s for s in artifact["statements"] if s["op"] == "import" and s["backend"] == "go"]
+    if not imports or "foreign_symbols" not in artifact:
+        return {}
+    aliases = {s.get("name"): s["target"] for s in imports}
+    if not all(aliases) or len(aliases) != len(imports):
+        return {}
+    selected = {path: set() for path in aliases.values()}
+    for call in calls:
+        if not call.startswith("go:"):
+            continue
+        owner, _, name = call[3:].rpartition(".")
+        if not name.isidentifier():
+            return {}
+        if owner.endswith(".outputs") and owner[:-8] in selected:
+            if owner in selected:  # Both pkg.outputs and pkg are real imports.
+                return {}
+            owner, name = owner[:-8], "outputs." + name
+        if owner not in selected:
+            return {}
+        selected[owner].add(name)
+
+    # A module can escape through a let, argument or container. In non-strict
+    # programs calls through that alias can be missing from foreign_symbols.
+    # Only skip module references under an exact catalogued attribute chain.
+    # Walk the whole BIR, including contracts and nested function bodies.
+    pending = [artifact]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (list, tuple)):
+            pending.extend(node)
+        if not isinstance(node, dict):
+            continue
+        if node.get("op") == "attr" and node.get("foreign") in calls:
+            ref, names = node, []
+            while ref.get("op") == "attr" and len(ref.get("operands", ())) == 1:
+                names.append(ref["value"])
+                ref = ref["operands"][0]
+            if ref.get("op") == "name" and ref.get("value") in aliases:
+                path = aliases[ref["value"]]
+                if node["foreign"] == f"go:{path}." + ".".join(reversed(names)):
+                    continue
+        if node.get("op") == "name" and node.get("value") in aliases:
+            selected.pop(aliases[node["value"]], None)
+        pending.extend(node.values())
+    return {path: frozenset(names) for path, names in selected.items()}
+
+
+# Only merge known standard packages with value-oriented APIs. Local Go
+# modules, process state, clocks, files, networking and dynamic calls keep
+# independent workers. A combined worker imports all its packages at once.
+_GO_VALUE_PACKAGES = frozenset({
+    "bufio", "bytes", "cmp", "encoding/ascii85", "encoding/binary", "encoding/hex",
+    "hash/adler32", "hash/crc32", "image/color", "math", "math/bits", "math/cmplx",
+    "path", "regexp", "sort", "strconv", "strings", "unicode", "unicode/utf16", "unicode/utf8",
+})
+
+
+def _build_go_catalog(root, gometa):
+    # Use the selected reader's own catalog source, with the same path
+    # stripping and offline policy as the generated Preview workers.
+    worker = root / "go-stdlib"
+    built = subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-ldflags=-s -w",
+                            "-o", str(worker), "."], cwd=gometa.host_directory("go"),
+                           env=dict(os.environ, GOWORK="off", CGO_ENABLED="0", GOTOOLCHAIN="local",
+                                    GOPROXY="off", GOFLAGS=""), capture_output=True, timeout=300)
+    if built.returncode:
+        reason = built.stderr.decode("utf-8", "replace")[-800:]
+        raise BError("E_GO_NATIVE", f"Go catalog build failed: {reason}")
+    return worker.name
+
+
+def seal_hosts(artifact, stage, *, preview=False, go_native=False):
     wanted = sorted({(s["backend"], s["target"]) for s in artifact["statements"]
                      if s["op"] == "import" and s["backend"] in {"cs", "go", "net", "rs", "rust"}})
     if not wanted:
@@ -124,6 +197,8 @@ def seal_hosts(artifact, stage, *, preview=False):
     root.mkdir()
     manifest = {}
     calls = {s["path"] for s in artifact.get("foreign_symbols", [])}
+    selection = _go_snapshot_members(artifact, calls) if preview else {}
+    shareable = {}
 
     def capture(name, binary):
         dest = root / (name + (".exe" if os.name == "nt" else ""))
@@ -133,19 +208,39 @@ def seal_hosts(artifact, stage, *, preview=False):
     for index, (backend, path) in enumerate(wanted):
         key = f"{backend}:{path}"
         if backend == "go":
+            members = selection.get(path)
+            if members == frozenset():
+                # Calling go_module() only constructs a lazy package handle.
+                continue
             registered = None
             if importlib.util.find_spec("b_lang.gometa") is not None:
                 from b_lang import gometa
                 registered = gometa.manifest()["packages"].get(path)
             if registered is not None:
-                if "go-stdlib" not in manifest:
-                    manifest["go-stdlib"] = capture("go-stdlib", gometa.ensure_binary())
-                ordinary = {f"{key}.{row['name']}" for row in registered}
-                if not any(c.startswith(key + ".") and c not in ordinary for c in calls):
-                    continue
+                ordinary = {row["name"] for row in registered}
+                if (members is None or members & ordinary) and "go-stdlib" not in manifest:
+                    if go_native:
+                        manifest["go-stdlib"] = _build_go_catalog(root, gometa)
+                    else:
+                        manifest["go-stdlib"] = capture("go-stdlib", gometa.ensure_binary())
+                if members is None:
+                    # An alias may also reach a generated function with no
+                    # foreign_symbols entry. Dotted catalog names (net.url,
+                    # crypto.sha256, unicode.utf8) are synthetic, not Go imports.
+                    prefix = key + "."
+                    dynamic = preview and "." not in path
+                    if not dynamic and not any(c.startswith(prefix) and c[len(prefix):] not in ordinary for c in calls):
+                        continue
+                else:
+                    members = members - ordinary
+                    if not members:
+                        continue
+            if members and path in _GO_VALUE_PACKAGES:
+                shareable[path] = (index, members)
+                continue
             from b_lang import goadapter
-            build_go = goadapter.host_for_snapshot if preview else goadapter.host
-            manifest[key] = capture(f"go-{index}", build_go(path))
+            binary = goadapter.host_for_snapshot(path, members=members) if preview else goadapter.host(path)
+            manifest[key] = capture(f"go-{index}", binary)
         elif backend == "rust":
             from b_lang import rustadapter
             manifest[key] = capture(f"rust-{index}", rustadapter.host(path))
@@ -167,4 +262,14 @@ def seal_hosts(artifact, stage, *, preview=False):
                 if not dll.is_file():
                     raise BError("E_BPACK_HOST", f"Missing published C# assembly {dll.name}")
                 manifest[key] = dll.relative_to(root).as_posix()
+    if shareable:
+        from b_lang import goadapter
+        if len(shareable) == 1:
+            path, (index, members) = next(iter(shareable.items()))
+            manifest["go:" + path] = capture(f"go-{index}", goadapter.host_for_snapshot(path, members=members))
+        else:
+            binary = goadapter.combined_snapshot({path: members for path, (_, members) in shareable.items()})
+            worker = capture("go-combined", binary)
+            for path in shareable:
+                manifest["go:" + path] = worker
     (root / "hosts.json").write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")

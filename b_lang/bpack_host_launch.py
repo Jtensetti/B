@@ -54,6 +54,28 @@ def bind_hosts():
         from b_lang import goadapter
         goadapter.host = lambda path: command("go:" + path)
         goadapter._GoProcess.__init__ = native_session
+        shared = {key[3:] for key, file in manifest.items()
+                  if key.startswith("go:") and file in ("go-combined", "go-combined.exe")}
+        if shared:
+            ordinary = goadapter.go_module
+            session = None
+            lock = threading.Lock()
+
+            class Combined:
+                def call(self, label, name, args):
+                    nonlocal session
+                    with lock:
+                        if session is None:
+                            session = goadapter._GoProcess(command("go:" + label))
+                    return session.call(label, name, args, qualified=True)
+
+            def load(path):
+                module = ordinary(path)
+                if path in shared:
+                    module._process = Combined()
+                return module
+
+            goadapter.go_module = load
     if "go-stdlib" in manifest:
         from b_lang import goruntime
         goruntime.ensure_binary = lambda: command("go-stdlib")

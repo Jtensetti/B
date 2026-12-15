@@ -1,0 +1,8 @@
+use go:"bytes" as octets
+use go:"net/url" as url
+record Request { raw: List[Int], sep: List[Int], count: Int, path: List[Text] }
+let batch: List[Request] = read_json(read_input())
+print write_typed_json([octets.nullable.Cut(item.raw, item.sep) for item in batch])
+print write_typed_json([octets.nullable.SplitN(item.raw, item.sep, item.count) for item in batch])
+print write_typed_json([octets.nullable.TrimSpace(item.raw) for item in batch])
+print write_typed_json([url.JoinPath("https://example.org/a/", item.path) for item in batch])

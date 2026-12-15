@@ -5,8 +5,10 @@ module next to the program (a directory with go.mod). B reads every exported, no
 parameter and result types it can represent, and skips the rest; it never invents a signature.
 
 Type mapping: int, sized ints and rune -> Int, float64/float32 -> Float, string -> Text, bool -> Bool,
-[]T -> List[T], map[string]T -> Dict[Text, T]. A result (T, error) becomes T, and a non-nil error stops
-the program with the Go error message.
+[]T -> List[T], map[string]T -> Dict[Text, T]. A single result retains its type. Two or more results
+form a structural record with positional fields v0, v1, ... . A trailing error
+is handled separately, before any result is converted. A typed variadic
+parameter uses one explicit final List, passed as the original Go slice.
 
 Calls cross a JSON-lines process boundary to a host program that B generates for the package, builds
 once with the local Go toolchain (no network: GOPROXY=off) and caches by content hash.
@@ -24,7 +26,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from .types import BError, Signature, Type, parse_descriptor
+from .types import BError, Signature, Type, parse_descriptor, record_fields, record_type
 
 _HERE = Path(__file__).with_name("gohost")
 _CACHE = Path(os.environ.get("B_CACHE_DIR", Path.home() / ".cache" / "b")) / "go"
@@ -42,9 +44,11 @@ _INTS = {"byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint
 class GoFunction:
     name: str
     params: tuple[str, ...]  # Go type strings
-    result: str  # Go type string of the value result
+    results: tuple[str, ...]  # ordered Go value results, excluding a trailing error
     fails: bool  # the last Go result is an error
     signature: Signature
+    outputs: tuple[int, ...] = ()  # mutable argument positions requested by the caller
+    variadic: bool = False
 
 
 def _go() -> str:
@@ -73,9 +77,23 @@ def resolve(path: str) -> str:
     return path
 
 
-def _describe_tool() -> Path:
+def _toolchain_key() -> str:
+    # A cached reader uses the GOROOT it was compiled against. Its view
+    # of the standard library must match the compiler building this host.
+    keys = ("GOVERSION", "GOROOT", "GOOS", "GOARCH", "GOEXPERIMENT",
+            "GOAMD64", "GOARM64", "GOARM", "GO386", "GOMIPS", "GOMIPS64",
+            "GOPPC64", "GORISCV64", "GOWASM")
+    done = subprocess.run([_go(), "env", "-json", *keys], env={**_env(), "GOWORK": "off"},
+                          capture_output=True, timeout=30)
+    if done.returncode:
+        reason = done.stderr.decode("utf-8", "replace")[-500:]
+        raise BError("E_IMPORT", f"Could not identify Go toolchain: {reason}")
+    return hashlib.sha256(done.stdout).hexdigest()
+
+
+def _describe_tool(toolchain: str) -> Path:
     source = (_HERE / "describe.go").read_bytes()
-    folder = _CACHE / ("describe-" + hashlib.sha256(source).hexdigest()[:16])
+    folder = _CACHE / ("describe-" + hashlib.sha256(toolchain.encode() + source).hexdigest()[:24])
     exe = folder / ("describe.exe" if os.name == "nt" else "describe")
     if not exe.is_file():
         folder.mkdir(parents=True, exist_ok=True)
@@ -115,6 +133,14 @@ def _b_type(go: str, *, fixed_array: bool = False) -> str | None:
         inner = _b_type(match.group(1))
         return f"Dict[Text, {inner}]" if inner else None
     return None
+
+
+def _optional_collections(t: Type, *, fixed: bool = False) -> Type:
+    """Map nil-capable Go slices and maps at every level, leaving scalar pointers alone."""
+    if t.name not in ("List", "Dict"):
+        return t
+    container = Type(t.name, tuple(_optional_collections(a) for a in t.args))
+    return container if fixed else Type("Option", (container,))
 
 
 def _local_replacements(directory: str) -> tuple[tuple[str, str], ...]:
@@ -194,17 +220,18 @@ def describe(path: str) -> dict[str, GoFunction]:
     local = Path(target).is_absolute()
     replacements = _local_replacements(target) if local else ()
     digest = _provider_digest(target, replacements) if local else ""
-    return _describe(path, target, replacements, digest)
+    return _describe(path, target, replacements, digest, _toolchain_key())
 
 
 def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
-              digest: str) -> dict[str, GoFunction]:
-    cached = _described.get(target)
+              digest: str, toolchain: str) -> dict[str, GoFunction]:
+    key = toolchain + ":" + target
+    cached = _described.get(key)
     if cached is not None and cached[0] == digest:
         return cached[1]
     mode = ["--module-export"] if replacements else []
     env = {**_env(), "GOWORK": "off"} if replacements else _env()
-    done = subprocess.run([str(_describe_tool()), target, *mode], capture_output=True, text=True,
+    done = subprocess.run([str(_describe_tool(toolchain)), target, *mode], capture_output=True, text=True,
                           env=env, timeout=120)
     if done.returncode:
         raise BError("E_IMPORT", f"Go package {path} could not be read: {done.stderr.strip()[-500:]}")
@@ -214,15 +241,44 @@ def _describe(path: str, target: str, replacements: tuple[tuple[str, str], ...],
         fails = bool(results) and results[-1] == "error"
         if fails:
             results.pop()
-        if f["variadic"] or len(results) != 1:
+        # go/types reports the final ...T as []T. Keep a fixed arity in
+        # BIR, including for zero elements. Only the Go call expands it.
+        variadic = f["variadic"]
+        if variadic and (not f["params"] or not f["params"][-1].startswith("[]")):
             continue
         params = [_b_type(t, fixed_array=True) for t in f["params"]]
-        result = _b_type(results[0], fixed_array=True)
-        if result is None or any(p is None for p in params):
+        values = [_b_type(t, fixed_array=True) for t in results]
+        if None in values or None in params:
             continue
-        signature = Signature(tuple(parse_descriptor(p) for p in params), parse_descriptor(result))
-        functions[f["name"]] = GoFunction(f["name"], tuple(f["params"]), results[0], fails, signature)
-    _described[target] = (digest, functions)
+        # Result names are optional in Go. Bind by position and let Bee
+        # canonicalize the structural record exactly as for source literals.
+        kinds = [parse_descriptor(v) for v in values]
+        fields = [(f"v{i}", t) for i, t in enumerate(kinds)]
+        inputs = tuple(parse_descriptor(p) for p in params)
+        name = f["name"]
+        if results:
+            result = kinds[0] if len(kinds) == 1 else record_type(fields)
+            functions[name] = GoFunction(name, tuple(f["params"]), tuple(results), fails, Signature(inputs, result),
+                                         variadic=variadic)
+            # Keep even a single nullable result in a positional record.
+            # A successful v0=none must remain distinct from "on error".
+            nullable = [(field, t if wire in _TEXT_MULTIMAPS else
+                         _optional_collections(t, fixed=bool(_FIXED_ARRAY.fullmatch(wire))))
+                        for (field, t), wire in zip(fields, results, strict=True)]
+            if nullable != fields:
+                method = "nullable." + name
+                functions[method] = GoFunction(method, tuple(f["params"]), tuple(results), fails,
+                                               Signature(inputs, record_type(nullable)), variadic=variadic)
+        # Explicit post-call copies. A fixed array parameter is passed by
+        # value in Go, so writing its elements cannot update the argument.
+        mutable = tuple(i for i, wire in enumerate(f["params"])
+                        if wire.startswith(("[]", "map[", "*")) or wire in _TEXT_MULTIMAPS)
+        if mutable:
+            fields.extend((f"a{i}", inputs[i]) for i in mutable)
+            method = "outputs." + name
+            functions[method] = GoFunction(method, tuple(f["params"]), tuple(results), fails,
+                                           Signature(inputs, record_type(fields)), mutable, variadic)
+    _described[key] = (digest, functions)
     return functions
 
 
@@ -267,6 +323,10 @@ func wireByteLists(v reflect.Value) any {
 def _result_text_checks(t: Type, value="value", depth=0) -> list[str]:
     """Visit only Text leaves. Go JSON silently replaces invalid UTF-8, even in keys."""
     indent = "\t" * (depth + 2)
+    # Ranging over a nil Go slice/map is safe. Validate every present
+    # text leaf, even inside optional collections, before JSON encoding.
+    if t.name == "Option" and t.args[0].name in ("List", "Dict"):
+        t = t.args[0]
     if t.name == "Text" or (t.name == "Option" and t.args[0].name == "Text"):
         condition = (f"!beeUTF8.ValidString({value})" if t.name == "Text" else
                      f"{value} != nil && !beeUTF8.ValidString(*{value})")
@@ -285,13 +345,18 @@ def _result_text_checks(t: Type, value="value", depth=0) -> list[str]:
     return [indent + f"for {binding} := range {value} {{", *contents, indent + "}"]
 
 
-def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
+def _host_source(packages: dict[str, dict[str, GoFunction]]) -> str:
+    combined = len(packages) > 1
+    aliases = {path: f"pkg{i}" if combined else "pkg" for i, path in enumerate(sorted(packages))}
+    imports = "\n".join(f'\t{alias} "{path}"' for path, alias in aliases.items())
     cases = []
     needs_byte_lists = False
     needs_time = False
     needs_query_utf8 = False
-    for f in functions.values():
-        lines = [f'\tcase "{f.name}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
+    methods = ((path, f) for path in aliases for f in packages[path].values())
+    for path, f in methods:
+        dispatch = f"{path}:{f.name}" if combined else f.name
+        lines = [f'\tcase "{dispatch}":', f"\t\tif len(q.Args) != {len(f.params)} {{ return nil, fmt.Errorf(\"{f.name} expects {len(f.params)} arguments\") }}"]
         for i, t in enumerate(f.params):
             if t in _TEXT_MULTIMAPS:
                 t = "map[string][]string"
@@ -320,64 +385,70 @@ def _host_source(import_path: str, functions: dict[str, GoFunction]) -> str:
             lines.append(f"\t\tvar a{i} {t}")
             lines.append(f"\t\tif err := json.Unmarshal(q.Args[{i}], &a{i}); err != nil {{ return nil, err }}")
         args = ", ".join(f"a{i}" for i in range(len(f.params)))
-        invocation = f"pkg.{f.name}({args})"
-        if f.result == _TIME_WIRE:
-            if f.fails:
-                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
+        if f.variadic:
+            args += "..."
+        method = f.name.rsplit(".", 1)[-1]
+        invocation = f"{aliases[path]}.{method}({args})"
+        names = [f"v{i}" for i in range(len(f.results))]
+        lhs = ", ".join(names + (["callErr"] if f.fails else []))
+        lines.append(f"\t\t{lhs} := {invocation}" if lhs else f"\t\t{invocation}")
+        if f.fails:
+            # Go may also return partially populated values. Never expose or
+            # validate those in preference to the provider's error.
+            lines.append("\t\tif callErr != nil { return nil, callErr }")
+        # Record fields sort lexically. Field v10 must not take v2's type.
+        names.extend(f"a{i}" for i in f.outputs)
+        wires = f.results + tuple(f.params[i] for i in f.outputs)
+        field_types = record_fields(f.signature.result) if f.signature.result.name == "Record" else {}
+        values = []
+        for i, (name, wire) in enumerate(zip(names, wires, strict=True)):
+            typ = field_types[name] if field_types else f.signature.result
+            value = name
+            if wire == _TIME_WIRE:
+                # The RFC 3339 text exchange has minute-precision offsets.
+                lines += [
+                    f'\t\tif _, offset := {name}.Zone(); offset%60 != 0 {{ return nil, fmt.Errorf("time.Time offset is not a whole minute") }}',
+                    f"\t\tstamp{i}, timeErrOut{i} := {name}.MarshalText()",
+                    f"\t\tif timeErrOut{i} != nil {{ return nil, timeErrOut{i} }}",
+                ]
+                value = f"string(stamp{i})"
+            elif wire in _TEXT_MULTIMAPS:
+                needs_query_utf8 = True
+                label = wire[1:]
+                if wire != _QUERY_WIRE:
+                    lines.append(f'\t\tif {name} == nil {{ return nil, fmt.Errorf("{label} cannot be nil") }}')
+                lines.append(f'\t\tfor key, items := range {name} {{')
+                if wire != _QUERY_WIRE:
+                    lines.append(f'\t\t\tif items == nil {{ return nil, fmt.Errorf("{label} value list cannot be nil") }}')
+                lines += [
+                    f'\t\t\tif !beeUTF8.ValidString(key) {{ return nil, fmt.Errorf("{label} contains invalid UTF-8") }}',
+                    '\t\t\tfor _, item := range items {',
+                    f'\t\t\t\tif !beeUTF8.ValidString(item) {{ return nil, fmt.Errorf("{label} contains invalid UTF-8") }}',
+                    '\t\t\t}',
+                    '\t\t}',
+                ]
             else:
-                lines.append(f"\t\tvalue := {invocation}")
-            # RFC 3339 offsets are minute-precision: don't silently
-            # change the instant by dropping a historical offset's seconds.
-            # Marshal here so out-of-range values return a protocol error.
-            lines += [
-                '\t\tif _, offset := value.Zone(); offset%60 != 0 { return nil, fmt.Errorf("time.Time offset is not a whole minute") }',
-                "\t\ttext, err := value.MarshalText()", "\t\treturn string(text), err",
-            ]
-        elif f.result in _TEXT_MULTIMAPS:
-            # Go strings can contain arbitrary octets. JSON would silently
-            # replace malformed UTF-8 rather than preserve Bee Text.
-            needs_query_utf8 = True
-            is_query = f.result == _QUERY_WIRE
-            map_label = f.result[1:]
-            if f.fails:
-                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
-            else:
-                lines.append(f"\t\tvalue := {invocation}")
-            if not is_query:
-                lines += [f'\t\tif value == nil {{ return nil, fmt.Errorf("{map_label} cannot be nil") }}']
-            lines += ['\t\tfor key, items := range value {']
-            if not is_query:
-                lines += [f'\t\t\tif items == nil {{ return nil, fmt.Errorf("{map_label} value list cannot be nil") }}']
-            lines += [
-                f'\t\t\tif !beeUTF8.ValidString(key) {{ return nil, fmt.Errorf("{map_label} contains invalid UTF-8") }}',
-                '\t\t\tfor _, item := range items {',
-                f'\t\t\t\tif !beeUTF8.ValidString(item) {{ return nil, fmt.Errorf("{map_label} contains invalid UTF-8") }}',
-                '\t\t\t}',
-                '\t\t}',
-                '\t\treturn value, nil',
-            ]
-        elif (checks := _result_text_checks(f.signature.result)) or f.result.endswith(("[]byte", "[]uint8")):
-            needs_query_utf8 |= bool(checks)
-            if f.fails:
-                lines += [f"\t\tvalue, err := {invocation}", "\t\tif err != nil { return nil, err }"]
-            else:
-                lines.append(f"\t\tvalue := {invocation}")
-            lines.extend(checks)
-            if f.result.endswith(("[]byte", "[]uint8")):
-                needs_byte_lists = True
-                lines.append("\t\treturn wireByteLists(reflect.ValueOf(value)), nil")
-            else:
-                lines.append("\t\treturn value, nil")
+                checks = _result_text_checks(typ, name)
+                needs_query_utf8 |= bool(checks)
+                lines.extend(checks)
+                if wire.endswith(("[]byte", "[]uint8")):
+                    needs_byte_lists = True
+                    value = f"wireByteLists(reflect.ValueOf({name}))"
+            values.append(value)
+        if not field_types:
+            result = values[0]
         else:
-            lines.append(f"\t\treturn {invocation}" + ("" if f.fails else ", nil"))
+            fields = ", ".join(f'"{name}": {value}' for name, value in zip(names, values, strict=True))
+            result = "map[string]any{" + fields + "}"
+        lines.append(f"\t\treturn {result}, nil")
         cases.append("\n".join(lines))
     query_import = '\tbeeUTF8 "unicode/utf8"\n' if needs_query_utf8 else ""
     reflect_import = '\t"reflect"\n' if needs_byte_lists else ""
     time_import = '\tbeeTime "time"\n' if needs_time else ""
-    if needs_time and import_path == "time":
-        # The provider itself already imports time as pkg.
+    if needs_time and "time" in aliases:
+        # The provider itself already imports time.
         time_import = ""
-        cases = [case.replace("beeTime.", "pkg.") for case in cases]
+        cases = [case.replace("beeTime.", aliases["time"] + ".") for case in cases]
     byte_helper = _BYTE_LIST_HELPER if needs_byte_lists else ""
     return f'''package main
 
@@ -387,7 +458,7 @@ import (
 	"fmt"
 	"os"
 {reflect_import}{time_import}{query_import}
-	pkg "{import_path}"
+{imports}
 )
 
 {byte_helper}
@@ -421,7 +492,11 @@ func main() {{
 		if err != nil {{
 			out.Encode(map[string]any{{"ok": false, "error": err.Error()}})
 		}} else {{
-			out.Encode(map[string]any{{"ok": true, "value": value}})
+			// Unsupported results such as NaN must produce a reply.
+			// Otherwise the caller will wait forever for this line.
+			if err := out.Encode(map[string]any{{"ok": true, "value": value}}); err != nil {{
+				out.Encode(map[string]any{{"ok": false, "error": err.Error()}})
+			}}
 		}}
 		w.Flush()
 	}}
@@ -437,10 +512,62 @@ def _source_digest(directory: str) -> str:
     return digest.hexdigest()
 
 
-def host_for_snapshot(path: str) -> Path:
-    # Unix directory links don't require elevated privileges. Windows keeps
-    # the existing builder rather than silently depending on such permission.
-    return host(path, stable_paths=os.name != "nt")
+def host_for_snapshot(path: str, *, members: frozenset[str] | None = None) -> Path:
+    return host(path, snapshot=True, members=members)
+
+
+def _select(path, functions, members):
+    if members is None:
+        return functions
+    if not members or not members.issubset(functions):
+        raise BError("E_IMPORT", f"Go host selection disagrees with discovered functions for {path}")
+    return {name: fn for name, fn in functions.items() if name in members}
+
+
+def combined_snapshot(requests: dict[str, frozenset[str]]) -> Path:
+    if len(requests) < 2:
+        raise BError("E_IMPORT", "Expected multiple standard library packages")
+    providers = {path: _select(path, describe(path), members) for path, members in requests.items()}
+    return _snapshot_binary(_host_source(providers), "module bhost\n\ngo 1.22\n", [])
+
+
+def _snapshot_binary(main, prefix, links):
+    # During sealing, ask the active Go toolchain to validate all inputs
+    # using its own build cache. A pre-existing Bee executable is not proof
+    # of either its contents or the toolchain that produced it.
+    _CACHE.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="compile-", dir=_CACHE) as scratch:
+        build = Path(scratch)
+        gomod = prefix
+        for i, (original, target) in enumerate(links):
+            # -trimpath alone retains absolute paths in module replacements.
+            # Windows directory links may require elevated privileges.
+            if os.name == "nt":
+                location = json.dumps(Path(target).as_posix(), ensure_ascii=False)
+            else:
+                name = f"module-{i}"
+                (build / name).symlink_to(target, target_is_directory=True)
+                location = "./" + name
+            gomod += f"replace {original} => {location}\n"
+        (build / "main.go").write_text(main, encoding="utf-8")
+        (build / "go.mod").write_text(gomod, encoding="utf-8")
+        compiled = build / ("host.exe" if os.name == "nt" else "host")
+        run = subprocess.run([_go(), "build", "-trimpath", "-ldflags=-s -w", "-o", str(compiled), "."],
+                             cwd=build, env={**_env(), "GOWORK": "off"},
+                             capture_output=True, text=True, timeout=600)
+        if run.returncode:
+            raise BError("E_IMPORT", f"Could not build the Go snapshot: {run.stderr[-1200:]}")
+        with compiled.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        folder = _CACHE / ("snapshot-" + digest)
+        folder.mkdir(exist_ok=True)
+        exe = folder / compiled.name
+        if exe.is_file() and not exe.is_symlink() and os.access(exe, os.X_OK):
+            with exe.open("rb") as file:
+                if hashlib.file_digest(file, "sha256").hexdigest() == digest:
+                    return exe
+        os.replace(compiled, exe)
+        return exe
 
 
 def _local_require_version(module: str) -> str:
@@ -452,13 +579,14 @@ def _local_require_version(module: str) -> str:
     return f"v{major.group(1) if major else '0'}.0.0"
 
 
-def host(path: str, *, stable_paths: bool = False) -> Path:
+def host(path: str, *, snapshot: bool = False, members: frozenset[str] | None = None) -> Path:
     """Build (once) and return the host executable for a Go package."""
     target = resolve(path)
     local = Path(target).is_absolute()
     replacements = _local_replacements(target) if local else ()
     digest = _provider_digest(target, replacements) if local else ""
-    functions = _describe(path, target, replacements, digest)
+    toolchain = _toolchain_key()
+    functions = _describe(path, target, replacements, digest, toolchain)
     if local and not replacements:
         # The host can otherwise survive changes to source that is not .go,
         # such as an embedded template or assembly selected for this platform.
@@ -466,20 +594,21 @@ def host(path: str, *, stable_paths: bool = False) -> Path:
         if active:
             digest = _with_compiler_inputs(digest.encode(), active)
     import_path = _module_name(target) if local else target
-    main = _host_source(import_path, functions)
+    main = _host_source({import_path: _select(path, functions, members)})
     imports = f"\nrequire {import_path} {_local_require_version(import_path)}\n\n" if local else ""
     links = [(import_path, target)] if local else []
     links.extend(replacements)
     prefix = "module bhost\n\ngo 1.22\n" + imports
+    if snapshot:
+        return _snapshot_binary(main, prefix, links)
     gomod = prefix + "".join(
         f"replace {original} => {json.dumps(Path(replacement).as_posix(), ensure_ascii=False)}\n"
         for original, replacement in links
     )
-    cache_mode = "stable-paths-v1\0" if stable_paths else ""
-    key = hashlib.sha256((cache_mode + main + gomod + digest).encode()).hexdigest()[:20]
+    key = hashlib.sha256((toolchain + main + gomod + digest).encode()).hexdigest()[:20]
     folder = _CACHE / f"host-{key}"
     exe = folder / ("host.exe" if os.name == "nt" else "host")
-    if not exe.is_file() and not stable_paths:
+    if not exe.is_file():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "main.go").write_text(main)
         (folder / "go.mod").write_text(gomod)
@@ -488,29 +617,6 @@ def host(path: str, *, stable_paths: bool = False) -> Path:
                               capture_output=True, text=True, timeout=600)
         if done.returncode:
             raise BError("E_IMPORT", f"Could not build the Go host for {path}: {done.stderr[-1200:]}")
-    elif not exe.is_file():
-        folder.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="compile-", dir=folder) as scratch:
-            build = Path(scratch)
-            # -trimpath does not remove explicit replacement paths from
-            # Go build information. Use stable relative directory links
-            # without copying unrelated files in the provider checkout.
-            deps = build / "provider"
-            deps.mkdir()
-            gomod = prefix
-            for i, (original, target) in enumerate(links):
-                name = f"module-{i}"
-                (deps / name).symlink_to(target, target_is_directory=True)
-                gomod += f"replace {original} => ./provider/{name}\n"
-            (build / "main.go").write_text(main)
-            (build / "go.mod").write_text(gomod)
-            env = {**_env(), "GOWORK": "off"}
-            compiled = build / exe.name
-            done = subprocess.run([_go(), "build", "-trimpath", "-o", str(compiled), "."], cwd=build, env=env,
-                                  capture_output=True, text=True, timeout=600)
-            if done.returncode:
-                raise BError("E_IMPORT", f"Could not build the Go host for {path}: {done.stderr[-1200:]}")
-            os.replace(compiled, exe)
     return exe
 
 
@@ -520,16 +626,19 @@ class _GoProcess:
                                      text=True, encoding="utf-8", bufsize=1)
         self.lock = threading.Lock()
 
-    def call(self, label: str, name: str, args):
+    def call(self, label: str, name: str, args, *, qualified=False):
         from .runtime import BBoundaryError
         with self.lock:
             if self.proc.poll() is not None:
                 raise BBoundaryError(f"Go host for {label} has exited")
             try:
-                self.proc.stdin.write(json.dumps({"fn": name, "args": list(args)}, allow_nan=False) + "\n")
+                method = f"{label}:{name}" if qualified else name
+                self.proc.stdin.write(json.dumps({"fn": method, "args": list(args)}, allow_nan=False) + "\n")
                 self.proc.stdin.flush()
                 line = self.proc.stdout.readline()
-                reply = json.loads(line)
+                # encoding/json emits a negative floating zero as -0.
+                # Preserve the sign without rounding large integer results.
+                reply = json.loads(line, parse_int=lambda raw: -0.0 if raw == "-0" else int(raw))
             except (OSError, ValueError, TypeError) as exc:
                 raise BBoundaryError(f"Go bridge failed: {exc}") from exc
         if not reply.get("ok"):
@@ -543,6 +652,14 @@ class GoModule:
         self._path = path
         self._process: _GoProcess | None = None
 
+    @property
+    def outputs(self):
+        return _GoView(self, "outputs")
+
+    @property
+    def nullable(self):
+        return _GoView(self, "nullable")
+
     def __getattr__(self, name: str):
         if name.startswith("_"):
             raise AttributeError(name)
@@ -552,6 +669,18 @@ class GoModule:
                 self._process = _GoProcess(host(self._path))
             return self._process.call(self._path, name, args)
         return invoke
+
+
+class _GoView:
+    """Share the package session with ordinary calls, including Go globals."""
+    def __init__(self, module: GoModule, view: str):
+        self._module = module
+        self._view = view
+
+    def __getattr__(self, name: str):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(self._module, self._view + "." + name)
 
 
 def go_module(path: str) -> GoModule:

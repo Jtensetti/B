@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from textwrap import indent
 from zipfile import BadZipFile, ZipFile
 
 from . import editions
@@ -71,6 +72,24 @@ def _stable_base_library(path: Path) -> None:
             temp.unlink(missing_ok=True)
 
 
+def _host_script(code: str, edition: str) -> str:
+    """Keep Preview's expected Bee failures out of PyInstaller's crash handler."""
+    if edition != "0.39-preview":
+        return code
+    # The lowering emits a Python module, starting with its imports. Leave
+    # those imports visible to PyInstaller and preserve module-level scope.
+    # ForeignError is a BBoundaryError. Unexpected host exceptions propagate.
+    return (
+        "import b_lang.runtime as _b_host_runtime\n"
+        "from builtins import SystemExit as _b_host_exit\n"
+        "try:\n"
+        + indent(code, "    ")
+        + "\nexcept (_b_host_runtime.BBoundaryError, _b_host_runtime.BContractError,\n"
+          "        _b_host_runtime.BAssertionError, _b_host_runtime.BExampleError) as _b_host_fault:\n"
+          "    raise _b_host_exit(f'B run: {_b_host_fault}') from None\n"
+    )
+
+
 def snapshot(source: Path, bir: Path, stage: Path, modules: list[str], *,
              jvm_runtime=None, output=None) -> tuple[str, list[str]]:
     """The caller supplies program.py emitted alongside program.bir by the same reader."""
@@ -90,7 +109,7 @@ def snapshot(source: Path, bir: Path, stage: Path, modules: list[str], *,
         if uses_node:
             _bind_archived_node(runtime, edition)
         script = build / 'bhost.py'
-        script.write_text(code, encoding='utf-8')
+        script.write_text(_host_script(code, edition), encoding='utf-8')
         # Hooks run in separate interpreters. Both hook discovery and modulegraph
         # must see the provider next to the B client and the selected B runtime.
         paths = [str(runtime), str(bir.resolve().parent), str(source.resolve().parent)]

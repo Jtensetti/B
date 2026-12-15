@@ -53,6 +53,10 @@ func (s *scope) lookup(name string) (any, bool) {
 	return nil, false
 }
 
+// An in-memory capability created only after checking the import, exact
+// method, signature, arguments and selected worker. JSON cannot encode one.
+type goInvocation struct{ invoke func(*machine, []any) any }
+
 type machine struct {
 	scan            *rowScan
 	batch           *rowBatch
@@ -365,6 +369,11 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		return v
 	case "call":
+		if hasGoWorkers {
+			if call, ok := e.Value.(*goInvocation); ok {
+				return call.invoke(m, args(1))
+			}
+		}
 		f := arg(0).(*stmt)
 		if owner, body := m.integerLeaf(f, len(a)-1); owner != nil {
 			// Evaluate all arguments left-to-right before checking any, as

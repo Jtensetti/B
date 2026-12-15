@@ -76,7 +76,7 @@ def approved_digest(receipt, cases):
 
 
 def _run_bounded(command, data, cwd, env):
-    # This selector runner is only used on Linux. A new process group lets
+    # This selector runner is used on Linux and macOS. A new process group lets
     # a failed check terminate the packaged launcher's ordinary child hosts.
     cutoff = time.monotonic() + _WORKFLOW_SECONDS
     with subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
