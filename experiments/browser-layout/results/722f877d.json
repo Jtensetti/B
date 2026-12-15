@@ -1,0 +1,125 @@
+{
+  "qh": "430ea76b73a2dcabba424cad22838a70d9971d70",
+  "bee": {
+    "pin": "628d879f5d884a0b9cd986594250a4cd321f06bc",
+    "previous": "09c0fde1a4135a69192c675c106308cf80c16572",
+    "candidate": "722f877d0260d32e484002e3ebc33b8b9245447c"
+  },
+  "edition": "0.38",
+  "host": "shared AMD EPYC 9V74, Python 3.12.16, Go 1.25.14 linux/amd64",
+  "protocol": "DICTIONARIES.md. Rotate pin, previous and candidate. One warmup, 32 timed runs per arm. 150 cards at 1024. Picture batches use tests/test_picture_sources.py CARD x150 at widths 390/1024/1440, expecting 120/300/300px. Layout process only.",
+  "checks": {
+    "valid": 128,
+    "rejected": 16,
+    "engines": 3,
+    "inputs_sha256": "d4aabbca0c0b32b0cb4189ea22f30f4e40b5be18172ba1340c24505ca00c1a4a",
+    "byte_identical": true,
+    "hive_replays": 16,
+    "generated_records": {
+      "rules": [
+        1,
+        2
+      ],
+      "preview": [
+        false,
+        true
+      ],
+      "seed": 2026121511,
+      "cases": 1000000,
+      "expected_errors": 616439,
+      "differences": 0
+    },
+    "page_tests": {
+      "pin": 51,
+      "previous": 51,
+      "candidate": 51
+    }
+  },
+  "history": {
+    "editions": 38,
+    "cases": 492,
+    "executed": 491,
+    "web_only": 1,
+    "differences": 0
+  },
+  "columns": [
+    "median_ms",
+    "p95_ms",
+    "median_peak_KiB"
+  ],
+  "arms": [
+    "pin",
+    "previous",
+    "candidate"
+  ],
+  "cases": {
+    "cards": [[25.065, 29.053, 9736], [23.663, 34.471, 9360], [24.019, 43.197, 9488]],
+    "feed": [[39.587, 157.742, 11016], [35.836, 64.643, 10128], [35.386, 43.651, 10128]],
+    "feed1000": [[204.018, 264.806, 27528], [176.915, 301.236, 24912], [180.319, 255.885, 24848]],
+    "article": [[154.153, 247.537, 20488], [145.258, 297.99, 18704], [133.162, 199.581, 18448]],
+    "grids": [[173.857, 295.442, 19976], [162.56, 298.119, 18064], [160.554, 281.503, 17936]],
+    "picture390": [[55.045, 104.78, 12296], [50.697, 72.168, 11152], [47.511, 82.853, 11024]],
+    "picture1024": [[54.938, 68.517, 12296], [46.857, 74.537, 11152], [46.01, 64.163, 11152]],
+    "picture1440": [[55.829, 107.347, 12168], [49.297, 72.612, 11152], [48.245, 83.6, 11152]],
+    "warehouse": [[22.114, 41.152, 14984], [16.096, 31.049, 11024], [18.214, 31.057, 11024]]
+  },
+  "guard_28_records": {
+    "protocol": "28 records, repeating Text Int Bool Text Text, 10000 calls, 32 alternating pairs. Previous and candidate median and p95 in ns.",
+    "3 fields": [
+      1907.0,
+      2408.0,
+      391.85,
+      613.9
+    ],
+    "8 fields": [
+      3358.0,
+      4478.0,
+      808.15,
+      1437.0
+    ],
+    "27 fields": [
+      9146.5,
+      12286.0,
+      2090.0,
+      2966.0
+    ]
+  },
+  "warehouse_external": {
+    "protocol": "warehouse/compare.py with 722f877d, Node 24.24.0",
+    "valid": 132,
+    "bee": [17.436, 53.579, 11020],
+    "go": [25.925, 38.685, 9548],
+    "python3": [36.882, 51.419, 11508],
+    "node": [90.843, 155.258, 41074]
+  },
+  "p95_slower_than_pin": [
+    "cards"
+  ],
+  "limits": "p95 is observation 31 of 32 on a shared host. No pin change.",
+  "next": "Profile card tail latency on an isolated host.",
+  "ci": [
+    "https://github.com/Jtensetti/B/actions/runs/49517391308",
+    "https://github.com/Jtensetti/B/actions/runs/49517391385",
+    "https://github.com/Jtensetti/B/actions/runs/49517391176"
+  ],
+  "integration": {
+    "qh": "2667f3caa6277d1f22c78cc06347ae207c9aacbe",
+    "ci_bvm": {
+      "628d879f": "48765c880c2352843ba2077bb51cccb0841b8ec39132ea78afefc1300a21539d",
+      "722f877d": "d3be4f8aa2c9c43b745e3cf38512f5ae163e58907db08c66e012c5a5986b7acc"
+    },
+    "hive_replays": 16,
+    "local_tests_per_arm": 811,
+    "ci_bvm_focused_tests": 54,
+    "identical_valid": 128,
+    "identical_rejections": 16,
+    "offline_widths": [
+      390,
+      760,
+      1024,
+      1440
+    ],
+    "matched": "Search, selected image bytes, click, MP4 download and Back. Four builds matched drawing commands. No playback assertion.",
+    "ci": "https://github.com/Jtensetti/queens-hive/actions/runs/49518218146"
+  }
+}
