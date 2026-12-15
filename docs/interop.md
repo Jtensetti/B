@@ -14,6 +14,8 @@ B's value proposition is reuse of existing software. The linked libraries execut
 | Java libraries | [`b bind-jvm`](#java-libraries-jvm) builds typed providers; supported Linux Hives can ship the JRE. |
 | Not implemented | Direct shell-command and WebAssembly component adapters. Wrapping them does not make them statically verified. |
 
+A standalone executable containing linked BIR v3 accepts `--serve` for repeated JSON-lines calls to its checked interface.
+
 ### Linux release checks for 0.39 Preview
 
 Run [the Linux checks](../scripts/verify_release_linux.sh) on a glibc builder.
