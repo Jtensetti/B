@@ -13,6 +13,11 @@ import (
 )
 
 func TestStandaloneLinkedProgramCanServeRepeatedCalls(t *testing.T) {
+	const child = "BEE_STANDALONE_SERVE_TEST"
+	if os.Getenv(child) != "" {
+		os.Args = []string{os.Args[0], "--serve"}
+		os.Exit(run())
+	}
 	provider := &program{
 		Schema: "bir", Version: 2, Rules: 1, Edition: "0.38",
 		Statements: []stmt{{
@@ -61,7 +66,8 @@ func TestStandaloneLinkedProgramCanServeRepeatedCalls(t *testing.T) {
 		`{"name":"player.shift","args":["bad",1]}`,
 		`{"name":"player.shift","args":[3,5]}`,
 	}, "\n") + "\n"
-	command := exec.Command(server, "--serve")
+	command := exec.Command(server, "-test.run=^TestStandaloneLinkedProgramCanServeRepeatedCalls$")
+	command.Env = append(os.Environ(), child+"=1")
 	command.Stdin = strings.NewReader(input)
 	output, err := command.CombinedOutput()
 	if err != nil {
