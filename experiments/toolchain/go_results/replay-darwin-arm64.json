@@ -1,0 +1,246 @@
+{
+  "edition": "0.39-preview",
+  "source_sha256": "2ea9c51992158cb2852bced21b3632809b81b2f33b7a6084383b58ffa81a18bf",
+  "expected_sha256": "7a5690248ed1471114a675334acd092a49464711def6bbb0e165fc8215429db5",
+  "archive": {
+    "sha256": "c749ef42be1ebdaa6095f5c224e91ad2f55b068280349f77b97dc68400d32ddb",
+    "bytes": 40295199,
+    "os": "darwin",
+    "arch": "arm64",
+    "host_bytes": 22160260,
+    "hosts": {
+      "hosts/go-10": 4268706,
+      "hosts/go-11": 2511618,
+      "hosts/go-13": 2511650,
+      "hosts/go-16": 2511634,
+      "hosts/go-4": 2511842,
+      "hosts/go-8": 2545426,
+      "hosts/go-9": 2704466,
+      "hosts/go-combined": 2594386,
+      "hosts/hosts.json": 532
+    }
+  },
+  "baseline": {
+    "sha256": "34e35026fe39436f099389a929d8a5b6be8222a61c01889245df3db365bb239f",
+    "bytes": 102888138,
+    "os": "darwin",
+    "arch": "arm64",
+    "host_bytes": 81475399,
+    "hosts": {
+      "hosts/go-0": 3819154,
+      "hosts/go-1": 3919666,
+      "hosts/go-10": 6420418,
+      "hosts/go-11": 3871282,
+      "hosts/go-12": 3819138,
+      "hosts/go-13": 3870370,
+      "hosts/go-14": 3868754,
+      "hosts/go-15": 3902530,
+      "hosts/go-16": 3922834,
+      "hosts/go-17": 3819058,
+      "hosts/go-18": 3819090,
+      "hosts/go-2": 3819186,
+      "hosts/go-3": 3819026,
+      "hosts/go-4": 3819378,
+      "hosts/go-5": 3819058,
+      "hosts/go-6": 3947138,
+      "hosts/go-7": 3868562,
+      "hosts/go-8": 3906018,
+      "hosts/go-9": 4818818,
+      "hosts/go-stdlib": 4605442,
+      "hosts/hosts.json": 479
+    }
+  },
+  "bytes_saved": {
+    "bytes": 62592939,
+    "host_bytes": 59315139
+  },
+  "replay": {
+    "engine_sha256": "f693d1ca657f97a2ec6151e2a5ff8d52f41cf19ffef9ede4a182d8cc5deaa413",
+    "pairs": 12,
+    "launches": 48,
+    "outputs_per_launch": 51,
+    "BEE_CHECK_GO_RESULTS": "Öresund",
+    "PATH": "",
+    "method": "Each cold run starts with an empty Hive cache. Warm reuses it once. OS caches are uncontrolled. Elapsed time includes process startup and digest checks.",
+    "samples_ms": [
+      {
+        "order": [
+          "baseline",
+          "archive"
+        ],
+        "cold": {
+          "baseline": 888.679208,
+          "archive": 485.244875
+        },
+        "warm": {
+          "baseline": 782.386375,
+          "archive": 422.41875
+        }
+      },
+      {
+        "order": [
+          "archive",
+          "baseline"
+        ],
+        "cold": {
+          "archive": 515.248833,
+          "baseline": 806.452292
+        },
+        "warm": {
+          "archive": 331.675208,
+          "baseline": 562.391875
+        }
+      },
+      {
+        "order": [
+          "baseline",
+          "archive"
+        ],
+        "cold": {
+          "baseline": 801.03125,
+          "archive": 438.486333
+        },
+        "warm": {
+          "baseline": 560.666875,
+          "archive": 328.177542
+        }
+      },
+      {
+        "order": [
+          "archive",
+          "baseline"
+        ],
+        "cold": {
+          "archive": 426.3595,
+          "baseline": 739.835667
+        },
+        "warm": {
+          "archive": 283.124416,
+          "baseline": 460.689625
+        }
+      },
+      {
+        "order": [
+          "baseline",
+          "archive"
+        ],
+        "cold": {
+          "baseline": 677.932709,
+          "archive": 450.211709
+        },
+        "warm": {
+          "baseline": 532.001792,
+          "archive": 319.705583
+        }
+      },
+      {
+        "order": [
+          "archive",
+          "baseline"
+        ],
+        "cold": {
+          "archive": 411.909291,
+          "baseline": 858.530625
+        },
+        "warm": {
+          "archive": 306.42675,
+          "baseline": 486.854292
+        }
+      },
+      {
+        "order": [
+          "baseline",
+          "archive"
+        ],
+        "cold": {
+          "baseline": 599.769333,
+          "archive": 380.170834
+        },
+        "warm": {
+          "baseline": 496.127208,
+          "archive": 247.117666
+        }
+      },
+      {
+        "order": [
+          "archive",
+          "baseline"
+        ],
+        "cold": {
+          "archive": 341.715292,
+          "baseline": 610.318542
+        },
+        "warm": {
+          "archive": 157.731667,
+          "baseline": 696.453125
+        }
+      },
+      {
+        "order": [
+          "baseline",
+          "archive"
+        ],
+        "cold": {
+          "baseline": 1223.797166,
+          "archive": 835.185334
+        },
+        "warm": {
+          "baseline": 523.365042,
+          "archive": 284.718084
+        }
+      },
+      {
+        "order": [
+          "archive",
+          "baseline"
+        ],
+        "cold": {
+          "archive": 399.969792,
+          "baseline": 1020.533791
+        },
+        "warm": {
+          "archive": 2712.021875,
+          "baseline": 930.657583
+        }
+      },
+      {
+        "order": [
+          "baseline",
+          "archive"
+        ],
+        "cold": {
+          "baseline": 802.704334,
+          "archive": 421.590625
+        },
+        "warm": {
+          "baseline": 617.67425,
+          "archive": 1461.931
+        }
+      },
+      {
+        "order": [
+          "archive",
+          "baseline"
+        ],
+        "cold": {
+          "archive": 265.327667,
+          "baseline": 1385.961
+        },
+        "warm": {
+          "archive": 187.535791,
+          "baseline": 627.481166
+        }
+      }
+    ],
+    "median_ms": {
+      "cold": {
+        "baseline": 804.578313,
+        "archive": 423.97506250000004
+      },
+      "warm": {
+        "baseline": 561.5293750000001,
+        "archive": 313.0661665
+      }
+    }
+  }
+}

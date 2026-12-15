@@ -1,0 +1,17 @@
+use go:"mime" as mime
+use go:"net" as network
+use go:"net/http" as http
+use go:"os" as os
+use go:"path" as path
+use go:"path/filepath" as files
+use go:"syscall" as system
+foreign network.SplitHostPort(Text) -> Option[Record[v0[Text], v1[Text]]] on error
+print write_typed_json(network.SplitHostPort("[::1]:8042"))
+print write_typed_json(network.SplitHostPort("invalid"))
+print write_typed_json(mime.ParseMediaType("TEXT/PLAIN; charset=UTF-8"))
+print write_typed_json(http.ParseHTTPVersion("HTTP/2.0"))
+print write_typed_json(path.Split("a/b/ö"))
+print write_typed_json(files.Split("document.txt"))
+print write_typed_json(os.LookupEnv("BEE_CHECK_GO_RESULTS"))
+print write_typed_json(system.Getenv("BEE_CHECK_GO_RESULTS"))
+print write_typed_json(system.ParseDirent([0], 0, ["existing"]))

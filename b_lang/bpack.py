@@ -222,8 +222,8 @@ def build(source, output, edition=None, *, modules=(), node_modules=(), external
         flags += ["--bindings", json.dumps(list(cfg["bindings"]))]
     cases = None
     if workflow_cases is not None:
-        if sys.platform != "linux" or selected != "0.39-preview" or self_contained or delta is not None:
-            raise BError("E_WORKFLOW_CASES", "Ordinary workflow checks require Preview Hive on Linux without --with")
+        if sys.platform not in {"linux", "darwin"} or selected != "0.39-preview" or self_contained or delta is not None:
+            raise BError("E_WORKFLOW_CASES", "Ordinary workflow checks require Preview Hive on Linux or macOS without --with")
         if output.suffix.lower() != ".hive":
             raise BError("E_WORKFLOW_CASES", "Workflow checks need a .hive output")
         from .bpack_workflow import approved_digest, load_workflow, verify_archive
