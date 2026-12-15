@@ -1,0 +1,71 @@
+use go:"encoding/binary" as binary
+use go:"image/color" as colors
+use go:"math" as maths
+use go:"math/bits" as bits
+use go:"unicode/utf16" as utf16
+use go:"unicode/utf8" as utf8
+
+record Pair { v0: Int, v1: Int }
+record Triple { v0: Int, v1: Int, v2: Int }
+record Quad { v0: Int, v1: Int, v2: Int, v3: Int }
+record Scaled { v0: Float, v1: Int }
+record Components { v0: Float, v1: Float }
+
+let unsigned: Pair = binary.Uvarint([172, 2])
+let signed: Pair = binary.Varint([215, 4])
+print write_typed_json(unsigned)
+print write_typed_json(signed)
+
+let rgb: Triple = colors.CMYKToRGB(0, 51, 153, 0)
+let cmyk: Quad = colors.RGBToCMYK(150, 100, 50)
+let ycc: Triple = colors.RGBToYCbCr(255, 0, 0)
+let decoded: Triple = colors.YCbCrToRGB(128, 96, 152)
+print write_typed_json(rgb)
+print write_typed_json(cmyk)
+print write_typed_json(ycc)
+print write_typed_json(decoded)
+
+let mantissa: Scaled = maths.Frexp(20.0)
+let gamma: Scaled = maths.Lgamma(2.0)
+let split: Components = maths.Modf(-7.75)
+let circle: Components = maths.Sincos(0.0)
+print write_typed_json(mantissa)
+print write_typed_json(gamma)
+print write_typed_json(split)
+print write_typed_json(circle)
+
+let sumWord: Pair = bits.Add(27, 14, 1)
+let sum32: Pair = bits.Add32(4294967295, 9, 1)
+let sum64: Pair = bits.Add64(9223372036854775807, 9223372036854775807, 1)
+let quotientWord: Pair = bits.Div(0, 101, 9)
+let quotient32: Pair = bits.Div32(1, 5, 3)
+let quotient64: Pair = bits.Div64(1, 7, 5)
+let productWord: Pair = bits.Mul(123, 456)
+let product32: Pair = bits.Mul32(65537, 65537)
+let product64: Pair = bits.Mul64(4294967297, 4294967297)
+let differenceWord: Pair = bits.Sub(90, 8, 1)
+let difference32: Pair = bits.Sub32(11, 15, 1)
+let difference64: Pair = bits.Sub64(1, 2, 1)
+print write_typed_json(sumWord)
+print write_typed_json(sum32)
+print write_typed_json(sum64)
+print write_typed_json(quotientWord)
+print write_typed_json(quotient32)
+print write_typed_json(quotient64)
+print write_typed_json(productWord)
+print write_typed_json(product32)
+print write_typed_json(product64)
+print write_typed_json(differenceWord)
+print write_typed_json(difference32)
+print write_typed_json(difference64)
+
+let surrogates: Pair = utf16.EncodeRune(128029)
+let lastBytes: Pair = utf8.DecodeLastRune([65, 226, 152, 149])
+let lastString: Pair = utf8.DecodeLastRuneInString("B🐝")
+let firstBytes: Pair = utf8.DecodeRune([195, 133, 98])
+let firstString: Pair = utf8.DecodeRuneInString("Ωmega")
+print write_typed_json(surrogates)
+print write_typed_json(lastBytes)
+print write_typed_json(lastString)
+print write_typed_json(firstBytes)
+print write_typed_json(firstString)

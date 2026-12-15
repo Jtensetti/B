@@ -1,0 +1,27 @@
+use go:"bytes" as octets
+use go:"bufio" as scan
+use go:"strings" as str
+use go:"encoding/ascii85" as ascii85
+use go:"strconv" as conv
+use go:"go/doc/comment" as doc
+
+let data = [0, 58, 42, 58, 255]
+print write_typed_json(octets.Cut(data, [58]))
+print write_typed_json(octets.CutLast(data, [58]))
+print write_typed_json(octets.CutPrefix(data, [0, 58]))
+print write_typed_json(octets.CutSuffix(data, [58, 254]))
+
+print write_typed_json(scan.ScanBytes([255, 0], false))
+print write_typed_json(scan.ScanLines([65, 66, 13, 10, 67], false))
+print write_typed_json(scan.ScanRunes([226, 152, 149, 65], false))
+print write_typed_json(scan.ScanWords([32, 9, 66, 101, 101], true))
+
+let phrase = "a::b::c"
+print write_typed_json(str.Cut(phrase, "::"))
+print write_typed_json(str.CutLast(phrase, "::"))
+print write_typed_json(str.CutPrefix(phrase, "b::"))
+print write_typed_json(str.CutSuffix(phrase, "::c"))
+
+print write_typed_json(ascii85.Decode([1, 2, 3, 4], [122], true))
+print write_typed_json(conv.UnquoteChar("☕tea", 34))
+print write_typed_json(doc.DefaultLookupPackage("strings"))

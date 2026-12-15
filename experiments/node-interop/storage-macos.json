@@ -1,0 +1,123 @@
+{
+  "engine": "7194f24ed81fae273f1b5247945adc3ebb6936944a0efa6f0539773dc097f0dd",
+  "platform": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "python": "3.14.6",
+  "files": 126,
+  "seed": 20261213,
+  "sequence": [
+    [
+      "fast-start",
+      "zstd-small-window",
+      "compact",
+      "zstd"
+    ],
+    [
+      "fast-start",
+      "zstd-small-window",
+      "compact",
+      "zstd"
+    ],
+    [
+      "compact",
+      "zstd-small-window",
+      "zstd",
+      "fast-start"
+    ],
+    [
+      "zstd",
+      "compact",
+      "fast-start",
+      "zstd-small-window"
+    ],
+    [
+      "compact",
+      "fast-start",
+      "zstd-small-window",
+      "zstd"
+    ]
+  ],
+  "cases_sha256": "af7fc045e8aee347b683d01710f0c778d14049b18dac5999e02e3d2db2fd0cdd",
+  "cases_per_profile": 6,
+  "profiles": {
+    "fast-start": {
+      "sha256": "97e082b7f925c4aa8bacfad4a77aed685b1f1e5f8d54b7d0a72529f600e686dc",
+      "bytes": 148376781,
+      "cold_ms": [
+        501.415333,
+        669.598458,
+        897.259166,
+        1721.479459,
+        857.018791
+      ],
+      "warm_ms": [
+        246.664375,
+        513.222917,
+        2752.642,
+        452.842333,
+        470.390334
+      ],
+      "median_cold_ms": 857.018791,
+      "median_warm_ms": 470.390334
+    },
+    "compact": {
+      "sha256": "97433feab383d9b4f9febff64074bf805d1d9d7cd83c671aced2ea90f0a1e6fa",
+      "bytes": 51308964,
+      "cold_ms": [
+        527.804084,
+        896.044666,
+        561.828625,
+        614.403459,
+        1785.534
+      ],
+      "warm_ms": [
+        181.379916,
+        204.504292,
+        214.862875,
+        175.773792,
+        175.471708
+      ],
+      "median_cold_ms": 614.403459,
+      "median_warm_ms": 181.379916
+    },
+    "zstd": {
+      "sha256": "ecca854ae040012d2c218cff83a3949f257e3a4fef96cb61957b2cef8dc7069a",
+      "bytes": 48372155,
+      "cold_ms": [
+        2855.296542,
+        820.423333,
+        1009.510458,
+        1440.2885,
+        803.579875
+      ],
+      "warm_ms": [
+        307.181334,
+        186.879417,
+        222.299667,
+        178.064917,
+        177.951
+      ],
+      "median_cold_ms": 1009.510458,
+      "median_warm_ms": 186.879417
+    },
+    "zstd-small-window": {
+      "sha256": "4e7e981a2214550a004a7b1f708fa1b1be5f18fcacb1e3230694fae802c65ee6",
+      "bytes": 46117759,
+      "cold_ms": [
+        738.639375,
+        2521.780708,
+        860.862,
+        919.718084,
+        2281.419083
+      ],
+      "warm_ms": [
+        174.082167,
+        186.435,
+        228.1865,
+        181.573708,
+        188.630583
+      ],
+      "median_cold_ms": 919.718084,
+      "median_warm_ms": 186.435
+    }
+  }
+}

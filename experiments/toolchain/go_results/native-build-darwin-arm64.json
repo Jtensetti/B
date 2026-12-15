@@ -1,0 +1,29 @@
+{
+  "edition": "0.39-preview",
+  "source_sha256": "2ea9c51992158cb2852bced21b3632809b81b2f33b7a6084383b58ffa81a18bf",
+  "expected_sha256": "7a5690248ed1471114a675334acd092a49464711def6bbb0e165fc8215429db5",
+  "build": {
+    "seconds": 9.322001208,
+    "python": "3.14.6",
+    "adapter_sha256": "458996b2a1ff06e280f7f8491b4693adf5f34e135db1ceb0782b1e266bca92f2",
+    "packager_sha256": "cd2ace1aac0e22fca0af8eb90ef564bf8424728494cf81270f9688e2111dbdfe"
+  },
+  "archive": {
+    "sha256": "caddb2276ffb6c19cca0b87318764403b08525adc1f8c1ca82a251c2c7888c4c",
+    "bytes": 25976070,
+    "os": "darwin",
+    "arch": "arm64",
+    "host_bytes": 22160260,
+    "hosts": {
+      "hosts/go-10": 4268706,
+      "hosts/go-11": 2511618,
+      "hosts/go-13": 2511650,
+      "hosts/go-16": 2511634,
+      "hosts/go-4": 2511842,
+      "hosts/go-8": 2545426,
+      "hosts/go-9": 2704466,
+      "hosts/go-combined": 2594386,
+      "hosts/hosts.json": 532
+    }
+  }
+}

@@ -196,6 +196,106 @@ In the opt-in `0.39-preview`, typed Go calls transport `[]byte` and
 `[]uint8` as `List[Int]` of 0–255, including within returned collections.
 Named byte-slice arguments and returns such as Go's `net.IP` use the same list representation.
 
+The hosted Preview reader also accepts multiple Go value results. A single
+result keeps its previous type. Two or more form a record with zero-based
+fields in Go return order, including when Go omits the names.
+
+```b
+use go:"strings" as words
+use go:"net" as network
+foreign network.SplitHostPort(Text) -> Option[Record[v0[Text], v1[Text]]] on error
+let parts = words.Cut("äpple:40", ":")
+let before: Text = parts.v0
+let after: Text = parts.v1
+let found: Bool = parts.v2
+print before
+print after
+print found
+print write_typed_json(network.SplitHostPort("[::1]:8042"))
+```
+
+A trailing Go `error` stays outside the record. Failure discards partial
+results before conversion and stops execution unless the caller explicitly
+maps the error to `none`. The declared inner signature must match discovery.
+An `on error` clause cannot create an absent Go function in Preview. Every
+value position must be representable. Variadics and non-final errors remain
+unsupported. Values cross a process boundary by copy. An ordinary call
+does not transfer changes to argument buffers back to Bee. The frozen
+0.38 reader keeps its original rules.
+
+### Reading Go output buffers in Preview
+
+Use `outputs` to receive the state of supported slices, maps and scalar
+pointers after one call. The result always has an `aN` field for each
+such argument at its zero-based position. Value results keep their `vN`
+positions, even when there is just one. This also exposes procedures with
+no value result, including procedures with only a trailing error.
+
+```b
+use go:"encoding/ascii85" as ascii85
+use go:"sort" as order
+let buffer = [1, 2, 3, 4]
+let result = ascii85.outputs.Decode(buffer, [122], true)
+print write_typed_json(result.a0)
+print result.v0
+print result.v1
+print write_typed_json(buffer)
+let ranked = order.outputs.Ints([5, 1, 4])
+print write_typed_json(ranked.a0)
+```
+
+The decoded bytes are four zeros. The counts are 4 and 1, the original
+buffer still contains 1 through 4, and the final output is `[1, 4, 5]`.
+Go receives independent copies of arguments. Equal arguments do not
+alias, a fixed array is passed by value, and a callee cannot replace
+the caller's slice header. Post-call snapshots convey no pointer identity
+or subsequent asynchronous changes. Nil lists and maps still fail Bee's
+ordinary type guards. A Go error suppresses all partial values.
+
+A Preview Hive keeps the statically referenced generated methods. If a
+package reference escapes static analysis, packaging retains its full
+workers. Eligible standard packages operating on values can share a Go
+worker. Dispatch includes the package path, so `bytes.Cut` and
+`strings.Cut` remain distinct. Local modules and process-dependent APIs
+keep their own generated workers. The smaller sealed workers omit Go
+debug sections. These choices do not sandbox foreign code.
+
+### A Go-only Hive without a packaged Python interpreter
+
+For direct, fully typed calls, the Preview compiler can seal a dedicated
+Bee VM and the selected Go workers. The build uses Python and Go on
+Linux or macOS. PyInstaller is unnecessary for this path. A recipient
+needs BVM and a matching platform.
+
+```sh
+b build app.bee --edition 0.39-preview --target hive --go-native -o app.hive
+bvm run app.hive
+```
+
+The option forces strict checking. The runner validates the import, worker
+route, function, arity, argument and result guards before the archive is
+published. It supports the positional fields, output copies and trailing
+Go error handling above. It starts workers on demand. Ordinary BIR loading
+still rejects foreign operations. The option rejects mixed backends,
+module aliases that escape into variables, multiple imports of one package,
+linked modules, unsupported types and unrecognized operations. There is no
+retry with another engine after the program starts.
+
+To migrate an existing approved workflow, use its trusted receipt and the
+same cases. The new output path must be unused. A mismatch prevents
+publication of the candidate. A receipt covers only its listed cases.
+
+```sh
+b build app.bee --edition 0.39-preview --target hive --go-native \
+  --workflow-cases cases.json --workflow-baseline old.hive old-receipt.json \
+  --print-workflow-receipt -o native.hive
+```
+
+[Workload, reproduction commands and full measurements](../experiments/toolchain/go_results/README.md)
+
+
+
+
 
 ```b
 use go:"strings" as s
