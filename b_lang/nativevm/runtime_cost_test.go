@@ -274,3 +274,37 @@ func TestLastIndexRequiresSameListAndExactOffset(t *testing.T) {
 		t.Fatal("index ignored offset")
 	}
 }
+
+func TestRangeIntegersPreserveStorageAndBoundAllocations(t *testing.T) {
+	var m machine
+	const size = 4096
+	n := integer(size)
+	steps := &expr{Op: "core", Value: "range", Operands: []*expr{{Op: "literal", Value: json.Number("4096")}}}
+	identity := &expr{Op: "list_comp", Value: "i", Operands: []*expr{steps, {Op: "name", Value: "i"}}}
+	validate(identity)
+	for _, tc := range []struct {
+		name  string
+		build func() []any
+	}{
+		{"materialized", func() []any { return m.word("range", []any{n}).([]any) }},
+		{"streamed", func() []any { return m.eval(identity, nil).([]any) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, second := tc.build(), tc.build()
+			if len(first) != size || len(second) != size || first[255] != m.computedInteger(255) {
+				t.Fatal("wrong range length or small-integer cache")
+			}
+			first[256].(*big.Int).SetInt64(-1)
+			for i, value := range second {
+				if value.(*big.Int).Int64() != int64(i) || i != 256 && !equal(value, first[i]) {
+					t.Fatalf("integer %d aliased another slot", i)
+				}
+			}
+			allocs := testing.AllocsPerRun(5, func() { tc.build() })
+			t.Logf("4096 integers used %.0f allocations", allocs)
+			if allocs > size/16 {
+				t.Fatalf("4096 integers used %.0f allocations", allocs)
+			}
+		})
+	}
+}

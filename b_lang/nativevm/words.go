@@ -300,9 +300,10 @@ func (m *machine) word(name string, args []any) any {
 		return total(v.([]any))
 	case "range":
 		end := rangeLength(v.(*big.Int))
+		var integers typedJSONIntBlocks
 		out := make([]any, 0, min(end, 4096))
 		for j := 0; j < end; j++ {
-			out = append(out, m.computedInteger(int64(j)))
+			out = append(out, m.rangeInteger(j, &integers))
 		}
 		return out
 	}

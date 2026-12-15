@@ -42,6 +42,15 @@ func (m *machine) computedInteger(n int64) *big.Int {
 	return m.integers[n]
 }
 
+// Keep the cached prefix. Escaping indices beyond it need distinct, stable
+// Ints, so use the same bounded blocks as JSON and packed list decoding.
+func (m *machine) rangeInteger(i int, block *typedJSONIntBlocks) *big.Int {
+	if i < smallIntegerCount {
+		return m.computedInteger(int64(i))
+	}
+	return block.next(int64(i))
+}
+
 // Only specialize concrete values. Two magnitudes of at most 31 bits
 // guarantee exact signed addition, subtraction and multiplication.
 func (m *machine) binary(op string, a, b any) any {

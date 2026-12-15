@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Freeze character mappings with the language rules, independent of the Go installation.
@@ -34,6 +35,20 @@ func inRanges(r rune, ranges [][2]int) bool {
 }
 func bWhitespace(r rune) bool { return inRanges(r, casing().Space) }
 func bCase(s string, upper bool) string {
+	// ASCII maps exactly as in the frozen tables. Mixed text needs the
+	// whole input, including a preceding ASCII letter for final sigma.
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return unicodeCase(s, upper)
+		}
+	}
+	if upper {
+		return strings.ToUpper(s)
+	}
+	return strings.ToLower(s)
+}
+
+func unicodeCase(s string, upper bool) string {
 	table := casing().Lower
 	if upper {
 		table = casing().Upper

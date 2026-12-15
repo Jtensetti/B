@@ -776,8 +776,9 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 			splitText = tail
 		}
 	} else if streamedRange {
+		var integers typedJSONIntBlocks
 		for i := 0; i < rangeEnd; i++ {
-			visit(m.computedInteger(int64(i)), nil)
+			visit(m.rangeInteger(i, &integers), nil)
 		}
 	} else {
 		switch v := source.(type) {
