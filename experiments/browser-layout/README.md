@@ -111,33 +111,4 @@ python3 experiments/browser-layout/dictionaries.py ../queens-hive linux-results.
 
 [Independent warehouse comparison against Go, CPython and Node](warehouse/README.md) includes all samples and the missed latency and memory targets.
 
-## Portable Hive replay, 15 December 2026
-
-[Locked runner and receipts](https://github.com/Jtensetti/B/commit/9bb5d948f301f6f10454f962cfd0bf7695c711d9) · [Raw builds and runs](results/hive-c8e67d3c.json) · [Small dictionary results](warehouse/INLINE.md)
-
-The standalone Linux amd64 executables from [628d879f](https://github.com/Jtensetti/B/actions/runs/49492225077/artifacts/16856169616)
-and [c8e67d3c](https://github.com/Jtensetti/B/actions/runs/49496880181/artifacts/16859301709)
-each built [Queen’s Hive 7a34574](https://github.com/Jtensetti/queens-hive/commit/7a34574ae4cfe31235f698ad9c0f631154ef9d49)
-commands and page programs in two fresh source directories, one with
-spaces in its name. Within each program all four archives were identical.
-The command archive was 1,913 bytes and the layout archive 12,704 bytes.
-Each archive was verified with no declared external requirements and run
-by both executables after removal of its build tree. All 16 runs matched
-the independently captured native output for the colon query or the
-150-card document under edition 0.38. These are portable Bee program
-archives. Their sizes exclude the interpreter and the rest of the app.
-
-The runner uses an empty PATH and a fresh working directory and HOME
-per replay. It does not isolate the network or remove the host OS.
-Other programs, untested inputs and other operating systems remain open.
-The experimental macOS arm64 compiler is [available here](https://github.com/Jtensetti/B/actions/runs/49496880181/artifacts/16859056715).
-The downloaded Mach-O binary has SHA-256
-`9719843708651c5ebd8bda35d9e3e6aa6f0fa26dec4ac536f70d85b3ae8ffeff`.
-The replay above ran only on Linux.
-
-Use the two linked Linux executables in order with execute permission,
-a full QH Git history and Python 3.12.16 from the Bee repository root.
-
-```sh
-python3 experiments/browser-layout/hive_replay.py ../queens-hive ./pin/bvm ./candidate/bvm hive-local.json
-```
+[Portable Hive replay](hive_replay.py) · [Results](results/hive-c8e67d3c.json). Both Linux compilers produced identical archives for each QH program in two locations. All 16 replays matched the native output.
