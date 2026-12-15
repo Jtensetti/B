@@ -1,0 +1,105 @@
+{
+  "bee": {
+    "pin": "628d879f5d884a0b9cd986594250a4cd321f06bc",
+    "previous": "1ccd6ae97fcc4250dc21e061bfa09f5b297a0581",
+    "candidate": "09c0fde1a4135a69192c675c106308cf80c16572"
+  },
+  "edition": "0.38",
+  "host": "shared AMD EPYC 9V74, Python 3.12.16, Go 1.25.14 linux/amd64",
+  "protocol": "DICTIONARIES.md. Rotate pin, previous and candidate. One warmup, 32 timed runs per arm. 150 cards at 1024. Additional picture batches use tests/test_picture_sources.py CARD x150 at widths 390/1024/1440, expecting 120/300/300px. Layout process only.",
+  "checks": {
+    "valid": 128,
+    "rejected": 16,
+    "engines": 3,
+    "inputs_sha256": "d4aabbca0c0b32b0cb4189ea22f30f4e40b5be18172ba1340c24505ca00c1a4a",
+    "byte_identical": true,
+    "generated_tail": {
+      "editions": [
+        "0.38",
+        "0.39-preview"
+      ],
+      "seed": 2026121510,
+      "cases": 1000000,
+      "expected_errors": 300000,
+      "differences": 0
+    },
+    "page_tests": "47/47 each with Python 3.15 on c03d50e. Initial pin setup lacked home.html and Python 3.12 lacked SSLContext.set_groups."
+  },
+  "history": {
+    "editions": 38,
+    "cases": 492,
+    "executed": 491,
+    "web_only": 1,
+    "differences": 0
+  },
+  "hive": {
+    "7a34574a": true,
+    "c03d50e2": true,
+    "3d16cc98": true
+  },
+  "cards_100x": {
+    "bir": "adb8508866337c111056ace9b1fe407e86446463417756fd9ea77aa0199c9c74",
+    "columns": [
+      "bytes",
+      "allocations",
+      "ms_diagnostic_unpaired"
+    ],
+    "pin": [2191290, 37285, 15.181],
+    "previous": [1855249, 27958, 14.629],
+    "candidate": [1666197, 19480, 18.917]
+  },
+  "columns": [
+    "median_ms",
+    "p95_ms",
+    "median_peak_KiB"
+  ],
+  "arms": [
+    "pin",
+    "previous",
+    "candidate"
+  ],
+  "caution": "p95 is observation 31 of 32 on a shared host. Timing in the allocation microbenchmark was unpaired and included profiling on previous.",
+  "qh": {
+    "c03d50e204062ad2c55306aa56f7f0d0022c7d6b": {
+      "cards": [[24.259, 32.155, 9672], [23.93, 47.174, 9480], [23.223, 26.842, 9488]],
+      "feed": [[37.822, 56.811, 11016], [36.36, 46.004, 10376], [34.449, 41.688, 10128]],
+      "feed1000": [[182.994, 289.981, 27272], [171.724, 231.868, 25544], [165.975, 185.819, 24848]],
+      "article": [[148.647, 202.221, 20424], [147.407, 252.917, 19208], [141.058, 184.349, 18320]],
+      "grids": [[169.937, 207.676, 19720], [161.996, 279.964, 18568], [159.036, 220.159, 18064]],
+      "warehouse": [[20.028, 32.098, 15100], [14.308, 20.58, 11196], [14.83, 26.536, 11024]]
+    },
+    "3d16cc982a683824e5ee21f3787b1d4511c506f7": {
+      "cards": [[26.021, 35.878, 9736], [24.771, 29.66, 9608], [23.466, 27.57, 9488]],
+      "feed": [[38.028, 52.787, 10952], [38.177, 52.054, 10376], [34.953, 46.617, 10128]],
+      "feed1000": [[205.326, 270.343, 27400], [190.961, 261.418, 25544], [184.998, 247.232, 24976]],
+      "article": [[153.788, 334.457, 20360], [152.474, 293.952, 19208], [140.348, 376.087, 18448]],
+      "grids": [[191.069, 355.071, 19848], [190.413, 361.269, 18696], [179.424, 241.553, 18064]],
+      "picture390": [[60.157, 103.357, 12360], [55.974, 72.127, 11464], [53.443, 88.136, 11152]],
+      "picture1024": [[55.26, 160.943, 12424], [50.262, 69.167, 11464], [50.448, 65.642, 11152]],
+      "picture1440": [[54.289, 80.95, 12296], [51.873, 141.061, 11464], [49.875, 69.593, 11152]]
+    }
+  },
+  "warehouse_external": {
+    "protocol": "warehouse/compare.py with 09c0fde1, Node 24.24.0",
+    "valid": 132,
+    "bee": [13.666, 18.033, 11148],
+    "go": [22.615, 28.014, 9548],
+    "python3": [34.355, 39.555, 11508],
+    "node": [79.863, 107.041, 41122]
+  },
+  "limits": "The 10% median gate was missed. Warehouse lost median and p95 to previous and missed memory margins against Go and Python. No pin change.",
+  "p95_slower_than_pin": {
+    "c03d50e2": [
+      "grids"
+    ],
+    "3d16cc98": [
+      "article"
+    ]
+  },
+  "next": "Profile grid tail and repeated scope reads on an isolated host.",
+  "ci": [
+    "https://github.com/Jtensetti/B/actions/runs/49513034341",
+    "https://github.com/Jtensetti/B/actions/runs/49513034393",
+    "https://github.com/Jtensetti/B/actions/runs/49513034446"
+  ]
+}
