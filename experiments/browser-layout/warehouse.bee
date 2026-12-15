@@ -1,0 +1,3 @@
+record Batch { bins: List[Dict[Text, Dict[Text, Int]]] }
+let batch: Batch = read_json(read_input())
+print write_json(batch)
