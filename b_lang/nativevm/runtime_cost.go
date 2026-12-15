@@ -1,9 +1,28 @@
 package main
 
 import (
+	"encoding/json"
 	"math/big"
 	"strings"
 )
+
+// Zero capacity keeps appends to separate empty lists independent.
+var emptyListValue any = []any{}
+
+// xs[tally(xs)-1] only repeats a pure read when both names are identical.
+// In particular, do not fold a second function call or an arbitrary offset.
+func isLastIndex(source, offset *expr) bool {
+	if source.Op != "name" || offset.Op != "sub" || len(offset.Operands) != 2 {
+		return false
+	}
+	size, one := offset.Operands[0], offset.Operands[1]
+	if (size.Op != "core" && size.Op != "builtin") || size.Value != "len" ||
+		len(size.Operands) != 1 || one.Op != "literal" || one.Value != json.Number("1") {
+		return false
+	}
+	name, ok := source.Value.(string)
+	return ok && size.Operands[0].Op == "name" && size.Operands[0].Value == name
+}
 
 // These are immutable Bee values like numericLiteral results. Accumulators
 // must allocate their own storage. Keep the table local and lazy so that

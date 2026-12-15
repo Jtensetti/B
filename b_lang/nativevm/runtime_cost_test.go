@@ -203,3 +203,74 @@ func TestRuntimeRangeFailsBeforeIteration(t *testing.T) {
 		t.Fatal("wrong range diagnostic or consumed body input", err)
 	}
 }
+
+func TestFilteredListTail(t *testing.T) {
+	program, _ := compileSource("tail.bee", `let data: List[Text] = read_json(read_input())
+let matches = [s for s in data where s != ""]
+let tail = matches[tally(matches) - 1] ?? "empty"
+`, "0.38", nil)
+	raw, err := json.Marshal(program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stmts := loadProgram(raw).Statements
+	filter, tail := stmts[len(stmts)-2].Expression, stmts[len(stmts)-1].Expression
+	env := (&scope{}).child()
+	m := &machine{literals: map[json.Number]any{}}
+	run := func() any {
+		env.values["matches"] = m.eval(filter, env)
+		return m.eval(tail, env)
+	}
+	env.values["data"] = []any{"", ""}
+	if allocs := testing.AllocsPerRun(100, func() {
+		if run() != "empty" {
+			t.Fatal("empty result lost its fallback")
+		}
+	}); allocs != 0 {
+		t.Fatalf("empty filter and tail allocated %.1f objects", allocs)
+	}
+	long := make([]any, 280)
+	for i := range long {
+		long[i] = "x"
+	}
+	long[279] = "z"
+	for _, rows := range [][]any{{}, {"å"}, {"a", "🐝", ""}, long} {
+		env.values["data"] = rows
+		got := run()
+		work := 10000
+		m.work = &work
+		if want := run(); got != want {
+			t.Fatalf("got %v, metered %v", got, want)
+		}
+		m.work = nil
+	}
+}
+
+func TestLastIndexRequiresSameListAndExactOffset(t *testing.T) {
+	env := (&scope{}).child()
+	env.values["xs"], env.values["ys"] = []any{"a", "b"}, []any{"only"}
+	xs := &expr{Op: "name", Value: "xs"}
+	count := &expr{Op: "core", Value: "len", Operands: []*expr{xs}}
+	offset := &expr{Op: "sub", Operands: []*expr{count, {Op: "literal", Value: json.Number("1")}}}
+	index := &expr{Op: "index", Operands: []*expr{xs, offset}}
+	m := &machine{in: bufio.NewReader(strings.NewReader("a\ntail\n"))}
+	budget := 5
+	m.work = &budget
+	if _, err := jsonObservation(func() any { return m.eval(index, env) }); !strings.HasPrefix(err, "E_LIMIT") {
+		t.Fatalf("index ignored work budget: %s", err)
+	}
+	m.work = nil
+	count.Operands[0] = &expr{Op: "name", Value: "ys"}
+	if m.eval(index, env) != "a" {
+		t.Fatal("index used the wrong list length")
+	}
+	count.Operands[0] = &expr{Op: "core", Value: "read_line"}
+	if m.eval(index, env) != "a" || m.word("read_line", nil) != "tail" {
+		t.Fatal("length input must execute exactly once")
+	}
+	count.Operands[0] = xs
+	offset.Operands[1].Value = json.Number("2")
+	if m.eval(index, env) != "a" {
+		t.Fatal("index ignored offset")
+	}
+}

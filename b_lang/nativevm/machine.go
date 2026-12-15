@@ -419,6 +419,9 @@ func (m *machine) eval(e *expr, s *scope) any {
 		}
 		return m.call(f, args(1))
 	case "list":
+		if len(a) == 0 {
+			return emptyListValue
+		}
 		return args(0)
 	case "dict":
 		o := newObject()
@@ -506,6 +509,12 @@ func (m *machine) eval(e *expr, s *scope) any {
 			return nil
 		}
 		xs := arg(0).([]any)
+		if m.work == nil && isLastIndex(a[0], a[1]) {
+			if len(xs) == 0 {
+				return nil
+			}
+			return xs[len(xs)-1]
+		}
 		if i := listIndex(arg(1).(*big.Int), len(xs)); i >= 0 {
 			return xs[i]
 		}
@@ -797,6 +806,9 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 			return sum
 		}
 		return total(append([]any{sum}, tail...))
+	}
+	if len(xs) == 0 {
+		return emptyListValue
 	}
 	return xs
 }
