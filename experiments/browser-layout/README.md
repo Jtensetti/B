@@ -64,3 +64,47 @@ The matching output digests do not qualify this run. The same environment
 prevented QuickJS from initializing its sandbox on both the base and candidate.
 The eight page and command tests passed. The full browser suite requires a host
 that permits the child process to set up its sandbox.
+
+## Linux • documents containing dictionaries
+
+The newer [Queen’s Hive source](https://github.com/Jtensetti/queens-hive/tree/ce935ab6f1475e2d984ebfa969361c562a0984a6)
+includes a nested text dictionary for colors. Even an empty palette caused the
+previous runtime to decode every node and atom through the generic JSON reader.
+[628d879f](https://github.com/Jtensetti/B/commit/628d879f5d884a0b9cd986594250a4cd321f06bc)
+allows text-keyed dictionaries inside typed documents. It keeps insertion
+order and defers duplicate keys, type mismatches and invalid syntax to the
+canonical reader. The same change supports a separate inventory workload
+with 5,000 bins, checked against Python's JSON library.
+
+The [Linux protocol](DICTIONARIES.md) **missed one target**. Grid p95 was
+4.46% higher than main, although below the browser pin. Candidate grid trials
+2 and 11 took 267.12 and 268.84 ms. Both count. With 21 timed observations
+p95 is the second slowest result. The sample cannot explain the cause.
+Profile those tail delays on a dedicated host before a new candidate.
+
+Each cell gives **median ms / p95 ms / median peak MiB**. All three builds
+used the same edition 0.38, Go 1.25.14 linux/amd64 on a shared AMD EPYC 9V74
+host, 15 December 2026. Compare columns only within this experiment.
+
+| Program | Browser pin 0181396 | Main 3902a7f | Candidate 628d879f |
+| --- | ---: | ---: | ---: |
+| 150 stories | 64.72 / 76.39 / 12.59 | 63.77 / 80.32 / 11.87 | 43.69 / 50.97 / 10.62 |
+| 1,000 stories | 322.29 / 430.20 / 38.21 | 301.12 / 331.95 / 36.44 | 190.01 / 241.80 / 26.24 |
+| Deep article | 251.47 / 340.76 / 31.09 | 258.88 / 293.72 / 30.19 | 143.46 / 152.35 / 19.49 |
+| 100 grids | 257.58 / 289.66 / 26.21 | 230.79 / 255.71 / 23.94 | 167.44 / 267.12 / 19.24 |
+| Warehouse | 53.19 / 84.65 / 21.46 | 52.21 / 73.14 / 21.74 | 19.56 / 22.47 / 14.74 |
+
+[All 315 samples and 15 warmups](results/628d879f.json) agreed byte for byte
+within each workload. The three builds also agreed on all 128 generated cases
+and 16 rejected inputs. Native Go tests including the race detector, go vet
+and 18 QH page tests passed. With Lark 1.3.1 installed, the historical
+replay executed 491 cases and checked one web diagnostic across 38
+editions with zero differences. These timings
+cover fresh processes, including input and output. They cannot establish
+browser frame time, rendering quality or a lead over other languages.
+
+To reproduce with full repository histories, Python 3.12.16 and a C compiler:
+
+```sh
+python3 experiments/browser-layout/dictionaries.py ../queens-hive linux-results.json --candidate 628d879f5d884a0b9cd986594250a4cd321f06bc
+```
