@@ -142,7 +142,10 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 		return nil, false
 	}
 	if t.kind == "Dict" {
-		dict := newObject()
+		// Grow in the same inline cells as small records. These keys
+		// belong to this dictionary alone. The fifth distinct key goes
+		// through set, which promotes the row to an ordered map.
+		dict := p.rows.newRow(nil)
 		if p.take('}') {
 			return dict, true
 		}
@@ -160,7 +163,12 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 			if !ok {
 				return nil, false
 			}
-			dict.set(key, value)
+			if i := len(dict.keys); i < 4 {
+				dict.keys = append(dict.keys, key)
+				dict.setTyped(i, value)
+			} else {
+				dict.set(key, value)
+			}
 			if p.take('}') {
 				return dict, true
 			}

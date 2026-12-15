@@ -179,3 +179,40 @@ func FuzzDocumentDictionaries(f *testing.F) {
 		checkDocumentJSON(t, m, `{"d":`+dict+`}`)
 	})
 }
+
+func TestDocumentDictionaryGrowth(t *testing.T) {
+	m := documentTestMachine()
+	m.records["Batch"] = []field{{"d", "Dict[Text,Bool]"}}
+	for n := 0; n <= 8; n++ {
+		fields := []string{}
+		for _, key := range "zyxwvuts"[:n] {
+			fields = append(fields, "\""+string(key)+"\":true")
+		}
+		input := `{"d":{` + strings.Join(fields, ",") + `}}`
+		checkDocumentJSON(t, m, input)
+		v, ok := m.scanTypedJSONDocument(input, "Batch")
+		if !ok {
+			t.Fatalf("did not read %s", input)
+		}
+		d := v.(*object).value(0).(*object)
+		if (d.slots() != nil) != (n <= 4) {
+			t.Fatalf("wrong representation for %d keys", n)
+		}
+		clone := d.copy()
+		d.set("extra", false)
+		if _, ok := clone.lookup("extra"); ok || len(clone.keys) != n {
+			t.Fatal("copy changed after extension")
+		}
+		if n > 0 {
+			d.set("z", false)
+			if clone.value(0) != true || d.value(0) != false || len(d.keys) != n+1 {
+				t.Fatal("aliased or reordered")
+			}
+			duplicate := `{"d":{` + strings.Join(fields, ",") + `,"\u007a":false}}`
+			if _, ok := m.scanTypedJSONDocument(duplicate, "Batch"); ok {
+				t.Fatal("missed duplicate")
+			}
+			checkDocumentJSON(t, m, duplicate)
+		}
+	}
+}
