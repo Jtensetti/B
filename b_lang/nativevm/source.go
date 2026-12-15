@@ -629,7 +629,14 @@ func (p *sourceParser) comprehension(shape string, k, v *expr, end string) *expr
 	return expression("each", map[string]any{"binders": names, "shape": shape}, args...)
 }
 
-func (p *sourceParser) function() *stmt {
+// An unparenthesized "in" ends a let value. Further local bindings
+// may then parse as top-level declarations until the function result.
+type bindingHint struct {
+	delimiter *token
+	indent    int
+}
+
+func (p *sourceParser) function(hint *bindingHint) *stmt {
 	f := stmt{Op: "fn", Name: p.bindingName()}
 	p.need("(")
 	p.nl()
@@ -677,6 +684,7 @@ func (p *sourceParser) function() *stmt {
 	p.nl()
 	var locals []*expr
 	for p.accept("let") {
+		indent := p.tokens[p.pos-1].column
 		key := p.id()
 		typ := p.annotation()
 		p.need("=")
@@ -687,6 +695,9 @@ func (p *sourceParser) function() *stmt {
 		locals = append(locals, local)
 		if p.accept("in") {
 			p.feature("let_expr")
+			if indent > 1 && p.peek() != "\n" {
+				*hint = bindingHint{&p.tokens[p.pos-1], indent}
+			}
 		} else {
 			p.feature("local")
 			if p.peek() != "\n" {
@@ -704,14 +715,20 @@ func (p *sourceParser) function() *stmt {
 }
 func (p *sourceParser) read() *program {
 	var modules []stmt
+	var hint bindingHint
 	pr := &program{Schema: "bir", Version: 2, Rules: 1, Edition: p.edition, Statements: []stmt{}}
 	if p.edition == "0.1" {
 		pr.Rules = 2
 	}
 	for {
+		before := p.pos
 		p.nl()
 		if p.peek() == "<eof>" {
 			break
+		}
+		at := p.tokens[p.pos]
+		if p.pos != before+1 || at.column != hint.indent || at.text == "fn" {
+			hint = bindingHint{}
 		}
 		tok := p.pop()
 		switch tok {
@@ -725,7 +742,7 @@ func (p *sourceParser) read() *program {
 		case "style", "state", "action", "view":
 			fail("E_BACKEND: %s requires the web target (b build --target web)", tok)
 		case "fn":
-			s = *p.function()
+			s = *p.function(&hint)
 		case "let":
 			s.Op = "let"
 			s.Name = p.bindingName()
@@ -1011,7 +1028,13 @@ func (p *sourceParser) read() *program {
 		case "use", "foreign", "adopt":
 			p.problem("foreign libraries use the hosted toolchain")
 		default:
+			if in := hint.delimiter; in != nil {
+				fail("E_SOURCE: %s:%d:%d: 'in' starts the let body, leaving %q outside the function on line %d. For membership use (value in collection)", p.file, in.line, in.column, tok, at.line)
+			}
 			p.problem("unsupported source statement %q", tok)
+		}
+		if tok != "let" && tok != "fn" {
+			hint = bindingHint{}
 		}
 		pr.Statements = append(pr.Statements, s)
 		if p.peek() != "<eof>" && p.peek() != "\n" {
