@@ -17,7 +17,25 @@ func loadEmbeddedProgram(raw []byte) *program {
 	return p
 }
 
-type birCursor struct{ orderedJSONCursor }
+type birCursor struct {
+	orderedJSONCursor
+	nodes []expr
+}
+
+// Expressions stay alive together with their program. Allocate fixed blocks
+// so that previously returned pointers stay valid without copying the tree.
+func (c *birCursor) nextExpression() *expr {
+	if len(c.nodes) == 0 {
+		if len(c.rest) < 4096 {
+			return new(expr)
+		}
+		// 63 128-byte nodes and the allocator header fit in 8 KiB on amd64.
+		c.nodes = make([]expr, 63)
+	}
+	e := &c.nodes[0]
+	c.nodes = c.nodes[1:]
+	return e
+}
 
 func (c *birCursor) match(s string) bool {
 	if !strings.HasPrefix(c.rest, s) {
@@ -30,7 +48,8 @@ func (c *birCursor) match(s string) bool {
 // Keep the standard scanner's global JSON depth limit, including metadata
 // decoded independently below.
 func decodeStandalone(raw []byte) *program {
-	c := birCursor{orderedJSONCursor{rest: string(raw)}}
+	var c birCursor
+	c.rest = string(raw)
 	if !c.match(`{"schema":"bir","version":2,`) || !json.Valid(raw) {
 		return nil
 	}
@@ -46,11 +65,10 @@ func decodeStandalone(raw []byte) *program {
 	}
 	if !c.take(']') {
 		for {
-			var s stmt
-			if !c.statement(&s) {
+			p.Statements = append(p.Statements, stmt{})
+			if !c.statement(&p.Statements[len(p.Statements)-1]) {
 				return nil
 			}
-			p.Statements = append(p.Statements, s)
 			if c.take(']') {
 				break
 			}
@@ -101,12 +119,13 @@ func (c *birCursor) expression(out **expr, depth int) bool {
 	if depth == 0 || !c.match(`{"op":`) {
 		return false
 	}
-	e := new(expr)
+	e := c.nextExpression()
 	if !c.string(&e.Op) || c.match(`,"type":`) && !c.string(&e.Type) ||
 		c.match(`,"value":`) && !c.value(&e.Value) {
 		return false
 	}
 	if c.match(`,"operands":[`) {
+		e.Operands = make([]*expr, 0, 2)
 		for {
 			var operand *expr
 			if !c.expression(&operand, depth-1) {

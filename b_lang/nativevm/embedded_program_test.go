@@ -27,6 +27,24 @@ func TestStandaloneDecodingMatchesGeneralReader(t *testing.T) {
 	}
 }
 
+func TestStandaloneOperandsSurviveBlockAndStatementGrowth(t *testing.T) {
+	const literal = `{"op":"literal","type":"Int","value":42}`
+	const list = `{"op":"print","expression":{"op":"list","operands":[`
+	raw := []byte(bareProgram + list + strings.Repeat(literal+",", 200) + literal +
+		`]}}` + strings.Repeat(","+barePrint, 100) + "]}")
+	p := decodeStandalone(raw)
+	if p == nil || !reflect.DeepEqual(p, loadProgram(raw)) {
+		t.Fatal("standalone reader lost an expression during growth")
+	}
+	nodes := p.Statements[0].Expression.Operands
+	nodes[0].Value = nil
+	for _, e := range nodes[1:] {
+		if e.Value == nil {
+			t.Fatal("operands share a mutable expression")
+		}
+	}
+}
+
 func TestStandaloneFallbackAndValidation(t *testing.T) {
 	read := func(load func([]byte) *program, raw []byte) (p *program, problem any) {
 		defer func() { problem = recover() }()
