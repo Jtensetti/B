@@ -82,3 +82,26 @@ validity checks, 10% thresholds, and retain every outlier. Check its
 binary hash against the paired measurement above. Report each metric
 against the new contemporaneous references. No pooling with the first
 series. Use compare.py --inline with a fresh output path.
+
+### Cross-language results
+
+[Locked plan and code](https://github.com/Jtensetti/B/commit/de54edf790087c156b66579fa47c5e2cf6cea0ab) · [Raw samples](references-c8e67d3c.json)
+
+The fresh comparison used the same reference executables, input and
+CPU affinity as the first one. Each of 132 processes returned the correct
+248,738-byte result. All margins below are within this series alone.
+
+| Program | Median ms | p95 ms | Median peak KiB | Pairs with faster Bee |
+| --- | ---: | ---: | ---: | ---: |
+| Bee c8e67d3c | 14.53 | 24.19 | 11,128 | — |
+| Go 1.25.14 | 22.80 | 30.77 | 9,548 | 31/32 |
+| CPython 3.12.16 | 35.28 | 49.92 | 11,504 | 32/32 |
+| Node 24.24.0 | 85.02 | 136.92 | 41,132 | 32/32 |
+
+Bee met both time thresholds against all three programs. It needed 1,580
+KiB more peak memory at the median than Go. Its 376 KiB advantage against
+CPython fell short of 10%. Only Node was behind by the required margin
+on all three measures. Measured reference p95 values also varied between
+series, so the first-to-last time difference cannot be attributed solely
+to the new storage layout. Dedicated machines, held-out data and the other
+reference languages are still needed.
