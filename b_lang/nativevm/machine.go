@@ -62,6 +62,7 @@ type machine struct {
 	global          *scope
 	records         map[string][]field
 	recordKeys      map[string][]string
+	parameterOrder  *parameterOrder
 	enums           map[string]map[string][]field
 	in              *bufio.Reader
 	inputFile       *os.File

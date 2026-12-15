@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"math/big"
+	"slices"
 	"strings"
 )
 
@@ -24,9 +25,23 @@ func (m *machine) guardParameter(v any, typ string) any {
 		if typ == "Bool" {
 			return v
 		}
-	case []any, *object:
+	case *object, []any:
 		if m.canonicalParameter(v, typ, 16) {
 			return v
+		}
+		if list, ok := v.([]any); ok {
+			// A list may mix constructors with different field orders. Validate
+			// and project one row at a time, preserving the first error.
+			name, args := descriptor(typ)
+			if name == "List" && len(args) == 1 && len(m.typedRecordFields(args[0])) > 1 {
+				out := make([]any, len(list))
+				for i, raw := range list {
+					out[i] = m.guardParameter(raw, args[0])
+				}
+				return out
+			}
+		} else if ordered := m.orderParameter(v.(*object), m.typedRecordFields(typ)); ordered != nil {
+			return ordered
 		}
 	}
 	return m.guard(v, typ)
@@ -181,4 +196,47 @@ func (m *machine) canonicalRecordList(list []any, fields []field, depth int) boo
 		}
 	}
 	return true
+}
+
+// Cache only the permutation of the last pair of immutable layouts. Each
+// parameter must still check its own cells, including nested values.
+type parameterOrder struct {
+	source  *string
+	target  *field
+	keys    []string
+	indices [maxDenseFields]uint8
+}
+
+func (m *machine) orderParameter(row *object, fields []field) *object {
+	if len(fields) < 2 || len(fields) > maxDenseFields || len(row.keys) != len(fields) {
+		return nil
+	}
+	cells := row.slots()
+	if cells == nil {
+		return nil
+	}
+	plan := m.parameterOrder
+	if plan == nil || plan.source != &row.keys[0] || plan.target != &fields[0] || len(plan.keys) != len(fields) {
+		plan = &parameterOrder{source: &row.keys[0], target: &fields[0], keys: make([]string, len(fields))}
+		var used [maxDenseFields]bool
+		for i, f := range fields {
+			j := slices.Index(row.keys, f.Name)
+			if j < 0 || used[j] {
+				return nil
+			}
+			used[j] = true
+			plan.keys[i], plan.indices[i] = f.Name, uint8(j)
+		}
+		m.parameterOrder = plan
+	}
+	out := newTypedObject(plan.keys)
+	ordered := out.slots()
+	for i, f := range fields {
+		cell := cells[plan.indices[i]]
+		if !m.canonicalParameter(cell, f.Type, 14) {
+			return nil
+		}
+		ordered[i] = cell
+	}
+	return out
 }
