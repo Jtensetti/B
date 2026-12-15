@@ -1,0 +1,45 @@
+{
+  "qh": "51cab96a6a6342ccf6aac661135ed02b4fd15934",
+  "bee": {
+    "pin": "628d879f5d884a0b9cd986594250a4cd321f06bc",
+    "previous": "95f20c9274cf8618ba3aad2d19daa04ed3271d15",
+    "candidate": "1ccd6ae97fcc4250dc21e061bfa09f5b297a0581"
+  },
+  "edition": "0.38",
+  "host": "shared AMD EPYC 9V74, Python 3.12.16, Go 1.25.14 linux/amd64",
+  "protocol": "DICTIONARIES.md. Rotate pin, previous and candidate. One warmup, 32 timed runs per arm. Add warehouse/inline.py 150 image cards at width 1024.",
+  "checks": {"valid": 128, "rejected": 16, "engines": 3, "inputs_sha256": "d4aabbca0c0b32b0cb4189ea22f30f4e40b5be18172ba1340c24505ca00c1a4a", "byte_identical": true},
+  "filters": {"kind": "generated schema changes, 4 filters, editions 0.38 + 0.39-preview", "seed": 2026121509, "evaluations": 1000000, "matched_errors": 503011, "differences": 0},
+  "history": {"editions": 38, "cases": 492, "executed": 491, "web_only": 1, "differences": 0},
+  "hive": {"qh": "7a34574ae4cfe31235f698ad9c0f631154ef9d49", "same_archives_and_16_matching_runs": true},
+  "cards_100x": {
+    "bir": "4028b86d17a6ecc92727d911c3a7d71b76ce69bb54cf554a099fe0136a43506a",
+    "pin": {"bytes_per_op": 2193627, "allocs_per_op": 37587},
+    "previous": {"bytes_per_op": 2188196, "allocs_per_op": 37584},
+    "candidate": {"bytes_per_op": 1851470, "allocs_per_op": 28260}
+  },
+  "columns": ["median_ms", "p95_ms", "median_peak_KiB"],
+  "cases": {
+    "cards": {"input": "918e9713e06b47890597c4dc569d9fc44d46dfc884e133f1c71c92a4a6764414", "identical": true, "pin": [27.051, 35.891, 9736], "previous": [27.064, 47.572, 9736], "candidate": [24.215, 39.562, 9544]},
+    "feed": {"input": "29742835b4d0e8b4fccc95f288969c20ab640046c60a7ac063f33d36e432f744", "identical": true, "pin": [38.28, 56.215, 11016], "previous": [38.635, 53.99, 11016], "candidate": [37.543, 74.603, 10376]},
+    "feed1000": {"input": "890d48d1fd32d1b26c71cbe7bb57745ccefb62ea11bc57073e5bb21caae0ccc3", "identical": true, "pin": [194.757, 334.934, 27400], "previous": [198.518, 401.109, 27208], "candidate": [183.692, 362.454, 25608]},
+    "article": {"input": "07477681faf3dd702ff42bab2771d387bc7974fc5c08ea9831902877e795f6bd", "identical": true, "pin": [158.428, 228.963, 20360], "previous": [154.038, 271.975, 20360], "candidate": [145.724, 280.983, 19144]},
+    "grids": {"input": "b94a0d127ddea7527e87e144da6838e107af3fb5639be487da466227e49fb657", "identical": true, "pin": [197.527, 266.304, 19976], "previous": [195.235, 269.184, 19848], "candidate": [188.119, 315.349, 18696]},
+    "warehouse": {"input": "61205f6e1f112cd9c44afd38905b6ef0db0340e4ab2406371c50a425c3c058e6", "identical": true, "pin": [20.028, 29.588, 15112], "previous": [15.44, 31.769, 11144], "candidate": [15.583, 28.277, 11144]}
+  },
+  "warehouse_external": {
+    "protocol": "warehouse/compare.py with 1ccd6ae9, Node 24.24.0",
+    "valid": 132,
+    "bee": [14.973, 30.023, 11192],
+    "go": [22.689, 28.826, 9548],
+    "python3": [35.507, 51.589, 11504],
+    "node": [82.857, 258.89, 41116]
+  },
+  "limits": "All five QH p95s exceeded the pin. Only cards met the QH median target. Warehouse median exceeded previous. Missed p95 and memory targets vs Go and memory vs Python.",
+  "next": "Profile the slowest calls on a dedicated host before pinning.",
+  "ci": [
+    "https://github.com/Jtensetti/B/actions/runs/49502815201",
+    "https://github.com/Jtensetti/B/actions/runs/49502815136",
+    "https://github.com/Jtensetti/B/actions/runs/49502815269"
+  ]
+}
