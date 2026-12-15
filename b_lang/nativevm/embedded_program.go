@@ -1,0 +1,145 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// Standalone programs normally use the compiler's compact BIR 2 field order.
+// Avoid reflecting over every operand on each launch. All other encodings
+// and diagnostics belong to the general reader. Both use the same validator.
+func loadEmbeddedProgram(raw []byte) *program {
+	p := decodeStandalone(raw)
+	if p == nil {
+		return loadProgram(raw)
+	}
+	checkProgram(p)
+	return p
+}
+
+type birCursor struct{ orderedJSONCursor }
+
+func (c *birCursor) match(s string) bool {
+	if !strings.HasPrefix(c.rest, s) {
+		return false
+	}
+	c.rest = c.rest[len(s):]
+	return true
+}
+
+// Keep the standard scanner's global JSON depth limit, including metadata
+// decoded independently below.
+func decodeStandalone(raw []byte) *program {
+	c := birCursor{orderedJSONCursor{rest: string(raw)}}
+	if !c.match(`{"schema":"bir","version":2,`) || !json.Valid(raw) {
+		return nil
+	}
+	p := &program{Schema: "bir", Version: 2, Statements: []stmt{}}
+	if c.match(`"execution_rules":1,`) {
+		p.Rules = 1
+	}
+	if c.match(`"language_edition":`) && (!c.string(&p.Edition) || !c.take(',')) {
+		return nil
+	}
+	if !c.match(`"statements":[`) {
+		return nil
+	}
+	if !c.take(']') {
+		for {
+			var s stmt
+			if !c.statement(&s) {
+				return nil
+			}
+			p.Statements = append(p.Statements, s)
+			if c.take(']') {
+				break
+			}
+			if !c.take(',') {
+				return nil
+			}
+		}
+	}
+	if c.match(`,"records":`) && !c.decode(&p.Records) ||
+		c.match(`,"enums":`) && !c.decode(&p.Enums) ||
+		!c.take('}') || !c.atEnd() {
+		return nil
+	}
+	return p
+}
+
+func (c *birCursor) decode(out any) bool {
+	d := json.NewDecoder(strings.NewReader(c.rest))
+	d.UseNumber()
+	if d.Decode(out) != nil {
+		return false
+	}
+	c.rest = c.rest[d.InputOffset():]
+	return true
+}
+
+func (c *birCursor) string(out *string) bool {
+	var ok bool
+	*out, ok = c.text()
+	return ok
+}
+
+func (c *birCursor) statement(s *stmt) bool {
+	if !c.take('{') || c.match(`"api_types":`) && (!c.decode(&s.API) || !c.take(',')) {
+		return false
+	}
+	return c.match(`"op":`) && c.string(&s.Op) &&
+		(!c.match(`,"name":`) || c.string(&s.Name)) &&
+		(!c.match(`,"type":`) || c.string(&s.Type)) &&
+		(!c.match(`,"target":`) || c.string(&s.Target)) &&
+		(!c.match(`,"parameters":`) || c.decode(&s.Parameters)) &&
+		(!c.match(`,"expression":`) || c.expression(&s.Expression, 256)) &&
+		(!c.match(`,"requires":`) || c.expression(&s.Requires, 256)) &&
+		(!c.match(`,"ensures":`) || c.expression(&s.Ensures, 256)) && c.take('}')
+}
+
+func (c *birCursor) expression(out **expr, depth int) bool {
+	if depth == 0 || !c.match(`{"op":`) {
+		return false
+	}
+	e := new(expr)
+	if !c.string(&e.Op) || c.match(`,"type":`) && !c.string(&e.Type) ||
+		c.match(`,"value":`) && !c.value(&e.Value) {
+		return false
+	}
+	if c.match(`,"operands":[`) {
+		for {
+			var operand *expr
+			if !c.expression(&operand, depth-1) {
+				return false
+			}
+			e.Operands = append(e.Operands, operand)
+			if c.take(']') {
+				break
+			}
+			if !c.take(',') {
+				return false
+			}
+		}
+	}
+	*out = e
+	return c.take('}')
+}
+
+func (c *birCursor) value(out *any) bool {
+	if len(c.rest) != 0 && c.rest[0] == '"' {
+		v, ok := c.text()
+		*out = v
+		return ok
+	}
+	if v, ok := c.boolean(); ok {
+		*out = v
+		return true
+	}
+	start := c.rest
+	if token, ok := c.intToken(); ok && len(c.rest) != 0 && (c.rest[0] == ',' || c.rest[0] == '}') {
+		*out = json.Number(token)
+		return true
+	}
+	c.rest = start
+	return c.decode(out)
+}

@@ -181,7 +181,7 @@ func run() (status int) {
 	}
 	defer exe.Close()
 	if raw, ok := embedded(exe); ok {
-		program := loadProgram(raw)
+		program := loadEmbeddedProgram(raw)
 		if len(os.Args) == 2 && os.Args[1] == "--serve" {
 			serve(program, os.Stdin, os.Stdout)
 		} else {
