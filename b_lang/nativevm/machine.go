@@ -443,8 +443,9 @@ func (m *machine) eval(e *expr, s *scope) any {
 	case "record", "record_make", "record_with":
 		if plan := e.record; plan != nil {
 			o := newTypedObject(plan.keys)
-			for i := range plan.keys {
-				o.setTyped(i, arg(i))
+			cells := o.slots()
+			for i := range cells {
+				cells[i] = arg(i)
 			}
 			return o
 		}

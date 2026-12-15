@@ -13,16 +13,26 @@ import (
 )
 
 // An object keeps insertion order. Its storage is either a dictionary,
-// four inline cells, or a dense slice. Using one slot for these mutually
+// or a pointer to inline cells. Using one slot for these mutually
 // exclusive cases keeps the size of small JSON row blocks unchanged.
 type object struct {
 	keys    []string
-	storage any // map[string]any, *[4]any or []any
+	storage any // map[string]any or *[N]any
 }
 
-type smallObject struct {
+type inlineObject[T any] struct {
 	object
-	cells [4]any
+	cells T
+}
+
+type smallObject = inlineObject[[4]any]
+
+// Storing a slice in an interface boxes its header separately from both
+// the object and the backing array. Point into the row itself instead.
+func newInlineObject[T any](keys []string) *object {
+	row := &inlineObject[T]{}
+	row.keys, row.storage = keys, &row.cells
+	return &row.object
 }
 
 // Keep linear field searches bounded, as in the typed JSON scanner.
@@ -34,20 +44,76 @@ func newTypedObject(keys []string) *object {
 	if len(keys) > maxDenseFields {
 		return &object{keys: keys, storage: make(map[string]any, len(keys))}
 	}
-	if len(keys) > 4 {
-		return &object{keys: keys, storage: make([]any, len(keys))}
+	// Pair neighboring widths to keep padding bounded. Only the logical
+	// field count is visible to readers, copies and extensions.
+	switch len(keys) {
+	case 0, 1, 2, 3, 4:
+		return newInlineObject[[4]any](keys)
+	case 5, 6:
+		return newInlineObject[[6]any](keys)
+	case 7, 8:
+		return newInlineObject[[8]any](keys)
+	case 9, 10:
+		return newInlineObject[[10]any](keys)
+	case 11, 12:
+		return newInlineObject[[12]any](keys)
+	case 13:
+		return newInlineObject[[13]any](keys)
+	case 14, 15:
+		return newInlineObject[[15]any](keys)
+	case 16, 17:
+		return newInlineObject[[17]any](keys)
+	case 18, 19:
+		return newInlineObject[[19]any](keys)
+	case 20, 21:
+		return newInlineObject[[21]any](keys)
+	case 22, 23:
+		return newInlineObject[[23]any](keys)
+	case 24, 25:
+		return newInlineObject[[25]any](keys)
+	case 26, 27:
+		return newInlineObject[[27]any](keys)
+	case 28, 29:
+		return newInlineObject[[29]any](keys)
+	case 30, 31, 32:
+		return newInlineObject[[32]any](keys)
 	}
-	row := &smallObject{}
-	row.keys, row.storage = keys, &row.cells
-	return &row.object
+	panic("missing dense record width")
 }
 
 func (o *object) slots() []any {
+	n := len(o.keys)
 	switch cells := o.storage.(type) {
 	case *[4]any:
-		return cells[:len(o.keys)]
-	case []any:
-		return cells
+		return cells[:n:n]
+	case *[6]any:
+		return cells[:n:n]
+	case *[8]any:
+		return cells[:n:n]
+	case *[10]any:
+		return cells[:n:n]
+	case *[12]any:
+		return cells[:n:n]
+	case *[13]any:
+		return cells[:n:n]
+	case *[15]any:
+		return cells[:n:n]
+	case *[17]any:
+		return cells[:n:n]
+	case *[19]any:
+		return cells[:n:n]
+	case *[21]any:
+		return cells[:n:n]
+	case *[23]any:
+		return cells[:n:n]
+	case *[25]any:
+		return cells[:n:n]
+	case *[27]any:
+		return cells[:n:n]
+	case *[29]any:
+		return cells[:n:n]
+	case *[32]any:
+		return cells[:n:n]
 	}
 	return nil
 }
