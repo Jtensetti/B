@@ -52,6 +52,19 @@ func (m *machine) documentPlan(typ string, depth int, budget *int) *documentType
 		}
 		return &documentType{kind: "List", item: item}
 	}
+	// Only text keys require no coercion. Apply the same depth and node
+	// limits to dictionary values as to record fields and list elements.
+	if strings.HasPrefix(typ, "Dict[") && strings.HasSuffix(typ, "]") {
+		_, args := descriptor(typ)
+		if len(args) != 2 || args[0] != "Text" {
+			return nil
+		}
+		item := m.documentPlan(args[1], depth-1, budget)
+		if item == nil {
+			return nil
+		}
+		return &documentType{kind: "Dict", item: item}
+	}
 	fields := m.typedRecordFields(typ)
 	if typ == "" || strings.ContainsAny(typ, "[],") || len(fields) == 0 || len(fields) > maxDenseFields {
 		return nil
@@ -127,6 +140,34 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 	}
 	if !p.take('{') {
 		return nil, false
+	}
+	if t.kind == "Dict" {
+		dict := newObject()
+		if p.take('}') {
+			return dict, true
+		}
+		for {
+			key, ok := p.text()
+			if !ok || !p.take(':') {
+				return nil, false
+			}
+			// A duplicate can erase an earlier type error. Leave the
+			// complete document to the canonical reader in that case.
+			if _, duplicate := dict.lookup(key); duplicate {
+				return nil, false
+			}
+			value, ok := p.read(t.item)
+			if !ok {
+				return nil, false
+			}
+			dict.set(key, value)
+			if p.take('}') {
+				return dict, true
+			}
+			if !p.take(',') {
+				return nil, false
+			}
+		}
 	}
 	row := p.rows.newRow(t.keys)
 	var seen uint32

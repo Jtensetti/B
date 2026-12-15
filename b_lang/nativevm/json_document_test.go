@@ -137,3 +137,45 @@ func TestDocumentRepeatedIntegersAreLocalImmutableValues(t *testing.T) {
 		t.Fatal("list replacement or reduction changed a shared integer")
 	}
 }
+
+func TestDocumentDictionaries(t *testing.T) {
+	m := documentTestMachine()
+	m.records["Batch"] = []field{{"items", "List[Dict[Text, Dict[Text,Int]]]"}, {"labels", "Dict[Text, Text]"}}
+	for _, test := range []struct {
+		input    string
+		eligible bool
+	}{
+		{`{"items":[],"labels":{}}`, true},
+		{`{"labels":{"z":"行","a":"✓","":"x"},"items":[{"å":{"b":1,"a":99999999999999999999}},{}]}`, true},
+		{`{"items":[{"a":{},"\u0061":{}}],"labels":{}}`, false},
+		{`{"items":[{"a":{"x":"bad","x":2}}],"labels":{}}`, false},
+		{`{"items":[],"labels":{"\u0062":"hi","b":"bye"}}`, false},
+		{`{"items":[],"labels":{"a":1}}`, false},
+		{`{"items":[],"labels":{"a":"x",}}`, false},
+		{`{"items":[],"labels":{"a" "x"}}`, false},
+		{`{"items":[],"labels":{"a":"x" "b":"y"}}`, false},
+		{`{"items":[],"labels":{"a":null}}!`, false},
+	} {
+		if _, ok := m.scanTypedJSONDocument(test.input, "Batch"); ok != test.eligible {
+			t.Errorf("eligible = %v for %q", ok, test.input)
+		}
+		checkDocumentJSON(t, m, test.input)
+	}
+	for _, desc := range []string{"Dict[Int,Text]", "Dict[Text]", "Dict[Text,Text,Int]", "Dict[Text,Batch]", "Dict[Text,Any]", "Dict[Text,Int"} {
+		m.records["Batch"] = []field{{"d", desc}}
+		if _, ok := m.scanTypedJSONDocument(`{"d":{}}`, "Batch"); ok {
+			t.Errorf("unexpected plan for %s", desc)
+		}
+	}
+}
+
+func FuzzDocumentDictionaries(f *testing.F) {
+	for _, dict := range []string{`{}`, `{"a":[true,false]}`, `{"x":[],"x":[false]}`, `{"x":0}`} {
+		f.Add(dict)
+	}
+	f.Fuzz(func(t *testing.T, dict string) {
+		m := documentTestMachine()
+		m.records["Batch"] = []field{{"d", "Dict[Text,List[Bool]]"}}
+		checkDocumentJSON(t, m, `{"d":`+dict+`}`)
+	})
+}
