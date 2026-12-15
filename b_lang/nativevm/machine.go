@@ -74,6 +74,7 @@ type machine struct {
 	native             nativePlanCache
 	rowFilters         map[*expr]rowPredicate
 	literals           map[json.Number]any
+	textLists          map[*expr]any
 	links              map[string]boundFunction
 }
 
@@ -264,6 +265,28 @@ func (m *machine) numericLiteral(n json.Number) any {
 	return v
 }
 
+// Only lists of immutable text literals can share storage here. Evaluate
+// every operand in order on the first visit, including effects and errors.
+// Numbers, variables and computed values always use ordinary evaluation.
+func (m *machine) textList(e *expr, s *scope) any {
+	values := make([]any, len(e.Operands))
+	static := true
+	for i, item := range e.Operands {
+		values[i] = m.eval(item, s)
+		_, text := item.Value.(string)
+		static = static && item.Op == "literal" && text
+	}
+	if !static {
+		return values
+	}
+	if m.textLists == nil {
+		m.textLists = make(map[*expr]any)
+	}
+	var result any = values
+	m.textLists[e] = result
+	return result
+}
+
 func listIndex(n *big.Int, size int) int {
 	if !n.IsInt64() {
 		return -1
@@ -423,6 +446,14 @@ func (m *machine) eval(e *expr, s *scope) any {
 	case "list":
 		if len(a) == 0 {
 			return emptyListValue
+		}
+		if m.work == nil && len(a) <= 32 {
+			if cached, ok := m.textLists[e]; ok {
+				return cached
+			}
+			if len(m.textLists) < 64 {
+				return m.textList(e, s)
+			}
 		}
 		return args(0)
 	case "dict":
