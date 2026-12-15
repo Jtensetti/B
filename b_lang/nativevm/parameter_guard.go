@@ -94,6 +94,11 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 				return false
 			}
 			elem := strings.TrimSpace(args)
+			if depth > 2 && len(list) > 1 && !strings.HasSuffix(elem, "]") {
+				if fields := m.typedRecordFields(elem); len(fields) > 0 && len(fields) <= maxDenseFields {
+					return m.canonicalRecordList(list, fields, depth-2)
+				}
+			}
 			for _, x := range list {
 				if !m.canonicalParameter(x, elem, depth-1) {
 					return false
@@ -128,6 +133,51 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 	for i, f := range fields {
 		if o.keys[i] != f.Name || !m.canonicalParameter(o.value(i), f.Type, depth-1) {
 			return false
+		}
+	}
+	return true
+}
+
+// A dense record list often shares one immutable key slice. Check its
+// order once per layout, but always check every cell of every row.
+func (m *machine) canonicalRecordList(list []any, fields []field, depth int) bool {
+	var layout *string
+	for _, v := range list {
+		row, ok := v.(*object)
+		if !ok || len(row.keys) != len(fields) {
+			return false
+		}
+		if layout != &row.keys[0] {
+			for i := range fields {
+				if row.keys[i] != fields[i].Name {
+					return false
+				}
+			}
+			layout = &row.keys[0]
+		}
+		cells := row.slots()
+		if cells == nil {
+			for i := range fields {
+				if !m.canonicalParameter(row.value(i), fields[i].Type, depth) {
+					return false
+				}
+			}
+			continue
+		}
+		for i, cell := range cells {
+			switch fields[i].Type {
+			case "Text":
+				_, ok = cell.(string)
+			case "Int":
+				_, ok = cell.(*big.Int)
+			case "Bool":
+				_, ok = cell.(bool)
+			default:
+				ok = m.canonicalParameter(cell, fields[i].Type, depth)
+			}
+			if !ok {
+				return false
+			}
 		}
 	}
 	return true

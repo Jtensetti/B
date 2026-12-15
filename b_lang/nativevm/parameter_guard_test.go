@@ -75,3 +75,70 @@ func TestParameterGuardAgreesWithCopyOnConversionsAndFailures(t *testing.T) {
 		t.Fatal("bypassed preview color or nonfinite Float check")
 	}
 }
+
+func TestRecordListChecksEveryValueAndLayout(t *testing.T) {
+	m := &machine{records: map[string][]field{
+		"Item": {{"id", "Int"}, {"name", "Text"}, {"open", "Bool"}, {"price", "Float"}, {"tags", "List[Text]"}},
+	}}
+	keys := []string{"id", "name", "open", "price", "tags"}
+	row := newTypedObject(keys)
+	for i, v := range []any{integer(42), "å🐝", true, 1.5, []any{"sale"}} {
+		row.setTyped(i, v)
+	}
+	const typ = "List[Item]"
+	second := row.copy()
+	pair := []any{row, second}
+	if &row.keys[0] != &second.keys[0] || !m.canonicalParameter(pair, typ, 16) ||
+		m.canonicalParameter(pair, typ, 2) {
+		t.Fatal("shared key layout or depth limit lost")
+	}
+	for i, bad := range []any{false, integer(1), "true", integer(2), []any{"sale", false}} {
+		second.setTyped(i, bad)
+		if m.canonicalParameter(pair, typ, 16) {
+			t.Fatalf("borrowed invalid cell %s in row two", keys[i])
+		}
+		second.setTyped(i, row.value(i))
+	}
+	reordered := newTypedObject([]string{"name", "id", "open", "price", "tags"})
+	for _, key := range keys {
+		value, _ := row.lookup(key)
+		reordered.set(key, value)
+	}
+	for _, rules := range []int{1, 2} {
+		m.rules = rules
+		for _, tail := range []any{
+			reordered, nil, newObject(),
+			parseJSON(`{"id":7,"name":"x","open":true,"price":2.5,"tags":[]}`),
+			parseJSON(`{"id":7,"name":"x","open":true,"price":2.5,"tags":[1]}`),
+		} {
+			list := []any{row, second, tail}
+			want, diag := jsonObservation(func() any { return m.guard(list, typ) })
+			got, err := jsonObservation(func() any { return m.guardParameter(list, typ) })
+			if got != want || err != diag {
+				t.Fatalf("got %q / %q, want %q / %q", got, err, want, diag)
+			}
+		}
+	}
+}
+
+func BenchmarkRecordListGuard(b *testing.B) {
+	m := &machine{records: map[string][]field{
+		"Item": {{"id", "Int"}, {"name", "Text"}, {"open", "Bool"}},
+	}}
+	keys := []string{"id", "name", "open"}
+	rows := make([]any, 32)
+	for i := range rows {
+		row := newTypedObject(keys)
+		row.setTyped(0, integer(i))
+		row.setTyped(1, "book")
+		row.setTyped(2, i%2 == 0)
+		rows[i] = row
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if !m.canonicalParameter(rows, "List[Item]", 16) {
+			b.Fatal("not canonical")
+		}
+	}
+}
