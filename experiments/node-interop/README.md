@@ -36,3 +36,9 @@ Seven rejection controls cover an absent declaration, a statically wrong argumen
 A correctly computed result can still answer the wrong product question. The spelling library returns 2 when deleting 😀, and 2 when comparing the precomposed “é” with “e” followed by a combining acute accent. These cases match the native library's UTF-16 code-unit behavior. A requirement expressed in visible characters would need a different distance or preprocessing. Annotations can describe `(Text, Text) -> Int` without resolving that choice.
 
 B's Node adapter supports synchronous named exports with supported value types. B 0.33 catalogs 21 `semver` functions. Input and output guards check boundary types at execution. Behavioral guarantees about third-party code still require independent evidence. [Current Node interfaces](../../docs/interop.md)
+
+## Whole-program checks on macOS
+
+The [catalog resolver storage study](storage.md) compares four archives
+with the same Go, Python and npm files. It records both startup costs and
+compressed sizes after verifying the six existing output cases.

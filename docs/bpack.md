@@ -101,7 +101,7 @@ bvm run app.hive
 ```
 
 `inspect` prints the edition, target, external requirements and file inventory. `verify` reads and checks the archived payloads without running the client. A checksum detects changes to bytes relative to the manifest. Distribute the hash of the complete package through a trusted channel when recipients need to establish who supplied it.
-For an ordinary Preview Hive on Linux, `--workflow-cases cases.json` checks up
+For an ordinary Preview Hive on Linux or macOS, `--workflow-cases cases.json` checks up
 to eight exact stdin/stdout examples against the sealed delivery before publishing.
 Use trusted code and cases; this check is not a network sandbox.
 Add `--print-workflow-receipt` to write an unsigned JSON record to stdout only

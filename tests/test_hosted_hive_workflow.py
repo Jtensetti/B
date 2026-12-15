@@ -12,7 +12,7 @@ from b_lang import bpack_workflow, native, qualification
 from b_lang.cli import main
 
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="ordinary workflow check uses Linux pipes")
+pytestmark = pytest.mark.skipif(sys.platform not in {"linux", "darwin"}, reason="needs selectable POSIX pipes")
 
 
 def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch, capsys):
@@ -110,6 +110,16 @@ def test_hosted_hive_checks_composed_go_before_replacement(tmp_path, monkeypatch
                                         env=env, capture_output=True, input=b"  123  \n", timeout=30)
                 assert (replay.returncode, replay.stdout, replay.stderr) == (0, b"invoice:123\n", b""), replay
     assert output.read_bytes() == before and cases.read_bytes() == before_cases
+
+
+def test_workflow_full_pipes_and_early_close(tmp_path):
+    size = bpack_workflow.WORKFLOW_LIMIT
+    script = ("import sys; out=sys.stdout.buffer; err=sys.stderr.buffer; "
+              f"out.write(b'x'*{size}); out.flush(); err.write(b'y'*{size}); err.flush(); "
+              f"assert sys.stdin.buffer.read() == b'z'*{size}")
+    run = bpack_workflow._run_bounded
+    assert run([sys.executable, "-c", script], b"z" * size, tmp_path, {}) == (0, b"x" * size, b"y" * size)
+    assert run([sys.executable, "-c", "print('done')"], b"z" * size, tmp_path, {}) == (0, b"done\n", b"")
 
 
 def test_workflow_bounded_runner_stops_output_and_timeout(tmp_path, monkeypatch):
