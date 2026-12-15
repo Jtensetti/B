@@ -19,6 +19,7 @@ sys.path.insert(0, str(LAB))
 from measure import archive, digest, ROOT, FLAGS
 
 REV = "628d879f5d884a0b9cd986594250a4cd321f06bc"
+INLINE = "c8e67d3c63572b6c20d3d0401f03b66fcad2497b"
 SEED = 20261215
 
 
@@ -32,15 +33,17 @@ def ordered(programs):
             yield arms[offset:] + arms[:offset]
 
 
-def build(root):
-    archive(ROOT, REV, root, "b_lang/nativevm")
+def build(root, revision):
+    archive(ROOT, revision, root, "b_lang/nativevm")
     compiler = root / "bvm"
     subprocess.run(["go", "build", *FLAGS, "-o", compiler, "."],
                    cwd=root / "b_lang/nativevm", check=True)
     subprocess.run([compiler, "build", "warehouse.bee", "--edition", "0.38",
                     "-o", root / "bee"], cwd=LAB, check=True)
-    original = json.loads((LAB / "results/628d879f.json").read_text())
-    if digest((root / "bee").read_bytes()) != original["binaries"]["candidate"]["warehouse"]:
+    path, key = ((HERE / "linux-c8e67d3c.json", "inline") if revision == INLINE else
+                 (LAB / "results/628d879f.json", "candidate"))
+    original = json.loads(path.read_text())
+    if digest((root / "bee").read_bytes()) != original["binaries"][key]["warehouse"]:
         raise ValueError("Different warehouse binary")
     subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-o",
                     root / "go", HERE / "roundtrip.go"], check=True)
@@ -90,7 +93,7 @@ def sample(root, name, src, dst, expected):
 
 
 def run(root, report):
-    programs = report["binaries"] = build(root)
+    programs = report["binaries"] = build(root, report["bee"])
     data = json.dumps({"bins": [{"Å": {"in": i, "out": -i}, str(i): {"count": i % 17}}
                                 for i in range(5000)]}).encode()
     report["input"] = digest(data)
@@ -123,6 +126,7 @@ def run(root, report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--inline", action="store_true", help="use the series 3 reader")
     args = parser.parse_args()
     os.environ.update(CGO_ENABLED="0", GOFLAGS="", GOWORK="off", GOENV="off",
                       GOTOOLCHAIN="local", GOPROXY="off")
@@ -131,7 +135,7 @@ def main():
     if versions != ["go version go1.25.14 linux/amd64", "Python 3.12.16", "v24.24.0"]:
         parser.error("Use the registered toolchains")
     report = dict(versions=versions, platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)),
-                  bee=REV, seed=SEED, sources={f.name: digest(f.read_bytes()) for f in
+                  bee=INLINE if args.inline else REV, seed=SEED, sources={f.name: digest(f.read_bytes()) for f in
                   [Path(__file__), LAB / "peak.c", LAB / "warehouse.bee", *sorted(HERE.glob("roundtrip.*"))]})
     with args.output.open("x") as out, tempfile.TemporaryDirectory() as work:
         try:

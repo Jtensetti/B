@@ -65,3 +65,5 @@ The experiment cannot separate scheduling noise from allocation or GC
 costs. Keep these outliers. Next, profile allocations for typed dictionaries,
 then repeat on dedicated hardware with the same input and fresh held-out
 batches before drawing conclusions about other deployments.
+
+[Follow-up on small dictionaries](INLINE.md) measures the subsequent experimental reader in separate pairs.

@@ -30,3 +30,55 @@ On the application control allow no more than 5% regression for each of
 the three process metrics. Save failures, no reruns or pooling. This
 is a separate experimental candidate. Do not advance the browser pin
 based on these two workloads alone.
+
+## Results · 15 December 2026
+
+[Registration](https://github.com/Jtensetti/B/commit/fd393f6cef295e9f6bc9043a78d2cb8f8fce45d1) · [Reader and tests](https://github.com/Jtensetti/B/commit/c8e67d3c63572b6c20d3d0401f03b66fcad2497b) · [QH control](https://github.com/Jtensetti/queens-hive/commit/7a34574ae4cfe31235f698ad9c0f631154ef9d49) · [All observations](linux-c8e67d3c.json)
+
+The reader now uses inline storage for the first four text keys in a typed
+dictionary. The fifth distinct key promotes it to the existing map.
+Duplicates still send the whole document to the canonical reader.
+
+| Control | Median ms, pin → candidate | p95 ms | Median peak KiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| Warehouse | 26.00 → 19.68 | 49.58 → 46.48 | 15,096 → 11,256 | 24/32 |
+| QH 150 image cards | 34.24 → 30.48 | 47.44 → 39.91 | 9,592 → 9,720 | 23/32 |
+
+On the warehouse program, allocations fell from 95,514 to 50,754 per
+iteration and cumulative allocated bytes fell from 11,238,685 to 7,073,150.
+These counters exclude process setup. The first empty-dictionary
+representation check failed before the patch. The growth test now covers
+zero through eight keys, copy isolation, order, extensions and escaped
+duplicates. Go tests, race tests, vet and 53,384 fuzz executions passed.
+All 132 processes produced identical bytes within each program. The
+verification script matched 128 valid and 16 rejected documents, including
+diagnostics and exit codes.
+
+All registered local thresholds passed. Peak memory for the QH control
+still rose by 128 KiB (1.33%). The shared machine was also running a fuzz
+job during part of the measurement window. The alternating order helps
+balance this load but cannot eliminate noise. Do not compare these times
+directly with the earlier language comparison. A new randomized cross-language
+run, independent workloads, other architectures and integration in the
+Mac app remain open.
+
+To reproduce, use the same toolchain as the previous series, CPython
+3.12.16 and full histories of both repositories. From the Bee root run
+
+```sh
+python3 experiments/browser-layout/warehouse/inline.py ../queens-hive inline-local.json
+```
+
+All 753 local Linux tests passed in a separate QH worktree with the
+experimental compiler. Its compiler and both application executables
+matched the hashes recorded here. The browser remains pinned to 628d879f.
+
+## Registered cross-language follow-up
+
+For the distinct c8e67d3c executable, repeat the [original](README.md)
+cross-language control unchanged in one new series. Use the same seed,
+machine, runtimes, order, 32 measured paired blocks, one warmup, input,
+validity checks, 10% thresholds, and retain every outlier. Check its
+binary hash against the paired measurement above. Report each metric
+against the new contemporaneous references. No pooling with the first
+series. Use compare.py --inline with a fresh output path.
