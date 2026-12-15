@@ -1,0 +1,72 @@
+name: Direct Rust library in Bee
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hive-rust-crc.yml'
+      - 'packaging/native_rust_crc/**'
+      - 'b_lang/nativevm/native_abi*.go'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/hive-rust-crc.yml'
+      - 'packaging/native_rust_crc/**'
+      - 'b_lang/nativevm/native_abi*.go'
+
+permissions:
+  contents: read
+
+jobs:
+  crc:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: '1.87.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch pinned build dependencies
+        run: |
+          test "$(go env GOARCH)" = "${{ matrix.arch }}"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          python -m pip install .
+          cargo fetch --locked --manifest-path packaging/native_rust_crc/Cargo.toml
+      - name: Build, test and isolate the two deliveries
+        run: |
+          python packaging/native_rust_crc/check.py "$RUNNER_TEMP/rust-crc-delivery" | tee "$RUNNER_TEMP/rust-crc-results.txt"
+          printf 'FROM ubuntu:24.04\nCOPY bee rust pid /delivery/\n' |
+            docker build -t bee-direct-rust -f - "$RUNNER_TEMP/rust-crc-delivery"
+          args=(--rm --read-only --network none --tmpfs /cache:exec,mode=0700 -e BPACK_CACHE=/cache)
+          for exe in bee rust; do
+            printf '123456789' | docker run "${args[@]}" -i bee-direct-rust /bin/sh -ec '
+              for cmd in cargo rustc bvm python python3 node gcc; do
+                if command -v "$cmd"; then exit 1; fi
+              done
+              exec "/delivery/$1"
+            ' offline "$exe" > "$RUNNER_TEMP/$exe.out"
+          done
+          cmp "$RUNNER_TEMP/bee.out" "$RUNNER_TEMP/rust.out"
+          test "$(wc -l < "$RUNNER_TEMP/bee.out")" -eq 32
+          test "$(docker run "${args[@]}" bee-direct-rust /delivery/pid)" = 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-rust-hive-${{ matrix.arch }}
+          path: ${{ runner.temp }}/rust-crc-results.txt
+          if-no-files-found: ignore

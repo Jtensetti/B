@@ -1,0 +1,14 @@
+[package]
+name = "bee-crc-fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+wrong = []
+
+[dependencies]
+crc32fast = "=1.4.2"
