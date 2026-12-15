@@ -51,3 +51,26 @@ On one Linux host with Python 3.12.14, launching a fresh process for the eight-c
 ```sh
 python experiments/subtitle-maintenance/timing.py
 ```
+
+## Standalone policy trial
+
+`native-audit.bee` imports the released policy directly and checks batches of normalized cue records (including the two previous end times). It is not a WebVTT parser. Inputs for comparison have unique required field names, signed 64-bit integers, and nonnegative word counts. Rust is a separate baseline; neither Bee delivery runs or links it.
+
+```sh
+cd experiments/subtitle-maintenance
+bvm build native-audit.bee --edition 0.38 --target native -o cue-audit
+bvm build native-audit.bee --edition 0.38 --target hive -o cue.hive
+bvm verify --no-declared-externals cue.hive
+cargo build --manifest-path native-baseline/Cargo.toml --release --locked --offline
+python native_trial.py cue-audit "$(command -v bvm)" cue.hive native-baseline/target/release/subtitle-audit-reference
+```
+
+Fetch Cargo dependencies before the offline build. The trial copies only the deliveries and comparison binary, checks the frozen boundary grid and malformed inputs, then times the same batch in interleaved order. Use a network-denied Linux environment to verify offline execution.
+
+## Timing preservation across edits
+
+Build `vtt-times.bee` with `bvm build --edition 0.38 --target native` to read raw WebVTT from stdin and print its ordered start/end tokens. `vtt-compare.bee` accepts a JSON record containing the original and edited WebVTT texts and reports changed timestamps by cue number. It handles the supported lecture profile, including BOM/CRLF, notes, cue IDs and settings; hour fields are limited to nine digits. This check is separate from editorial timing rules. It deliberately ignores wording, cue IDs and settings when comparing the timestamps. To run the standalone and Hive acceptance tests, use `python vtt_preservation.py /path/to/bvm`.
+
+`stateful-audit.bee` takes ordered cue records with line, ID, start/end milliseconds, word count and sound-effect flag. Bee tracks the earlier speech and sound end times itself and returns the findings. Raw WebVTT payload parsing is not part of this program. `python stateful_trial.py /path/to/bvm` checks the native and Hive builds against the reference. For a separate Rust comparison, build the locked `stateful` binary in `native-baseline` and pass it with `--rust PATH --pairs 7`.
+
+`raw-vtt-audit.bee` reads WebVTT from stdin and emits JSON findings with original line numbers. This narrow lecture profile includes basic markup, ASCII and the listed Nordic/Latin letters, cue IDs/settings, and BOM/CRLF. HTML entities and unsupported payload characters fail closed. For accepted files, a report containing findings is still a successful JSON response. Run `python raw_vtt_trial.py /path/to/bvm` for offline-ready native and Hive verification; add the separately built Rust `raw_vtt` executable via `--rust PATH --pairs 7` for timings.

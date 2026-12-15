@@ -1,0 +1,28 @@
+import "./rev2.bee" as policy
+
+record Cue { line: Int, id: Text, start: Int, end: Int, words: Int, effect: Bool }
+record Finding { line: Int, id: Text, issue: Text }
+record State { speech: Int, sound: Int, findings: List[Finding] }
+
+let cues: List[Cue] = read_json(read_input())
+assert tally(cues) <= 1000000
+assert tally([c for c in cues where c.line < 1 or c.start < 0 or c.end < 0 or c.words < 0]) == 0
+assert (count adjacent prior, next in cues where next.start < prior.start) == 0
+
+fn one(index: Int, speech: Int, sound: Int) -> State =
+    let cue = cues[index] ?? Cue(0, "", 0, 0, 0, false) in
+    let issue = policy.classify(cue.start, cue.end, speech, sound, cue.words, cue.effect) in
+    State(if not cue.effect and cue.end > cue.start then pick_high(speech, cue.end) else speech,
+          if cue.effect and cue.end > cue.start then pick_high(sound, cue.end) else sound,
+          if issue == "ok" then [] else [Finding(cue.line, if cue.id == "" then "-" else cue.id, issue)])
+
+fn scan(first: Int, stop: Int, speech: Int, sound: Int) -> State =
+    if first >= stop then State(speech, sound, [])
+    else if stop - first == 1 then one(first, speech, sound)
+    else let half = first + divide_euclidean(stop - first, 2) in
+         let left = scan(first, half, speech, sound) in
+         let right = scan(half, stop, left.speech, left.sound) in
+         State(right.speech, right.sound, left.findings + right.findings)
+
+let audit = scan(0, tally(cues), 0, 0)
+print write_typed_json(audit.findings)

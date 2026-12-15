@@ -1,0 +1,14 @@
+import "./vtt_profile.bee" as vtt
+
+record TwoFiles { original: Text, edited: Text }
+record Drift { cue: Int, before: List[Text], after: List[Text] }
+record Comparison { original_count: Int, edited_count: Int, changes: List[Drift] }
+
+let files: TwoFiles = read_json(read_input())
+let before = vtt.profile(files.original)
+let after = vtt.profile(files.edited)
+assert before.valid and after.valid
+let changes = [Drift(i + 1, before.pairs[i] ?? [], after.pairs[i] ?? [])
+               for i in steps(pick_high(tally(before.pairs), tally(after.pairs)))
+               where (before.pairs[i] ?? []) != (after.pairs[i] ?? [])]
+print write_typed_json(Comparison(tally(before.pairs), tally(after.pairs), changes))
