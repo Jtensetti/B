@@ -2,11 +2,17 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
+import re
 import statistics
 import subprocess
 import sys
 import tempfile
+import time
+
+
+GC_CLOCK = re.compile(rb": ([0-9.]+)\+([0-9.]+)\+([0-9.]+) ms clock")
 
 
 def change(value, reference):
@@ -38,7 +44,62 @@ def summarize(samples, arms, size, blocks):
     return result
 
 
-def compare(peak, binaries, name, model, size, blocks):
+def parse_gctrace(stderr):
+    phases = []
+    unparsed = 0
+    for line in stderr.splitlines():
+        match = GC_CLOCK.search(line)
+        if match:
+            phases.append(sum(float(value) for value in match.groups()))
+        elif line.strip():
+            unparsed += 1
+    return {
+        "collections": len(phases),
+        "clock_ms": round(sum(phases), 6),
+        "unparsed_lines": unparsed,
+    }
+
+
+def gc_trial(binary, data, digest):
+    env = os.environ.copy()
+    env["GODEBUG"] = "gctrace=1"
+    start = time.perf_counter_ns()
+    run = subprocess.run([binary], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         env=env, timeout=30)
+    trace = parse_gctrace(run.stderr)
+    return {
+        "ns": time.perf_counter_ns() - start,
+        "code": run.returncode,
+        "output": digest(run.stdout),
+        "stderr": digest(run.stderr),
+        **trace,
+    }
+
+
+def gc_diagnostics(binary, data, expected, count, digest):
+    gc_trial(binary, data, digest)  # Separate warmup; never enters the report.
+    samples = [gc_trial(binary, data, digest) for _ in range(count)]
+    valid = all(row["code"] == 0 and row["output"] == expected and row["collections"] > 0
+                and row["unparsed_lines"] == 0 for row in samples)
+    wall = [row["ns"] for row in samples]
+    clock = [row["clock_ms"] for row in samples]
+    correlation = None
+    if len(samples) > 1 and len(set(wall)) > 1 and len(set(clock)) > 1:
+        correlation = round(statistics.correlation(wall, clock), 6)
+    cohort = min(5, max(1, len(samples) // 2))
+    ordered = sorted(samples, key=lambda row: row["ns"])
+    summary = {}
+    for label, rows in (("fast", ordered[:cohort]), ("slow", ordered[-cohort:])):
+        summary[label] = {
+            "median_ns": statistics.median(row["ns"] for row in rows),
+            "median_gc_clock_ms": statistics.median(row["clock_ms"] for row in rows),
+            "median_collections": statistics.median(row["collections"] for row in rows),
+        }
+    return {"valid": valid, "wall_gc_correlation": correlation, "summary": summary,
+            "samples": samples}
+
+
+def compare(peak, binaries, name, model, size, blocks, gc_samples=0):
     from dictionaries import trial
     from measure import digest
 
@@ -53,13 +114,17 @@ def compare(peak, binaries, name, model, size, blocks):
                 row = trial(peak, binaries[arm], src, dst)
                 samples.append({"arm": arm, "round": turn, **row})
     valid = all(r["valid"] and r["kib"] > 0 for r in samples) and len({r["output"] for r in samples}) == 1
-    return {
+    result = {
         "name": name,
         "input": digest(data),
         "valid": valid,
         "blocks": summarize(samples, arms, size, blocks),
         "samples": samples,
     }
+    if gc_samples:
+        result["diagnostics"] = {"gc": gc_diagnostics(
+            binaries["candidate"], data, samples[0]["output"], gc_samples, digest)}
+    return result
 
 
 def main():
@@ -73,11 +138,12 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--blocks", type=int, default=3)
     parser.add_argument("--size", type=int, default=21)
+    parser.add_argument("--gc-samples", type=int, default=0)
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("peak.c reports KiB on Linux")
-    if args.blocks < 1 or args.size < 1:
-        parser.error("blocks and size must be positive")
+    if args.blocks < 1 or args.size < 1 or args.gc_samples < 0:
+        parser.error("blocks and size must be positive; gc-samples cannot be negative")
     binaries = {
         "baseline": args.baseline.resolve(),
         "candidate": args.candidate.resolve(),
@@ -91,7 +157,7 @@ def main():
         subprocess.run(["cc", HERE / "peak.c", "-o", peak], check=True)
         cases = []
         for name, model in fixtures(args.browser):
-            case = compare(peak, binaries, name, model, args.size, args.blocks)
+            case = compare(peak, binaries, name, model, args.size, args.blocks, args.gc_samples)
             cases.append(case)
             print(name, case["blocks"], case["valid"], flush=True)
         report = {
@@ -99,6 +165,7 @@ def main():
                                                text=True).strip(),
             "blocks": args.blocks,
             "size": args.size,
+            "gc_samples": args.gc_samples,
             "binaries": {arm: {"path": str(path), "sha256": digest(path.read_bytes())}
                          for arm, path in binaries.items()},
             "sources": {name: digest((HERE / name).read_bytes())
