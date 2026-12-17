@@ -163,6 +163,7 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 			if !ok {
 				return nil, false
 			}
+			key = strings.Clone(key)
 			if i := len(dict.keys); i < 4 {
 				dict.keys = append(dict.keys, key)
 				dict.setTyped(i, value)

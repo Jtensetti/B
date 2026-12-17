@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 func documentTestMachine() *machine {
@@ -166,6 +167,22 @@ func TestDocumentDictionaries(t *testing.T) {
 		if _, ok := m.scanTypedJSONDocument(`{"d":{}}`, "Batch"); ok {
 			t.Errorf("unexpected plan for %s", desc)
 		}
+	}
+}
+
+func TestDocumentDictionaryKeysDoNotRetainInput(t *testing.T) {
+	m := documentTestMachine()
+	m.records["Batch"] = []field{{"d", "Dict[Text,Int]"}}
+	input := strings.Join([]string{`{"d":{"manifest/build-output.json":1`, `}}`}, "")
+	doc, ok := m.scanTypedJSONDocument(input, "Batch")
+	if !ok {
+		t.Fatal("expected typed document")
+	}
+	key := doc.(*object).value(0).(*object).keys[0]
+	inputStart := uintptr(unsafe.Pointer(unsafe.StringData(input)))
+	keyStart := uintptr(unsafe.Pointer(unsafe.StringData(key)))
+	if keyStart >= inputStart && keyStart < inputStart+uintptr(len(input)) {
+		t.Fatal("dictionary key retains the JSON input")
 	}
 }
 
