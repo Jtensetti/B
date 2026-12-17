@@ -1,0 +1,114 @@
+"""Measure A/B beside an A/A control on the same frozen QH inputs."""
+import argparse
+import json
+import math
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import tempfile
+
+
+def change(value, reference):
+    return round((value / reference - 1) * 100, 3) if reference else None
+
+
+def summarize(samples, arms, size, blocks):
+    result = []
+    for block in range(blocks):
+        first = block * size + 1
+        stats = {}
+        for arm in arms:
+            rows = [r for r in samples if r["arm"] == arm and first <= r["round"] < first + size]
+            times = sorted(r["ns"] for r in rows)
+            if len(rows) != size:
+                raise ValueError(f"incomplete block {block + 1} for {arm}")
+            stats[arm] = {
+                "median_ns": statistics.median(times),
+                "p95_ns": times[math.ceil(.95 * size) - 1],
+                "median_kib": statistics.median(r["kib"] for r in rows),
+            }
+        candidate, control, baseline = stats["candidate"], stats["control"], stats["baseline"]
+        result.append({
+            "block": block + 1,
+            "stats": stats,
+            "aa_percent": {key: change(candidate[key], control[key]) for key in candidate},
+            "ab_percent": {key: change(candidate[key], baseline[key]) for key in candidate},
+        })
+    return result
+
+
+def compare(peak, binaries, name, model, size, blocks):
+    from dictionaries import trial
+    from measure import digest
+
+    data = json.dumps(model).encode()
+    arms = ["baseline", "candidate", "control"]
+    samples = []
+    with tempfile.TemporaryFile() as src, tempfile.TemporaryFile() as dst:
+        src.write(data)
+        for turn in range(size * blocks + 1):
+            order = arms[turn % len(arms):] + arms[:turn % len(arms)]
+            for arm in order:
+                row = trial(peak, binaries[arm], src, dst)
+                samples.append({"arm": arm, "round": turn, **row})
+    valid = all(r["valid"] and r["kib"] > 0 for r in samples) and len({r["output"] for r in samples}) == 1
+    return {
+        "name": name,
+        "input": digest(data),
+        "valid": valid,
+        "blocks": summarize(samples, arms, size, blocks),
+        "samples": samples,
+    }
+
+
+def main():
+    from dictionaries import HERE
+    from measure import digest, fixtures
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("browser", type=Path)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--blocks", type=int, default=3)
+    parser.add_argument("--size", type=int, default=21)
+    args = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("peak.c reports KiB on Linux")
+    if args.blocks < 1 or args.size < 1:
+        parser.error("blocks and size must be positive")
+    binaries = {
+        "baseline": args.baseline.resolve(),
+        "candidate": args.candidate.resolve(),
+        "control": args.candidate.resolve(),
+    }
+    for binary in set(binaries.values()):
+        if not binary.is_file():
+            parser.error(f"missing engine: {binary}")
+    with args.output.open("x") as out, tempfile.TemporaryDirectory() as temp:
+        peak = Path(temp) / "peak"
+        subprocess.run(["cc", HERE / "peak.c", "-o", peak], check=True)
+        cases = []
+        for name, model in fixtures(args.browser):
+            case = compare(peak, binaries, name, model, args.size, args.blocks)
+            cases.append(case)
+            print(name, case["blocks"], case["valid"], flush=True)
+        report = {
+            "browser": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.browser,
+                                               text=True).strip(),
+            "blocks": args.blocks,
+            "size": args.size,
+            "binaries": {arm: {"path": str(path), "sha256": digest(path.read_bytes())}
+                         for arm, path in binaries.items()},
+            "sources": {name: digest((HERE / name).read_bytes())
+                        for name in ("noise.py", "measure.py", "dictionaries.py", "peak.c")},
+            "cases": cases,
+        }
+        json.dump(report, out, indent=2)
+        out.write("\n")
+    return 0 if all(case["valid"] for case in cases) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
