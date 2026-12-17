@@ -1,5 +1,33 @@
 package main
 
+// Assignable dynamic values still need to satisfy the declared field type
+// before the record can be used, even if a different field is selected.
+func checkedRecordField(v *expr, want string) *expr {
+	expectType(want, v.Type)
+	if numericWidening(v.Type, want) || narrowsDynamic(v.Type, want) {
+		return &expr{Op: "guard", Type: want, Operands: []*expr{v}}
+	}
+	return v
+}
+
+func narrowsDynamic(actual, want string) bool {
+	if actual == want || want == "Any" {
+		return false
+	}
+	if actual == "Any" {
+		return true
+	}
+	a, args := descriptor(actual)
+	w, fields := descriptor(want)
+	if w == "Option" && len(fields) == 1 && a != "Option" {
+		return narrowsDynamic(actual, fields[0])
+	}
+	if a == w && len(args) > 0 && len(args) == len(fields) && (a == "Option" || a == "List" || a == "Dict") {
+		return narrowsDynamic(args[len(args)-1], fields[len(fields)-1])
+	}
+	return false
+}
+
 // checkRecordConstructor matches the reference constructor's arity,
 // contextual typing of named fields, and declaration-order evaluation.
 func (c *checker) checkRecordConstructor(name string, fields []field, args []*expr, env types) *expr {
@@ -49,11 +77,7 @@ func (c *checker) checkRecordConstructor(name string, fields []field, args []*ex
 	}
 	for i, f := range fields {
 		keys[i] = f.Name
-		v := values[i]
-		expectType(f.Type, v.Type)
-		if numericWidening(v.Type, f.Type) {
-			values[i] = &expr{Op: "guard", Type: f.Type, Operands: []*expr{v}}
-		}
+		values[i] = checkedRecordField(values[i], f.Type)
 	}
 	return &expr{Op: "record_make", Type: name, Value: map[string]any{"record": name, "fields": keys}, Operands: values}
 }
@@ -83,11 +107,7 @@ func (c *checker) checkRecordUpdate(e *expr, env types) *expr {
 		}
 		seen[name] = true
 		v := c.check(e.Operands[i+1], env, want)
-		expectType(want, v.Type)
-		if numericWidening(v.Type, want) {
-			v = &expr{Op: "guard", Type: want, Operands: []*expr{v}}
-		}
-		e.Operands[i+1] = v
+		e.Operands[i+1] = checkedRecordField(v, want)
 	}
 	e.Type = typ
 	return e

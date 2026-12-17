@@ -87,3 +87,71 @@ def test_preview_arity_does_not_change_frozen_native_constructor(frontends):
     for command in frontends:
         current = invoke(command, source, "check")
         assert current.returncode == 1 and "E_ARITY" in current.stderr
+
+
+def test_conditional_record_input_preserves_named_field_context(tmp_path, frontends):
+    source = tmp_path / "batch.bee"
+    source.write_text(r'''record Batch { tags: List[Text], selected: List[Int] }
+fn select(source: Text) -> List[Int] =
+    let batch: Batch = if begins_with(source, "{") then read_json(source) else Batch(tags: read_json(source), selected: [])
+    batch.selected
+print write_typed_json(select("[\"priority\"]"))
+print write_typed_json(select("{\"tags\":[\"priority\"],\"selected\":[1]}"))
+''', encoding="utf-8")
+    frozen = invoke(frontends[1], source, "check", "0.38")
+    assert frozen.returncode and "needs one input and a target type" in frozen.stderr, frozen
+    for cmd in frontends:
+        out = invoke(cmd, source, "run")
+        assert (out.returncode, out.stdout, out.stderr) == (0, "[]\n[1]\n", ""), out
+
+
+@pytest.mark.parametrize("expression", [
+    "Batch(read_json(read_input()), [])",
+    "Batch(tags: supplied, selected: [])",
+    "original with { tags: supplied }",
+])
+def test_dynamic_record_fields_are_checked_even_when_not_read(tmp_path, frontends, expression):
+    source = tmp_path / "batch.bee"
+    binding = "" if "read_input" in expression else "let supplied: List[Any] = read_json(read_input())"
+    source.write_text(f'''record Batch {{ tags: List[Text], selected: List[Int] }}
+let original = Batch(["initial"], [])
+{binding}
+let batch = {expression}
+print write_typed_json(batch.selected)
+''', encoding="utf-8")
+
+    def verify(cmd, path, *flags):
+        def run(data):
+            return subprocess.run([*cmd, "run", path, *flags], input=data, text=True, capture_output=True, timeout=30)
+        good = run('["valid"]')
+        assert (good.returncode, good.stdout, good.stderr) == (0, "[]\n", ""), good
+        bad = run('[42]')
+        assert bad.returncode and not bad.stdout and "expected text" in bad.stderr.lower(), bad
+
+    archives = []
+    for i, cmd in enumerate(frontends):
+        verify(cmd, source, "--edition", PREVIEW)
+        path = tmp_path / f"batch-{i}.hive"
+        sealed = invoke(cmd, source, "build", PREVIEW, "--target", "hive", "-o", path)
+        assert sealed.returncode == 0, sealed
+        archives.append(path)
+    source.unlink()
+    for path in archives:
+        verify(frontends[1], path)
+
+
+def test_dynamic_record_field_preserves_optional_and_empty_collections(tmp_path, frontends):
+    source = tmp_path / "optional.bee"
+    source.write_text("""record Batch { tags: Option[Dict[Text, List[Text]]] }
+let values: Option[Dict[Text, List[Any]]] = read_json(read_input())
+let batch = Batch(values)
+print write_typed_json(batch.tags)
+""", encoding="utf-8")
+    for cmd in frontends:
+        for data in ("null", '{"group": []}', '{"group": [42]}'):
+            result = subprocess.run([*cmd, "run", source, "--edition", PREVIEW], input=data,
+                                    text=True, capture_output=True, timeout=30)
+            if data == '{"group": [42]}':
+                assert result.returncode and not result.stdout and "expected text" in result.stderr.lower(), result
+            else:
+                assert (result.returncode, result.stdout, result.stderr) == (0, data + "\n", ""), result
