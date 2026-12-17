@@ -219,6 +219,17 @@ func (m *machine) filterSplit(text, sep, literal string, equal, countOnly bool) 
 				}
 			}
 			xs = append(xs, head)
+		} else if head == "" && more {
+			// Each adjacent separator yields another rejected empty part.
+			if len(sep) == 1 {
+				for len(tail) > 0 && tail[0] == sep[0] {
+					tail = tail[1:]
+				}
+			} else {
+				for strings.HasPrefix(tail, sep) {
+					tail = tail[len(sep):]
+				}
+			}
 		}
 		if !more {
 			break

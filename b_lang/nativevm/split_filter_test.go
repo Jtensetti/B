@@ -120,6 +120,28 @@ func TestSplitFilterSparseTail(t *testing.T) {
 	}
 }
 
+func TestSplitFilterConsecutiveSeparators(t *testing.T) {
+	for _, sep := range []string{"|", "\x00", "::", "aa", "🚲"} {
+		input := strings.Repeat("x"+sep, 73) + strings.Repeat(sep, 256) + "å" + sep + sep + "a:" + sep
+		for _, op := range []string{"==", "!="} {
+			for _, literal := range []string{"", "x", "å"} {
+				var want []any
+				for _, part := range strings.Split(input, sep) {
+					if (part == literal) == (op == "==") {
+						want = append(want, part)
+					}
+				}
+				for _, preview := range []bool{false, true} {
+					m := machine{preview: preview}
+					if !equal(m.eval(splitFilter(input, sep, op, literal), nil), want) {
+						t.Fatalf("separator %q, part %s %q, preview %v", sep, op, literal, preview)
+					}
+				}
+			}
+		}
+	}
+}
+
 func BenchmarkSplitFilter(b *testing.B) {
 	for _, tc := range []struct {
 		name, input, sep, op, literal string
@@ -131,6 +153,7 @@ func BenchmarkSplitFilter(b *testing.B) {
 		{"Sparse", strings.Repeat("|", 16384) + "x", "|", "!=", "", 1, false},
 		{"Prefix", strings.Repeat("x|", 65) + strings.Repeat("|", 16383), "|", "!=", "", 65, false},
 		{"SparseTail", strings.Repeat("x|", 73) + strings.Repeat("|", 16384) + "y", "|", "!=", "", 74, false},
+		{"SparseMulti", strings.Repeat("x::", 73) + strings.Repeat("::", 16384) + "y", "::", "!=", "", 74, false},
 		{"Log", strings.Repeat("ACK|NACK|WAIT|", 64), "|", "!=", "WAIT", 129, false},
 		{"Count", strings.Repeat("🟢||🔴|", 64), "|", "==", "🟢", 64, true},
 	} {
