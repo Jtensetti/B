@@ -316,6 +316,9 @@ func render(v any, mode string) string {
 		}
 		return "False"
 	case *big.Int:
+		if x != nil && x.IsInt64() {
+			return strconv.FormatInt(x.Int64(), 10)
+		}
 		return x.String()
 	case float64:
 		if math.IsInf(x, 0) || math.IsNaN(x) {
