@@ -33,7 +33,10 @@ func inRanges(r rune, ranges [][2]int) bool {
 	i := sort.Search(len(ranges), func(i int) bool { return ranges[i][1] >= int(r) })
 	return i < len(ranges) && ranges[i][0] <= int(r)
 }
-func bWhitespace(r rune) bool { return inRanges(r, casing().Space) }
+
+// strip also accepts the four ASCII separators excluded from numeric input.
+func bWhitespace(r rune) bool { return r >= 0x1c && r <= 0x1f || decimalSpace(r) }
+
 func bCase(s string, upper bool) string {
 	// ASCII maps exactly as in the frozen tables. Mixed text needs the
 	// whole input, including a preceding ASCII letter for final sigma.

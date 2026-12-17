@@ -3,7 +3,27 @@ package main
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
+
+func TestStripMatchesFrozenWhitespace(t *testing.T) {
+	space := casing().Space
+	for r := rune(0); r <= utf8.MaxRune; r++ {
+		if bWhitespace(r) != inRanges(r, space) {
+			t.Fatalf("strip diverged from frozen whitespace at %U", r)
+		}
+	}
+	const input = "\x1c\x1d16 / 9\x1e\x1f"
+	var m machine
+	for _, name := range []string{"trim", "str_trim"} {
+		if got := m.word(name, []any{input}); got != "16 / 9" {
+			t.Fatalf("%s returned %q", name, got)
+		}
+	}
+	if trimNumericInput(input) != input {
+		t.Fatal("numeric input accepted ASCII separators")
+	}
+}
 
 func TestASCIICaseMatchesFrozenTables(t *testing.T) {
 	for _, upper := range []bool{false, true} {
