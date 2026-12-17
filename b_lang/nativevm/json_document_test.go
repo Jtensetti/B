@@ -172,17 +172,21 @@ func TestDocumentDictionaries(t *testing.T) {
 
 func TestDocumentDictionaryKeysDoNotRetainInput(t *testing.T) {
 	m := documentTestMachine()
-	m.records["Batch"] = []field{{"d", "Dict[Text,Int]"}}
-	input := strings.Join([]string{`{"d":{"manifest/build-output.json":1`, `}}`}, "")
+	m.records["Batch"] = []field{{"d", "List[Dict[Text,Int]]"}}
+	input := strings.Join([]string{`{"d":[{"manifest/build-output.json":1},{"manifest/build-output.json":2`, `}]}`}, "")
 	doc, ok := m.scanTypedJSONDocument(input, "Batch")
 	if !ok {
 		t.Fatal("expected typed document")
 	}
-	key := doc.(*object).value(0).(*object).keys[0]
+	dicts := doc.(*object).value(0).([]any)
+	key := dicts[0].(*object).keys[0]
 	inputStart := uintptr(unsafe.Pointer(unsafe.StringData(input)))
 	keyStart := uintptr(unsafe.Pointer(unsafe.StringData(key)))
 	if keyStart >= inputStart && keyStart < inputStart+uintptr(len(input)) {
 		t.Fatal("dictionary key retains the JSON input")
+	}
+	if unsafe.StringData(key) != unsafe.StringData(dicts[1].(*object).keys[0]) {
+		t.Fatal("repeated dictionary key was copied twice")
 	}
 }
 

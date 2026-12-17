@@ -63,7 +63,7 @@ func (m *machine) documentPlan(typ string, depth int, budget *int) *documentType
 		if item == nil {
 			return nil
 		}
-		return &documentType{kind: "Dict", item: item}
+		return &documentType{kind: "Dict", item: item, text: new(typedJSONTextReuse)}
 	}
 	fields := m.typedRecordFields(typ)
 	if typ == "" || strings.ContainsAny(typ, "[],") || len(fields) == 0 || len(fields) > maxDenseFields {
@@ -163,7 +163,7 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 			if !ok {
 				return nil, false
 			}
-			key = strings.Clone(key)
+			key = t.text.boxed(key).(string)
 			if i := len(dict.keys); i < 4 {
 				dict.keys = append(dict.keys, key)
 				dict.setTyped(i, value)
