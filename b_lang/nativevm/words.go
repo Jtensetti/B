@@ -56,6 +56,41 @@ func minmax(op string, values []any) any {
 	}
 	return best
 }
+
+// Size the result directly from the immutable list. Validate every part
+// before the separator, including when a singleton can be returned as-is.
+func joinText(parts []any, separator any) any {
+	n := 0
+	overflow := false
+	for _, part := range parts {
+		size := len(part.(string))
+		if size > math.MaxInt-n {
+			overflow = true
+		} else {
+			n += size
+		}
+	}
+	sep := separator.(string)
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		return parts[0]
+	}
+	gaps := len(parts) - 1
+	if overflow || len(sep) >= math.MaxInt/gaps || len(sep)*gaps > math.MaxInt-n {
+		panic("strings: Join output length overflow")
+	}
+	var out strings.Builder
+	out.Grow(n + len(sep)*gaps)
+	out.WriteString(parts[0].(string))
+	for _, part := range parts[1:] {
+		out.WriteString(sep)
+		out.WriteString(part.(string))
+	}
+	return out.String()
+}
+
 func (m *machine) word(name string, args []any) any {
 	if value, ok := experimentalWord(name, args); ok {
 		return value
@@ -275,12 +310,7 @@ func (m *machine) word(name string, args []any) any {
 		out[len(out)-1] = rest
 		return out
 	case "str_join", "join":
-		xs := v.([]any)
-		parts := make([]string, len(xs))
-		for i, x := range xs {
-			parts[i] = x.(string)
-		}
-		return strings.Join(parts, args[1].(string))
+		return joinText(v.([]any), args[1])
 	case "str_replace", "replace":
 		return strings.ReplaceAll(v.(string), args[1].(string), args[2].(string))
 	case "sorted":
