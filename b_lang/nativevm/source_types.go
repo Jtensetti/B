@@ -1191,6 +1191,13 @@ func (c *checker) check(e *expr, env types, hint string) *expr {
 		k[1] = c.check(k[1], c.narrowed(env, k[0], true), hint)
 		k[2] = c.check(k[2], c.narrowed(env, k[0], false), hint)
 		if sourceProfiles()[c.parser.edition]["conditional_dynamic_parity"] {
+			// Infer only literal empty branches, never a dynamic value.
+			for i := 1; i <= 2; i++ {
+				empty, other := k[i], k[3-i]
+				if len(empty.Operands) == 0 && ((empty.Op == "list" && strings.HasPrefix(other.Type, "List[")) || (empty.Op == "dict" && strings.HasPrefix(other.Type, "Dict["))) {
+					empty.Type = other.Type
+				}
+			}
 			e.Type = c.joinPreviewBranches(k[1].Type, k[2].Type)
 		} else {
 			e.Type = unify(k[1].Type, k[2].Type)

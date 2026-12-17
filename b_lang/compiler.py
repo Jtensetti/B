@@ -932,6 +932,11 @@ class Compiler:
             self._check_type(cv, BOOL, "if condition")
             yv = self.infer(p[1], _narrowed(p[0], symbols, True), expected_type=expected_type)
             nv = self.infer(p[2], _narrowed(p[0], symbols, False), expected_type=expected_type)
+            # Only literal empty branches lack competing element evidence.
+            if not p[1].parts and (p[1].kind, nv.type.name) in (("list", "List"), ("dict", "Dict")):
+                yv = Value(nv.type, ExprIR(p[1].kind, nv.type), NOT_CONST)
+            elif not p[2].parts and (p[2].kind, yv.type.name) in (("list", "List"), ("dict", "Dict")):
+                nv = Value(yv.type, ExprIR(p[2].kind, yv.type), NOT_CONST)
             typ = self._common_type(yv.type, nv.type)
             if typ == ANY and yv.type != ANY and nv.type != ANY:
                 raise BError(self._mismatch_code(yv.type, nv.type),
