@@ -436,12 +436,17 @@ fn binaryType(key: Text, a: Text, b: Text) -> Text =
     let ordered = orderedType(a)
     let plus = key == "+" and (a == "Text" or begins_with(a, "List["))
     if numeric(a) and numeric(b) and precedence(key) == 5 and key != "in" then "Bool" else if numeric(a) and numeric(b) and (key in ["+","-","*","/","%"]) then (if key == "/" or a == "Float" or b == "Float" then "Float" else "Int") else if (key == "==" or key == "!=") and ((a == "None" and begins_with(b, "Option[")) or (b == "None" and begins_with(a, "Option["))) then "Bool" else if key == "in" and member then "Bool" else if key == "??" and a == optional(b) then b else if a != b then "" else if key == "==" or key == "!=" or (precedence(key) == 5 and key != "in" and ordered) then "Bool" else if (key == "and" or key == "or") and a == "Bool" then a else if plus or (a == "Int" and key in ["+","-","*","%"]) then a else ""
+fn emptyBranch(value: Term, sibling: Text) -> Term =
+    let op = if value.kind == "List[Any]" and begins_with(sibling, "List[") then "list" else if value.kind == dictionaryOf("Any") and begins_with(sibling, "Dict[") then "dict" else ""
+    if op != "" and value.code == node(op, value.kind, "", noTerms()).code then node(op, sibling, "", noTerms()) else value
 fn conditionalNode(args: List[Term]) -> Term =
-    let yes = kindAt(args, 1)
-    let no = kindAt(args, 2)
+    let left = emptyBranch(termAt(args, 1), kindAt(args, 2))
+    let right = emptyBranch(termAt(args, 2), kindAt(args, 1))
+    let yes = left.kind
+    let no = right.kind
     let openList = (yes == "List[Any]" and begins_with(no, "List[")) or (no == "List[Any]" and begins_with(yes, "List["))
     let kind = if yes == no then yes else if openList then "List[Any]" else if yes == "None" then optional(no) else if no == "None" then optional(yes) else if yes == optional(no) then yes else if no == optional(yes) then no else ""
-    if numeric(yes) and numeric(no) and yes != no then node("conditional", "Float", "", [termAt(args, 0), guarded(termAt(args, 1), "Float"), guarded(termAt(args, 2), "Float")]) else node("conditional", kind, "", args)
+    if numeric(yes) and numeric(no) and yes != no then node("conditional", "Float", "", [termAt(args, 0), guarded(left, "Float"), guarded(right, "Float")]) else node("conditional", kind, "", [termAt(args, 0), left, right])
 fn coalescedList(args: List[Term]) -> Term =
     let kind = inner(kindAt(args, 0))
     let fallback = termAt(args, 1)

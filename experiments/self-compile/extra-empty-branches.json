@@ -1,0 +1,14 @@
+[
+  {
+    "name": "conditional-empty-dictionary-branches",
+    "source": "let a = if true then {} else {\"key\": [1]}\nlet b = if true then {\"key\": [2]} else {}\nprint write_json(a)\nprint write_json(b)\n",
+    "stdin": "",
+    "stdout": "{}\n{\"key\":[2]}\n"
+  },
+  {
+    "name": "conditional-empty-nested-list",
+    "source": "let rows = if false then [] else [{\"x\": true}]\nprint write_json(rows)\n",
+    "stdin": "",
+    "stdout": "[{\"x\":true}]\n"
+  }
+]
