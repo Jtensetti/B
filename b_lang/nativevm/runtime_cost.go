@@ -159,3 +159,46 @@ func (m *machine) concat(e *expr, s *scope) any {
 	}
 	return strings.Join(parts[:n+1], "")
 }
+
+// A split produces Text. Only a bare binder compared with a text literal
+// can bypass the guard and item evaluations here.
+func splitComparison(guard *expr, binder string) (literal string, equal, ok bool) {
+	if guard == nil || guard.Op != "cmp" || len(guard.Operands) != 2 || (guard.Value != "==" && guard.Value != "!=") {
+		return "", false, false
+	}
+	a, b := guard.Operands[0], guard.Operands[1]
+	if a.Op == "literal" {
+		a, b = b, a
+	}
+	if a.Op != "name" || a.Value != binder || b.Op != "literal" {
+		return "", false, false
+	}
+	literal, ok = b.Value.(string)
+	return literal, guard.Value == "==", ok
+}
+
+func (m *machine) filterSplit(text, sep, literal string, equal, countOnly bool) any {
+	var xs []any
+	var count int64
+	for {
+		head, tail, more := strings.Cut(text, sep)
+		if (head == literal) == equal {
+			if countOnly {
+				count++
+			} else {
+				xs = append(xs, head)
+			}
+		}
+		if !more {
+			break
+		}
+		text = tail
+	}
+	if countOnly {
+		return m.computedInteger(count)
+	}
+	if xs == nil {
+		return emptyListValue
+	}
+	return xs
+}

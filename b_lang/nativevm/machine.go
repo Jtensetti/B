@@ -716,6 +716,11 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 		streamedRange = true
 	} else if m.work == nil && len(names) == 1 && isTextSplit(sourceExpr) {
 		splitText, splitSeparator = m.splitInput(sourceExpr, s)
+		if !sumOnly && key == nil && value.Op == "name" && value.Value == names[0] {
+			if literal, equal, ok := splitComparison(condition, names[0].(string)); ok {
+				return m.filterSplit(splitText, splitSeparator, literal, equal, countOnly)
+			}
+		}
 	} else {
 		source = m.eval(sourceExpr, s)
 	}
