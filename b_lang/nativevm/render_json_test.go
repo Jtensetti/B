@@ -7,6 +7,16 @@ import (
 	"testing"
 )
 
+func TestCollectionPrintKeepsReprForNestedValues(t *testing.T) {
+	row := newObject()
+	row.set("it's", []any{true, nil, "å\n", integer(-7), math.Inf(1)})
+	for _, mode := range []string{"print", "repr"} {
+		if got := render([]any{row}, mode); got != `[{"it's": [True, None, 'å\n', -7, inf]}]` {
+			t.Fatalf("%s changed collection text: %q", mode, got)
+		}
+	}
+}
+
 func TestJSONCollectionRenderingKeepsHistoricalBytes(t *testing.T) {
 	large := new(big.Int).Lsh(big.NewInt(1), 100)
 	row := newTypedObject([]string{"z\n", "id", "amount", "checks"})

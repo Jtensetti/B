@@ -271,10 +271,7 @@ func (m *machine) word(name string, args []any) any {
 		return f
 	case "text", "to_text":
 		if x, ok := v.(bool); ok {
-			if x {
-				return "true"
-			}
-			return "false"
+			return strconv.FormatBool(x)
 		}
 		if v == nil && name == "to_text" {
 			return "none"

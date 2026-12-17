@@ -285,22 +285,6 @@ func quoteInto(b *strings.Builder, s string, repr bool) {
 // mode is print/repr for language output, json/compact for the two JSON words.
 func render(v any, mode string) string {
 	isJSON := mode == "json" || mode == "compact"
-	sep, colon := ", ", ": "
-	if mode == "compact" {
-		sep, colon = ",", ":"
-	}
-	if isJSON {
-		switch v.(type) {
-		case []any, *object:
-			var out strings.Builder
-			renderJSONInto(&out, v, mode, sep, colon)
-			return out.String()
-		}
-	}
-	child := mode
-	if !isJSON {
-		child = "repr"
-	}
 	switch x := v.(type) {
 	case nil:
 		if isJSON {
@@ -341,27 +325,22 @@ func render(v any, mode string) string {
 			return x
 		}
 		return quote(x, !isJSON)
-	case []any:
-		parts := make([]string, len(x))
-		for i, a := range x {
-			parts[i] = render(a, child)
+	case []any, *object:
+		sep, colon := ", ", ": "
+		if mode == "compact" {
+			sep, colon = ",", ":"
+		} else if !isJSON {
+			mode = "repr"
 		}
-		return "[" + strings.Join(parts, sep) + "]"
-	case *object:
-		parts := make([]string, len(x.keys))
-		for i, k := range x.keys {
-			parts[i] = quote(k, !isJSON) + colon + render(x.value(i), child)
-		}
-		return "{" + strings.Join(parts, sep) + "}"
+		var out strings.Builder
+		renderInto(&out, x, mode, sep, colon)
+		return out.String()
 	}
 	fail("E_TYPE: not a printable B value")
 	return ""
 }
 
-// Render a whole JSON collection into one buffer. Its textual form is
-// unchanged, including order, spacing and the two policies for nonfinite
-// numbers. Scalar formatting continues to use the established rules.
-func renderJSONInto(out *strings.Builder, v any, mode, sep, colon string) {
+func renderInto(out *strings.Builder, v any, mode, sep, colon string) {
 	switch x := v.(type) {
 	case []any:
 		top := out.Len() == 0
@@ -378,7 +357,7 @@ func renderJSONInto(out *strings.Builder, v any, mode, sep, colon string) {
 			if i != 0 {
 				out.WriteString(sep)
 			}
-			renderJSONInto(out, value, mode, sep, colon)
+			renderInto(out, value, mode, sep, colon)
 		}
 		out.WriteByte(']')
 	case *object:
@@ -387,15 +366,15 @@ func renderJSONInto(out *strings.Builder, v any, mode, sep, colon string) {
 			if i != 0 {
 				out.WriteString(sep)
 			}
-			quoteInto(out, key, false)
+			quoteInto(out, key, mode == "repr")
 			out.WriteString(colon)
-			renderJSONInto(out, x.value(i), mode, sep, colon)
+			renderInto(out, x.value(i), mode, sep, colon)
 		}
 		out.WriteByte('}')
 	case string:
-		quoteInto(out, x, false)
+		quoteInto(out, x, mode == "repr")
 	case *big.Int:
-		if x.IsInt64() {
+		if x != nil && x.IsInt64() {
 			var digits [20]byte
 			out.Write(strconv.AppendInt(digits[:0], x.Int64(), 10))
 		} else {

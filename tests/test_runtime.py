@@ -1,5 +1,11 @@
+import io
+import json
 import math
+import subprocess
+from unittest.mock import Mock
+
 import pytest
+from b_lang import goruntime, rsruntime
 from b_lang.runtime import guard, BBoundaryError
 
 
@@ -27,3 +33,26 @@ def test_runtime_normalizes_nested_dynamic_float_at_boundary():
 def test_float_conversion_rejects_unrepresentable_int():
     with pytest.raises(BBoundaryError):
         guard(10 ** 2000, "Float")
+
+
+@pytest.mark.parametrize("adapter, language, field, target, method", [
+    (goruntime, "Go", "package", "strings", "ToUpper"),
+    (rsruntime, "Rust", "module", "std.str", "len_bytes"),
+])
+def test_stdlib_wire(monkeypatch, adapter, language, field, target, method):
+    load = adapter.go_module if adapter is goruntime else adapter.rs_module
+    call = getattr(load(target), method)
+    worker = Mock(stdin=io.StringIO(), stdout=io.StringIO('{"ok":true,"value":2}\n{"error":"bad"}\n'))
+    worker.poll.return_value = None
+    monkeypatch.setattr(adapter, "_client", None)
+    monkeypatch.setattr(adapter, "ensure_binary", lambda: "bundled")
+    start = Mock(return_value=worker)
+    monkeypatch.setattr(subprocess, "Popen", start)
+    assert call("å") == 2
+    assert json.loads(worker.stdin.getvalue()) == {field: target, "method": method, "args": ["å"]}
+    with pytest.raises(BBoundaryError, match=f"Cannot serialize {language} arguments"):
+        call(math.nan)
+    with pytest.raises(BBoundaryError, match=f"{language}: bad"):
+        call("bad")
+    assert start.call_count == 1 and start.call_args.args[0] == ["bundled"]
+    worker.poll.return_value = 0

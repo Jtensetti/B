@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from threading import RLock
 from typing import Any
 from functools import lru_cache
 from .host_sources import host_directory
@@ -21,7 +22,7 @@ from ._preview_json_scalars import b_preview_from_json
 from ._preview_enum_guard import guard_enum
 from ._preview_stdin import b_preview_stdin_text, b_stdin_bytes, preview_read_line
 from .types import (
-    Type, INT, FLOAT, BOOL, TEXT, NONE, ANY,
+    BError, Type, INT, FLOAT, BOOL, TEXT, NONE, ANY,
     is_dim_int, is_dim_float, parse_descriptor,
 )
 
@@ -407,6 +408,52 @@ class ForeignError(BBoundaryError):
 
 def py_module(path: str):
     return importlib.import_module(path)
+
+
+class _StdlibClient:
+    def __init__(self, language: str, field: str, ensure_binary):
+        self.language = language
+        self.field = field
+        try:
+            binary = ensure_binary()
+        except BError as exc:
+            raise BBoundaryError(str(exc)) from exc
+        self._lock = RLock()
+        self.proc = subprocess.Popen(
+            [str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+        )
+        atexit.register(self.close)
+
+    def call(self, target: str, method: str, args: tuple[Any, ...]):
+        with self._lock:
+            if self.proc.poll() is not None:
+                raise BBoundaryError(f"{self.language} adapter exited unexpectedly")
+            try:
+                payload = json.dumps({self.field: target, "method": method, "args": args}, allow_nan=False)
+            except (TypeError, ValueError) as exc:
+                raise BBoundaryError(f"Cannot serialize {self.language} arguments: {exc}") from exc
+            assert self.proc.stdin and self.proc.stdout
+            self.proc.stdin.write(payload + "\n")
+            self.proc.stdin.flush()
+            response = self.proc.stdout.readline()
+            if not response:
+                raise BBoundaryError(f"{self.language} adapter closed the connection")
+            try:
+                message = json.loads(response)
+            except json.JSONDecodeError as exc:
+                raise BBoundaryError(f"Invalid response from {self.language} adapter") from exc
+            if not message.get("ok"):
+                raise BBoundaryError(f"{self.language}: {message.get('error', 'unknown error')}")
+            return message.get("value")
+
+    def close(self):
+        if self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
 
 
 class _DotNetClient:
