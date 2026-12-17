@@ -106,6 +106,20 @@ func TestSplitFilterStorage(t *testing.T) {
 	}
 }
 
+func TestSplitFilterSparseTail(t *testing.T) {
+	tail := "x|" + strings.Repeat("|", 16384) + "y"
+	if countSplitMatches(tail, "|", "", false, true) != 0 {
+		t.Fatal("expected sparse reservation to stop early")
+	}
+	var m machine
+	e := splitFilter(strings.Repeat("x|", 72)+tail, "|", "!=", "")
+	got := m.eval(e, nil).([]any)
+	count := &expr{Op: "core", Value: "len", Operands: []*expr{e}}
+	if len(got) != 74 || got[73] != "y" || !equal(m.eval(count, nil), integer(74)) {
+		t.Fatal("lost late match after sparse tail")
+	}
+}
+
 func BenchmarkSplitFilter(b *testing.B) {
 	for _, tc := range []struct {
 		name, input, sep, op, literal string
@@ -116,6 +130,7 @@ func BenchmarkSplitFilter(b *testing.B) {
 		{"Dense", strings.Repeat("auto  16 / 9 ", 2048), " ", "!=", "", 8192, false},
 		{"Sparse", strings.Repeat("|", 16384) + "x", "|", "!=", "", 1, false},
 		{"Prefix", strings.Repeat("x|", 65) + strings.Repeat("|", 16383), "|", "!=", "", 65, false},
+		{"SparseTail", strings.Repeat("x|", 73) + strings.Repeat("|", 16384) + "y", "|", "!=", "", 74, false},
 		{"Log", strings.Repeat("ACK|NACK|WAIT|", 64), "|", "!=", "WAIT", 129, false},
 		{"Count", strings.Repeat("🟢||🔴|", 64), "|", "==", "🟢", 64, true},
 	} {

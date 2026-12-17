@@ -177,12 +177,19 @@ func splitComparison(guard *expr, binder string) (literal string, equal, ok bool
 	return literal, guard.Value == "==", ok
 }
 
-func countSplitMatches(text, sep, literal string, equal bool) int {
-	count := 0
+func countSplitMatches(text, sep, literal string, equal, forStorage bool) int {
+	count, skipped := 0, 0
 	for {
 		head, tail, more := strings.Cut(text, sep)
 		if (head == literal) == equal {
 			count++
+		} else if forStorage {
+			// A sparse tail costs more to scan twice than to grow normally.
+			// Only abandon a reservation, never a requested tally.
+			skipped++
+			if skipped >= 128 && skipped/4 >= count {
+				return 0
+			}
 		}
 		if !more {
 			return count
@@ -193,20 +200,23 @@ func countSplitMatches(text, sep, literal string, equal bool) int {
 
 func (m *machine) filterSplit(text, sep, literal string, equal, countOnly bool) any {
 	if countOnly {
-		return m.computedInteger(int64(countSplitMatches(text, sep, literal, equal)))
+		return m.computedInteger(int64(countSplitMatches(text, sep, literal, equal, false)))
 	}
 	var xs []any
+	tried := false
 	for {
 		head, tail, more := strings.Cut(text, sep)
 		if (head == literal) == equal {
 			// Count only after enough hits to justify a second scan.
 			// Reserving every segment can waste most of a sparse list.
-			if len(xs) >= 64 && len(xs) == cap(xs) {
-				n := countSplitMatches(text, sep, literal, equal)
-				full := make([]any, len(xs), len(xs)+n)
-				copy(full, xs)
-				xs = full
-				more = n > 1
+			if len(xs) >= 64 && len(xs) == cap(xs) && !tried {
+				tried = true
+				if n := countSplitMatches(text, sep, literal, equal, true); n > 0 {
+					full := make([]any, len(xs), len(xs)+n)
+					copy(full, xs)
+					xs = full
+					more = n > 1
+				}
 			}
 			xs = append(xs, head)
 		}
