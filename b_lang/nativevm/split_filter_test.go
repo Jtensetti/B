@@ -90,6 +90,22 @@ func TestSplitFilterCountDoesNotBoxEachSegment(t *testing.T) {
 	}
 }
 
+func TestSplitFilterStorage(t *testing.T) {
+	var m machine
+	for _, n := range []int{0, 1, 63, 64, 65, 8192} {
+		input := strings.Repeat("å::", n) + strings.Repeat("::", 16384) + "🚲"
+		got := m.eval(splitFilter(input, "::", "!=", ""), nil).([]any)
+		if len(got) != n+1 || got[n] != "🚲" || cap(got) > 2*len(got) || n >= 1024 && cap(got) != len(got) {
+			t.Fatalf("prefix %d: len=%d cap=%d", n, len(got), cap(got))
+		}
+		for i, v := range got[:n] {
+			if v != "å" {
+				t.Fatalf("wrong part at %d", i)
+			}
+		}
+	}
+}
+
 func BenchmarkSplitFilter(b *testing.B) {
 	for _, tc := range []struct {
 		name, input, sep, op, literal string
@@ -97,6 +113,9 @@ func BenchmarkSplitFilter(b *testing.B) {
 		tally                         bool
 	}{
 		{"Words", "auto  16 / 9", " ", "!=", "", 4, false},
+		{"Dense", strings.Repeat("auto  16 / 9 ", 2048), " ", "!=", "", 8192, false},
+		{"Sparse", strings.Repeat("|", 16384) + "x", "|", "!=", "", 1, false},
+		{"Prefix", strings.Repeat("x|", 65) + strings.Repeat("|", 16383), "|", "!=", "", 65, false},
 		{"Log", strings.Repeat("ACK|NACK|WAIT|", 64), "|", "!=", "WAIT", 129, false},
 		{"Count", strings.Repeat("🟢||🔴|", 64), "|", "==", "🟢", 64, true},
 	} {

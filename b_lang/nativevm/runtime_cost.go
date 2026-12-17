@@ -177,25 +177,43 @@ func splitComparison(guard *expr, binder string) (literal string, equal, ok bool
 	return literal, guard.Value == "==", ok
 }
 
-func (m *machine) filterSplit(text, sep, literal string, equal, countOnly bool) any {
-	var xs []any
-	var count int64
+func countSplitMatches(text, sep, literal string, equal bool) int {
+	count := 0
 	for {
 		head, tail, more := strings.Cut(text, sep)
 		if (head == literal) == equal {
-			if countOnly {
-				count++
-			} else {
-				xs = append(xs, head)
+			count++
+		}
+		if !more {
+			return count
+		}
+		text = tail
+	}
+}
+
+func (m *machine) filterSplit(text, sep, literal string, equal, countOnly bool) any {
+	if countOnly {
+		return m.computedInteger(int64(countSplitMatches(text, sep, literal, equal)))
+	}
+	var xs []any
+	for {
+		head, tail, more := strings.Cut(text, sep)
+		if (head == literal) == equal {
+			// Count only after enough hits to justify a second scan.
+			// Reserving every segment can waste most of a sparse list.
+			if len(xs) >= 64 && len(xs) == cap(xs) {
+				n := countSplitMatches(text, sep, literal, equal)
+				full := make([]any, len(xs), len(xs)+n)
+				copy(full, xs)
+				xs = full
+				more = n > 1
 			}
+			xs = append(xs, head)
 		}
 		if !more {
 			break
 		}
 		text = tail
-	}
-	if countOnly {
-		return m.computedInteger(count)
 	}
 	if xs == nil {
 		return emptyListValue
