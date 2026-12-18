@@ -37,7 +37,10 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
          .          5    118:\treturn t.text.boxed(s), true
         30         30    125:\treturn items, true
        600        600    132:\titems = append(items, x)
-         .        200    133:\titems = slices.Clone(items)
+         .         12     26:\tplan := m.documentPlan(typ, 16, &budget)
+         .        953     32:\tv, ok := p.read(plan)
+         .        120    135:\titems = p.copyList(items, t.item.kind)
+         .         80    133:\titems = slices.Clone(items)
         20         20    134:\treturn items, true
          .        100    181:\trow := p.rows.newRow(t.keys)
 """
@@ -48,15 +51,17 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
             "record_storage": 100,
             "integer_storage": 10,
             "text_storage": 5,
+            "schema_storage": 12,
         },
         "category_percent": {
             "list_storage": 85.0,
             "record_storage": 10.0,
             "integer_storage": 1.0,
             "text_storage": 0.5,
+            "schema_storage": 1.2,
         },
-        "unclassified_objects": 35,
-        "classified_percent": 96.5,
+        "unclassified_objects": 23,
+        "classified_percent": 97.7,
     }
 
 

@@ -79,6 +79,7 @@ def parse_allocation_profile(log):
     categories = {
         "list_storage": (sum_column("items = append(items, x)", 0)
                          + sum_column("items = slices.Clone(items)", 1)
+                         + sum_column("items = p.copyList(", 1)
                          + sum_column("return items, true", 0)),
         "record_storage": sum_column("row := p.rows.newRow(t.keys)", 1),
         "integer_storage": (sum_column("p.small[n] = big.NewInt(n)", 1)
@@ -87,6 +88,9 @@ def parse_allocation_profile(log):
     }
     if not all(categories.values()):
         raise ValueError("allocation profile is missing a document decoder category")
+    # Count the root plan once, never the recursive reads of that plan.
+    if plan := sum_column("plan := m.documentPlan(", 1):
+        categories["schema_storage"] = plan
     total_objects = int(total.group(1))
     classified = sum(categories.values())
     if classified > total_objects:
@@ -142,7 +146,7 @@ def allocation_profile(go, nativevm, bir, input_path, root, benchtime):
         raise ValueError(f"expected one profiled allocation sample, got {len(rows)}")
     listed = subprocess.run(
         [str(go), "tool", "pprof", "-alloc_objects", "-list",
-         "b-lang/bvm.*documentCursor.*read", str(profile)],
+         "b-lang/bvm.*(documentCursor.*read|scanTypedJSONDocument)$", str(profile)],
         cwd=nativevm, env=env, text=True, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, timeout=60)
     if listed.returncode != 0:
