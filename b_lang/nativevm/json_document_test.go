@@ -97,6 +97,13 @@ func TestTypedNestedCollections(t *testing.T) {
 		typ, input string
 		fast       bool
 	}{
+		{"Dict[Text,Int]", `{"a":1,"b":2,"c":3,"d":4,"å":9223372036854775808}`, true},
+		{"Dict[Text,Dict[Text,Text]]", `{"scope":{"色":"🐝"},"b":{}}`, true},
+		{"Dict[Text,List[Int]]", `{"a":[1,2],"b":[]}`, true},
+		{"Dict[Text,Int]", `{"a":true,"\u0061":1}`, false},
+		{"Dict[Text,Int]", `{"a":0,"b":true}`, false},
+		{"Dict[Text,Int]", `{"a":2,}`, false},
+		{"Dict[Int,Int]", `{"1":1}`, false},
 		{"List[List[Text]]", `[[],["avc1.42E01E","mp4a.40.2"],["a\nb","\ud83d\udc1d"]]`, true},
 		{"List[Dict[Text,Int]]", `[{"start":0,"end":10},{},{"end":9223372036854775808}]`, true},
 		{"List[Dict[Text,List[Text]]]", `[{"å":["日本語"],"b":[],"c":[],"d":[],"e":[]}]`, true},
