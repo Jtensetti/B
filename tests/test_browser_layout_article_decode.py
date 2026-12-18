@@ -59,6 +59,21 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
     }
 
 
+def test_article_allocation_profile_rejects_overlapping_source_counts():
+    log = """Total: 10
+        10         10    132:\titems = append(items, x)
+         .          1    181:\trow := p.rows.newRow(t.keys)
+         .          1    102:\tp.small[n] = big.NewInt(n)
+         .          1    118:\treturn t.text.boxed(s), true
+"""
+    try:
+        article.parse_allocation_profile(log)
+    except ValueError as error:
+        assert "overlap" in str(error)
+    else:
+        raise AssertionError("overlapping allocation categories were accepted")
+
+
 def test_article_fixture_rejects_shape_drift_even_with_matching_digest():
     model = {"nodes": [None] * article.ARTICLE_NODES,
              "atoms": [None] * article.ARTICLE_ATOMS, "css": "", "palette": {}}
