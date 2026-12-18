@@ -69,8 +69,11 @@ func TestTypedJSONWideRecordBlocksDirect(t *testing.T) {
 		t.Fatalf("complete=%t suffix=%q rows=%d", ok, suffix, len(rows))
 	}
 	assertWideJSONMatches(t, m, input, "List[Wide]")
+	if got := render(rows, "compact"); got != input {
+		t.Fatalf("direct rows differ from canonical input: %q", got)
+	}
 
-	items := m.decodeTypedJSON(input, "List[Wide]").([]any)
+	items := rows
 	selected := items[95].(*object)
 	selected.set("f0", integer(-1))
 	selected.set("extra", true)
