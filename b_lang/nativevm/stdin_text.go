@@ -11,34 +11,43 @@ import (
 
 const maxInputCapacityHint = 64 << 20
 
-func inputCapacityHint(input *bufio.Reader, file *os.File) (hint int, pipe bool) {
-	return boundedInputCapacityHint(input, file, maxInputCapacityHint)
+func inputCapacityHint(input *bufio.Reader, source io.Reader) (hint int, pipe bool) {
+	return boundedInputCapacityHint(input, source, maxInputCapacityHint)
 }
 
-func boundedInputCapacityHint(input *bufio.Reader, file *os.File, ceiling int64) (hint int, pipe bool) {
-	hint, pipe, _ = inputReadPlan(input, file, ceiling)
+func boundedInputCapacityHint(input *bufio.Reader, source io.Reader, ceiling int64) (hint int, pipe bool) {
+	hint, pipe, _ = inputReadPlan(input, source, ceiling)
 	return
 }
 
-func inputReadPlan(input *bufio.Reader, file *os.File, ceiling int64) (hint int, pipe, oversized bool) {
-	if file == nil {
+func inputReadPlan(input *bufio.Reader, source io.Reader, ceiling int64) (hint int, pipe, oversized bool) {
+	var remaining int64
+	switch src := source.(type) {
+	case *bytes.Reader:
+		remaining = int64(src.Len())
+	case *strings.Reader:
+		remaining = int64(src.Len())
+	case *bytes.Buffer:
+		remaining = int64(src.Len())
+	case *os.File:
+		info, err := src.Stat()
+		if err != nil {
+			return 0, false, false
+		}
+		if info.Mode()&os.ModeNamedPipe != 0 {
+			return 0, true, false
+		}
+		if !info.Mode().IsRegular() {
+			return 0, false, false
+		}
+		pos, err := src.Seek(0, io.SeekCurrent)
+		if err != nil || pos < 0 || pos > info.Size() {
+			return 0, false, false
+		}
+		remaining = info.Size() - pos
+	default:
 		return 0, false, false
 	}
-	info, err := file.Stat()
-	if err != nil {
-		return 0, false, false
-	}
-	if info.Mode()&os.ModeNamedPipe != 0 {
-		return 0, true, false
-	}
-	if !info.Mode().IsRegular() {
-		return 0, false, false
-	}
-	pos, err := file.Seek(0, io.SeekCurrent)
-	if err != nil || pos < 0 || pos > info.Size() {
-		return 0, false, false
-	}
-	remaining := info.Size() - pos
 	buffered := int64(input.Buffered())
 	// Include bytes already pulled into bufio by a previous line read.
 	// The plan is an allocation hint, never a length limit.
@@ -52,8 +61,8 @@ func inputReadPlan(input *bufio.Reader, file *os.File, ceiling int64) (hint int,
 	return 0, false, false
 }
 
-func readProgramInput(input *bufio.Reader, file *os.File) ([]byte, error) {
-	hint, pipe := inputCapacityHint(input, file)
+func readProgramInput(input *bufio.Reader, source io.Reader) ([]byte, error) {
+	hint, pipe := inputCapacityHint(input, source)
 	return readProgramBytes(input, hint, pipe)
 }
 
@@ -70,20 +79,19 @@ func readProgramBytes(input *bufio.Reader, hint int, pipe bool) ([]byte, error) 
 	return io.ReadAll(input)
 }
 
-// A large regular file gives us a useful reservation hint. Build its text
-// directly rather than copying all input bytes again when converting to Text.
-func readProgramText(input *bufio.Reader, file *os.File) (string, error) {
-	hint, pipe, oversized := inputReadPlan(input, file, maxInputCapacityHint)
+// Reserve once for known remainders and build Text without a second copy.
+func readProgramText(input *bufio.Reader, source io.Reader) (string, error) {
+	hint, pipe, oversized := inputReadPlan(input, source, maxInputCapacityHint)
 	if pipe || oversized {
 		return readChunkedTextInput(input)
 	}
-	if hint >= 2<<20 {
+	if hint > 0 {
 		var out strings.Builder
 		out.Grow(hint)
 		_, err := io.Copy(&out, input)
 		return out.String(), err
 	}
-	raw, err := readProgramBytes(input, hint, false)
+	raw, err := io.ReadAll(input)
 	return string(raw), err
 }
 

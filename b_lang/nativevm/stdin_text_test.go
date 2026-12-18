@@ -218,3 +218,26 @@ func TestOversizedTextKeepsBufferedPrefixAndFileRemainder(t *testing.T) {
 		t.Fatalf("second read should be empty: %d bytes, error %v", len(rest), err)
 	}
 }
+
+func TestMemoryTextUsesBufferedRemainder(t *testing.T) {
+	const header = "skip\n"
+	want := strings.Repeat("🐝\x00ä\n", 1<<14)
+	for _, src := range []io.Reader{strings.NewReader(header + want), bytes.NewReader([]byte(header + want)), bytes.NewBufferString(header + want)} {
+		in := bufio.NewReader(src)
+		if got, err := in.ReadString('\n'); got != header || err != nil || in.Buffered() == 0 {
+			t.Fatal("expected a buffered remainder")
+		}
+		if n, pipe, over := inputReadPlan(in, src, int64(len(want))); n != len(want) || pipe || over {
+			t.Fatalf("%T: wrong text plan %d %v %v", src, n, pipe, over)
+		}
+		if n, _, over := inputReadPlan(in, src, int64(len(want)-1)); n != 0 || !over {
+			t.Fatal("hint exceeded its ceiling")
+		}
+		if s, err := readProgramText(in, src); s != want || err != nil {
+			t.Fatalf("%T: wrong remainder %d %v", src, len(s), err)
+		}
+		if rest, err := readProgramText(in, src); rest != "" || err != nil {
+			t.Fatalf("%T: input consumed twice", src)
+		}
+	}
+}

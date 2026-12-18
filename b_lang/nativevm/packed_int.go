@@ -78,7 +78,7 @@ func (m *machine) binding(e *expr, s *scope) any {
 		inner = e.Operands[0]
 	}
 	if (inner.Op == "core" || inner.Op == "builtin") && inner.Value == "stdin_bytes" && len(inner.Operands) == 0 {
-		raw, err := readProgramInput(m.in, m.inputFile)
+		raw, err := readProgramInput(m.in, m.inputSource)
 		if err != nil {
 			fail("E_IO: %v", err)
 		}

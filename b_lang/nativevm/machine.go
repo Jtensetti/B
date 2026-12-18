@@ -7,7 +7,6 @@ import (
 	"io"
 	"math"
 	"math/big"
-	"os"
 	"strings"
 )
 
@@ -66,7 +65,7 @@ type machine struct {
 	parameterOrderNext uint8
 	enums              map[string]map[string][]field
 	in                 *bufio.Reader
-	inputFile          *os.File
+	inputSource        io.Reader
 	out                io.Writer
 	rules              int
 	preview            bool
@@ -79,8 +78,7 @@ type machine struct {
 }
 
 func execute(p *program, input io.Reader, output io.Writer) {
-	file, _ := input.(*os.File)
-	instantiateWithInput(p, bufio.NewReader(input), file, output)
+	instantiateWithInput(p, bufio.NewReader(input), input, output)
 }
 
 type boundFunction struct {
@@ -92,11 +90,11 @@ func instantiate(p *program, input *bufio.Reader, output io.Writer) *machine {
 	return instantiateWithInput(p, input, nil, output)
 }
 
-func instantiateWithInput(p *program, input *bufio.Reader, file *os.File, output io.Writer) *machine {
-	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, inputFile: file, out: output, rules: p.Rules, preview: p.Edition == "0.39-preview", guardParameters: p.Version >= 2 && !p.LegacyParameters, literals: map[json.Number]any{}, links: map[string]boundFunction{}}
+func instantiateWithInput(p *program, input *bufio.Reader, source io.Reader, output io.Writer) *machine {
+	m := machine{global: (&scope{}).child(), records: map[string][]field{}, enums: map[string]map[string][]field{}, in: input, inputSource: source, out: output, rules: p.Rules, preview: p.Edition == "0.39-preview", guardParameters: p.Version >= 2 && !p.LegacyParameters, literals: map[json.Number]any{}, links: map[string]boundFunction{}}
 	modules := map[string]*machine{}
 	for alias, module := range p.Modules {
-		modules[alias] = instantiateWithInput(module, input, file, output)
+		modules[alias] = instantiateWithInput(module, input, source, output)
 	}
 	for name, target := range p.Links {
 		alias, member, _ := strings.Cut(target, ".")
@@ -424,7 +422,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 				seed = arg(1)
 			}
 			// This ABI already accepts larger buffers than ordinary input reserves.
-			hint, pipe := boundedInputCapacityHint(m.in, m.inputFile, maxNativeInput)
+			hint, pipe := boundedInputCapacityHint(m.in, m.inputSource, maxNativeInput)
 			raw, err := readProgramBytes(m.in, hint, pipe)
 			if err != nil {
 				fail("E_IO: %v", err)

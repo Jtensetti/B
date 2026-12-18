@@ -96,7 +96,7 @@ func (m *machine) word(name string, args []any) any {
 		return value
 	}
 	if name == "stdin_text" || name == "stdin_text_preview" {
-		text, err := readProgramText(m.in, m.inputFile)
+		text, err := readProgramText(m.in, m.inputSource)
 		if err != nil {
 			fail("E_IO: %v", err)
 		}
@@ -111,7 +111,7 @@ func (m *machine) word(name string, args []any) any {
 		return text
 	}
 	if name == "stdin_bytes" {
-		raw, err := readProgramInput(m.in, m.inputFile)
+		raw, err := readProgramInput(m.in, m.inputSource)
 		if err != nil {
 			fail("E_IO: %v", err)
 		}
