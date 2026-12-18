@@ -92,20 +92,17 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 		if !found {
 			return false
 		}
-		if strings.ContainsAny(args, "[]") {
-			if name != "List" {
-				return false
-			}
-			_, parts := descriptor(typ)
-			if len(parts) != 1 {
-				return false
-			}
-			args = parts[0]
-		} else if name == "List" && strings.ContainsRune(args, ',') {
-			return false
-		}
 		switch name {
 		case "List":
+			if strings.ContainsAny(args, "[]") {
+				_, parts := descriptor(typ)
+				if len(parts) != 1 {
+					return false
+				}
+				args = parts[0]
+			} else if strings.ContainsRune(args, ',') {
+				return false
+			}
 			list, ok := v.([]any)
 			if !ok {
 				return false
@@ -125,8 +122,14 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 		case "Dict":
 			o, ok := v.(*object)
 			key, item, found := strings.Cut(args, ",")
-			if !ok || !found || strings.TrimSpace(key) != "Text" || strings.ContainsRune(item, ',') {
+			if !ok || !found || strings.TrimSpace(key) != "Text" {
 				return false
+			}
+			if strings.ContainsRune(item, ',') {
+				_, parts := descriptor(typ)
+				if len(parts) != 2 {
+					return false
+				}
 			}
 			elem := strings.TrimSpace(item)
 			for i := range o.keys {

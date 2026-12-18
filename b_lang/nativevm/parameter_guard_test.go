@@ -53,6 +53,9 @@ func TestParameterGuardAgreesWithCopyOnConversionsAndFailures(t *testing.T) {
 			{"List[Float]", `[1.25,2]`},
 			{"Dict[Text, Text]", `{"x":"s","y":2}`},
 			{"Dict[Int, Text]", `{"x":"s"}`},
+			{"Dict[Text,List[Int]]", `{"a":[1,2],"b":[1,false]}`},
+			{"Dict[Text,Dict[Text,Float]]", `{"a":{"x":1.5,"y":2}}`},
+			{"Dict[Text,Dict[Int,Int]]", `{"a":{"1":42}}`},
 			{"List[Dict[Text,Int]]", `[{"start":1},{"end":false}]`},
 			{"List[Dict[Text,Float]]", `[{"x":1.5},{"y":2}]`},
 			{"List[Dict[Int,Int]]", `[{"1":2}]`},
@@ -76,6 +79,19 @@ func TestParameterGuardAgreesWithCopyOnConversionsAndFailures(t *testing.T) {
 	if m.canonicalParameter(parseJSON(`{"n":1}`), "Color", 16) ||
 		m.canonicalParameter([]any{math.Inf(1)}, "List[Float]", 16) {
 		t.Fatal("bypassed preview color or nonfinite Float check")
+	}
+}
+
+func TestBorrowNestedDictionaries(t *testing.T) {
+	m := &machine{}
+	const typ = "Dict[Text, Dict[Text,Int]]"
+	rows := parseJSON(`{"a":{"stock":3},"b":{}}`).(*object)
+	if m.guardParameter(rows, typ) != rows {
+		t.Fatal("canonical nested dictionaries copied")
+	}
+	if m.canonicalParameter(newObject(), "Dict[Text,Dict[Text,Int],Text]", 16) ||
+		m.canonicalParameter(rows, typ, 2) {
+		t.Fatal("borrowed despite invalid arity or depth limit")
 	}
 }
 
