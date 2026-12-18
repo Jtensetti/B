@@ -53,6 +53,9 @@ func TestParameterGuardAgreesWithCopyOnConversionsAndFailures(t *testing.T) {
 			{"List[Float]", `[1.25,2]`},
 			{"Dict[Text, Text]", `{"x":"s","y":2}`},
 			{"Dict[Int, Text]", `{"x":"s"}`},
+			{"List[Dict[Text,Int]]", `[{"start":1},{"end":false}]`},
+			{"List[Dict[Text,Float]]", `[{"x":1.5},{"y":2}]`},
+			{"List[Dict[Int,Int]]", `[{"1":2}]`},
 			{"Tag", `{"__tag":"yes","__args":[42]}`},
 			{"List[Tag]", `[{"n":2}]`},
 			{"Text", `{"n":1}`},
@@ -73,6 +76,19 @@ func TestParameterGuardAgreesWithCopyOnConversionsAndFailures(t *testing.T) {
 	if m.canonicalParameter(parseJSON(`{"n":1}`), "Color", 16) ||
 		m.canonicalParameter([]any{math.Inf(1)}, "List[Float]", 16) {
 		t.Fatal("bypassed preview color or nonfinite Float check")
+	}
+}
+
+func TestBorrowListOfDictionaries(t *testing.T) {
+	m := &machine{}
+	const typ = "List[Dict[Text,Int]]"
+	rows := parseJSON(`[{"start":0,"end":10},{"start":10,"end":20}]`).([]any)
+	if got := m.guardParameter(rows, typ).([]any); &got[0] != &rows[0] {
+		t.Fatal("canonical dictionaries copied")
+	}
+	if m.canonicalParameter(rows[:0], "List[Dict[Text,Int],Text]", 16) ||
+		m.canonicalParameter(rows[:0], "List[Int,Text]", 16) || m.canonicalParameter(rows, typ, 2) {
+		t.Fatal("borrowed despite invalid arity or depth limit")
 	}
 }
 

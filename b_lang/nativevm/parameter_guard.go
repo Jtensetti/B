@@ -101,11 +101,13 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 				return false
 			}
 			args = parts[0]
+		} else if name == "List" && strings.ContainsRune(args, ',') {
+			return false
 		}
 		switch name {
 		case "List":
 			list, ok := v.([]any)
-			if !ok || strings.ContainsRune(args, ',') {
+			if !ok {
 				return false
 			}
 			elem := strings.TrimSpace(args)
