@@ -173,11 +173,17 @@ func TestRepeatedDocumentLists(t *testing.T) {
 	allocs := testing.AllocsPerRun(10, func() {
 		rows = m.decodeTypedJSON(input, "List[List[Int]]").([]any)
 	})
-	if len(rows) != 1024 || allocs >= 3*1024 {
+	if len(rows) != 1024 || allocs >= 1536 {
 		t.Fatalf("%d rows took %.0f allocations", len(rows), allocs)
 	}
-	rows[0].([]any)[0] = nil
-	if rows[1].([]any)[0] == nil {
+	for _, row := range rows[1:] {
+		xs := row.([]any)
+		if cap(xs) != len(xs) || render(xs, "compact") != "[2,4,8]" {
+			t.Fatal("neighboring slots exposed or overwritten")
+		}
+		xs[0] = nil
+	}
+	if rows[0].([]any)[0] == nil {
 		t.Fatal("two rows shared a writable slot")
 	}
 	for _, n := range []int{1, 31, 32, 33, 64} {
@@ -243,6 +249,12 @@ func TestDocumentRepeatedIntegersAreLocalImmutableValues(t *testing.T) {
 	first, second := read(), read()
 	if first[0] != first[2] || first[1] != first[5] || first[0] == second[0] {
 		t.Fatal("integer sharing must be local to this document")
+	}
+	var p documentCursor
+	p.copyList(first, "Int")
+	p.copyList([]any{"unrelated"}, "Text")
+	if p.intCells != nil {
+		t.Fatal("shared list block retained an unbounded value")
 	}
 	first[0] = integer(0)
 	if render(first[2], "compact") != "127" || render(total(second), "compact") != "9223372036854776189" ||

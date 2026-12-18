@@ -90,8 +90,31 @@ type documentCursor struct {
 	ints typedJSONIntBlocks
 	// Repeated small integers are common in nested lists. The integers
 	// are immutable. Never share a list slot or retain a previous document.
-	small   [128]*big.Int
-	scratch []any
+	small    [128]*big.Int
+	scratch  []any
+	intCells []any
+}
+
+// Pack short integer lists into disjoint spans. A surviving list must
+// not retain unrelated strings, nested containers, or arbitrary-size Ints.
+func (p *documentCursor) copyList(items []any, kind string) []any {
+	if kind != "Int" {
+		return slices.Clone(items)
+	}
+	for _, v := range items {
+		if !v.(*big.Int).IsInt64() {
+			return slices.Clone(items)
+		}
+	}
+	n := len(items)
+	if len(p.intCells) < n {
+		block := slices.Grow([]any{}, 8*n)
+		p.intCells = block[:cap(block)]
+	}
+	dst := p.intCells[:n:n]
+	p.intCells = p.intCells[n:]
+	copy(dst, items)
+	return dst
 }
 
 func (p *documentCursor) read(t *documentType) (any, bool) {
@@ -141,7 +164,7 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 					p.scratch = []any{}
 				} else if cap(items) <= 32 {
 					p.scratch = items
-					items = slices.Clone(items)
+					items = p.copyList(items, t.item.kind)
 				}
 				return items, true
 			}
