@@ -76,14 +76,20 @@ def parse_allocation_profile(log):
     def sum_column(fragment, column):
         return sum(row[column] for row in lines if fragment in row[2])
 
+    growth = sum_column("items = append(items, x)", 0)
+    copy_total = sum_column("items = p.copyList(", 1)
+    clone = sum_column("return slices.Clone(items)", 1)
+    if clone > copy_total:
+        raise ValueError("list clone allocations exceed total list copies")
     list_storage = {
-        "growth": sum_column("items = append(items, x)", 0),
-        "clone": sum_column("items = slices.Clone(items)", 1),
-        "copy": sum_column("items = p.copyList(", 1),
-        "return": sum_column("return items, true", 0),
+        "growth": growth,
+        "copy_total": copy_total,
+        "clone": clone,
+        "int_pack": copy_total - clone,
+        "return_box": sum_column("return items, true", 0),
     }
     categories = {
-        "list_storage": sum(list_storage.values()),
+        "list_storage": growth + copy_total + list_storage["return_box"],
         "record_storage": sum_column("row := p.rows.newRow(t.keys)", 1),
         "integer_storage": (sum_column("p.small[n] = big.NewInt(n)", 1)
                             + sum_column("p.ints.next(n)", 1)),

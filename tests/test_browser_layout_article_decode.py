@@ -40,7 +40,7 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
          .         12     26:\tplan := m.documentPlan(typ, 16, &budget)
          .        953     32:\tv, ok := p.read(plan)
          .        120    135:\titems = p.copyList(items, t.item.kind)
-         .         80    133:\titems = slices.Clone(items)
+         .         80    133:\treturn slices.Clone(items)
         20         20    134:\treturn items, true
          .        100    181:\trow := p.rows.newRow(t.keys)
 """
@@ -48,7 +48,7 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
     assert profile == {
         "total_objects": 1000,
         "categories": {
-            "list_storage": 850,
+            "list_storage": 770,
             "record_storage": 100,
             "integer_storage": 10,
             "text_storage": 5,
@@ -57,24 +57,45 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
         "category_parts": {
             "list_storage": {
                 "growth": 600,
+                "copy_total": 120,
                 "clone": 80,
-                "copy": 120,
-                "return": 50,
+                "int_pack": 40,
+                "return_box": 50,
             },
         },
         "category_percent": {
-            "list_storage": 85.0,
+            "list_storage": 77.0,
             "record_storage": 10.0,
             "integer_storage": 1.0,
             "text_storage": 0.5,
             "schema_storage": 1.2,
         },
-        "unclassified_objects": 23,
-        "classified_percent": 97.7,
+        "unclassified_objects": 103,
+        "classified_percent": 89.7,
     }
-    assert profile["categories"]["list_storage"] == sum(
-        profile["category_parts"]["list_storage"].values()
+    parts = profile["category_parts"]["list_storage"]
+    assert parts["copy_total"] == parts["clone"] + parts["int_pack"]
+    assert profile["categories"]["list_storage"] == (
+        parts["growth"] + parts["copy_total"] + parts["return_box"]
     )
+
+
+def test_article_allocation_profile_rejects_clone_outside_copy_total():
+    log = """Total: 100
+        10         10    132:\titems = append(items, x)
+         .          3    135:\titems = p.copyList(items, t.item.kind)
+         .          4    133:\treturn slices.Clone(items)
+         1          1    134:\treturn items, true
+         .          1    181:\trow := p.rows.newRow(t.keys)
+         .          1    102:\tp.small[n] = big.NewInt(n)
+         .          1    118:\treturn t.text.boxed(s), true
+"""
+    try:
+        article.parse_allocation_profile(log)
+    except ValueError as error:
+        assert "clone" in str(error)
+    else:
+        raise AssertionError("overlapping list-copy allocations were accepted")
 
 
 def test_article_allocation_profile_rejects_overlapping_source_counts():
