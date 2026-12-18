@@ -83,7 +83,7 @@ def parse_allocation_profile(log):
                          + sum_column("return items, true", 0)),
         "record_storage": sum_column("row := p.rows.newRow(t.keys)", 1),
         "integer_storage": (sum_column("p.small[n] = big.NewInt(n)", 1)
-                            + sum_column("return p.ints.next(n), true", 1)),
+                            + sum_column("p.ints.next(n)", 1)),
         "text_storage": sum_column("return t.text.boxed(s), true", 1),
     }
     if not all(categories.values()):

@@ -33,7 +33,7 @@ def test_article_allocation_profile_separates_document_storage_sources():
     log = """Total: 1000
 ROUTINE ======================== b-lang/bvm.(*documentCursor).read
          .          3    102:\tp.small[n] = big.NewInt(n)
-         .          7    106:\treturn p.ints.next(n), true
+         .          7    106:\tp.recent[i] = p.ints.next(n)
          .          5    118:\treturn t.text.boxed(s), true
         30         30    125:\treturn items, true
        600        600    132:\titems = append(items, x)

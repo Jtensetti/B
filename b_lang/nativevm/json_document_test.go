@@ -404,3 +404,24 @@ func TestDocumentDictionaryGrowth(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentReusesRecentSignedIntegersWithoutAliasingSlots(t *testing.T) {
+	m := documentTestMachine()
+	const input = "[[128,129,128,-1,-1,136,128],[-9223372036854775808,-9223372036854775808,9223372036854775807,9223372036854775808]]"
+	read := func() []any {
+		doc, ok := m.scanTypedJSONDocument(input, "List[List[Int]]")
+		if !ok || render(doc, "compact") != input {
+			t.Fatal("an integer changed after a collision or overflow")
+		}
+		return doc.([]any)
+	}
+	first, second := read(), read()
+	row, limits := first[0].([]any), first[1].([]any)
+	if row[0] != row[2] || row[3] != row[4] || limits[0] != limits[1] || row[0] == second[0].([]any)[0] {
+		t.Fatal("expected exact matches within one document only")
+	}
+	row[0] = nil
+	if render(row[2], "compact") != "128" || render(second, "compact") != input {
+		t.Fatal("changing one slot changed another")
+	}
+}

@@ -93,6 +93,7 @@ type documentCursor struct {
 	// Repeated small integers are common in nested lists. The integers
 	// are immutable. Never share a list slot or retain a previous document.
 	small    [128]*big.Int
+	recent   [8]*big.Int
 	scratch  []any
 	intCells []any
 }
@@ -145,7 +146,14 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 				}
 				return p.small[n], true
 			}
-			return p.ints.next(n), true
+			// Nearby fields often repeat a signed ID. Collisions evict
+			// only the reference here, never a value held by a prior row.
+			i := uint64(n) % uint64(len(p.recent))
+			if v := p.recent[i]; v != nil && v.Int64() == n {
+				return v, true
+			}
+			p.recent[i] = p.ints.next(n)
+			return p.recent[i], true
 		}
 		// recordInt consumes a syntactically valid integer even on overflow.
 		token := strings.TrimLeft(start[:len(start)-len(p.rest)], " \t\r\n")
