@@ -116,6 +116,9 @@ func TestTypedNestedCollections(t *testing.T) {
 		{"List[List[List[Int]]]", `[[[1],[]],[[0]]]`, true},
 		{"List[List[Dict[Text,Int]]]", `[[{"a":1,"b":2},{"a":3}]]`, true},
 		{"List[List[Meta]]", `[[{"flags":[[false]],"value":"ok"}]]`, true},
+		{"List[List[List[List[Int]]]]", `[[[[1,2],[3]],[[4,5],[6],[7]]],[[[8,9],[10]],[[11],[12,13]]]]`, true},
+		{"List[Dict[Text,List[Int]]]", `[{"a":[1,2]},{"b":[3],"c":[4,5],"\u0062":[6]}]`, false},
+		{"List[Dict[Text,List[Int]]]", `[{"a":[1,2]},{"b":[3],"b":[false]}]`, false},
 		{"List[List[Text]]", `[["x"],[false]]`, false},
 		{"List[List[Text]]", `[["x"],["y",]]`, false},
 		{"List[List[Text]]", `[["x"]]true`, false},
@@ -159,6 +162,29 @@ func TestEmptyDocumentLists(t *testing.T) {
 	for _, row := range rows {
 		if xs := row.([]any); xs == nil || cap(xs) != 0 {
 			t.Fatal("empty rows must be non-nil and grow independently")
+		}
+	}
+}
+
+func TestRepeatedDocumentLists(t *testing.T) {
+	m := documentTestMachine()
+	input := "[" + strings.Repeat("[2,4,8],", 1023) + "[2,4,8]]"
+	var rows []any
+	allocs := testing.AllocsPerRun(10, func() {
+		rows = m.decodeTypedJSON(input, "List[List[Int]]").([]any)
+	})
+	if len(rows) != 1024 || allocs >= 3*1024 {
+		t.Fatalf("%d rows took %.0f allocations", len(rows), allocs)
+	}
+	rows[0].([]any)[0] = nil
+	if rows[1].([]any)[0] == nil {
+		t.Fatal("two rows shared a writable slot")
+	}
+	for _, n := range []int{1, 31, 32, 33, 64} {
+		input := `[[[1],[` + strings.Repeat("2,", n-1) + `3]],[[4,5],[],[6]]]`
+		v, ok := m.scanTypedJSONDocument(input, "List[List[List[Int]]]")
+		if !ok || render(v, "compact") != input {
+			t.Fatalf("nested lists changed at length %d", n)
 		}
 	}
 }

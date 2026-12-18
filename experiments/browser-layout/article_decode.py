@@ -78,6 +78,7 @@ def parse_allocation_profile(log):
 
     categories = {
         "list_storage": (sum_column("items = append(items, x)", 0)
+                         + sum_column("items = slices.Clone(items)", 1)
                          + sum_column("return items, true", 0)),
         "record_storage": sum_column("row := p.rows.newRow(t.keys)", 1),
         "integer_storage": (sum_column("p.small[n] = big.NewInt(n)", 1)

@@ -90,7 +90,8 @@ type documentCursor struct {
 	ints typedJSONIntBlocks
 	// Repeated small integers are common in nested lists. The integers
 	// are immutable. Never share a list slot or retain a previous document.
-	small [128]*big.Int
+	small   [128]*big.Int
+	scratch []any
 }
 
 func (p *documentCursor) read(t *documentType) (any, bool) {
@@ -124,7 +125,10 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 		if p.take(']') {
 			return emptyListValue, true
 		}
-		items := []any{}
+		// A nested list cannot borrow its parent's in-progress cells.
+		items := p.scratch[:0]
+		p.scratch = nil
+		reuse := items != nil
 		for {
 			x, ok := p.read(t.item)
 			if !ok {
@@ -132,6 +136,13 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 			}
 			items = append(items, x)
 			if p.take(']') {
+				// The first list owns its storage. Reuse starts with the next row.
+				if !reuse {
+					p.scratch = []any{}
+				} else if cap(items) <= 32 {
+					p.scratch = items
+					items = slices.Clone(items)
+				}
 				return items, true
 			}
 			if !p.take(',') {

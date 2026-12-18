@@ -36,7 +36,8 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
          .          7    106:\treturn p.ints.next(n), true
          .          5    118:\treturn t.text.boxed(s), true
         30         30    125:\treturn items, true
-       800        800    132:\titems = append(items, x)
+       600        600    132:\titems = append(items, x)
+         .        200    133:\titems = slices.Clone(items)
         20         20    134:\treturn items, true
          .        100    181:\trow := p.rows.newRow(t.keys)
 """
