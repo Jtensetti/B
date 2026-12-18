@@ -99,12 +99,18 @@ func TestTypedNestedLists(t *testing.T) {
 	}{
 		{"List[List[Text]]", `[[],["avc1.42E01E","mp4a.40.2"],["a\nb","\ud83d\udc1d"]]`, true},
 		{"List[List[Int]]", `[[1,-2,9223372036854775808],[0]]`, true},
+		{"List[List[Bool]]", `[[true,false],[],[true]]`, true},
+		{"List[List[List[Int]]]", `[[[1],[]],[[0]]]`, true},
+		{"List[List[Dict[Text,Int]]]", `[[{"a":1,"b":2},{"a":3}]]`, true},
 		{"List[List[Meta]]", `[[{"flags":[[false]],"value":"ok"}]]`, true},
 		{"List[List[Text]]", `[["x"],[false]]`, false},
 		{"List[List[Text]]", `[["x"],["y",]]`, false},
 		{"List[List[Text]]", `[["x"]]true`, false},
 		{"List[List[Meta]]", `[[{"value":0,"value":"ok","flags":[]}]]`, false},
+		{"List[List[Dict[Text,Int]]]", `[[{"a":false,"\u0061":1}]]`, false},
+		{"List[List[Dict[Int,Int]]]", `[[{"0":1}]]`, false},
 		{"List[List[Float]]", `[[1,2.5]]`, false},
+		{strings.Repeat("List[", 16) + "Text" + strings.Repeat("]", 16), `[]`, false},
 	} {
 		if _, ok := m.scanTypedJSONDocument(tc.input, tc.typ); ok != tc.fast {
 			t.Errorf("unexpected typed path for %s %s", tc.typ, tc.input)
