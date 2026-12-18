@@ -44,7 +44,8 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
         20         20    134:\treturn items, true
          .        100    181:\trow := p.rows.newRow(t.keys)
 """
-    assert article.parse_allocation_profile(log) == {
+    profile = article.parse_allocation_profile(log)
+    assert profile == {
         "total_objects": 1000,
         "categories": {
             "list_storage": 850,
@@ -52,6 +53,14 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
             "integer_storage": 10,
             "text_storage": 5,
             "schema_storage": 12,
+        },
+        "category_parts": {
+            "list_storage": {
+                "growth": 600,
+                "clone": 80,
+                "copy": 120,
+                "return": 50,
+            },
         },
         "category_percent": {
             "list_storage": 85.0,
@@ -63,6 +72,9 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
         "unclassified_objects": 23,
         "classified_percent": 97.7,
     }
+    assert profile["categories"]["list_storage"] == sum(
+        profile["category_parts"]["list_storage"].values()
+    )
 
 
 def test_article_allocation_profile_rejects_overlapping_source_counts():
