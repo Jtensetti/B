@@ -18,7 +18,7 @@ type documentType struct {
 }
 
 func (m *machine) scanTypedJSONDocument(input, typ string) (any, bool) {
-	if len(m.typedRecordFields(typ)) == 0 {
+	if len(m.typedRecordFields(typ)) == 0 && !strings.HasPrefix(typ, "List[List[") {
 		return nil, false
 	}
 	budget := 256

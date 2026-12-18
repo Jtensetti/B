@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"unsafe"
@@ -90,6 +91,32 @@ func TestDocumentJSONSchemaLimits(t *testing.T) {
 	}
 }
 
+func TestTypedNestedLists(t *testing.T) {
+	m := documentTestMachine()
+	for _, tc := range []struct {
+		typ, input string
+		fast       bool
+	}{
+		{"List[List[Text]]", `[[],["avc1.42E01E","mp4a.40.2"],["a\nb","\ud83d\udc1d"]]`, true},
+		{"List[List[Int]]", `[[1,-2,9223372036854775808],[0]]`, true},
+		{"List[List[Meta]]", `[[{"flags":[[false]],"value":"ok"}]]`, true},
+		{"List[List[Text]]", `[["x"],[false]]`, false},
+		{"List[List[Text]]", `[["x"],["y",]]`, false},
+		{"List[List[Text]]", `[["x"]]true`, false},
+		{"List[List[Meta]]", `[[{"value":0,"value":"ok","flags":[]}]]`, false},
+		{"List[List[Float]]", `[[1,2.5]]`, false},
+	} {
+		if _, ok := m.scanTypedJSONDocument(tc.input, tc.typ); ok != tc.fast {
+			t.Errorf("unexpected typed path for %s %s", tc.typ, tc.input)
+		}
+		got, err := jsonObservation(func() any { return m.decodeTypedJSON(tc.input, tc.typ) })
+		want, expected := jsonObservation(func() any { return m.guardOwnedJSON(parseJSON(tc.input), tc.typ) })
+		if got != want || err != expected {
+			t.Errorf("%s %s: got %q / %q, want %q / %q", tc.typ, tc.input, got, err, want, expected)
+		}
+	}
+}
+
 func FuzzDocumentJSON(f *testing.F) {
 	for _, row := range []string{documentRow, `{}`, `{"n":true}`, documentRow + "," + documentRow} {
 		f.Add(row)
@@ -98,6 +125,27 @@ func FuzzDocumentJSON(f *testing.F) {
 	f.Fuzz(func(t *testing.T, row string) {
 		checkDocumentJSON(t, m, `{"items":[`+row+`],"title":"ok"}`)
 	})
+}
+
+func BenchmarkNestedLists(b *testing.B) {
+	m := documentTestMachine()
+	offers := make([]string, 128)
+	for i := range offers {
+		offers[i] = fmt.Sprintf(`["avc1.42%02x1E","mp4a.40.2"]`, i)
+	}
+	for _, tc := range []struct{ name, typ, input string }{
+		{"codec1", "List[List[Text]]", "[" + offers[0] + "]"},
+		{"codecs128", "List[List[Text]]", "[" + strings.Join(offers, ",") + "]"},
+		{"table1024", "List[List[Int]]", "[" + strings.Repeat("[2,4,8],", 1023) + "[2,4,8]]"},
+		{"pairs4096", "List[List[Text]]", "[" + strings.Repeat(`["🐝","Åäö"],`, 4095) + `["🐝","Åäö"]]`},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				m.decodeTypedJSON(tc.input, tc.typ)
+			}
+		})
+	}
 }
 
 func BenchmarkNestedDocument(b *testing.B) {
