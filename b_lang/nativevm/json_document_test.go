@@ -91,13 +91,19 @@ func TestDocumentJSONSchemaLimits(t *testing.T) {
 	}
 }
 
-func TestTypedNestedLists(t *testing.T) {
+func TestTypedNestedCollections(t *testing.T) {
 	m := documentTestMachine()
 	for _, tc := range []struct {
 		typ, input string
 		fast       bool
 	}{
 		{"List[List[Text]]", `[[],["avc1.42E01E","mp4a.40.2"],["a\nb","\ud83d\udc1d"]]`, true},
+		{"List[Dict[Text,Int]]", `[{"start":0,"end":10},{},{"end":9223372036854775808}]`, true},
+		{"List[Dict[Text,List[Text]]]", `[{"å":["日本語"],"b":[],"c":[],"d":[],"e":[]}]`, true},
+		{"List[Dict[Text,Int]]", `[{"a":1,"\u0061":2}]`, false},
+		{"List[Dict[Text,Int]]", `[{"a":1},{"a":true}]`, false},
+		{"List[Dict[Text,Int]]", `[{"a":1},]`, false},
+		{"List[Dict[Int,Int]]", `[{"1":2}]`, false},
 		{"List[List[Int]]", `[[1,-2,9223372036854775808],[0]]`, true},
 		{"List[List[Bool]]", `[[true,false],[],[true]]`, true},
 		{"List[List[List[Int]]]", `[[[1],[]],[[0]]]`, true},
