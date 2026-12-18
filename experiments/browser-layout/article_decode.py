@@ -1,0 +1,200 @@
+"""Measure the frozen QH article decoder without running layout or painting."""
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import sys
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+from measure import digest, fixtures
+import noise
+
+
+ARTICLE_SHA256 = "07477681faf3dd702ff42bab2771d387bc7974fc5c08ea9831902877e795f6bd"
+ARTICLE_NODES = 2026
+ARTICLE_ATOMS = 5051
+SUMMARY = b"[2026,5051,0,0]\n"
+SUMMARY_LINE = "print write_json([tally(doc.nodes), tally(doc.atoms), tally(doc.css), tally(doc.palette)])"
+BENCHMARK = re.compile(
+    r"^BenchmarkRuntimeProgram-\d+\s+\d+\s+([0-9.]+)\s+ns/op.*?\s+(\d+)\s+B/op\s+(\d+)\s+allocs/op\s*$",
+    re.MULTILINE,
+)
+
+
+def percentile(values, proportion=.95):
+    ordered = sorted(values)
+    return ordered[math.ceil(proportion * len(ordered)) - 1]
+
+
+def summarize_rows(rows, keys):
+    return {key: {"median": statistics.median(row[key] for row in rows),
+                  "p95": percentile([row[key] for row in rows])}
+            for key in keys}
+
+
+def fixed_article(browser):
+    articles = [model for name, model in fixtures(browser) if name == "article"]
+    if len(articles) != 1:
+        raise ValueError("frozen browser fixtures must contain exactly one article")
+    model = articles[0]
+    raw = json.dumps(model).encode()
+    if (digest(raw) != ARTICLE_SHA256 or len(model.get("nodes", [])) != ARTICLE_NODES
+            or len(model.get("atoms", [])) != ARTICLE_ATOMS or model.get("css") != ""
+            or model.get("palette") != {}):
+        raise ValueError("article workload differs from the frozen browser-layout fixture")
+    return model, raw
+
+
+def parse_benchmarks(log):
+    rows = [{"ns_per_op": float(ns), "bytes_per_op": int(size),
+             "allocations_per_op": int(objects)}
+            for ns, size, objects in BENCHMARK.findall(log)]
+    if not rows:
+        raise ValueError("BenchmarkRuntimeProgram did not report benchmark memory metrics")
+    return rows
+
+
+def allocation_measure(go, nativevm, bir, input_path, count, benchtime):
+    env = dict(os.environ, BEE_BENCH_COMB=str(bir), BEE_BENCH_INPUT=str(input_path),
+               CGO_ENABLED="0", GOFLAGS="", GOWORK="off", GOENV="off",
+               GOTOOLCHAIN="local", GOPROXY="off")
+    command = [str(go), "test", "-mod=vendor", "-run", "^$", "-bench",
+               "^BenchmarkRuntimeProgram$", f"-benchtime={benchtime}x", f"-count={count}",
+               "-benchmem"]
+    run = subprocess.run(command, cwd=nativevm, env=env, text=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+    if run.returncode != 0:
+        raise RuntimeError(run.stderr or run.stdout)
+    rows = parse_benchmarks(run.stdout)
+    if len(rows) != count:
+        raise ValueError(f"expected {count} allocation samples, got {len(rows)}")
+    return {
+        "valid": True,
+        "iterations_per_sample": benchtime,
+        "stats": summarize_rows(rows, ["ns_per_op", "bytes_per_op", "allocations_per_op"]),
+        "samples": rows,
+        "log_sha256": digest(run.stdout.encode()),
+    }
+
+
+def build_programs(bvm, root):
+    source = (HERE / "article_decode.bee").read_text()
+    if source.count(SUMMARY_LINE) != 1:
+        raise ValueError("article decoder summary line is not unique")
+    decode = root / "article-decode"
+    bir = root / "article-decode.bir"
+    roundtrip_source = root / "article-roundtrip.bee"
+    roundtrip_source.write_text(source.replace(SUMMARY_LINE, "print write_json(doc)"))
+    roundtrip = root / "article-roundtrip"
+    commands = [
+        [bvm, "build", HERE / "article_decode.bee", "--edition", "0.38", "-o", decode],
+        [bvm, "build", HERE / "article_decode.bee", "--edition", "0.38", "--target", "bir", "-o", bir],
+        [bvm, "build", roundtrip_source, "--edition", "0.38", "-o", roundtrip],
+    ]
+    for command in commands:
+        subprocess.run([str(value) for value in command], cwd=HERE, check=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return decode, bir, roundtrip
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("browser", type=Path)
+    parser.add_argument("bvm", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--go", type=Path, default=Path("go"))
+    parser.add_argument("--nativevm", type=Path, default=ROOT / "b_lang" / "nativevm")
+    parser.add_argument("--blocks", type=int, default=3)
+    parser.add_argument("--size", type=int, default=21)
+    parser.add_argument("--gc-samples", type=int, default=21)
+    parser.add_argument("--allocation-samples", type=int, default=7)
+    parser.add_argument("--allocation-iterations", type=int, default=21)
+    args = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("the decode-only series uses the Linux peak-RSS wrapper")
+    if (args.blocks < 1 or args.size < 2 or args.gc_samples < 2
+            or args.allocation_samples < 2 or args.allocation_iterations < 1):
+        parser.error("sample counts must preserve a warm control and a measurable tail")
+    if not args.bvm.is_file() or not args.nativevm.is_dir():
+        parser.error("bvm and nativevm paths must exist")
+    go_version = subprocess.check_output([args.go, "version"], text=True).strip()
+    if go_version != "go version go1.25.14 linux/amd64":
+        parser.error("the locked allocation series requires Go 1.25.14 linux/amd64")
+    model, data = fixed_article(args.browser.resolve())
+    report = {
+        "protocol": "qh-article-decode-1",
+        "browser": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=args.browser,
+                                           text=True).strip(),
+        "go": go_version,
+        "blocks": args.blocks,
+        "size": args.size,
+        "gc_samples": args.gc_samples,
+        "allocation_samples": args.allocation_samples,
+        "allocation_iterations": args.allocation_iterations,
+        "input": {"sha256": digest(data), "bytes": len(data),
+                  "nodes": len(model["nodes"]), "atoms": len(model["atoms"])},
+        "sources": {name: digest((HERE / name).read_bytes()) for name in
+                    ("article_decode.py", "article_decode.bee", "noise.py", "measure.py",
+                     "dictionaries.py", "peak.c")},
+        "bvm": digest(args.bvm.read_bytes()),
+    }
+    with args.output.open("x") as output, tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        input_path = root / "article.json"
+        input_path.write_bytes(data)
+        try:
+            peak = root / "peak"
+            subprocess.run(["cc", HERE / "peak.c", "-o", peak], check=True)
+            decode, bir, roundtrip = build_programs(args.bvm.resolve(), root)
+            full = subprocess.run([roundtrip], input=data, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=30)
+            report["roundtrip"] = {
+                "valid": full.returncode == 0 and not full.stderr
+                         and json.loads(full.stdout) == model,
+                "stdout": digest(full.stdout),
+                "stderr": digest(full.stderr),
+            }
+            report["binary"] = digest(decode.read_bytes())
+            report["bir"] = digest(bir.read_bytes())
+            arms = {name: decode for name in ("baseline", "candidate", "control")}
+            fresh = noise.compare(peak, arms, "article-decode", model, args.size,
+                                  args.blocks, args.gc_samples)
+            gc = fresh.pop("diagnostics")["gc"]
+            expected = digest(SUMMARY)
+            fresh["valid"] &= all(row["output"] == expected for row in fresh["samples"])
+            gc["valid"] &= all(row["output"] == expected for row in gc["samples"])
+            gc["stats"] = summarize_rows(gc["samples"], ["ns", "clock_ms", "collections"])
+            report["fresh_process"] = fresh
+            report["gc"] = gc
+            report["allocations"] = allocation_measure(
+                args.go, args.nativevm.resolve(), bir, input_path,
+                args.allocation_samples, args.allocation_iterations)
+            report["valid"] = all(report[key]["valid"] for key in
+                                  ("roundtrip", "fresh_process", "gc", "allocations"))
+        finally:
+            json.dump(report, output, indent=2)
+            output.write("\n")
+    concise = {
+        "valid": report["valid"],
+        "roundtrip": report["roundtrip"],
+        "fresh_process": {key: report["fresh_process"][key] for key in ("valid", "blocks")},
+        "gc": {key: report["gc"][key] for key in
+               ("valid", "wall_gc_correlation", "stats")},
+        "allocations": {key: report["allocations"][key] for key in
+                        ("valid", "iterations_per_sample", "stats")},
+    }
+    print(json.dumps(concise, indent=2))
+    return 0 if report["valid"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

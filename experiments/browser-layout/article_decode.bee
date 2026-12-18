@@ -1,0 +1,6 @@
+record Element { editable: Bool, tag: Text, ident: Text, classes: List[Text], style: Text, href: Text, hidden: Bool, ordinal: Int, ref: Int, listener: Bool, parent: Int, children: List[Int], path: List[Int] }
+record Atom { kind: Text, data: Text, node: Int }
+record Document { nodes: List[Element], atoms: List[Atom], css: Text, palette: Dict[Text, Dict[Text,Text]] }
+
+let doc: Document = read_json(read_input())
+print write_json([tally(doc.nodes), tally(doc.atoms), tally(doc.css), tally(doc.palette)])
