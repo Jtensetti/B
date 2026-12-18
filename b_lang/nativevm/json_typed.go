@@ -398,17 +398,36 @@ func reserveTypedJSONRows(rows []any, capacity int) []any {
 // Batch small rows without ever pooling or overwriting a live record. Start
 // with one row and cap blocks so a surviving record retains at most 64 rows.
 type typedJSONRowBlocks struct {
-	remaining []smallObject
-	size      int
+	one   typedJSONBlock[[1]any]
+	two   typedJSONBlock[[2]any]
+	three typedJSONBlock[[3]any]
+	four  typedJSONBlock[[4]any]
 }
 
 func (b *typedJSONRowBlocks) newRow(keys []string) *object {
-	if len(keys) > 4 {
+	switch len(keys) {
+	case 1:
+		return b.one.next(keys)
+	case 2:
+		return b.two.next(keys)
+	case 3:
+		return b.three.next(keys)
+	case 0, 4: // Dictionaries start empty and can grow to four fields inline.
+		return b.four.next(keys)
+	default:
 		return newTypedObject(keys)
 	}
+}
+
+type typedJSONBlock[T any] struct {
+	remaining []inlineObject[T]
+	size      int
+}
+
+func (b *typedJSONBlock[T]) next(keys []string) *object {
 	if len(b.remaining) == 0 {
 		b.size = min(64, max(1, b.size*2))
-		b.remaining = make([]smallObject, b.size)
+		b.remaining = make([]inlineObject[T], b.size)
 	}
 	row := &b.remaining[0]
 	b.remaining = b.remaining[1:]

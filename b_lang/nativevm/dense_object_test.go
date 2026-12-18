@@ -7,7 +7,7 @@ import (
 
 func TestDenseRecordsOwnOneAllocation(t *testing.T) {
 	var saved *object
-	for n := 5; n <= maxDenseFields; n++ {
+	for n := 1; n <= maxDenseFields; n++ {
 		keys := make([]string, n+1)
 		for i := range keys {
 			keys[i] = fmt.Sprintf("c%d", i)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -253,6 +254,27 @@ func TestTypedJSONInlineRecordSemantics(t *testing.T) {
 	wide.setTyped(4, integer(7))
 	if len(wide.slots()) != 5 || wide.value(4).(interface{ String() string }).String() != "7" {
 		t.Fatal("wide typed record should use dense cells")
+	}
+}
+
+func TestTypedJSONSmallRecordWidths(t *testing.T) {
+	var blocks typedJSONRowBlocks
+	keys := []string{"a", "b", "c", "d"}
+	for i := 0; i < 130; i++ {
+		for n := 1; n <= len(keys); n++ {
+			row := blocks.newRow(keys[:n:n])
+			row.setTyped(n-1, true)
+			copy := row.copy()
+			for _, o := range []*object{row, copy} {
+				if got := reflect.ValueOf(o.storage).Elem().Len(); got != n {
+					t.Fatalf("%d fields reserved %d cells", n, got)
+				}
+			}
+			row.set("extra", false)
+			if row.value(n-1) != true || copy.value(n-1) != true || len(copy.keys) != n {
+				t.Fatal("extension changed a field or its copy")
+			}
+		}
 	}
 }
 

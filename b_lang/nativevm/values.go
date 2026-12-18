@@ -25,8 +25,6 @@ type inlineObject[T any] struct {
 	cells T
 }
 
-type smallObject = inlineObject[[4]any]
-
 // Storing a slice in an interface boxes its header separately from both
 // the object and the backing array. Point into the row itself instead.
 func newInlineObject[T any](keys []string) *object {
@@ -47,7 +45,13 @@ func newTypedObject(keys []string) *object {
 	// Pair neighboring widths to keep padding bounded. Only the logical
 	// field count is visible to readers, copies and extensions.
 	switch len(keys) {
-	case 0, 1, 2, 3, 4:
+	case 1:
+		return newInlineObject[[1]any](keys)
+	case 2:
+		return newInlineObject[[2]any](keys)
+	case 3:
+		return newInlineObject[[3]any](keys)
+	case 0, 4:
 		return newInlineObject[[4]any](keys)
 	case 5, 6:
 		return newInlineObject[[6]any](keys)
@@ -84,6 +88,12 @@ func newTypedObject(keys []string) *object {
 func (o *object) slots() []any {
 	n := len(o.keys)
 	switch cells := o.storage.(type) {
+	case *[1]any:
+		return cells[:n:n]
+	case *[2]any:
+		return cells[:n:n]
+	case *[3]any:
+		return cells[:n:n]
 	case *[4]any:
 		return cells[:n:n]
 	case *[6]any:
