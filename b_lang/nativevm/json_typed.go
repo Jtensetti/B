@@ -221,7 +221,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 	var lastKey [32][2]fieldToken
 	var blocks typedJSONRowBlocks
 	var integers typedJSONIntBlocks
-	useBlocks := len(input) >= typedJSONBlockThreshold && len(fields) <= 4
+	useBlocks := len(input) >= typedJSONBlockThreshold && typedJSONBlockWidth(len(fields))
 	if p.take(']') {
 		return rows, "", p.atEnd()
 	}
@@ -233,7 +233,7 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		// As in the canonical typed guard, object order follows the schema
 		// rather than the input. Reject duplicates here by falling back.
 		// Medium arrays also benefit from blocks after a confirmed prefix.
-		if len(rows) == 64 && len(fields) <= 4 {
+		if len(rows) == 64 && typedJSONBlockWidth(len(fields)) {
 			useBlocks = true
 		}
 		var obj *object
@@ -395,25 +395,33 @@ func reserveTypedJSONRows(rows []any, capacity int) []any {
 	return larger
 }
 
-// Batch small rows without ever pooling or overwriting a live record. Start
-// with one row and cap blocks so a surviving record retains at most 64 rows.
+// Batch dense rows without ever pooling or overwriting a live record. The
+// wide lane holds at most 21 twelve-cell rows, below the existing small-lane
+// bound of 64 four-cell rows retained by any surviving record.
+func typedJSONBlockWidth(width int) bool {
+	return width >= 1 && width <= 4 || width == 11 || width == 12
+}
+
 type typedJSONRowBlocks struct {
-	one   typedJSONBlock[[1]any]
-	two   typedJSONBlock[[2]any]
-	three typedJSONBlock[[3]any]
-	four  typedJSONBlock[[4]any]
+	one    typedJSONBlock[[1]any]
+	two    typedJSONBlock[[2]any]
+	three  typedJSONBlock[[3]any]
+	four   typedJSONBlock[[4]any]
+	twelve typedJSONBlock[[12]any]
 }
 
 func (b *typedJSONRowBlocks) newRow(keys []string) *object {
 	switch len(keys) {
 	case 1:
-		return b.one.next(keys)
+		return b.one.next(keys, 64)
 	case 2:
-		return b.two.next(keys)
+		return b.two.next(keys, 64)
 	case 3:
-		return b.three.next(keys)
+		return b.three.next(keys, 64)
 	case 0, 4: // Dictionaries start empty and can grow to four fields inline.
-		return b.four.next(keys)
+		return b.four.next(keys, 64)
+	case 11, 12:
+		return b.twelve.next(keys, 21)
 	default:
 		return newTypedObject(keys)
 	}
@@ -424,9 +432,9 @@ type typedJSONBlock[T any] struct {
 	size      int
 }
 
-func (b *typedJSONBlock[T]) next(keys []string) *object {
+func (b *typedJSONBlock[T]) next(keys []string, limit int) *object {
 	if len(b.remaining) == 0 {
-		b.size = min(64, max(1, b.size*2))
+		b.size = min(limit, max(1, b.size*2))
 		b.remaining = make([]inlineObject[T], b.size)
 	}
 	row := &b.remaining[0]
