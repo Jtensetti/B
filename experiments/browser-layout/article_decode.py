@@ -28,6 +28,8 @@ BENCHMARK = re.compile(
     r"^BenchmarkRuntimeProgram-\d+\s+\d+\s+([0-9.]+)\s+ns/op.*?\s+(\d+)\s+B/op\s+(\d+)\s+allocs/op\s*$",
     re.MULTILINE,
 )
+PROFILE_TOTAL = re.compile(r"^Total:\s+(\d+)$", re.MULTILINE)
+PROFILE_LINE = re.compile(r"^\s*(\.|\d+)\s+(\.|\d+)\s+\d+:\s*(.*?)\s*$", re.MULTILINE)
 
 
 def percentile(values, proportion=.95):
@@ -63,6 +65,41 @@ def parse_benchmarks(log):
     return rows
 
 
+def parse_allocation_profile(log):
+    total = PROFILE_TOTAL.search(log)
+    if not total:
+        raise ValueError("allocation profile did not report a total")
+    lines = [(0 if flat == "." else int(flat), 0 if cumulative == "." else int(cumulative),
+              source)
+             for flat, cumulative, source in PROFILE_LINE.findall(log)]
+
+    def sum_column(fragment, column):
+        return sum(row[column] for row in lines if fragment in row[2])
+
+    categories = {
+        "list_storage": (sum_column("items = append(items, x)", 0)
+                         + sum_column("return items, true", 0)),
+        "record_storage": sum_column("row := p.rows.newRow(t.keys)", 1),
+        "integer_storage": (sum_column("p.small[n] = big.NewInt(n)", 1)
+                            + sum_column("return p.ints.next(n), true", 1)),
+        "text_storage": sum_column("return t.text.boxed(s), true", 1),
+    }
+    if not all(categories.values()):
+        raise ValueError("allocation profile is missing a document decoder category")
+    total_objects = int(total.group(1))
+    classified = sum(categories.values())
+    if classified > total_objects:
+        raise ValueError("allocation profile categories overlap")
+    return {
+        "total_objects": total_objects,
+        "categories": categories,
+        "category_percent": {key: round(100 * value / total_objects, 3)
+                             for key, value in categories.items()},
+        "unclassified_objects": total_objects - classified,
+        "classified_percent": round(100 * classified / total_objects, 3),
+    }
+
+
 def allocation_measure(go, nativevm, bir, input_path, count, benchtime):
     env = dict(os.environ, BEE_BENCH_COMB=str(bir), BEE_BENCH_INPUT=str(input_path),
                CGO_ENABLED="0", GOFLAGS="", GOWORK="off", GOENV="off",
@@ -84,6 +121,36 @@ def allocation_measure(go, nativevm, bir, input_path, count, benchtime):
         "samples": rows,
         "log_sha256": digest(run.stdout.encode()),
     }
+
+
+def allocation_profile(go, nativevm, bir, input_path, root, benchtime):
+    profile = root / "article-allocations.pprof"
+    binary = root / "article-allocation.test"
+    env = dict(os.environ, BEE_BENCH_COMB=str(bir), BEE_BENCH_INPUT=str(input_path),
+               CGO_ENABLED="0", GOFLAGS="", GOWORK="off", GOENV="off",
+               GOTOOLCHAIN="local", GOPROXY="off")
+    command = [str(go), "test", "-mod=vendor", "-run", "^$", "-bench",
+               "^BenchmarkRuntimeProgram$", f"-benchtime={benchtime}x", "-count=1",
+               "-benchmem", f"-memprofile={profile}", "-memprofilerate=1", "-o", str(binary)]
+    run = subprocess.run(command, cwd=nativevm, env=env, text=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
+    if run.returncode != 0:
+        raise RuntimeError(run.stderr or run.stdout)
+    rows = parse_benchmarks(run.stdout)
+    if len(rows) != 1:
+        raise ValueError(f"expected one profiled allocation sample, got {len(rows)}")
+    listed = subprocess.run(
+        [str(go), "tool", "pprof", "-alloc_objects", "-list",
+         "b-lang/bvm.*documentCursor.*read", str(profile)],
+        cwd=nativevm, env=env, text=True, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, timeout=60)
+    if listed.returncode != 0:
+        raise RuntimeError(listed.stderr or listed.stdout)
+    parsed = parse_allocation_profile(listed.stdout)
+    return {"valid": parsed["classified_percent"] >= 98,
+            "iterations": benchtime, "benchmark": rows[0], **parsed,
+            "profile_sha256": digest(profile.read_bytes()),
+            "listing_sha256": digest(listed.stdout.encode())}
 
 
 def build_programs(bvm, root):
@@ -118,6 +185,7 @@ def main():
     parser.add_argument("--gc-samples", type=int, default=21)
     parser.add_argument("--allocation-samples", type=int, default=7)
     parser.add_argument("--allocation-iterations", type=int, default=21)
+    parser.add_argument("--allocation-profile", action="store_true")
     args = parser.parse_args()
     if sys.platform != "linux":
         parser.error("the decode-only series uses the Linux peak-RSS wrapper")
@@ -178,8 +246,15 @@ def main():
             report["allocations"] = allocation_measure(
                 args.go, args.nativevm.resolve(), bir, input_path,
                 args.allocation_samples, args.allocation_iterations)
-            report["valid"] = all(report[key]["valid"] for key in
-                                  ("roundtrip", "fresh_process", "gc", "allocations"))
+            if args.allocation_profile:
+                report["allocation_profile"] = allocation_profile(
+                    args.go, args.nativevm.resolve(), bir, input_path, root,
+                    args.allocation_iterations)
+                report["allocation_profile"]["dictionary_entries"] = len(model["palette"])
+            checked = ["roundtrip", "fresh_process", "gc", "allocations"]
+            if args.allocation_profile:
+                checked.append("allocation_profile")
+            report["valid"] = all(report[key]["valid"] for key in checked)
         finally:
             json.dump(report, output, indent=2)
             output.write("\n")
@@ -192,6 +267,10 @@ def main():
         "allocations": {key: report["allocations"][key] for key in
                         ("valid", "iterations_per_sample", "stats")},
     }
+    if args.allocation_profile:
+        concise["allocation_profile"] = {key: report["allocation_profile"][key] for key in
+                                          ("valid", "benchmark", "categories", "category_percent",
+                                           "classified_percent", "dictionary_entries")}
     print(json.dumps(concise, indent=2))
     return 0 if report["valid"] else 1
 

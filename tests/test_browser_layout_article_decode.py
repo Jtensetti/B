@@ -29,6 +29,36 @@ PASS
     ]
 
 
+def test_article_allocation_profile_separates_document_storage_sources():
+    log = """Total: 1000
+ROUTINE ======================== b-lang/bvm.(*documentCursor).read
+         .          3    102:\tp.small[n] = big.NewInt(n)
+         .          7    106:\treturn p.ints.next(n), true
+         .          5    118:\treturn t.text.boxed(s), true
+        30         30    125:\treturn items, true
+       800        800    132:\titems = append(items, x)
+        20         20    134:\treturn items, true
+         .        100    181:\trow := p.rows.newRow(t.keys)
+"""
+    assert article.parse_allocation_profile(log) == {
+        "total_objects": 1000,
+        "categories": {
+            "list_storage": 850,
+            "record_storage": 100,
+            "integer_storage": 10,
+            "text_storage": 5,
+        },
+        "category_percent": {
+            "list_storage": 85.0,
+            "record_storage": 10.0,
+            "integer_storage": 1.0,
+            "text_storage": 0.5,
+        },
+        "unclassified_objects": 35,
+        "classified_percent": 96.5,
+    }
+
+
 def test_article_fixture_rejects_shape_drift_even_with_matching_digest():
     model = {"nodes": [None] * article.ARTICLE_NODES,
              "atoms": [None] * article.ARTICLE_ATOMS, "css": "", "palette": {}}
