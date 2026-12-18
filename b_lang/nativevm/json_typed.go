@@ -321,15 +321,11 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 		// index repeatedly for medium arrays. The later hint retains
 		// the original large-array limit and validation threshold.
 		if useBlocks && (len(rows) == 256 || len(rows) == typedJSONReserveAfter && len(p.rest) >= typedJSONBlockThreshold) {
-			capacity := typedJSONEstimatedRows(len(rows), len(input)-len(p.rest), len(p.rest))
+			limit := typedJSONReserveLimit
 			if len(rows) == 256 {
-				capacity = min(capacity, typedJSONReserveAfter)
+				limit = typedJSONReserveAfter
 			}
-			if capacity > cap(rows)*2 {
-				larger := make([]any, len(rows), capacity)
-				copy(larger, rows)
-				rows = larger
-			}
+			rows = reserveTypedJSONRows(rows, len(input), len(p.rest), limit)
 		}
 		if p.take(']') {
 			if !p.atEnd() {
@@ -387,6 +383,16 @@ func typedJSONEstimatedRows(rows, used, remaining int) int {
 	average := max(1, used/rows)
 	more := min(typedJSONReserveLimit, remaining/average)
 	return min(typedJSONReserveLimit, rows+more)
+}
+
+func reserveTypedJSONRows(rows []any, total, remaining, limit int) []any {
+	capacity := min(limit, typedJSONEstimatedRows(len(rows), total-remaining, remaining))
+	if capacity <= cap(rows)*2 {
+		return rows
+	}
+	larger := make([]any, len(rows), capacity)
+	copy(larger, rows)
+	return larger
 }
 
 // Batch small rows without ever pooling or overwriting a live record. Start

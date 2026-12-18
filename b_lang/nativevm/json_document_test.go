@@ -195,6 +195,28 @@ func TestRepeatedDocumentLists(t *testing.T) {
 	}
 }
 
+func TestDocumentOuterListReserve(t *testing.T) {
+	m := documentTestMachine()
+	const typ = "List[List[Int]]"
+	prefix := "[" + strings.Repeat("[2,4,8],", 1023)
+	input := prefix + "[2,4,8]]"
+	v, ok := m.scanTypedJSONDocument(input, typ)
+	if !ok || cap(v.([]any)) != 1024 || render(v, "compact") != input {
+		t.Fatal("uniform rows must fit in one final allocation")
+	}
+	for _, tail := range []string{"[false]]", "]", "[]]true"} {
+		if _, ok = m.scanTypedJSONDocument(prefix+tail, typ); ok {
+			t.Fatalf("accepted malformed suffix %q", tail)
+		}
+	}
+	// A wide last item must not inflate the outer table without bound.
+	input = prefix + "[" + strings.Repeat("0,", 1<<15) + "1]]"
+	v, ok = m.scanTypedJSONDocument(input, typ)
+	if !ok || cap(v.([]any)) > 4096 || render(v, "compact") != input {
+		t.Fatal("wide row changed the outer table")
+	}
+}
+
 func BenchmarkNestedLists(b *testing.B) {
 	m := documentTestMachine()
 	offers := make([]string, 128)

@@ -27,7 +27,7 @@ func (m *machine) scanTypedJSONDocument(input, typ string) (any, bool) {
 	if plan == nil {
 		return nil, false
 	}
-	var p documentCursor
+	p := documentCursor{root: plan, size: len(input)}
 	p.rest = input
 	v, ok := p.read(plan)
 	return v, ok && p.atEnd()
@@ -86,6 +86,8 @@ func (m *machine) documentPlan(typ string, depth int, budget *int) *documentType
 
 type documentCursor struct {
 	orderedJSONCursor
+	root *documentType
+	size int
 	rows typedJSONRowBlocks
 	ints typedJSONIntBlocks
 	// Repeated small integers are common in nested lists. The integers
@@ -158,6 +160,11 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 				return nil, false
 			}
 			items = append(items, x)
+			// Only the root can estimate its row count from the bytes left.
+			// A nested list's suffix includes unrelated fields.
+			if len(items) == 256 && t == p.root && len(p.rest) >= 4<<10 {
+				items = reserveTypedJSONRows(items, p.size, len(p.rest), 4096)
+			}
 			if p.take(']') {
 				// The first list owns its storage. Reuse starts with the next row.
 				if !reuse {
