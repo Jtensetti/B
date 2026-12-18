@@ -76,11 +76,14 @@ def parse_allocation_profile(log):
     def sum_column(fragment, column):
         return sum(row[column] for row in lines if fragment in row[2])
 
+    list_storage = {
+        "growth": sum_column("items = append(items, x)", 0),
+        "clone": sum_column("items = slices.Clone(items)", 1),
+        "copy": sum_column("items = p.copyList(", 1),
+        "return": sum_column("return items, true", 0),
+    }
     categories = {
-        "list_storage": (sum_column("items = append(items, x)", 0)
-                         + sum_column("items = slices.Clone(items)", 1)
-                         + sum_column("items = p.copyList(", 1)
-                         + sum_column("return items, true", 0)),
+        "list_storage": sum(list_storage.values()),
         "record_storage": sum_column("row := p.rows.newRow(t.keys)", 1),
         "integer_storage": (sum_column("p.small[n] = big.NewInt(n)", 1)
                             + sum_column("p.ints.next(n)", 1)),
@@ -98,6 +101,7 @@ def parse_allocation_profile(log):
     return {
         "total_objects": total_objects,
         "categories": categories,
+        "category_parts": {"list_storage": list_storage},
         "category_percent": {key: round(100 * value / total_objects, 3)
                              for key, value in categories.items()},
         "unclassified_objects": total_objects - classified,
@@ -274,8 +278,9 @@ def main():
     }
     if args.allocation_profile:
         concise["allocation_profile"] = {key: report["allocation_profile"][key] for key in
-                                          ("valid", "benchmark", "categories", "category_percent",
-                                           "classified_percent", "dictionary_entries")}
+                                          ("valid", "benchmark", "categories", "category_parts",
+                                           "category_percent", "classified_percent",
+                                           "dictionary_entries")}
     print(json.dumps(concise, indent=2))
     return 0 if report["valid"] else 1
 
