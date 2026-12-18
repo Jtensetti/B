@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Jtensetti/queens-hive
-          ref: 96b9c32af1e0c5e665a083ce814eba40c9c1d4be
+          ref: 4b08b200f9f62048fbef3a309604ddf63e5305b4
           path: browser
           persist-credentials: false
       - uses: actions/setup-go@v5
@@ -48,6 +48,7 @@ jobs:
           python-version: '3.15'
       - name: Build the locked Bee VM offline
         run: |
+          test "$(git -C browser rev-parse HEAD)" = 4b08b200f9f62048fbef3a309604ddf63e5305b4
           test "$(go version)" = 'go version go1.25.14 linux/amd64'
           (cd b_lang/nativevm && go build -trimpath -buildvcs=false -o "$RUNNER_TEMP/bvm" .)
       - name: Profile allocations; shared-runner time is diagnostic only
