@@ -120,10 +120,10 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 		if !p.take('[') {
 			return nil, false
 		}
-		items := []any{}
 		if p.take(']') {
-			return items, true
+			return emptyListValue, true
 		}
+		items := []any{}
 		for {
 			x, ok := p.read(t.item)
 			if !ok {

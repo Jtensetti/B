@@ -133,6 +133,23 @@ func FuzzDocumentJSON(f *testing.F) {
 	})
 }
 
+func TestEmptyDocumentLists(t *testing.T) {
+	m := documentTestMachine()
+	input := "[" + strings.Repeat("[],", 1023) + "[]]"
+	var rows []any
+	allocs := testing.AllocsPerRun(10, func() {
+		rows = m.decodeTypedJSON(input, "List[List[Int]]").([]any)
+	})
+	if len(rows) != 1024 || allocs >= 1024 {
+		t.Fatalf("%d empty rows took %.0f allocations", len(rows), allocs)
+	}
+	for _, row := range rows {
+		if xs := row.([]any); xs == nil || cap(xs) != 0 {
+			t.Fatal("empty rows must be non-nil and grow independently")
+		}
+	}
+}
+
 func BenchmarkNestedLists(b *testing.B) {
 	m := documentTestMachine()
 	offers := make([]string, 128)
@@ -142,6 +159,8 @@ func BenchmarkNestedLists(b *testing.B) {
 	for _, tc := range []struct{ name, typ, input string }{
 		{"codec1", "List[List[Text]]", "[" + offers[0] + "]"},
 		{"codecs128", "List[List[Text]]", "[" + strings.Join(offers, ",") + "]"},
+		{"empty1024", "List[List[Int]]", "[" + strings.Repeat("[],", 1023) + "[]]"},
+		{"mixed1024", "List[List[Int]]", "[" + strings.Repeat("[],[2,4,8],", 511) + "[],[2,4,8]]"},
 		{"table1024", "List[List[Int]]", "[" + strings.Repeat("[2,4,8],", 1023) + "[2,4,8]]"},
 		{"pairs4096", "List[List[Text]]", "[" + strings.Repeat(`["🐝","Åäö"],`, 4095) + `["🐝","Åäö"]]`},
 	} {
