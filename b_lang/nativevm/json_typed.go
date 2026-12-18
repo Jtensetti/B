@@ -325,7 +325,8 @@ func (m *machine) scanTypedJSONRecords(input, typ string) ([]any, string, bool) 
 			if len(rows) == 256 {
 				limit = typedJSONReserveAfter
 			}
-			rows = reserveTypedJSONRows(rows, len(input), len(p.rest), limit)
+			capacity := typedJSONEstimatedRows(len(rows), len(input)-len(p.rest), len(p.rest))
+			rows = reserveTypedJSONRows(rows, min(capacity, limit))
 		}
 		if p.take(']') {
 			if !p.atEnd() {
@@ -385,8 +386,7 @@ func typedJSONEstimatedRows(rows, used, remaining int) int {
 	return min(typedJSONReserveLimit, rows+more)
 }
 
-func reserveTypedJSONRows(rows []any, total, remaining, limit int) []any {
-	capacity := min(limit, typedJSONEstimatedRows(len(rows), total-remaining, remaining))
+func reserveTypedJSONRows(rows []any, capacity int) []any {
 	if capacity <= cap(rows)*2 {
 		return rows
 	}

@@ -217,6 +217,27 @@ func TestDocumentOuterListReserve(t *testing.T) {
 	}
 }
 
+func TestDocumentScalarListReserve(t *testing.T) {
+	m := documentTestMachine()
+	for _, tc := range []struct {
+		kind, token string
+		n           int
+	}{
+		{"Int", "-14", 1000}, {"Bool", "true", 1024},
+	} {
+		typ := "List[List[" + tc.kind + "]]"
+		prefix := "[[" + strings.Repeat(tc.token+",", tc.n-1)
+		input := prefix + tc.token + "]," + strings.Repeat("[],", 2000) + "[]]"
+		v, ok := m.scanTypedJSONDocument(input, typ)
+		if !ok || cap(v.([]any)[0].([]any)) != tc.n || render(v, "compact") != input {
+			t.Errorf("%s list reserve crossed its closing bracket", tc.kind)
+		}
+		if _, ok = m.scanTypedJSONDocument(prefix+"null]]", typ); ok {
+			t.Fatal("accepted invalid item after reserving")
+		}
+	}
+}
+
 func BenchmarkNestedLists(b *testing.B) {
 	m := documentTestMachine()
 	offers := make([]string, 128)

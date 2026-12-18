@@ -119,6 +119,21 @@ func (p *documentCursor) copyList(items []any, kind string) []any {
 	return dst
 }
 
+// A scalar list of numbers or booleans has no quoted delimiters.
+// Use a bounded lookahead as a capacity hint only. The reader still
+// validates each value and the closing bracket.
+func (p *documentCursor) reserveList(t *documentType, items []any) []any {
+	var capacity int
+	if t.item.kind == "Int" || t.item.kind == "Bool" {
+		suffix, _, _ := strings.Cut(p.rest[:min(len(p.rest), 32<<10)], "]")
+		capacity = len(items) + 1 + strings.Count(suffix, ",")
+	} else if t == p.root && len(p.rest) >= 4<<10 {
+		// Only a root list can use the size of the whole document.
+		capacity = typedJSONEstimatedRows(len(items), p.size-len(p.rest), len(p.rest))
+	}
+	return reserveTypedJSONRows(items, min(capacity, 4096))
+}
+
 func (p *documentCursor) read(t *documentType) (any, bool) {
 	switch t.kind {
 	case "Int":
@@ -160,11 +175,6 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 				return nil, false
 			}
 			items = append(items, x)
-			// Only the root can estimate its row count from the bytes left.
-			// A nested list's suffix includes unrelated fields.
-			if len(items) == 256 && t == p.root && len(p.rest) >= 4<<10 {
-				items = reserveTypedJSONRows(items, p.size, len(p.rest), 4096)
-			}
 			if p.take(']') {
 				// The first list owns its storage. Reuse starts with the next row.
 				if !reuse {
@@ -177,6 +187,9 @@ func (p *documentCursor) read(t *documentType) (any, bool) {
 			}
 			if !p.take(',') {
 				return nil, false
+			}
+			if len(items) == 256 {
+				items = p.reserveList(t, items)
 			}
 		}
 	}
