@@ -16,7 +16,7 @@ const (
 )
 
 func numericRow(v any) ([]int64, bool) {
-	xs, ok := v.([]any)
+	xs, ok := listItems(v)
 	if !ok || len(xs) > maxRowAxis {
 		return nil, false
 	}
@@ -274,7 +274,7 @@ func (m *machine) compileRowBatch(f *stmt, input []any) *rowBatch {
 // so fallback starts at the original call boundary, including its guards.
 func (m *machine) rowCall(f *stmt, args []any) *big.Int {
 	if len(args) == 1 && f.Parameters[0].Type == "List[List[Int]]" && rowCore(f.Expression, "sum") {
-		input, ok := args[0].([]any)
+		input, ok := listItems(args[0])
 		if !ok || len(input) == 0 || len(input) > maxRowPairs {
 			return nil
 		}

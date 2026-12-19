@@ -38,7 +38,7 @@ func (c *checker) verifyNativeIntegerArguments(f *stmt, args []*expr) {
 			continue
 		case (kind == "u64_bytes" || kind == "u64_seed_last_bytes") && i == 1, kind == "size_bytes" && i == 0, kind == "i32_two_bytes":
 			raw, known := constantValue(arg, facts, c.proofMachine())
-			if bytes, ok := raw.([]any); known && ok {
+			if bytes, ok := listItems(raw); known && ok {
 				if kind == "i32_two_bytes" {
 					if i == 0 {
 						firstSize = len(bytes)

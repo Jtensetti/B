@@ -130,11 +130,12 @@ func (m *machine) word(name string, args []any) any {
 		require(m.preview, "color operations require 0.39-preview")
 		return colorValue(name, args)
 	case "len":
+		if list, ok := listItems(v); ok {
+			return m.computedInteger(int64(len(list)))
+		}
 		switch x := v.(type) {
 		case string:
 			return m.computedInteger(int64(utf8.RuneCountInString(x)))
-		case []any:
-			return m.computedInteger(int64(len(x)))
 		case *object:
 			return m.computedInteger(int64(len(x.keys)))
 		}
@@ -182,7 +183,7 @@ func (m *machine) word(name string, args []any) any {
 		}
 		return fmt.Sprintf("%.*f", int(d), num(v))
 	case "min_of", "max_of":
-		return minmax(strings.TrimSuffix(name, "_of"), v.([]any))
+		return minmax(strings.TrimSuffix(name, "_of"), mustList(v))
 	case "round_even":
 		return exactInt(math.RoundToEven(num(v)))
 	case "round_away_preview":
@@ -307,11 +308,11 @@ func (m *machine) word(name string, args []any) any {
 		out[len(out)-1] = rest
 		return out
 	case "str_join", "join":
-		return joinText(v.([]any), args[1])
+		return joinText(mustList(v), args[1])
 	case "str_replace", "replace":
 		return strings.ReplaceAll(v.(string), args[1].(string), args[2].(string))
 	case "sorted":
-		return sortedValues(v.([]any))
+		return sortedValues(mustList(v))
 	case "keys", "values":
 		o := v.(*object)
 		out := make([]any, len(o.keys))
@@ -324,7 +325,7 @@ func (m *machine) word(name string, args []any) any {
 		}
 		return out
 	case "sum":
-		return total(v.([]any))
+		return total(mustList(v))
 	case "range":
 		end := rangeLength(v.(*big.Int))
 		var integers typedJSONIntBlocks

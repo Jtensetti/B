@@ -87,7 +87,7 @@ func projectIntegers(e *expr, s *scope) *projectionTotals {
 		return nil
 	}
 	raw, _ := s.lookup(name)
-	rows, ok := raw.([]any)
+	rows, ok := listItems(raw)
 	if !ok {
 		return nil
 	}

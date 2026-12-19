@@ -540,7 +540,7 @@ func (m *machine) eval(e *expr, s *scope) any {
 			}
 			return nil
 		}
-		xs := arg(0).([]any)
+		xs := mustList(arg(0))
 		if m.work == nil && isLastIndex(a[0], a[1]) {
 			if len(xs) == 0 {
 				return nil
@@ -567,16 +567,17 @@ func (m *machine) eval(e *expr, s *scope) any {
 			}
 		}
 		hay := arg(1)
-		switch v := hay.(type) {
-		case string:
-			return strings.Contains(v, needle.(string))
-		case []any:
-			for _, x := range v {
+		if values, ok := listItems(hay); ok {
+			for _, x := range values {
 				if equal(needle, x) {
 					return true
 				}
 			}
 			return false
+		}
+		switch v := hay.(type) {
+		case string:
+			return strings.Contains(v, needle.(string))
 		case *object:
 			_, ok := v.lookup(needle.(string))
 			return ok
@@ -724,7 +725,7 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	}
 	var predicate rowPredicate
 	var field rowField
-	if rows, list := source.([]any); list && len(rows) > 0 && m.work == nil && key == nil && len(names) == 1 {
+	if rows, list := listItems(source); list && len(rows) > 0 && m.work == nil && key == nil && len(names) == 1 {
 		binder := names[0].(string)
 		if condition != nil {
 			// Cache the plan, never the rows. A plan's field slots are
@@ -794,7 +795,7 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	if !sumOnly && !countOnly && key == nil && condition == nil {
 		// Cap the reservation even when the caller supplied an enormous range.
 		size := rangeEnd
-		if list, ok := source.([]any); ok {
+		if list, ok := listItems(source); ok {
 			size = len(list)
 		}
 		if splitSeparator != "" {
@@ -816,15 +817,15 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 		for i := 0; i < rangeEnd; i++ {
 			visit(m.rangeInteger(i, &integers), nil)
 		}
+	} else if values, ok := listItems(source); ok {
+		if m.preview && len(names) != 1 {
+			fail("E_TYPE: a list gives one name per item")
+		}
+		for _, x := range values {
+			visit(x, nil)
+		}
 	} else {
 		switch v := source.(type) {
-		case []any:
-			if m.preview && len(names) != 1 {
-				fail("E_TYPE: a list gives one name per item")
-			}
-			for _, x := range v {
-				visit(x, nil)
-			}
 		case *object:
 			for i, k := range v.keys {
 				visit(k, v.value(i))
@@ -851,7 +852,7 @@ func (m *machine) visitEach(e *expr, s *scope, countOnly, sumOnly bool) any {
 	return xs
 }
 func (m *machine) history(e *expr, s *scope) any {
-	xs := m.eval(e.Operands[0], s).([]any)
+	xs := mustList(m.eval(e.Operands[0], s))
 	d := e.Value.(map[string]any)
 	past, now := d["past"].(string), d["current"].(string)
 	plan := d["plan"]
@@ -923,7 +924,7 @@ func (m *machine) summarize(e *expr, s *scope) any {
 			return result
 		}
 	}
-	xs := m.eval(e.Operands[0], s).([]any)
+	xs := mustList(m.eval(e.Operands[0], s))
 	d := e.Value.(map[string]any)
 	binder := d["binder"].(string)
 	fields := d["fields"].([]any)

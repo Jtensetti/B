@@ -335,7 +335,7 @@ func render(v any, mode string) string {
 			return x
 		}
 		return quote(x, !isJSON)
-	case []any, *object:
+	case []any, *storedList, *object:
 		sep, colon := ", ", ": "
 		if mode == "compact" {
 			sep, colon = ",", ":"
@@ -353,23 +353,9 @@ func render(v any, mode string) string {
 func renderInto(out *strings.Builder, v any, mode, sep, colon string) {
 	switch x := v.(type) {
 	case []any:
-		top := out.Len() == 0
-		out.WriteByte('[')
-		for i, value := range x {
-			// Estimate a large, top-level record array from its actual prefix.
-			// Bound both the per-item estimate and the speculative allocation.
-			if top && i == 16 && len(x) >= 128 && out.Cap() < 64<<10 {
-				if _, row := value.(*object); row {
-					width := min(out.Len()/16, 512)
-					out.Grow(min(len(x)-i, (4<<20)/width) * width)
-				}
-			}
-			if i != 0 {
-				out.WriteString(sep)
-			}
-			renderInto(out, value, mode, sep, colon)
-		}
-		out.WriteByte(']')
+		renderListInto(out, x, mode, sep, colon)
+	case *storedList:
+		renderListInto(out, x.items, mode, sep, colon)
 	case *object:
 		out.WriteByte('{')
 		for i, key := range x.keys {
@@ -393,6 +379,26 @@ func renderInto(out *strings.Builder, v any, mode, sep, colon string) {
 	default:
 		out.WriteString(render(v, mode))
 	}
+}
+
+func renderListInto(out *strings.Builder, x []any, mode, sep, colon string) {
+	top := out.Len() == 0
+	out.WriteByte('[')
+	for i, value := range x {
+		// Estimate a large, top-level record array from its actual prefix.
+		// Bound both the per-item estimate and the speculative allocation.
+		if top && i == 16 && len(x) >= 128 && out.Cap() < 64<<10 {
+			if _, row := value.(*object); row {
+				width := min(out.Len()/16, 512)
+				out.Grow(min(len(x)-i, (4<<20)/width) * width)
+			}
+		}
+		if i != 0 {
+			out.WriteString(sep)
+		}
+		renderInto(out, value, mode, sep, colon)
+	}
+	out.WriteByte(']')
 }
 
 func parseJSON(s string) any {
@@ -548,9 +554,9 @@ func (m *machine) guardValue(v any, typ string, owned bool) any {
 		}
 		return m.guardValue(v, args[0], owned)
 	case "List":
-		if a, ok := v.([]any); ok {
+		if a, ok := listItems(v); ok {
 			out := a
-			if !owned {
+			if _, stored := v.(*storedList); !owned || stored {
 				out = make([]any, len(a))
 			}
 			for i, x := range a {

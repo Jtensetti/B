@@ -66,14 +66,13 @@ func (m *machine) binary(op string, a, b any) any {
 				return m.computedInteger(x.Int64() * y.Int64())
 			}
 		}
-	case []any:
-		if op == "add" {
-			y := b.([]any)
-			out := make([]any, len(x)+len(y))
-			copy(out, x)
-			copy(out[len(x):], y)
-			return out
-		}
+	}
+	if x, ok := listItems(a); ok && op == "add" {
+		y := mustList(b)
+		out := make([]any, len(x)+len(y))
+		copy(out, x)
+		copy(out[len(x):], y)
+		return out
 	}
 	return arithmetic(op, a, b)
 }

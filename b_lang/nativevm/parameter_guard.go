@@ -25,11 +25,11 @@ func (m *machine) guardParameter(v any, typ string) any {
 		if typ == "Bool" {
 			return v
 		}
-	case *object, []any:
+	case *object, []any, *storedList:
 		if m.canonicalParameter(v, typ, 16) {
 			return v
 		}
-		if list, ok := v.([]any); ok {
+		if list, ok := listItems(v); ok {
 			// A list may mix constructors with different field orders. Validate
 			// and project one row at a time, preserving the first error.
 			name, args := descriptor(typ)
@@ -68,7 +68,10 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 		n, ok := v.(float64)
 		return ok && !math.IsNaN(n) && !math.IsInf(n, 0)
 	case "List[Int]":
-		list, ok := v.([]any)
+		list, ok := listItems(v)
+		if !ok {
+			return false
+		}
 		for _, x := range list {
 			if _, valid := x.(*big.Int); !valid {
 				return false
@@ -76,7 +79,10 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 		}
 		return ok
 	case "List[Text]":
-		list, ok := v.([]any)
+		list, ok := listItems(v)
+		if !ok {
+			return false
+		}
 		for _, x := range list {
 			if _, valid := x.(string); !valid {
 				return false
@@ -103,7 +109,7 @@ func (m *machine) canonicalParameter(v any, typ string, depth int) bool {
 			} else if strings.ContainsRune(args, ',') {
 				return false
 			}
-			list, ok := v.([]any)
+			list, ok := listItems(v)
 			if !ok {
 				return false
 			}

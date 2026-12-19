@@ -41,7 +41,7 @@ func isNativeByteLeaf(f *stmt) bool {
 }
 
 func (m *machine) checkReadOnlyIntList(value any) {
-	list, ok := value.([]any)
+	list, ok := listItems(value)
 	if !ok {
 		m.guard(value, "List[Int]") // preserve the existing diagnostic
 		return

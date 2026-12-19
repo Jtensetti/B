@@ -74,12 +74,8 @@ func equal(a, b any) bool {
 		}
 		return order(a, b) == 0
 	}
-	switch x := a.(type) {
-	case string:
-		y, ok := b.(string)
-		return ok && x == y
-	case []any:
-		y, ok := b.([]any)
+	if x, ok := listItems(a); ok {
+		y, ok := listItems(b)
 		if !ok || len(x) != len(y) {
 			return false
 		}
@@ -89,6 +85,11 @@ func equal(a, b any) bool {
 			}
 		}
 		return true
+	}
+	switch x := a.(type) {
+	case string:
+		y, ok := b.(string)
+		return ok && x == y
 	case *object:
 		y, ok := b.(*object)
 		if !ok || len(x.keys) != len(y.keys) {
@@ -111,8 +112,8 @@ func compare(op string, a, b any) bool {
 	case "!=":
 		return !equal(a, b)
 	}
-	if xs, ok := a.([]any); ok {
-		ys, ok := b.([]any)
+	if xs, ok := listItems(a); ok {
+		ys, ok := listItems(b)
 		if !ok {
 			fail("E_TYPE: a list can only be ordered against another list")
 		}
@@ -145,11 +146,11 @@ func compare(op string, a, b any) bool {
 }
 func arithmetic(op string, a, b any) any {
 	if op == "add" {
-		switch x := a.(type) {
-		case string:
+		if x, ok := a.(string); ok {
 			return x + b.(string)
-		case []any:
-			return append(append([]any{}, x...), b.([]any)...)
+		}
+		if x, ok := listItems(a); ok {
+			return append(append([]any{}, x...), mustList(b)...)
 		}
 	}
 	if i, ok := a.(*big.Int); ok {

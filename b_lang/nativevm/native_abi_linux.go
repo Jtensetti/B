@@ -278,7 +278,7 @@ func nativeOctets(value any) []byte {
 		}
 		return []byte(raw)
 	}
-	values, ok := value.([]any)
+	values, ok := listItems(value)
 	if !ok || len(values) > maxNativeInput {
 		fail(message)
 	}
