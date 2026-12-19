@@ -396,18 +396,18 @@ func reserveTypedJSONRows(rows []any, capacity int) []any {
 }
 
 // Batch dense rows without ever pooling or overwriting a live record. The
-// wide lane holds at most 21 twelve-cell rows, below the existing small-lane
+// wide lane holds at most 19 thirteen-cell rows, below the existing small-lane
 // bound of 64 four-cell rows retained by any surviving record.
 func typedJSONBlockWidth(width int) bool {
-	return width >= 1 && width <= 4 || width == 11 || width == 12
+	return width >= 1 && width <= 4 || width >= 11 && width <= 13
 }
 
 type typedJSONRowBlocks struct {
-	one    typedJSONBlock[[1]any]
-	two    typedJSONBlock[[2]any]
-	three  typedJSONBlock[[3]any]
-	four   typedJSONBlock[[4]any]
-	twelve typedJSONBlock[[12]any]
+	one      typedJSONBlock[[1]any]
+	two      typedJSONBlock[[2]any]
+	three    typedJSONBlock[[3]any]
+	four     typedJSONBlock[[4]any]
+	thirteen typedJSONBlock[[13]any]
 }
 
 func (b *typedJSONRowBlocks) newRow(keys []string) *object {
@@ -420,8 +420,8 @@ func (b *typedJSONRowBlocks) newRow(keys []string) *object {
 		return b.three.next(keys, 64)
 	case 0, 4: // Dictionaries start empty and can grow to four fields inline.
 		return b.four.next(keys, 64)
-	case 11, 12:
-		return b.twelve.next(keys, 21)
+	case 11, 12, 13:
+		return b.thirteen.next(keys, 19)
 	default:
 		return newTypedObject(keys)
 	}
