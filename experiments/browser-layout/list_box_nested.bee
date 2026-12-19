@@ -1,0 +1,2 @@
+let values: List[List[Int]] = read_json(read_input())
+print write_json(values)
