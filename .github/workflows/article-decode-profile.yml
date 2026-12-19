@@ -2,7 +2,9 @@ name: Bee QH article allocation profile
 
 on:
   push:
-    branches: [dev/bee-list-storage-profile-20261218]
+    branches:
+      - dev/bee-list-storage-profile-20261218
+      - dev/bee-wide-record-blocks-20261218
     paths:
       - .github/workflows/article-decode-profile.yml
       - experiments/browser-layout/article_decode.py
