@@ -86,10 +86,12 @@ def parse_allocation_profile(log):
         "copy_total": copy_total,
         "clone": clone,
         "int_pack": copy_total - clone,
+        "reserve": sum_column("items = p.reserveList(t, items)", 1),
         "return_box": sum_column("return items, true", 0),
     }
     categories = {
-        "list_storage": growth + copy_total + list_storage["return_box"],
+        "list_storage": (growth + copy_total + list_storage["reserve"]
+                         + list_storage["return_box"]),
         "record_storage": sum_column("row := p.rows.newRow(t.keys)", 1),
         "integer_storage": (sum_column("p.small[n] = big.NewInt(n)", 1)
                             + sum_column("p.ints.next(n)", 1)),
@@ -100,18 +102,31 @@ def parse_allocation_profile(log):
     # Count the root plan once, never the recursive reads of that plan.
     if plan := sum_column("plan := m.documentPlan(", 1):
         categories["schema_storage"] = plan
+    if dictionaries := sum_column("dict := p.rows.newRow(nil)", 1):
+        categories["dictionary_storage"] = dictionaries
     total_objects = int(total.group(1))
+    # The pprof total includes benchmark setup and output outside the typed
+    # document decoder. Measure decoder coverage against its two disjoint root
+    # calls: schema construction followed by the document read. This keeps
+    # unrelated runtime allocations from changing the decoder gate.
+    read_total = sum_column("v, ok := p.read(plan)", 1)
+    schema_total = categories.get("schema_storage", 0)
+    decoder_objects = schema_total + read_total
+    if not read_total or decoder_objects > total_objects:
+        raise ValueError("allocation profile is missing a bounded decoder total")
     classified = sum(categories.values())
-    if classified > total_objects:
+    if classified > decoder_objects:
         raise ValueError("allocation profile categories overlap")
     return {
         "total_objects": total_objects,
+        "decoder_objects": decoder_objects,
         "categories": categories,
         "category_parts": {"list_storage": list_storage},
-        "category_percent": {key: round(100 * value / total_objects, 3)
+        "category_percent": {key: round(100 * value / decoder_objects, 3)
                              for key, value in categories.items()},
-        "unclassified_objects": total_objects - classified,
-        "classified_percent": round(100 * classified / total_objects, 3),
+        "unclassified_objects": decoder_objects - classified,
+        "process_unclassified_objects": total_objects - classified,
+        "classified_percent": round(100 * classified / decoder_objects, 3),
     }
 
 
@@ -284,7 +299,9 @@ def main():
     }
     if args.allocation_profile:
         concise["allocation_profile"] = {key: report["allocation_profile"][key] for key in
-                                          ("valid", "benchmark", "categories", "category_parts",
+                                          ("valid", "benchmark", "total_objects", "decoder_objects",
+                                           "categories", "category_parts", "unclassified_objects",
+                                           "process_unclassified_objects",
                                            "category_percent", "classified_percent",
                                            "dictionary_entries")}
     print(json.dumps(concise, indent=2))

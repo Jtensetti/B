@@ -47,6 +47,7 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
     profile = article.parse_allocation_profile(log)
     assert profile == {
         "total_objects": 1000,
+        "decoder_objects": 965,
         "categories": {
             "list_storage": 770,
             "record_storage": 100,
@@ -60,23 +61,26 @@ ROUTINE ======================== b-lang/bvm.(*documentCursor).read
                 "copy_total": 120,
                 "clone": 80,
                 "int_pack": 40,
+                "reserve": 0,
                 "return_box": 50,
             },
         },
         "category_percent": {
-            "list_storage": 77.0,
-            "record_storage": 10.0,
-            "integer_storage": 1.0,
-            "text_storage": 0.5,
-            "schema_storage": 1.2,
+            "list_storage": 79.793,
+            "record_storage": 10.363,
+            "integer_storage": 1.036,
+            "text_storage": 0.518,
+            "schema_storage": 1.244,
         },
-        "unclassified_objects": 103,
-        "classified_percent": 89.7,
+        "unclassified_objects": 68,
+        "process_unclassified_objects": 103,
+        "classified_percent": 92.953,
     }
     parts = profile["category_parts"]["list_storage"]
     assert parts["copy_total"] == parts["clone"] + parts["int_pack"]
     assert profile["categories"]["list_storage"] == (
-        parts["growth"] + parts["copy_total"] + parts["return_box"]
+        parts["growth"] + parts["copy_total"] + parts["reserve"]
+        + parts["return_box"]
     )
 
 
@@ -99,7 +103,9 @@ def test_article_allocation_profile_rejects_clone_outside_copy_total():
 
 
 def test_article_allocation_profile_rejects_overlapping_source_counts():
-    log = """Total: 10
+    log = """Total: 20
+         .          1     26:\tplan := m.documentPlan(typ, 16, &budget)
+         .         10     32:\tv, ok := p.read(plan)
         10         10    132:\titems = append(items, x)
          .          1    181:\trow := p.rows.newRow(t.keys)
          .          1    102:\tp.small[n] = big.NewInt(n)
@@ -111,6 +117,71 @@ def test_article_allocation_profile_rejects_overlapping_source_counts():
         assert "overlap" in str(error)
     else:
         raise AssertionError("overlapping allocation categories were accepted")
+
+
+def test_article_decoder_coverage_ignores_setup_and_output_allocations():
+    body = """ROUTINE ======================== b-lang/bvm.(*machine).scanTypedJSONDocument
+         .         12     26:\tplan := m.documentPlan(typ, 16, &budget)
+         .        988     32:\tv, ok := p.read(plan)
+       750        750    132:\titems = append(items, x)
+         .        100    135:\titems = p.copyList(items, t.item.kind)
+         .         80    133:\treturn slices.Clone(items)
+        20         20    134:\treturn items, true
+         .        100    181:\trow := p.rows.newRow(t.keys)
+         .          8    102:\tp.small[n] = big.NewInt(n)
+         .          5    118:\treturn t.text.boxed(s), true
+"""
+    small = article.parse_allocation_profile("Total: 1100\n" + body)
+    large = article.parse_allocation_profile("Total: 9100\n" + body)
+    assert small["decoder_objects"] == large["decoder_objects"] == 1000
+    assert small["categories"] == large["categories"]
+    assert small["category_percent"] == large["category_percent"]
+    assert small["classified_percent"] == large["classified_percent"] == 99.5
+    assert small["unclassified_objects"] == large["unclassified_objects"] == 5
+    assert small["process_unclassified_objects"] == 105
+    assert large["process_unclassified_objects"] == 8105
+
+
+def test_article_decoder_coverage_requires_root_read_total():
+    log = """Total: 100
+         .          1     26:\tplan := m.documentPlan(typ, 16, &budget)
+        90         90    132:\titems = append(items, x)
+         .          1    181:\trow := p.rows.newRow(t.keys)
+         .          1    102:\tp.small[n] = big.NewInt(n)
+         .          1    118:\treturn t.text.boxed(s), true
+"""
+    try:
+        article.parse_allocation_profile(log)
+    except ValueError as error:
+        assert "decoder total" in str(error)
+    else:
+        raise AssertionError("profile without the decoder root read was accepted")
+
+
+def test_article_decoder_classifies_reserved_lists_and_dictionaries_without_overlap():
+    log = """Total: 100
+         .          1     26:\tplan := m.documentPlan(typ, 16, &budget)
+         .         99     32:\tv, ok := p.read(plan)
+        70         70    132:\titems = append(items, x)
+         .          4    200:\titems = p.reserveList(t, items)
+        10         10    134:\treturn items, true
+         .         10    181:\trow := p.rows.newRow(t.keys)
+         .          3    211:\tdict := p.rows.newRow(nil)
+         .          1    102:\tp.small[n] = big.NewInt(n)
+         .          1    118:\treturn t.text.boxed(s), true
+"""
+    profile = article.parse_allocation_profile(log)
+    assert profile["categories"] == {
+        "list_storage": 84,
+        "record_storage": 10,
+        "integer_storage": 1,
+        "text_storage": 1,
+        "schema_storage": 1,
+        "dictionary_storage": 3,
+    }
+    assert profile["category_parts"]["list_storage"]["reserve"] == 4
+    assert profile["unclassified_objects"] == 0
+    assert profile["classified_percent"] == 100.0
 
 
 def test_article_fixture_rejects_shape_drift_even_with_matching_digest():
