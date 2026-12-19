@@ -77,7 +77,7 @@ jobs:
         run: |
           python experiments/browser-layout/list_box_profile.py \
             list-box-baseline . list-box-profile.json \
-            --go "$(command -v go)" --allocation-profile
+            --go "$(command -v go)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
