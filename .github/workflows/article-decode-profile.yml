@@ -5,6 +5,7 @@ on:
     branches:
       - dev/bee-list-storage-profile-20261218
       - dev/bee-wide-record-blocks-20261218
+      - dev/bee-list-box-profile-20261219
     paths:
       - .github/workflows/article-decode-profile.yml
       - experiments/browser-layout/article_decode.py
@@ -13,7 +14,11 @@ on:
       - experiments/browser-layout/measure.py
       - experiments/browser-layout/dictionaries.py
       - experiments/browser-layout/peak.c
+      - experiments/browser-layout/list_box_profile.py
+      - experiments/browser-layout/list_box_nested.bee
+      - experiments/browser-layout/list_box_flat.bee
       - tests/test_browser_layout_article_decode.py
+      - tests/test_browser_layout_list_box_profile.py
       - b_lang/nativevm/**
 
 permissions:
@@ -34,6 +39,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        if: github.ref_name == 'dev/bee-list-box-profile-20261219'
+        with:
+          repository: Jtensetti/B
+          ref: 9f06fa26fc30be6df2e58f351db4c68370d33c61
+          path: list-box-baseline
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -58,10 +71,18 @@ jobs:
           python experiments/browser-layout/article_decode.py \
             browser "$RUNNER_TEMP/bvm" article-decode.json \
             --go "$(command -v go)" --nativevm b_lang/nativevm --allocation-profile
+      - name: Compare retained nested-list allocations
+        if: github.ref_name == 'dev/bee-list-box-profile-20261219'
+        run: |
+          python experiments/browser-layout/list_box_profile.py \
+            list-box-baseline . list-box-profile.json \
+            --go "$(command -v go)" --allocation-profile
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: bee-qh-article-allocation-profile
-          path: article-decode.json
+          path: |
+            article-decode.json
+            list-box-profile.json
           if-no-files-found: error
           retention-days: 14
